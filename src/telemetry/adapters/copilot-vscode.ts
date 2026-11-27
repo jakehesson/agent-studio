@@ -1769,7 +1769,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
     interface TranscriptUsageAcc {
       model?: string;
       hasExact: boolean;
-      hasIncrementalExact: boolean;
+      hasIncrementalInput: boolean;
+      hasIncrementalOutput: boolean;
       inputTokens: number;
       outputTokens: number;
       cachedTokens: number;
@@ -1806,7 +1807,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       if (!acc) {
         acc = {
           hasExact: false,
-          hasIncrementalExact: false,
+          hasIncrementalInput: false,
+          hasIncrementalOutput: false,
           inputTokens: 0,
           outputTokens: 0,
           cachedTokens: 0,
@@ -1949,7 +1951,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             contextTok: u.contextTok,
           });
           acc.hasExact = true;
-          acc.hasIncrementalExact = true;
+          if (u.inTok !== undefined || norm.cachedTok > 0 || u.cacheSplitKnown) {
+            acc.hasIncrementalInput = true;
+          }
+          if (u.outTok !== undefined) {
+            acc.hasIncrementalOutput = true;
+          }
           acc.inputTokens += norm.freshIn;
           acc.outputTokens += norm.outTok;
           acc.cachedTokens += norm.cachedTok;
@@ -2044,7 +2051,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           contextTok: u.contextTok,
         });
         acc.hasExact = true;
-        acc.hasIncrementalExact = true;
+        if (u.inTok !== undefined || norm.cachedTok > 0 || u.cacheSplitKnown) {
+          acc.hasIncrementalInput = true;
+        }
+        if (u.outTok !== undefined) {
+          acc.hasIncrementalOutput = true;
+        }
         acc.inputTokens += norm.freshIn;
         acc.outputTokens += norm.outTok;
         acc.cachedTokens += norm.cachedTok;
@@ -2668,10 +2680,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
     for (const [aid, acc] of usageAccByAgent.entries()) {
       const targetEv = lastEvByAgent.get(aid);
       if (!targetEv) continue;
-      if (!acc.hasIncrementalExact && acc.cumulativeFallback) {
+      if (!acc.hasIncrementalInput && acc.cumulativeFallback) {
         acc.hasExact = true;
         acc.inputTokens = acc.cumulativeFallback.inputTokens;
-        acc.outputTokens = acc.cumulativeFallback.outputTokens;
+        acc.outputTokens = acc.hasIncrementalOutput
+          ? Math.max(acc.outputTokens, acc.cumulativeFallback.outputTokens)
+          : acc.cumulativeFallback.outputTokens;
         acc.cachedTokens = acc.cumulativeFallback.cachedTokens;
         if (acc.cumulativeFallback.hasCacheSplit) {
           acc.hasCacheSplit = true;
@@ -2682,7 +2696,10 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         }
         if (acc.cumulativeFallback.hasExactReasoning) {
           acc.hasExactReasoning = true;
-          acc.reasoningTokens = acc.cumulativeFallback.reasoningTokens ?? 0;
+          acc.reasoningTokens = Math.max(
+            acc.reasoningTokens,
+            acc.cumulativeFallback.reasoningTokens ?? 0,
+          );
         }
         if (
           acc.costUsd === undefined &&
@@ -2956,8 +2973,24 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           acc.hasExactReasoning = true;
           acc.reasoningTokens += rTok;
         }
-        if (norm.turnContext !== undefined) {
-          acc.lastTurnContext = norm.turnContext;
+        let resolvedTurnContext = norm.turnContext;
+        if (rawCtx === undefined && roundUsages.length > 0) {
+          for (let i = roundUsages.length - 1; i >= 0; i--) {
+            const ru = roundUsages[i]!;
+            const ruNorm = normalizeCopilotUsage({
+              inTok: ru.inTok,
+              outTok: ru.outTok,
+              cachedTok: ru.cachedTok,
+              contextTok: ru.contextTok,
+            });
+            if (ruNorm.turnContext !== undefined) {
+              resolvedTurnContext = ruNorm.turnContext;
+              break;
+            }
+          }
+        }
+        if (resolvedTurnContext !== undefined) {
+          acc.lastTurnContext = resolvedTurnContext;
         }
         const cost = directUsage.costUsd ?? metaFields.costUsd;
         if (cost !== undefined && cost >= 0) {

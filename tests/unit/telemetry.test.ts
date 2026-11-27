@@ -6556,6 +6556,512 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
       assert.equal(thinkEvents[i]!.payload?.body, `Thought body ${i}`, `latest 200 thinking #${i} must keep body`);
     }
   });
+
+  it("BUG-34: AntigravityAdapter preserves spaces in workspace paths and prioritizes explicit headers over prose paths", async () => {
+    const brainDir = path.join(tmpDir, "brain-bug34-spaces");
+    const modDir = path.join(tmpDir, "AI Mod Development");
+    const longerDir = path.join(tmpDir, "AgentVisualizer Very Long Registered Name");
+    await fs.mkdir(modDir, { recursive: true });
+    await fs.mkdir(longerDir, { recursive: true });
+
+    registerProject({ id: "ai-mod-development", title: "AI Mod Development", root: modDir });
+    registerProject({ id: "agent-studio-longer", title: "Longer Project", root: longerDir });
+
+    const norm = (p: string): string => {
+      const s = p.replace(/\\/g, "/").replace(/\/+$/, "");
+      return /^[A-Z]:/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s;
+    };
+
+    const writeTranscript = async (cid: string, rows: unknown[]): Promise<void> => {
+      const p = path.join(brainDir, cid, ".system_generated", "logs", "transcript.jsonl");
+      await fs.mkdir(path.dirname(p), { recursive: true });
+      await fs.writeFile(p, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+    };
+
+    // 1. Explicit Active Workspaces with spaces & Windows backslashes + prose mention of a longer registered project
+    const cidExplicit = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const upperDriveModDir =
+      /^[a-z]:/.test(modDir) ? modDir[0]!.toUpperCase() + modDir.slice(1) : modDir;
+    await writeTranscript(cidExplicit, [
+      {
+        step_index: 0,
+        type: "USER_INPUT",
+        created_at: "2026-11-27T10:00:00Z",
+        content: `<user_information>\nActive Workspaces:\n- ${upperDriveModDir}\nCommand Working Directory: ${upperDriveModDir}\n</user_information>\nFix mod`,
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-27T10:00:02Z",
+        content: `Comparing against ${longerDir}/src/index.ts`,
+        tool_calls: [
+          {
+            name: "view_file",
+            args: { AbsolutePath: `${longerDir}/README.md` },
+          },
+        ],
+      },
+    ]);
+
+    // 2. Fallback session with NO explicit workspace headers, only JSON TargetFile with spaces
+    const cidFallback = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    await writeTranscript(cidFallback, [
+      {
+        step_index: 0,
+        type: "USER_INPUT",
+        created_at: "2026-11-27T10:01:00Z",
+        content: "Inspect mod file",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-27T10:01:02Z",
+        tool_calls: [
+          {
+            name: "view_file",
+            args: { TargetFile: `${modDir}\\src\\mod.ts` },
+          },
+        ],
+      },
+    ]);
+
+    const adapter = new AntigravityAdapter({ brainDir });
+    const discovered = await adapter.discoverSessions({ limit: 20 });
+
+    const sExplicit = discovered.find((s) => s.sessionId === cidExplicit);
+    assert.ok(sExplicit, "explicit session must be discovered");
+    assert.equal(norm(sExplicit.workspacePath ?? ""), norm(modDir));
+    assert.equal(sExplicit.projectId, "ai-mod-development");
+    assert.ok(
+      !sExplicit.workspaces.some((w) => norm(w).startsWith(norm(longerDir))),
+      "prose path must not pollute explicit session workspaces",
+    );
+
+    const parsedExplicit = await adapter.parseSession(sExplicit);
+    assert.ok(parsedExplicit.length > 0);
+    assert.equal(parsedExplicit[0]!.projectId, "ai-mod-development");
+    assert.equal(norm(parsedExplicit[0]!.workspacePath ?? ""), norm(modDir));
+
+    const sFallback = discovered.find((s) => s.sessionId === cidFallback);
+    assert.ok(sFallback, "fallback session must be discovered");
+    assert.equal(sFallback.projectId, "ai-mod-development");
+    assert.ok(norm(sFallback.workspacePath ?? "").startsWith(norm(modDir)));
+  });
+
+  it("BUG-34: AntigravityAdapter does not starve older top-level projects behind >200 child subagent transcripts", async () => {
+    const brainDir = path.join(tmpDir, "brain-bug34-starve");
+    const modDir = path.join(tmpDir, "AI Mod Development Starve");
+    const otherDir = path.join(tmpDir, "Active Other Repo");
+    await fs.mkdir(modDir, { recursive: true });
+    await fs.mkdir(otherDir, { recursive: true });
+
+    registerProject({ id: "ai-mod-starve", title: "AI Mod Starve", root: modDir });
+    registerProject({ id: "active-other", title: "Active Other", root: otherDir });
+
+    const writeTranscript = async (
+      cid: string,
+      rows: unknown[],
+      mtimeSec: number,
+    ): Promise<void> => {
+      const p = path.join(brainDir, cid, ".system_generated", "logs", "transcript.jsonl");
+      await fs.mkdir(path.dirname(p), { recursive: true });
+      await fs.writeFile(p, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+      const d = new Date(mtimeSec * 1000);
+      await fs.utimes(p, d, d);
+    };
+
+    const baseSec = 1_760_000_000;
+    // Older top-level session for ai-mod-starve
+    const olderModCid = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    await writeTranscript(
+      olderModCid,
+      [
+        {
+          step_index: 0,
+          type: "USER_INPUT",
+          created_at: "2026-11-27T08:00:00Z",
+          content: `Active Workspaces:\n- ${modDir}\nOlder mod task`,
+        },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-11-27T08:00:05Z",
+          content: "Done",
+        },
+      ],
+      baseSec,
+    );
+
+    // Newer top-level session for active-other + 220 newer child subagent transcripts (> limit * 2 = 200)
+    const newerOtherCid = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    await writeTranscript(
+      newerOtherCid,
+      [
+        {
+          step_index: 0,
+          type: "USER_INPUT",
+          created_at: "2026-11-27T09:00:00Z",
+          content: `Active Workspaces:\n- ${otherDir}\nActive multi-agent task`,
+        },
+      ],
+      baseSec + 500,
+    );
+
+    for (let i = 0; i < 220; i++) {
+      const hex = i.toString(16).padStart(12, "0");
+      const childCid = `eeeeeeee-eeee-4eee-8eee-${hex}`;
+      await writeTranscript(
+        childCid,
+        [
+          {
+            step_index: 0,
+            type: "SYSTEM_MESSAGE",
+            created_at: "2026-11-27T09:05:00Z",
+            content: `<SYSTEM_MESSAGE>\n[Message] sender=orchestrator\nSubagent ${i}\n</SYSTEM_MESSAGE>`,
+          },
+          {
+            step_index: 1,
+            type: "PLANNER_RESPONSE",
+            created_at: "2026-11-27T09:05:05Z",
+            content: "Child finished",
+          },
+        ],
+        baseSec + 1000 + i,
+      );
+    }
+
+    const adapter = new AntigravityAdapter({ brainDir });
+    const sessions = await adapter.discoverSessions({ limit: 100 });
+    assert.ok(
+      sessions.some((s) => s.sessionId === olderModCid && s.projectId === "ai-mod-starve"),
+      "older top-level session must not be starved by >200 child subagent transcripts",
+    );
+    assert.ok(
+      sessions.some((s) => s.sessionId === newerOtherCid && s.projectId === "active-other"),
+    );
+    assert.equal(sessions.length, 2, "only top-level sessions should be returned");
+
+    // Also verify workspaceRoots filter finds olderModCid even when limit=1
+    const scoped = await adapter.discoverSessions({
+      limit: 1,
+      workspaceRoots: [modDir],
+    });
+    assert.equal(scoped.length, 1);
+    assert.equal(scoped[0]!.sessionId, olderModCid);
+  });
+
+  it("S1-82: Copilot multi-round directUsage lastTurnContext, partial events.jsonl shutdown fallback, and non-monotonic contextTokens compaction drop", async () => {
+    // (a) Multi-round directUsage without contextTok prefers last roundUsages entry for lastTurnContext
+    const vscDir = path.join(tmpDir, "s82-vsc");
+    const chatDir = path.join(vscDir, "ws1", "chatSessions");
+    await fs.mkdir(chatDir, { recursive: true });
+    const baseMs = Date.parse("2026-11-27T12:00:00Z");
+
+    await fs.writeFile(
+      path.join(chatDir, "multi-round.json"),
+      JSON.stringify({
+        sessionId: "s82-multi-round",
+        creationDate: baseMs,
+        inputState: {
+          selectedModel: {
+            id: "copilot/claude-sonnet-4.6",
+            metadata: { id: "claude-sonnet-4.6", maxInputTokens: 200_000 },
+          },
+        },
+        requests: [
+          {
+            requestId: "mr-1",
+            timestamp: baseMs,
+            message: { text: "Inspect multi-round request" },
+            response: [{ kind: "markdownContent", value: "Done inspecting." }],
+            modelState: { completedAt: baseMs + 2000 },
+            result: {
+              metadata: {
+                usage: {
+                  promptTokens: 45_000,
+                  cachedTokens: 30_000,
+                  completionTokens: 900,
+                },
+                toolCallRounds: [
+                  {
+                    usage: {
+                      promptTokens: 20_000,
+                      cachedTokens: 12_000,
+                      completionTokens: 400,
+                    },
+                  },
+                  {
+                    usage: {
+                      promptTokens: 25_000,
+                      cachedTokens: 18_000,
+                      completionTokens: 500,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const adapter = new CopilotVSCodeAdapter({ storageDir: vscDir });
+    const sessions = await adapter.discoverSessions();
+    const mrSess = sessions.find((s) => s.sessionId === "s82-multi-round");
+    assert.ok(mrSess);
+    const mrEvs = await adapter.parseSession(mrSess);
+    const mrSnap = buildSessionSnapshot(mrEvs, {
+      sessionId: "s82-multi-round",
+      ide: "copilot-vscode",
+      nowEpochSec: (baseMs + 5000) / 1000,
+    });
+    const mrRoot = mrSnap.agents.find((a) => a.id === "root");
+    assert.equal(mrRoot?.usage?.inputTokens, 15_000, "cumulative fresh input (45k - 30k) preserved");
+    assert.equal(mrRoot?.usage?.cachedTokens, 30_000, "cumulative cached preserved");
+    assert.equal(mrRoot?.usage?.outputTokens, 900, "cumulative output preserved");
+    assert.equal(
+      mrRoot?.usage?.contextTokens,
+      25_500,
+      "lastTurnContext must use last roundUsages entry (25k + 500), not multi-round sum (45.9k)",
+    );
+
+    // (b) Partial events.jsonl with output-only assistant.message still applies session.shutdown modelMetrics fallback
+    const trDir = path.join(vscDir, "ws1", "GitHub.copilot-chat", "transcripts");
+    await fs.mkdir(trDir, { recursive: true });
+    const partialFile = path.join(trDir, "partial-output-only.jsonl");
+    await fs.writeFile(
+      partialFile,
+      [
+        {
+          type: "session.start",
+          timestamp: "2026-11-27T12:10:00Z",
+          data: { sessionId: "s82-partial", selectedModel: "claude-sonnet-4.6" },
+        },
+        {
+          type: "user.message",
+          timestamp: "2026-11-27T12:10:01Z",
+          data: { content: "Check metrics" },
+        },
+        {
+          type: "assistant.message",
+          timestamp: "2026-11-27T12:10:02Z",
+          data: {
+            content: "Checked.",
+            outputTokens: 400,
+          },
+        },
+        {
+          type: "session.usage_checkpoint",
+          timestamp: "2026-11-27T12:10:03Z",
+          data: { currentTokens: 15_400, tokenLimit: 200_000 },
+        },
+        {
+          type: "session.shutdown",
+          timestamp: "2026-11-27T12:10:04Z",
+          data: {
+            modelMetrics: {
+              "claude-sonnet-4.6": {
+                usage: {
+                  inputTokens: 15_000,
+                  outputTokens: 400,
+                  cacheReadTokens: 10_000,
+                },
+              },
+            },
+          },
+        },
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+      "utf8",
+    );
+
+    const partialEvs = await adapter.parseTranscriptFile(partialFile, "s82-partial", {
+      allowedRoots: [vscDir],
+    });
+    const partialSnap = buildSessionSnapshot(partialEvs, {
+      sessionId: "s82-partial",
+      ide: "copilot-vscode",
+      nowEpochSec: Date.parse("2026-11-27T12:10:10Z") / 1000,
+    });
+    const partialRoot = partialSnap.agents.find((a) => a.id === "root");
+    assert.equal(partialRoot?.usage?.inputTokens, 5_000, "modelMetrics inputTokens fallback applied (15k - 10k)");
+    assert.equal(partialRoot?.usage?.cachedTokens, 10_000, "modelMetrics cacheReadTokens fallback applied");
+    assert.equal(partialRoot?.usage?.cacheReadTokens, 10_000);
+    assert.equal(partialRoot?.usage?.outputTokens, 400, "outputTokens must NOT be double-counted");
+    assert.equal(partialRoot?.usage?.contextTokens, 15_400);
+
+    // (c) Non-monotonic contextTokens updates in PushBus and TelemetryAggregator allow context to drop after /compact
+    const pb = new PushBus();
+    const highAdv = pb.evaluateContextAdvisory({
+      sessionId: "s82-compact-pb",
+      agentId: "root",
+      ide: "copilot-vscode",
+      model: "claude-sonnet-4.6",
+      contextTokens: 120_000,
+      contextWindow: 200_000,
+    });
+    assert.equal(highAdv?.band, "handoff");
+    assert.equal(pb.getAgentContextState("s82-compact-pb", "root")?.contextTokens, 120_000);
+
+    // Compaction drops context to 30k -> tracker overwrites non-monotonically and resets band
+    const compactedAdv = pb.evaluateContextAdvisory({
+      sessionId: "s82-compact-pb",
+      agentId: "root",
+      ide: "copilot-vscode",
+      model: "claude-sonnet-4.6",
+      contextTokens: 30_000,
+      contextWindow: 200_000,
+    });
+    assert.equal(compactedAdv, null);
+    assert.equal(pb.getAgentContextState("s82-compact-pb", "root")?.contextTokens, 30_000);
+
+    // Absent or 0 contextTokens preserves existing tracker value (30k) instead of wiping to 0
+    const zeroAdv = pb.evaluateContextAdvisory({
+      sessionId: "s82-compact-pb",
+      agentId: "root",
+      ide: "copilot-vscode",
+      model: "claude-sonnet-4.6",
+      contextTokens: 0,
+      contextWindow: 200_000,
+    });
+    assert.equal(zeroAdv, null);
+    assert.equal(pb.getAgentContextState("s82-compact-pb", "root")?.contextTokens, 30_000);
+
+    // Subsequent tokenless turn does NOT re-fire false handoff from stale 120k high
+    const absentAdv = pb.evaluateContextAdvisory({
+      sessionId: "s82-compact-pb",
+      agentId: "root",
+      ide: "copilot-vscode",
+      model: "claude-sonnet-4.6",
+      contextWindow: 200_000,
+    });
+    assert.equal(absentAdv, null);
+    assert.equal(pb.getAgentContextState("s82-compact-pb", "root")?.contextTokens, 30_000);
+
+    // TelemetryAggregator.evaluateIngestAdvisory drops non-monotonically even with stale cached snapshot
+    const agg = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "no-brain"),
+      claudeDir: path.join(tmpDir, "no-claude"),
+      vscodeDir: path.join(tmpDir, "no-vsc"),
+      includeGlobalTelemetryFile: false,
+    });
+    const t0 = Date.now();
+    agg.ingest([
+      {
+        id: "s82-high",
+        ts: new Date(t0).toISOString(),
+        ide: "copilot-vscode",
+        sessionId: "s82-compact-agg",
+        agentId: "root",
+        kind: "tool_end",
+        toolName: "view",
+        summary: "Read large context",
+        usageDelta: {
+          model: "claude-sonnet-4.6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 120_000,
+          outputTokens: 500,
+          cachedTokens: 0,
+          contextTokens: 120_500,
+          contextWindow: 200_000,
+        },
+      },
+    ]);
+    await agg.getSessionSnapshot("s82-compact-agg");
+    const hookPreCompact = agg.ingest([
+      {
+        id: "s82-hook-pre",
+        ts: new Date(t0 + 100).toISOString(),
+        ide: "copilot-vscode",
+        sessionId: "s82-compact-agg",
+        agentId: "root",
+        kind: "tool_start",
+        toolName: "edit",
+        summary: "Edit before compact",
+      },
+    ]);
+    assert.equal(agg.evaluateIngestAdvisory(hookPreCompact.events)?.band, "handoff");
+
+    // Compacted turn arrives while latestSnapshots still holds 120_500
+    const compactedIngest = agg.ingest([
+      {
+        id: "s82-compacted",
+        ts: new Date(t0 + 200).toISOString(),
+        ide: "copilot-vscode",
+        sessionId: "s82-compact-agg",
+        agentId: "root",
+        kind: "tool_end",
+        toolName: "view",
+        summary: "Post-compact turn",
+        usageDelta: {
+          model: "claude-sonnet-4.6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 25_000,
+          outputTokens: 200,
+          cachedTokens: 0,
+          contextTokens: 25_200,
+          contextWindow: 200_000,
+        },
+      },
+    ]);
+    assert.equal(agg.evaluateIngestAdvisory(compactedIngest.events), null);
+    assert.equal(
+      agg.pushBus.getAgentContextState("s82-compact-agg", "root")?.contextTokens,
+      25_200,
+    );
+
+    // Subsequent tokenless hook must use updated live 25_200, NOT stale cached 120_500
+    const hookPostCompact = agg.ingest([
+      {
+        id: "s82-hook-post",
+        ts: new Date(t0 + 300).toISOString(),
+        ide: "copilot-vscode",
+        sessionId: "s82-compact-agg",
+        agentId: "root",
+        kind: "tool_start",
+        toolName: "edit",
+        summary: "Edit after compact",
+      },
+    ]);
+    assert.equal(agg.evaluateIngestAdvisory(hookPostCompact.events), null);
+    assert.equal(
+      agg.pushBus.getAgentContextState("s82-compact-agg", "root")?.contextTokens,
+      25_200,
+    );
+
+    // Explicit contextTokens: 0 suppresses in+cached+out fallback in evaluateIngestAdvisory (parity with PushBus)
+    const zeroCtxWithInOut = agg.ingest([
+      {
+        id: "s82-zero-ctx",
+        ts: new Date(t0 + 400).toISOString(),
+        ide: "copilot-vscode",
+        sessionId: "s82-compact-agg",
+        agentId: "root",
+        kind: "tool_end",
+        toolName: "view",
+        summary: "Explicit zero contextTokens with large cumulative totals",
+        usageDelta: {
+          model: "claude-sonnet-4.6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 150_000,
+          outputTokens: 500,
+          cachedTokens: 0,
+          contextTokens: 0,
+          contextWindow: 200_000,
+        },
+      },
+    ]);
+    assert.equal(agg.evaluateIngestAdvisory(zeroCtxWithInOut.events), null);
+    assert.equal(
+      agg.pushBus.getAgentContextState("s82-compact-agg", "root")?.contextTokens,
+      25_200,
+    );
+  });
 });
 
 function toIsoTest(epochSec: number): string {

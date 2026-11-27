@@ -262,6 +262,24 @@ export class TelemetryAggregator {
       if (oldest === undefined) break;
       this.latestSnapshots.delete(oldest);
     }
+    for (const ag of snapshot.agents) {
+      if (
+        typeof ag.usage?.contextTokens === "number" &&
+        Number.isFinite(ag.usage.contextTokens) &&
+        ag.usage.contextTokens > 0
+      ) {
+        this.pushBus.syncSnapshotAgentContext(
+          sessionId,
+          ag.id,
+          ag.usage.contextTokens,
+          {
+            contextWindow: ag.usage.contextWindow,
+            model: ag.usage.model ?? ag.model,
+            ide: snapshot.ide,
+          },
+        );
+      }
+    }
   }
 
   constructor(options?: TelemetryAggregatorOptions) {
@@ -396,6 +414,7 @@ export class TelemetryAggregator {
     model?: string;
     modelContextWindows?: Record<string, number>;
     contextThresholds?: ContextThresholds;
+    cachedAtMs?: number;
   } | null {
     const cached = this.latestSnapshots.get(sessionId);
     if (!cached) return null;
@@ -411,6 +430,7 @@ export class TelemetryAggregator {
       model: ag?.usage?.model ?? ag?.model,
       modelContextWindows: cached.snapshot.modelContextWindows,
       contextThresholds: cached.contextThresholds,
+      cachedAtMs: cached.cachedAtMs,
     };
   }
 
@@ -419,10 +439,38 @@ export class TelemetryAggregator {
     for (const ev of events) {
       const cached = this.getCachedAgentUsage(ev.sessionId, ev.agentId);
       const live = this.pushBus.getAgentContextState(ev.sessionId, ev.agentId);
-      const contextTokens = Math.max(
-        live?.contextTokens ?? 0,
-        cached?.contextTokens ?? 0,
-      );
+      const evDelta = ev.usageDelta;
+      const explicitEvCtx =
+        typeof evDelta?.contextTokens === "number" &&
+        Number.isFinite(evDelta.contextTokens)
+          ? Math.round(evDelta.contextTokens)
+          : undefined;
+      const evContextTokens =
+        explicitEvCtx !== undefined
+          ? explicitEvCtx > 0
+            ? explicitEvCtx
+            : undefined
+          : typeof evDelta?.inputTokens === "number" &&
+              (evDelta.inputTokens > 0 || (evDelta.cachedTokens ?? 0) > 0)
+            ? Math.round(
+                evDelta.inputTokens +
+                  (evDelta.cachedTokens ?? 0) +
+                  (evDelta.outputTokens ?? 0),
+              )
+            : undefined;
+      const liveCtx =
+        live && live.contextTokens > 0 ? live.contextTokens : undefined;
+      const cachedCtx =
+        cached?.contextTokens !== undefined && cached.contextTokens > 0
+          ? cached.contextTokens
+          : undefined;
+      const contextTokens =
+        evContextTokens ??
+        (liveCtx !== undefined && cachedCtx !== undefined
+          ? (live?.contextUpdatedAtMs ?? 0) >= (cached?.cachedAtMs ?? 0)
+            ? liveCtx
+            : cachedCtx
+          : (liveCtx ?? cachedCtx ?? 0));
       const model =
         live?.model ??
         cached?.model ??
@@ -492,10 +540,14 @@ export class TelemetryAggregator {
   ): Promise<DiscoveredSession[]> {
     await this.pushBus.pollFiles();
 
+    const workspaceRoots = filter.workspace ? [filter.workspace] : undefined;
     const perAdapter = await Promise.all(
       this.adapters.map((a) =>
         a
-          .discoverSessions({ limit: filter.limit ?? 100 })
+          .discoverSessions({
+            limit: filter.limit ?? 100,
+            ...(workspaceRoots ? { workspaceRoots } : {}),
+          })
           .catch(() => [] as DiscoveredSession[]),
       ),
     );

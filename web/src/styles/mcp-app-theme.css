@@ -97,12 +97,173 @@ body {
 
 :root[data-theme="light"] .usage-agent-card.selected {
   background: #dbeafe;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
+}
+
+:root[data-theme="light"] .usage-toolbar {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .usage-search-input,
+:root[data-theme="light"] .usage-sort-select,
+:root[data-theme="light"] .usage-model-select {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .usage-clear-btn {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.42);
+}
+
+:root[data-theme="light"] .usage-clear-btn:hover {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .usage-filter-empty {
+  background: var(--panel);
+  color: var(--muted);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .usage-report-block {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .usage-report-toggle {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-report-toggle:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .usage-report-val {
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .usage-copy-status {
+  color: #047857;
+}
+
+:root[data-theme="light"] .usage-copy-status[data-status-kind="err"] {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .usage-report-chip {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .usage-report-chip:hover {
+  background: var(--panel-2);
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .usage-report-chip.selected {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
+}
+
+:root[data-theme="light"] .usage-report-chip-v {
+  color: #0369a1;
 }
 
 :root[data-theme="light"] .usage-model-pill {
   background: rgba(124, 58, 237, 0.12);
   border-color: rgba(124, 58, 237, 0.35);
   color: #5b21b6;
+}
+
+:root[data-theme="light"] .usage-main-badge {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.42);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .usage-info-btn {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .usage-info-btn:hover,
+:root[data-theme="light"] .usage-info-btn[aria-expanded="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .usage-explain-note {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .kpi-sub-warn {
+  color: #b45309;
+}
+
+:root[data-theme="light"] .kpi-sub-err {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .ctx-reserved-cap {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(71, 85, 105, 0.28) 0 3px,
+    rgba(100, 116, 139, 0.08) 3px 6px
+  );
+  border-left-color: #64748b;
+}
+
+:root[data-theme="light"] .sw.sw-reserved {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(71, 85, 105, 0.65) 0 2px,
+    rgba(100, 116, 139, 0.15) 2px 4px
+  );
+  border-color: #64748b;
+}
+
+:root[data-theme="light"] .sz-marker {
+  border-color: #ffffff;
+}
+
+:root[data-theme="light"] .sz-marker.is-main,
+:root[data-theme="light"] .sz-marker.is-peak {
+  border-color: #0f172a;
+}
+
+:root[data-theme="light"] .sz-summary-pill {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .sz-summary-pill:hover {
+  background: var(--panel-2);
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .sz-marker.is-selected {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px #0284c7, 0 0 0 4px rgba(2, 132, 199, 0.28);
+}
+
+:root[data-theme="light"] .sz-summary-pill.selected {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
 }
 
 :root[data-theme="light"] .sz-thresh.tick-55 em {
@@ -887,6 +1048,11 @@ body {
 :root[data-theme="light"] .usage-agent-shell.has-pending-prompt {
   border-color: #d97706;
   box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.35);
+}
+
+:root[data-theme="light"] .usage-agent-shell:has(> .usage-agent-card.selected) {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
 }
 
 :root[data-theme="light"] .pending-summary {

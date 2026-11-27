@@ -47,6 +47,7 @@ export class LiveStudioView {
   private agentLabelMap: Map<string, string> = new Map();
   private selectedAgentId: string | null = null;
   private selectedEventId: string | null = null;
+  private allowInspectorInUsage = false;
   private lastAnimatedEventId: string | null = null;
   private coverSubPane: "topology" | "feed" = "topology";
 
@@ -86,6 +87,7 @@ export class LiveStudioView {
           this.behindDrawer.close(false);
         }
         this.selectedAgentId = agentId;
+        this.allowInspectorInUsage = Boolean(agentId);
         this.feed.setAgentFilter(agentId);
         if (agentId) {
           this.selectedEventId = null;
@@ -94,6 +96,7 @@ export class LiveStudioView {
         } else {
           this.inspector.renderEmpty();
         }
+        this.syncInspectorVisibility();
       },
       onSelectThread: (selection, opts) => {
         const opened = this.feed.openThread(selection, opts);
@@ -182,21 +185,39 @@ export class LiveStudioView {
           this.inspector.closeModal();
           return;
         }
+        this.allowInspectorInUsage = true;
         this.inspector.renderEvent(ev, {
           openSheet: this.isCoverScreen(),
           labelMap: this.agentLabelMap,
         });
+        this.syncInspectorVisibility();
+      },
+      onHighlightAgent: (agentId) => {
+        if (this.behindDrawer.isOpen()) {
+          this.behindDrawer.close(false);
+        }
+        this.allowInspectorInUsage = false;
+        this.selectedAgentId = agentId;
+        this.selectedEventId = null;
+        this.topology.setSelectedAgent(agentId);
+        this.feed.setAgentFilter(agentId);
+        this.feed.setSelectedEvent(null);
+        this.inspector.closeModal();
+        this.inspector.renderEmpty();
+        this.syncInspectorVisibility();
       },
       onSelectAgent: (agentId) => {
         if (this.behindDrawer.isOpen()) {
           this.behindDrawer.close(false);
         }
+        this.allowInspectorInUsage = true;
         this.selectedAgentId = agentId;
         this.selectedEventId = null;
         this.topology.setSelectedAgent(agentId);
         this.feed.setAgentFilter(agentId);
         this.feed.setSelectedEvent(null);
         this.inspectCurrentAgent(agentId, this.isCoverScreen());
+        this.syncInspectorVisibility();
       },
       onOpenReader: (ev) => {
         this.selectedEventId = ev.id;
@@ -233,8 +254,14 @@ export class LiveStudioView {
       },
       onFilterChange: (filter) => {
         if (filter === "messages") {
+          this.allowInspectorInUsage = false;
           this.inspector.closeModal();
+        } else if (filter === "usage") {
+          this.allowInspectorInUsage = false;
+          this.inspector.closeModal();
+          this.inspector.renderEmpty();
         } else {
+          this.allowInspectorInUsage = false;
           if (this.selectedAgentId) {
             this.inspectCurrentAgent(this.selectedAgentId, false);
           } else if (this.selectedEventId && this.snapshot) {
@@ -260,6 +287,7 @@ export class LiveStudioView {
 
     this.inspector = new PayloadInspector(inspEl, {
       onClose: () => {
+        this.allowInspectorInUsage = false;
         this.selectedEventId = null;
         this.feed.setSelectedEvent(null);
         if (this.selectedAgentId) {
@@ -267,6 +295,7 @@ export class LiveStudioView {
           this.topology.setSelectedAgent(null);
           this.feed.setAgentFilter(null);
         }
+        this.syncInspectorVisibility();
       },
       onOpenReader: (ev) => {
         this.readerModal.open(ev, { labelMap: this.agentLabelMap });
@@ -295,7 +324,11 @@ export class LiveStudioView {
   }
 
   public syncInspectorVisibility(): void {
-    const hide = this.feed.getFilter() === "messages" || this.behindDrawer.isOpen();
+    const curFilter = this.feed.getFilter();
+    const hide =
+      curFilter === "messages" ||
+      (curFilter === "usage" && !this.allowInspectorInUsage) ||
+      this.behindDrawer.isOpen();
     this.inspectorSlotEl.hidden = hide;
   }
 
@@ -376,6 +409,7 @@ export class LiveStudioView {
     this.snapshot = next;
 
     if (prevSessionId && prevSessionId !== next.sessionId) {
+      this.allowInspectorInUsage = false;
       this.selectedAgentId = null;
       this.selectedEventId = null;
       this.lastAnimatedEventId = null;
@@ -386,6 +420,7 @@ export class LiveStudioView {
       this.feed.resetScroll();
       this.inspector.renderEmpty();
       this.scrubber.snapLive();
+      this.syncInspectorVisibility();
     }
 
     this.scrubber.updateEvents(next.events);
@@ -462,7 +497,9 @@ export class LiveStudioView {
         mergedAgents,
         snap.usage ?? reconstructed.usage,
         model.clusters,
-        snap.sessionId
+        snap.sessionId,
+        Boolean(snap.isCompleted),
+        !isHistory
       );
     } else {
       const idx = events.length > 0 ? Math.max(0, Math.min(cursor, events.length - 1)) : -1;
@@ -494,7 +531,9 @@ export class LiveStudioView {
         reconstructed.agents,
         reconstructed.usage,
         model.clusters,
-        snap.sessionId
+        snap.sessionId,
+        Boolean(snap.isCompleted),
+        !isHistory
       );
       if (animateHead && reconstructed.activeEvent) {
         this.topology.animatePacket(reconstructed.activeEvent);
@@ -505,7 +544,11 @@ export class LiveStudioView {
       this.behindDrawer.refreshEntries(this.feed.getBehindInspectableMessages());
     }
 
-    if (this.feed.getFilter() === "messages") {
+    const curFilter = this.feed.getFilter();
+    if (
+      curFilter === "messages" ||
+      (curFilter === "usage" && !this.allowInspectorInUsage)
+    ) {
       this.inspector.closeModal();
     } else if (this.selectedAgentId) {
       this.inspectCurrentAgent(this.selectedAgentId, false);
@@ -518,6 +561,7 @@ export class LiveStudioView {
         });
       }
     }
+    this.syncInspectorVisibility();
   }
 
   private buildLabelMap(
@@ -557,7 +601,11 @@ export class LiveStudioView {
   }
 
   private inspectCurrentAgent(agentId: string, openSheet = false): void {
-    if (this.feed.getFilter() === "messages") {
+    const curFilter = this.feed.getFilter();
+    if (
+      curFilter === "messages" ||
+      (curFilter === "usage" && !this.allowInspectorInUsage)
+    ) {
       this.inspector.closeModal();
       return;
     }

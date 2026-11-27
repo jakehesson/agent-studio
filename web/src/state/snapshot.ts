@@ -179,14 +179,82 @@ function estimateEventChars(ev: NormalizedEvent): EventCharEstimate {
   return { inChars: sumLen, outChars: 0, proseChars: sumLen, totalChars: sumLen };
 }
 
-function calcContextPercent(contextTokens: number, contextWindow: number): number {
-  if (contextTokens <= 0 || contextWindow <= 0) return 0;
+export function calcContextPercent(contextTokens: number, contextWindow: number): number {
+  if (
+    !Number.isFinite(contextTokens) ||
+    !Number.isFinite(contextWindow) ||
+    contextTokens <= 0 ||
+    contextWindow <= 0
+  ) {
+    return 0;
+  }
   const rawPct = (contextTokens / contextWindow) * 100;
   const rounded1 = Math.round(rawPct * 10) / 10;
   return Math.min(
     100,
     rounded1 > 0 ? rounded1 : Math.max(0.01, Math.round(rawPct * 100) / 100)
   );
+}
+
+export interface AgentContextStats {
+  contextTokens: number;
+  /** Usable / effective context window (after reserved response budget). */
+  contextWindow: number;
+  /** Nominal / advertised context window (>= contextWindow). */
+  nominalContextWindow: number;
+  /** Tokens reserved for model response (nominal - usable, >= 0). */
+  reservedTokens: number;
+  hasReservedCap: boolean;
+  /** Usable % (contextTokens / contextWindow * 100) driving Smart Zone thresholds. */
+  contextPercent: number;
+  /** Nominal % (contextTokens / nominalContextWindow * 100) matching full-window ratio. */
+  nominalContextPercent: number;
+  /** Reserved share of nominal window in % (0 when no reserved cap). */
+  reservedPercent: number;
+}
+
+/**
+ * Resolves paired nominal vs. usable context window metrics for an agent so UI
+ * ratios always match their denominator while Smart Zone thresholds track usable capacity.
+ */
+export function getAgentContextStats(agent: AgentNodeSnapshot): AgentContextStats {
+  const u = agent.usage;
+  const modelName = u?.model || agent.model;
+  const inferredWin = inferContextWindow(modelName, agent.ide);
+  const contextWindow =
+    u?.contextWindow && u.contextWindow > 0 ? u.contextWindow : inferredWin;
+  const nominalCandidate = Math.max(
+    contextWindow,
+    u?.nominalContextWindow ?? 0,
+    inferredWin > contextWindow ? inferredWin : 0
+  );
+  const nominalContextWindow =
+    nominalCandidate > contextWindow ? nominalCandidate : contextWindow;
+  const reservedTokens = Math.max(0, nominalContextWindow - contextWindow);
+  const hasReservedCap = reservedTokens > 0 && nominalContextWindow > 0;
+  const fresh = (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0);
+  const contextTokens = u?.contextTokens ?? fresh;
+  const contextPercent =
+    typeof u?.contextPercent === "number" && Number.isFinite(u.contextPercent)
+      ? Math.max(0, Math.min(100, u.contextPercent))
+      : calcContextPercent(contextTokens, contextWindow);
+  const nominalContextPercent = hasReservedCap
+    ? calcContextPercent(contextTokens, nominalContextWindow)
+    : contextPercent;
+  const reservedPercent = hasReservedCap
+    ? Math.max(0, Math.min(50, (reservedTokens / nominalContextWindow) * 100))
+    : 0;
+
+  return {
+    contextTokens,
+    contextWindow,
+    nominalContextWindow,
+    reservedTokens,
+    hasReservedCap,
+    contextPercent,
+    nominalContextPercent,
+    reservedPercent,
+  };
 }
 
 function normalizeModelContextWindows(raw: unknown): Record<string, number> | undefined {
@@ -615,17 +683,15 @@ export function buildSnapshot(
           uAcc.cachedTokens += cachedTok;
           if (
             typeof uDelta.contextTokens === "number" &&
-            Number.isFinite(uDelta.contextTokens)
+            Number.isFinite(uDelta.contextTokens) &&
+            uDelta.contextTokens > 0
           ) {
-            uAcc.contextTokens = Math.max(
-              uAcc.contextTokens,
-              Math.round(uDelta.contextTokens)
-            );
-          } else if (typeof uDelta.inputTokens === "number" && inTok > 0) {
-            uAcc.contextTokens = Math.max(
-              uAcc.contextTokens,
-              inTok + cachedTok + outTok
-            );
+            uAcc.contextTokens = Math.round(uDelta.contextTokens);
+          } else if (
+            typeof uDelta.inputTokens === "number" &&
+            (inTok > 0 || cachedTok > 0)
+          ) {
+            uAcc.contextTokens = inTok + cachedTok + outTok;
           }
         }
       }
@@ -982,13 +1048,13 @@ export function buildSnapshot(
       const inferredWin = inferContextWindow(model, node.ide);
       const contextWindow =
         explicitContextWindow ?? catalogContextWindow ?? inferredWin;
+      const candidateNominal = Math.max(
+        inferredWin,
+        catalogContextWindow ?? 0,
+        baseUsage?.nominalContextWindow ?? 0
+      );
       const nominalContextWindow =
-        inferredWin > contextWindow
-          ? inferredWin
-          : baseUsage?.nominalContextWindow &&
-              baseUsage.nominalContextWindow > contextWindow
-            ? baseUsage.nominalContextWindow
-            : undefined;
+        candidateNominal > contextWindow ? candidateNominal : undefined;
       const contextTokens = uAcc.contextTokens;
       const contextPercent = calcContextPercent(contextTokens, contextWindow);
       node.usage = {
@@ -1041,13 +1107,13 @@ export function buildSnapshot(
       const inferredWin = inferContextWindow(model, node.ide);
       const contextWindow =
         explicitContextWindow ?? catalogContextWindow ?? inferredWin;
+      const candidateNominal = Math.max(
+        inferredWin,
+        catalogContextWindow ?? 0,
+        baseUsage?.nominalContextWindow ?? 0
+      );
       const nominalContextWindow =
-        inferredWin > contextWindow
-          ? inferredWin
-          : baseUsage?.nominalContextWindow &&
-              baseUsage.nominalContextWindow > contextWindow
-            ? baseUsage.nominalContextWindow
-            : undefined;
+        candidateNominal > contextWindow ? candidateNominal : undefined;
       const activeContextChars = acc.priorProseChars + acc.currentTurnTotalChars;
       const contextTokens = Math.min(totalTokens, Math.round(activeContextChars / 4));
       const contextPercent = calcContextPercent(contextTokens, contextWindow);

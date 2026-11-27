@@ -56,6 +56,7 @@ export interface FeedSessionContext {
 export interface ActivityFeedCallbacks {
   onSelectEvent: (event: NormalizedEvent) => void;
   onSelectAgent?: (agentId: string) => void;
+  onHighlightAgent?: (agentId: string | null) => void;
   onOpenReader?: (event: NormalizedEvent) => void;
   onOpenBehind?: (
     entry: SmsMessageItem,
@@ -276,6 +277,8 @@ export class ActivityFeed {
   private clusters: TeamAgentCluster[] = [];
   private sessionUsage: SessionUsageSummary | undefined = undefined;
   private sessionId: string | undefined = undefined;
+  private sessionCompleted = false;
+  private isAtTail = true;
   private usageDashboard: UsageDashboard | null = null;
   private inlineQuestionCards = new Map<string, { wrap: HTMLElement; card: QuestionCard }>();
 
@@ -1009,7 +1012,9 @@ export class ActivityFeed {
     agents?: AgentNodeSnapshot[],
     sessionUsage?: SessionUsageSummary,
     clusters?: TeamAgentCluster[],
-    sessionId?: string
+    sessionId?: string,
+    sessionCompleted?: boolean,
+    isAtTail?: boolean
   ): void {
     this.events = events;
     this.pendingPrompts = pendingPrompts;
@@ -1023,6 +1028,12 @@ export class ActivityFeed {
         this.loadingBodyEventIds.clear();
       }
       this.sessionId = sessionId;
+    }
+    if (sessionCompleted !== undefined) {
+      this.sessionCompleted = sessionCompleted;
+    }
+    if (isAtTail !== undefined) {
+      this.isAtTail = isAtTail;
     }
     this.sessionUsage = sessionUsage;
     this.renderPending();
@@ -1638,7 +1649,12 @@ export class ActivityFeed {
         sessionUsage: this.sessionUsage,
         labelMap: this.labelMap,
         selectedAgentId: this.agentFilter,
-        onSelectAgent: (aid) => this.cb.onSelectAgent?.(aid),
+        onHighlightAgent: (aid) => this.cb.onHighlightAgent?.(aid),
+        sessionId: this.sessionId,
+        events: this.events,
+        pendingPrompts: this.pendingPrompts,
+        sessionCompleted: this.sessionCompleted,
+        isAtTail: this.isAtTail,
       });
       this.decorateUsageCards();
       return;
@@ -1923,6 +1939,7 @@ export class ActivityFeed {
       const hasPending = Boolean(agent?.pendingPrompt);
       if (!hasPending) continue;
 
+      const hadFocus = document.activeElement === card;
       const shell = document.createElement("div");
       shell.className = "usage-agent-shell has-pending-prompt";
       card.parentNode?.insertBefore(shell, card);
@@ -1934,6 +1951,9 @@ export class ActivityFeed {
         <button type="button" class="needs-input-badge" data-usage-open-messages="${escHtml(aid)}" aria-label="Needs input — view in messages for ${escHtml(formatActorName(aid, this.labelMap, agent?.label))}"><span aria-hidden="true">?</span> Needs Input</button>
       `;
       shell.appendChild(actions);
+      if (hadFocus) {
+        card.focus({ preventScroll: true });
+      }
     }
   }
 }

@@ -444,6 +444,7 @@ export interface AgentContextTrackerState {
   model?: string;
   ide?: IdeSource;
   updatedAtMs: number;
+  contextUpdatedAtMs?: number;
   lastAdvisedBand: ContextBand;
   pendingDeferredAdvisory?: boolean;
 }
@@ -1557,19 +1558,27 @@ export class PushBus extends EventEmitter {
       existing.contextWindow = Math.round(uDelta.contextWindow);
     }
     if (uDelta) {
-      const ctxTok =
+      const explicitCtx =
         typeof uDelta.contextTokens === "number" &&
         Number.isFinite(uDelta.contextTokens)
           ? Math.round(uDelta.contextTokens)
-          : typeof uDelta.inputTokens === "number"
+          : undefined;
+      const ctxTok =
+        explicitCtx !== undefined
+          ? explicitCtx > 0
+            ? explicitCtx
+            : undefined
+          : typeof uDelta.inputTokens === "number" &&
+              (uDelta.inputTokens > 0 || (uDelta.cachedTokens ?? 0) > 0)
             ? Math.round(
                 uDelta.inputTokens +
                   (uDelta.cachedTokens ?? 0) +
                   (uDelta.outputTokens ?? 0),
               )
             : undefined;
-      if (ctxTok !== undefined && ctxTok >= 0) {
+      if (ctxTok !== undefined && ctxTok > 0) {
         existing.contextTokens = ctxTok;
+        existing.contextUpdatedAtMs = Date.now();
       }
     }
     existing.updatedAtMs = Date.now();
@@ -1584,6 +1593,35 @@ export class PushBus extends EventEmitter {
       this.contextTrackerKey(sessionId, agentId),
     );
     return entry ? { ...entry } : undefined;
+  }
+
+  syncSnapshotAgentContext(
+    sessionId: string,
+    agentId: string,
+    contextTokens: number,
+    opts?: { contextWindow?: number; model?: string; ide?: IdeSource },
+  ): void {
+    if (!Number.isFinite(contextTokens) || contextTokens <= 0) return;
+    const key = this.contextTrackerKey(sessionId, agentId);
+    const existing = this.contextTrackers.get(key) ?? {
+      contextTokens: 0,
+      lastAdvisedBand: "ok" as ContextBand,
+      updatedAtMs: Date.now(),
+    };
+    const now = Date.now();
+    existing.contextTokens = Math.round(contextTokens);
+    existing.contextUpdatedAtMs = now;
+    existing.updatedAtMs = now;
+    if (opts?.contextWindow && opts.contextWindow > 0) {
+      existing.contextWindow = Math.round(opts.contextWindow);
+    }
+    if (opts?.model && opts.model !== "unknown") {
+      existing.model = opts.model;
+    }
+    if (opts?.ide && opts.ide !== "unknown") {
+      existing.ide = opts.ide;
+    }
+    this.setContextTracker(key, existing);
   }
 
   markDeferredPreCompactAdvisory(sessionId: string, agentId = "root"): void {
@@ -1637,10 +1675,13 @@ export class PushBus extends EventEmitter {
 
     const model = params.model ?? tracker.model ?? "unknown";
     const ide = params.ide ?? tracker.ide;
-    const contextTokens = Math.max(
-      0,
-      Math.round(params.contextTokens ?? tracker.contextTokens ?? 0),
-    );
+    const hasPositiveParamContext =
+      typeof params.contextTokens === "number" &&
+      Number.isFinite(params.contextTokens) &&
+      params.contextTokens > 0;
+    const contextTokens = hasPositiveParamContext
+      ? Math.round(params.contextTokens!)
+      : Math.max(0, Math.round(tracker.contextTokens ?? 0));
     const contextWindow =
       (typeof params.contextWindow === "number" &&
       Number.isFinite(params.contextWindow) &&
@@ -1663,7 +1704,10 @@ export class PushBus extends EventEmitter {
       band = "warn";
     }
 
-    tracker.contextTokens = Math.max(tracker.contextTokens, contextTokens);
+    if (hasPositiveParamContext) {
+      tracker.contextTokens = contextTokens;
+      tracker.contextUpdatedAtMs = Date.now();
+    }
     tracker.contextWindow = contextWindow;
     if (model && model !== "unknown") tracker.model = model;
     if (ide && ide !== "unknown") tracker.ide = ide;

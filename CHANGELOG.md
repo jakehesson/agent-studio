@@ -5,6 +5,27 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-11-27
+
+### Added
+- **Usage Tab Context Window & Smart Zone UX (`S1-82`):**
+  - Added paired nominal vs. usable context window resolution (`getAgentContextStats` in `web/src/state/snapshot.ts`) with a hatched reserved-capacity cap indicator (`.ctx-reserved-cap`) so displayed ratios align with VS Code native chat (e.g., `/ 1M`) while Smart Zone thresholds track usable capacity.
+  - Distinguished **Main Context** (root agent) vs. **Peak Subagent** in the Usage KPI strip without truncation in narrow sidebars.
+  - Upgraded the Context Smart Zone bar with keyboard- and touch-accessible `<button>` markers (`>= 40px` coarse tap targets), distinct Main Session marker styling, vertical overlap staggering, and clickable summary pills.
+- **Usage Tab Highlighting, Filtering & Session Completion Report (`S1-84`):**
+  - Added non-destructive Usage tab click-to-highlight (`onHighlightAgent` in `UsageDashboard.ts` / `ActivityFeed.ts`, `allowInspectorInUsage` in `LiveStudio.ts`) so clicking Smart Zone markers, agent cards, or completion report chips highlights the agent across Topology and Feed without opening the Payload Inspector drawer (while keeping Payload Inspector openable from Feed/Topology clicks).
+  - Added a responsive sorting & filtering toolbar (`filterAndSortUsageAgents` in `web/src/state/usageReport.ts`) with IME-safe search, sort modes (`Context %`, `Total tokens`, `Fresh tokens`, `Cost`, `Name`), status/Smart Zone filter chips, model dropdown, Clear Filters action, and `44px` touch / `forced-colors` accessibility.
+  - Added a collapsible **Session Completion Report** (`isSessionCompletedForReport`, `buildSessionCompletionReport`, `formatSessionCompletionMarkdown`) with duration, turns/tools, cost & usage source breakdown (`Exact`/`Mixed`/`~Est.`), Main vs. Peak Context, Smart Zone summary, clickable Top Contributors, and one-click **Copy Markdown** export, backed by `tests/unit/usage-report.test.ts`.
+
+### Changed
+- **Per-Agent Usage Cards & Responsive Accessibility (`S1-82`):**
+  - Pinned the Main Session card first, removed the redundant cache pill, enabled a 2-column desktop `@container` card grid, and enforced Galaxy Z Fold 7 three-tier responsive and `forced-colors` high-contrast support.
+
+### Fixed
+- **VS Code Context Usage Telemetry Accuracy (`S1-82`):**
+  - Fixed `CopilotVSCodeAdapter` multi-round `lastTurnContext` selection when final rounds omit context counts and refined partial `events.jsonl` `cumulativeFallback` gating (`!hasIncrementalInput` with `Math.max` preservation for output and reasoning tokens).
+  - Fixed non-monotonic `contextTokens` updates across `PushBus` (`syncSnapshotAgentContext`, `contextUpdatedAtMs`), `TelemetryAggregator` (`getCachedAgentUsage`), and `web/src/state/snapshot.ts` (`buildSnapshot`), backed by unit tests in `tests/unit/telemetry.test.ts` and `tests/unit/usage-snapshot.test.ts`.
+
 ## [0.16.0] - 2026-11-26
 
 ### Added

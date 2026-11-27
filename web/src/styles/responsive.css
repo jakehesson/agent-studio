@@ -495,6 +495,24 @@
     padding: 4px 8px;
   }
 
+  .usage-filter-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    padding-bottom: 2px;
+  }
+
+  .usage-filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .usage-filter-chip,
+  .usage-clear-btn {
+    flex: none;
+    scroll-snap-align: start;
+  }
+
   .insp-sheet-shell {
     max-height: 88dvh;
   }
@@ -935,9 +953,21 @@
   .needs-input-badge,
   .waiting-alert-pill,
   .pending-messages-btn,
-  .insp-respond-btn {
+  .insp-respond-btn,
+  .usage-filter-chip,
+  .usage-clear-btn,
+  .usage-report-toggle,
+  .usage-report-copy-btn,
+  .usage-report-chip,
+  .usage-filter-empty-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
+  }
+  .usage-search-input,
+  .usage-sort-select,
+  .usage-model-select {
+    min-block-size: 44px;
+    font-size: max(1rem, 1em);
   }
   .qc-textarea {
     font-size: max(1rem, 1em);
