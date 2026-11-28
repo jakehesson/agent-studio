@@ -194,6 +194,51 @@ export interface SmsToolBurstItem {
 
 export type SmsStreamEntry = SmsMessageItem | SmsToolBurstItem;
 
+export const WORKING_DRAFT_SILENT_THINK_THRESHOLD_MS = 45_000;
+
+export type WorkingDraftVisualState =
+  | "thinking"
+  | "still-thinking"
+  | "working"
+  | "waiting"
+  | "blocked";
+
+export interface WorkingDraftItem {
+  kind: "working_draft";
+  agentId: string;
+  agentLabel: string;
+  roleBadge: string;
+  status: AgentStatus;
+  visualState: WorkingDraftVisualState;
+  isLongSilentThink: boolean;
+  startedEpochMs: number;
+  lastEventEpochMs: number;
+  elapsedSec: number;
+  toolCount: number;
+  activeLine: string;
+  accentColor: string;
+  behindSteps: BehindStep[];
+  behindSummary: BehindSummary;
+}
+
+export interface ExtractWorkingDraftsOptions {
+  agents: AgentNodeSnapshot[];
+  events: NormalizedEvent[];
+  thread: ThreadSelection;
+  labelMap?: Map<string, string>;
+  clusters?: TeamAgentCluster[];
+  teamRoster?: TeamRosterRef[];
+  definitions?: TeamDefinitionEntry[];
+  nowMs?: number;
+  pendingStepsByAgent?: Map<string, BehindStep[]>;
+  priorCommAgents?: Set<string>;
+}
+
+export interface WorkingDraftTransitionDiff {
+  silentFinishedAgentIds: string[];
+  morphedAgentIds: string[];
+}
+
 interface CatalogTarget {
   key: string;
   id: string;
@@ -1362,6 +1407,204 @@ export interface SmsStreamResult {
   hiddenBurstCount: number;
   hiddenToolCount: number;
   hiddenBackgroundAgents: string[];
+  pendingStepsByAgent: Map<string, BehindStep[]>;
+  priorCommAgents: Set<string>;
+}
+
+interface BehindStepAccumulator {
+  pendingThoughtsByAgent: Map<string, BehindThoughtStep[]>;
+  pendingToolsByAgent: Map<string, BehindToolStep[]>;
+  seenToolCallIds: Set<string>;
+  emittedQuestionToolCallIds: Set<string>;
+}
+
+function createBehindStepAccumulator(): BehindStepAccumulator {
+  return {
+    pendingThoughtsByAgent: new Map(),
+    pendingToolsByAgent: new Map(),
+    seenToolCallIds: new Set(),
+    emittedQuestionToolCallIds: new Set(),
+  };
+}
+
+/**
+ * Consume a single non-communication telemetry event into the per-agent
+ * pending thoughts/tools buffers. Returns `"thought"` or `"tool"` when handled,
+ * or `null` when the caller should inspect it as a communication or other event.
+ */
+function consumeBehindStepEvent(
+  ev: NormalizedEvent,
+  evEpoch: number,
+  acc: BehindStepAccumulator
+): "thought" | "tool" | null {
+  if (ev.kind === "thinking_start") {
+    const actorId = normalizeEndpointId(ev.agentId) || ev.agentId;
+    if (actorId && actorId !== "ext:human") {
+      const thoughtText = extractThoughtText(ev);
+      if (thoughtText !== null) {
+        let tList = acc.pendingThoughtsByAgent.get(actorId);
+        if (!tList) {
+          tList = [];
+          acc.pendingThoughtsByAgent.set(actorId, tList);
+        }
+        const durSec =
+          typeof ev.payload?.durationMs === "number" && Number.isFinite(ev.payload.durationMs)
+            ? ev.payload.durationMs / 1000
+            : typeof ev.payload?.durationSec === "number" && Number.isFinite(ev.payload.durationSec)
+              ? ev.payload.durationSec
+              : undefined;
+        tList.push({
+          kind: "thought",
+          epoch: evEpoch,
+          ts: ev.ts,
+          timeLabel: fmtClock(ev.ts || ev.epoch),
+          text: thoughtText,
+          event: ev,
+          ...(durSec !== undefined ? { durationLabel: formatSubDuration(durSec) } : {}),
+        });
+      }
+    }
+    return "thought";
+  }
+
+  const isToolStart = ev.kind === "tool_start" && !isHumanPromptToolName(ev.toolName);
+  const isBoardMut = ev.kind === "board_mutation";
+  const isCommTool = isCommunicationEvent(ev);
+
+  if (!((isToolStart && !isCommTool) || isBoardMut || ev.kind === "tool_end")) {
+    return null;
+  }
+
+  const actorId = normalizeEndpointId(ev.agentId) || ev.agentId;
+  if (isToolStart && ev.toolCallId) {
+    acc.seenToolCallIds.add(ev.toolCallId);
+  }
+
+  if (actorId && actorId !== "ext:human") {
+    let stepList = acc.pendingToolsByAgent.get(actorId);
+    if (!stepList) {
+      stepList = [];
+      acc.pendingToolsByAgent.set(actorId, stepList);
+    }
+
+    if (isToolStart || isBoardMut) {
+      const toolName = ev.toolName || (isBoardMut ? "board_mutation" : "tool");
+      const status: BehindToolStep["status"] =
+        ev.payload?.permissionDecision === "deny"
+          ? "denied"
+          : isErrorEvent(ev)
+            ? "error"
+            : isBoardMut
+              ? "ok"
+              : "running";
+      stepList.push({
+        kind: "tool",
+        epoch: evEpoch,
+        ts: ev.ts,
+        timeLabel: fmtClock(ev.ts || ev.epoch),
+        toolName,
+        summary: cleanSummaryText(ev.summary) || toolName,
+        status,
+        inputPreview: extractToolInputPreview(ev),
+        outputPreview: extractToolOutputPreview(ev),
+        event: ev,
+      });
+    } else if (ev.kind === "tool_end") {
+      const isQuestionToolEnd =
+        Boolean(ev.toolCallId && acc.emittedQuestionToolCallIds.has(ev.toolCallId)) ||
+        isHumanPromptToolName(ev.toolName);
+
+      if (!isQuestionToolEnd || isErrorEvent(ev)) {
+        let matched: BehindToolStep | undefined;
+        if (ev.toolCallId) {
+          matched = stepList.find((s) => s.event.toolCallId === ev.toolCallId);
+        }
+        if (!matched && ev.toolName) {
+          const targetTool = ev.toolName.toLowerCase();
+          matched = stepList.find(
+            (s) => s.status === "running" && s.toolName.toLowerCase() === targetTool
+          );
+        }
+        if (!matched) {
+          matched = stepList.find((s) => s.status === "running");
+        }
+
+        if (matched) {
+          matched.endEvent = ev;
+          matched.status =
+            ev.payload?.permissionDecision === "deny"
+              ? "denied"
+              : isErrorEvent(ev)
+                ? "error"
+                : "ok";
+          const explicitDurSec =
+            typeof ev.payload?.durationMs === "number" && Number.isFinite(ev.payload.durationMs)
+              ? ev.payload.durationMs / 1000
+              : typeof ev.payload?.durationSec === "number" && Number.isFinite(ev.payload.durationSec)
+                ? ev.payload.durationSec
+                : undefined;
+          const diffSec =
+            explicitDurSec !== undefined
+              ? explicitDurSec
+              : evEpoch > 0 && matched.epoch > 0 && evEpoch >= matched.epoch
+                ? (toEpochMs(evEpoch) - toEpochMs(matched.epoch)) / 1000
+                : undefined;
+          if (diffSec !== undefined && Number.isFinite(diffSec) && diffSec >= 0) {
+            matched.durationSec = diffSec;
+            matched.durationLabel = formatSubDuration(diffSec);
+          }
+          const outPrev = extractToolOutputPreview(ev);
+          if (outPrev) matched.outputPreview = outPrev;
+          const endSummary = cleanSummaryText(ev.summary);
+          if (
+            endSummary &&
+            (!matched.summary || matched.summary === matched.toolName) &&
+            !/^(Done|Finished):?\s/i.test(endSummary)
+          ) {
+            matched.summary = endSummary;
+          }
+        } else if (isErrorEvent(ev) || !isRoutineToolEnd(ev)) {
+          const toolName = ev.toolName || "tool";
+          stepList.push({
+            kind: "tool",
+            epoch: evEpoch,
+            ts: ev.ts,
+            timeLabel: fmtClock(ev.ts || ev.epoch),
+            toolName,
+            summary: cleanSummaryText(ev.summary) || toolName,
+            status:
+              ev.payload?.permissionDecision === "deny"
+                ? "denied"
+                : isErrorEvent(ev)
+                  ? "error"
+                  : "ok",
+            inputPreview: extractToolInputPreview(ev),
+            outputPreview: extractToolOutputPreview(ev),
+            event: ev,
+          });
+        }
+      }
+    }
+  }
+
+  return "tool";
+}
+
+function finalizePendingStepsByAgent(acc: BehindStepAccumulator): Map<string, BehindStep[]> {
+  const out = new Map<string, BehindStep[]>();
+  const allAgents = new Set([
+    ...acc.pendingThoughtsByAgent.keys(),
+    ...acc.pendingToolsByAgent.keys(),
+  ]);
+  for (const agentId of allAgents) {
+    const thoughts = acc.pendingThoughtsByAgent.get(agentId) ?? [];
+    const tools = acc.pendingToolsByAgent.get(agentId) ?? [];
+    const merged = [...thoughts, ...tools].sort((a, b) => a.epoch - b.epoch);
+    if (merged.length > 0) {
+      out.set(agentId, merged);
+    }
+  }
+  return out;
 }
 
 export function extractSmsStreamWithMeta(
@@ -1404,11 +1647,9 @@ export function extractSmsStreamWithMeta(
 
   // Track tool calls & thoughts per agent since their previous communication bubble
   const pendingBubbleToolsByAgent = new Map<string, NormalizedEvent[]>();
-  const pendingThoughtsByAgent = new Map<string, BehindThoughtStep[]>();
-  const pendingToolsByAgent = new Map<string, BehindToolStep[]>();
-  const seenToolCallIds = new Set<string>();
-  const emittedQuestionToolCallIds = new Set<string>();
+  const behindAcc = createBehindStepAccumulator();
   const commSpeakers = new Set<string>();
+  const priorCommAgents = new Set<string>();
 
   const entries: SmsStreamEntry[] = [];
   // Accumulate tool calls per agent within each gap between SMS messages (preserves first-seen agent order)
@@ -1457,157 +1698,19 @@ export function extractSmsStreamWithMeta(
     const ev = events[idx]!;
     const evEpoch = normalizeEpoch(ev, idx);
 
-    if (ev.kind === "thinking_start") {
-      const actorId = normalizeEndpointId(ev.agentId) || ev.agentId;
-      if (actorId && actorId !== "ext:human") {
-        const thoughtText = extractThoughtText(ev);
-        if (thoughtText !== null) {
-          let tList = pendingThoughtsByAgent.get(actorId);
-          if (!tList) {
-            tList = [];
-            pendingThoughtsByAgent.set(actorId, tList);
-          }
-          const durSec =
-            typeof ev.payload?.durationMs === "number" && Number.isFinite(ev.payload.durationMs)
-              ? ev.payload.durationMs / 1000
-              : typeof ev.payload?.durationSec === "number" && Number.isFinite(ev.payload.durationSec)
-                ? ev.payload.durationSec
-                : undefined;
-          tList.push({
-            kind: "thought",
-            epoch: evEpoch,
-            ts: ev.ts,
-            timeLabel: fmtClock(ev.ts || ev.epoch),
-            text: thoughtText,
-            event: ev,
-            ...(durSec !== undefined ? { durationLabel: formatSubDuration(durSec) } : {}),
-          });
-        }
-      }
+    const stepKind = consumeBehindStepEvent(ev, evEpoch, behindAcc);
+    if (stepKind === "thought") {
       continue;
     }
 
-    const isToolStart = ev.kind === "tool_start" && !isHumanPromptToolName(ev.toolName);
-    const isBoardMut = ev.kind === "board_mutation";
-    const isCommTool = isCommunicationEvent(ev);
-
-    if ((isToolStart && !isCommTool) || isBoardMut || ev.kind === "tool_end") {
+    if (stepKind === "tool") {
       const actorId = normalizeEndpointId(ev.agentId) || ev.agentId;
-
-      if (isToolStart && ev.toolCallId) {
-        seenToolCallIds.add(ev.toolCallId);
-      }
-
-      if (actorId && actorId !== "ext:human") {
-        let stepList = pendingToolsByAgent.get(actorId);
-        if (!stepList) {
-          stepList = [];
-          pendingToolsByAgent.set(actorId, stepList);
-        }
-
-        if (isToolStart || isBoardMut) {
-          const toolName = ev.toolName || (isBoardMut ? "board_mutation" : "tool");
-          const status: BehindToolStep["status"] =
-            ev.payload?.permissionDecision === "deny"
-              ? "denied"
-              : isErrorEvent(ev)
-                ? "error"
-                : isBoardMut
-                  ? "ok"
-                  : "running";
-          stepList.push({
-            kind: "tool",
-            epoch: evEpoch,
-            ts: ev.ts,
-            timeLabel: fmtClock(ev.ts || ev.epoch),
-            toolName,
-            summary: cleanSummaryText(ev.summary) || toolName,
-            status,
-            inputPreview: extractToolInputPreview(ev),
-            outputPreview: extractToolOutputPreview(ev),
-            event: ev,
-          });
-        } else if (ev.kind === "tool_end") {
-          const isQuestionToolEnd =
-            Boolean(ev.toolCallId && emittedQuestionToolCallIds.has(ev.toolCallId)) ||
-            isHumanPromptToolName(ev.toolName);
-
-          if (!isQuestionToolEnd || isErrorEvent(ev)) {
-            let matched: BehindToolStep | undefined;
-            if (ev.toolCallId) {
-              matched = stepList.find((s) => s.event.toolCallId === ev.toolCallId);
-            }
-            if (!matched && ev.toolName) {
-              const targetTool = ev.toolName.toLowerCase();
-              matched = stepList.find(
-                (s) => s.status === "running" && s.toolName.toLowerCase() === targetTool
-              );
-            }
-            if (!matched) {
-              matched = stepList.find((s) => s.status === "running");
-            }
-
-            if (matched) {
-              matched.endEvent = ev;
-              matched.status =
-                ev.payload?.permissionDecision === "deny"
-                  ? "denied"
-                  : isErrorEvent(ev)
-                    ? "error"
-                    : "ok";
-              const explicitDurSec =
-                typeof ev.payload?.durationMs === "number" && Number.isFinite(ev.payload.durationMs)
-                  ? ev.payload.durationMs / 1000
-                  : typeof ev.payload?.durationSec === "number" && Number.isFinite(ev.payload.durationSec)
-                    ? ev.payload.durationSec
-                    : undefined;
-              const diffSec =
-                explicitDurSec !== undefined
-                  ? explicitDurSec
-                  : evEpoch > 0 && matched.epoch > 0 && evEpoch >= matched.epoch
-                    ? (toEpochMs(evEpoch) - toEpochMs(matched.epoch)) / 1000
-                    : undefined;
-              if (diffSec !== undefined && Number.isFinite(diffSec) && diffSec >= 0) {
-                matched.durationSec = diffSec;
-                matched.durationLabel = formatSubDuration(diffSec);
-              }
-              const outPrev = extractToolOutputPreview(ev);
-              if (outPrev) matched.outputPreview = outPrev;
-              const endSummary = cleanSummaryText(ev.summary);
-              if (
-                endSummary &&
-                (!matched.summary || matched.summary === matched.toolName) &&
-                !/^(Done|Finished):?\s/i.test(endSummary)
-              ) {
-                matched.summary = endSummary;
-              }
-            } else if (isErrorEvent(ev) || !isRoutineToolEnd(ev)) {
-              const toolName = ev.toolName || "tool";
-              stepList.push({
-                kind: "tool",
-                epoch: evEpoch,
-                ts: ev.ts,
-                timeLabel: fmtClock(ev.ts || ev.epoch),
-                toolName,
-                summary: cleanSummaryText(ev.summary) || toolName,
-                status:
-                  ev.payload?.permissionDecision === "deny"
-                    ? "denied"
-                    : isErrorEvent(ev)
-                      ? "error"
-                      : "ok",
-                inputPreview: extractToolInputPreview(ev),
-                outputPreview: extractToolOutputPreview(ev),
-                event: ev,
-              });
-            }
-          }
-        }
-      }
-
       if (ev.kind === "tool_end") {
         const hasErr = isErrorEvent(ev);
-        if (!hasErr && (isRoutineToolEnd(ev) || (ev.toolCallId && seenToolCallIds.has(ev.toolCallId)))) {
+        if (
+          !hasErr &&
+          (isRoutineToolEnd(ev) || (ev.toolCallId && behindAcc.seenToolCallIds.has(ev.toolCallId)))
+        ) {
           continue;
         }
       }
@@ -1632,21 +1735,24 @@ export function extractSmsStreamWithMeta(
       continue;
     }
 
-    if (!isCommTool) continue;
+    if (!isCommunicationEvent(ev)) continue;
 
     if (ev.kind === "tool_start" && isHumanPromptToolName(ev.toolName) && ev.toolCallId) {
-      emittedQuestionToolCallIds.add(ev.toolCallId);
+      behindAcc.emittedQuestionToolCallIds.add(ev.toolCallId);
     }
 
     const ep = resolveCommEndpoints(ev, rootId, parentMap);
     const speakerId = ep?.fromId ?? (normalizeEndpointId(ev.agentId) || ev.agentId);
     const receiverId = ep?.toId;
+    if (speakerId && speakerId !== "ext:human") {
+      priorCommAgents.add(speakerId);
+    }
 
     if (!matchesThreadSelection(ev, thread, rootId, parentMap)) {
       if (speakerId !== "ext:human") {
         pendingBubbleToolsByAgent.delete(speakerId);
-        pendingThoughtsByAgent.delete(speakerId);
-        pendingToolsByAgent.delete(speakerId);
+        behindAcc.pendingThoughtsByAgent.delete(speakerId);
+        behindAcc.pendingToolsByAgent.delete(speakerId);
       }
       continue;
     }
@@ -1683,10 +1789,10 @@ export function extractSmsStreamWithMeta(
 
     let behindSteps: BehindStep[] = [];
     if (speakerId !== "ext:human") {
-      const thoughts = pendingThoughtsByAgent.get(speakerId) ?? [];
-      const toolSteps = pendingToolsByAgent.get(speakerId) ?? [];
-      pendingThoughtsByAgent.delete(speakerId);
-      pendingToolsByAgent.delete(speakerId);
+      const thoughts = behindAcc.pendingThoughtsByAgent.get(speakerId) ?? [];
+      const toolSteps = behindAcc.pendingToolsByAgent.get(speakerId) ?? [];
+      behindAcc.pendingThoughtsByAgent.delete(speakerId);
+      behindAcc.pendingToolsByAgent.delete(speakerId);
       behindSteps = [...thoughts, ...toolSteps].sort((a, b) => a.epoch - b.epoch);
     }
 
@@ -1837,6 +1943,8 @@ export function extractSmsStreamWithMeta(
     hiddenBurstCount,
     hiddenToolCount,
     hiddenBackgroundAgents,
+    pendingStepsByAgent: finalizePendingStepsByAgent(behindAcc),
+    priorCommAgents,
   };
 }
 
@@ -1854,4 +1962,398 @@ export function extractSmsMessages(
   return extractSmsStreamWithMeta(opts, options).entries.filter(
     (entry): entry is SmsMessageItem => entry.kind === "message"
   );
+}
+
+/* ============================================================================
+   Live Working Draft Cards Helpers (Messages Stream Tail)
+   ============================================================================ */
+
+export function isActiveWorkingAgentStatus(status: AgentStatus): boolean {
+  return (
+    status === "THINKING" ||
+    status === "WORKING" ||
+    status === "WAITING" ||
+    status === "BLOCKED"
+  );
+}
+
+export function resolveWorkingDraftVisualState(
+  status: AgentStatus,
+  lastEventEpochMs: number,
+  nowMs: number
+): { visualState: WorkingDraftVisualState; isLongSilentThink: boolean } {
+  if (
+    status === "THINKING" &&
+    lastEventEpochMs > 0 &&
+    nowMs - lastEventEpochMs >= WORKING_DRAFT_SILENT_THINK_THRESHOLD_MS
+  ) {
+    return { visualState: "still-thinking", isLongSilentThink: true };
+  }
+  switch (status) {
+    case "WORKING":
+      return { visualState: "working", isLongSilentThink: false };
+    case "WAITING":
+      return { visualState: "waiting", isLongSilentThink: false };
+    case "BLOCKED":
+      return { visualState: "blocked", isLongSilentThink: false };
+    case "THINKING":
+    default:
+      return { visualState: "thinking", isLongSilentThink: false };
+  }
+}
+
+export function agentMatchesThreadSelection(
+  agent: AgentNodeSnapshot,
+  thread: ThreadSelection,
+  rootId: string | undefined
+): boolean {
+  const normId = normalizeEndpointId(agent.id) || agent.id;
+  if (!normId || normId === "ext:human") return false;
+  if ((agent.nodeType ?? "agent") !== "agent") return false;
+
+  if (thread.kind === "all") {
+    return true;
+  }
+  if (thread.kind === "agent") {
+    const target = normalizeEndpointId(thread.agentId) || thread.agentId;
+    return normId === target || agent.id === thread.agentId;
+  }
+  if (thread.kind === "cluster") {
+    const allowed = new Set(
+      (thread.runId ? [thread.runId] : thread.agentIds).flatMap((id) => {
+        const norm = normalizeEndpointId(id) || id;
+        return [id, norm];
+      })
+    );
+    return allowed.has(agent.id) || allowed.has(normId);
+  }
+  if (thread.kind === "pair") {
+    const setA = new Set(
+      (thread.aIds && thread.aIds.length > 0 ? thread.aIds : [thread.a]).map(
+        (id) => normalizeEndpointId(id) || id
+      )
+    );
+    const setB = new Set(
+      (thread.bIds && thread.bIds.length > 0 ? thread.bIds : [thread.b]).map(
+        (id) => normalizeEndpointId(id) || id
+      )
+    );
+    if (setA.has("ext:human") || setB.has("ext:human")) {
+      const aiSet = setA.has("ext:human") ? setB : setA;
+      return aiSet.has(normId);
+    }
+    if (rootId && (setA.has(rootId) || setB.has(rootId))) {
+      const subSet = setA.has(rootId) ? setB : setA;
+      return subSet.has(normId);
+    }
+    return setA.has(normId) || setB.has(normId);
+  }
+  return false;
+}
+
+function parseTimestampMs(iso: string | undefined): number {
+  if (!iso) return 0;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function synthesizeStepsFromRecentActions(agent: AgentNodeSnapshot): BehindStep[] {
+  const actions = agent.recentActions ?? [];
+  const steps: BehindStep[] = [];
+  for (let i = 0; i < actions.length; i++) {
+    const act = actions[i]!;
+    const parsedMs = parseTimestampMs(act.ts);
+    const epoch = parsedMs > 0 ? Math.floor(parsedMs / 1000) : i + 1;
+    const synthEvent: NormalizedEvent = {
+      id: `draft:${agent.id}:act:${i}`,
+      ts: act.ts,
+      epoch,
+      ide: agent.ide,
+      sessionId: "",
+      agentId: agent.id,
+      agentLabel: agent.label,
+      kind: act.kind,
+      toolName: act.toolName,
+      summary: act.text,
+    };
+    if (act.kind === "thinking_start") {
+      const text = cleanSummaryText(act.text);
+      if (text) {
+        steps.push({
+          kind: "thought",
+          epoch,
+          ts: act.ts,
+          timeLabel: fmtClock(act.ts || epoch),
+          text,
+          event: synthEvent,
+        });
+      }
+    } else if (
+      act.kind === "tool_start" ||
+      act.kind === "tool_end" ||
+      act.kind === "board_mutation"
+    ) {
+      steps.push({
+        kind: "tool",
+        epoch,
+        ts: act.ts,
+        timeLabel: fmtClock(act.ts || epoch),
+        toolName: act.toolName || (act.kind === "board_mutation" ? "board_mutation" : "tool"),
+        summary: cleanSummaryText(act.text) || act.toolName || "tool",
+        status: act.isError ? "error" : act.kind === "tool_start" ? "running" : "ok",
+        event: synthEvent,
+      });
+    }
+  }
+  return steps;
+}
+
+function buildWorkingDraftActiveLine(
+  agent: AgentNodeSnapshot,
+  behindSteps: BehindStep[]
+): string {
+  const rawActiveTool = agent.activeTool ? cleanSummaryText(agent.activeTool) : "";
+  if (rawActiveTool) {
+    return /^[⚙⏳⚠💭]/.test(rawActiveTool) ? rawActiveTool : `⚙ ${rawActiveTool}`;
+  }
+  if (agent.status === "WAITING" && agent.pendingPrompt?.title) {
+    return `⏳ Waiting on input: ${cleanSummaryText(agent.pendingPrompt.title)}`;
+  }
+  for (let i = behindSteps.length - 1; i >= 0; i--) {
+    const s = behindSteps[i]!;
+    if (s.kind === "tool") {
+      const detail =
+        s.summary && s.summary !== s.toolName ? ` · ${cleanSummaryText(s.summary)}` : "";
+      return `⚙ ${s.toolName}${detail}`;
+    }
+  }
+  for (let i = behindSteps.length - 1; i >= 0; i--) {
+    const s = behindSteps[i]!;
+    if (s.kind === "thought") {
+      return `💭 ${cleanSummaryText(s.text)}`;
+    }
+  }
+  const summary = agent.summary ? cleanSummaryText(agent.summary) : "";
+  if (summary) {
+    return agent.status === "THINKING" && !summary.startsWith("💭")
+      ? `💭 ${summary}`
+      : summary;
+  }
+  switch (agent.status) {
+    case "BLOCKED":
+      return "⚠ Blocked — waiting to resume";
+    case "WAITING":
+      return "⏳ Waiting for response";
+    case "THINKING":
+      return "💭 Reasoning…";
+    case "WORKING":
+    default:
+      return "⚙ Working…";
+  }
+}
+
+function collectPendingStepsForDrafts(
+  events: NormalizedEvent[],
+  agents: AgentNodeSnapshot[]
+): { pendingStepsByAgent: Map<string, BehindStep[]>; priorCommAgents: Set<string> } {
+  const parentMap = new Map<string, string | undefined>();
+  for (const a of agents) parentMap.set(a.id, a.parentAgentId);
+  const aiAgents = agents.filter((a) => (a.nodeType ?? "agent") === "agent");
+  const rootAgent =
+    aiAgents.find((a) => a.id === "root" || !a.parentAgentId) ?? aiAgents[0];
+  const rootId = rootAgent?.id;
+
+  const acc = createBehindStepAccumulator();
+  const priorCommAgents = new Set<string>();
+  for (let idx = 0; idx < events.length; idx++) {
+    const ev = events[idx]!;
+    const evEpoch = normalizeEpoch(ev, idx);
+    const kind = consumeBehindStepEvent(ev, evEpoch, acc);
+    if (kind !== null) continue;
+    if (!isCommunicationEvent(ev)) continue;
+
+    if (ev.kind === "tool_start" && isHumanPromptToolName(ev.toolName) && ev.toolCallId) {
+      acc.emittedQuestionToolCallIds.add(ev.toolCallId);
+    }
+    const ep = resolveCommEndpoints(ev, rootId, parentMap);
+    const speakerId = ep?.fromId ?? (normalizeEndpointId(ev.agentId) || ev.agentId);
+    if (speakerId && speakerId !== "ext:human") {
+      priorCommAgents.add(speakerId);
+      acc.pendingThoughtsByAgent.delete(speakerId);
+      acc.pendingToolsByAgent.delete(speakerId);
+    }
+  }
+
+  return {
+    pendingStepsByAgent: finalizePendingStepsByAgent(acc),
+    priorCommAgents,
+  };
+}
+
+export function extractWorkingDrafts(
+  opts: ExtractWorkingDraftsOptions
+): WorkingDraftItem[] {
+  const {
+    agents,
+    events,
+    thread,
+    labelMap,
+    clusters,
+    teamRoster,
+    definitions,
+    nowMs = Date.now(),
+  } = opts;
+
+  const aiAgents = agents.filter((a) => (a.nodeType ?? "agent") === "agent");
+  const rootAgent =
+    aiAgents.find((a) => a.id === "root" || !a.parentAgentId) ?? aiAgents[0];
+  const rootId = rootAgent?.id;
+
+  let pendingStepsByAgent = opts.pendingStepsByAgent;
+  let priorCommAgents = opts.priorCommAgents;
+  if (!pendingStepsByAgent || !priorCommAgents) {
+    const collected = collectPendingStepsForDrafts(events, agents);
+    pendingStepsByAgent = pendingStepsByAgent ?? collected.pendingStepsByAgent;
+    priorCommAgents = priorCommAgents ?? collected.priorCommAgents;
+  }
+
+  const drafts: WorkingDraftItem[] = [];
+  for (const agent of agents) {
+    if (!isActiveWorkingAgentStatus(agent.status)) continue;
+    if (!agentMatchesThreadSelection(agent, thread, rootId)) continue;
+
+    const normId = normalizeEndpointId(agent.id) || agent.id;
+    const hasPriorComm =
+      priorCommAgents.has(normId) || priorCommAgents.has(agent.id);
+    const eventPending =
+      pendingStepsByAgent.get(normId) ?? pendingStepsByAgent.get(agent.id) ?? [];
+    const behindSteps =
+      eventPending.length > 0
+        ? eventPending
+        : !hasPriorComm
+          ? synthesizeStepsFromRecentActions(agent)
+          : [];
+
+    const firstStepMs =
+      behindSteps.length > 0 && behindSteps[0]!.epoch > 0
+        ? toEpochMs(behindSteps[0]!.epoch)
+        : 0;
+    const lastStepMs =
+      behindSteps.length > 0 && behindSteps[behindSteps.length - 1]!.epoch > 0
+        ? toEpochMs(behindSteps[behindSteps.length - 1]!.epoch)
+        : 0;
+
+    const lastEventEpochMs =
+      (agent.lastEpoch && agent.lastEpoch > 0 ? toEpochMs(agent.lastEpoch) : 0) ||
+      parseTimestampMs(agent.lastEventAt) ||
+      lastStepMs ||
+      nowMs;
+
+    const startedEpochMs =
+      (agent.thinkingEpoch && agent.thinkingEpoch > 0 ? toEpochMs(agent.thinkingEpoch) : 0) ||
+      parseTimestampMs(agent.thinkingSince) ||
+      firstStepMs ||
+      lastEventEpochMs ||
+      nowMs;
+
+    const elapsedSec = Math.max(0, Math.floor((nowMs - startedEpochMs) / 1000));
+    const { visualState, isLongSilentThink } = resolveWorkingDraftVisualState(
+      agent.status,
+      lastEventEpochMs,
+      nowMs
+    );
+
+    const thoughtCount = behindSteps.filter((s) => s.kind === "thought").length;
+    const pendingToolCount = behindSteps.filter((s) => s.kind === "tool").length;
+    const toolCount =
+      pendingToolCount > 0
+        ? pendingToolCount
+        : !hasPriorComm && agent.toolCalls > 0
+          ? agent.toolCalls
+          : 0;
+
+    const nonGenericRole =
+      agent.role && !isGenericPlaceholderRole(agent.role) ? agent.role : undefined;
+    const roleBadge =
+      normId === rootId ? "Orchestrator" : nonGenericRole || "Subagent";
+
+    drafts.push({
+      kind: "working_draft",
+      agentId: agent.id,
+      agentLabel: formatActorName(agent.id, labelMap, agent.label),
+      roleBadge,
+      status: agent.status,
+      visualState,
+      isLongSilentThink,
+      startedEpochMs,
+      lastEventEpochMs,
+      elapsedSec,
+      toolCount,
+      activeLine: buildWorkingDraftActiveLine(agent, behindSteps),
+      accentColor: resolveActorAccentColor({
+        actorId: normId,
+        rootId,
+        clusters,
+        agent,
+        teamRoster,
+        definitions,
+      }),
+      behindSteps,
+      behindSummary: {
+        thoughtCount,
+        toolCount,
+      },
+    });
+  }
+
+  return drafts;
+}
+
+export function diffWorkingDraftTransitions(opts: {
+  prevDraftAgentIds: Iterable<string>;
+  nextDrafts: WorkingDraftItem[];
+  agents: AgentNodeSnapshot[];
+  prevMessageIds: Iterable<string>;
+  nextMessages: SmsMessageItem[];
+}): WorkingDraftTransitionDiff {
+  const nextDraftSet = new Set(opts.nextDrafts.map((d) => d.agentId));
+  const prevMsgSet = new Set(opts.prevMessageIds);
+  const newSpeakerIds = new Set<string>();
+  for (const m of opts.nextMessages) {
+    if (prevMsgSet.has(m.event.id)) continue;
+    const rawId = m.event.agentId;
+    if (rawId) {
+      newSpeakerIds.add(rawId);
+      newSpeakerIds.add(normalizeEndpointId(rawId) || rawId);
+    }
+    if (m.runId && m.event.kind !== "subagent_spawn") {
+      newSpeakerIds.add(m.runId);
+      newSpeakerIds.add(normalizeEndpointId(m.runId) || m.runId);
+    }
+  }
+
+  const agentStatusMap = new Map<string, AgentStatus>();
+  for (const a of opts.agents) {
+    agentStatusMap.set(a.id, a.status);
+    const norm = normalizeEndpointId(a.id);
+    if (norm) agentStatusMap.set(norm, a.status);
+  }
+
+  const morphedAgentIds: string[] = [];
+  const silentFinishedAgentIds: string[] = [];
+
+  for (const prevId of opts.prevDraftAgentIds) {
+    if (nextDraftSet.has(prevId)) continue;
+    const normPrev = normalizeEndpointId(prevId) || prevId;
+    if (newSpeakerIds.has(prevId) || newSpeakerIds.has(normPrev)) {
+      morphedAgentIds.push(prevId);
+      continue;
+    }
+    const status = agentStatusMap.get(prevId) ?? agentStatusMap.get(normPrev);
+    if (!status || status === "DONE" || status === "IDLE") {
+      silentFinishedAgentIds.push(prevId);
+    }
+  }
+
+  return { silentFinishedAgentIds, morphedAgentIds };
 }

@@ -108,6 +108,7 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
         "skills/code-review/SKILL.md",
         "skills/architecture-review/SKILL.md",
         "skills/learn/SKILL.md",
+        "skills/grill-me/SKILL.md",
         "rules/AGENTS.md",
       ];
       for (const rel of expectedFiles) {
@@ -131,6 +132,14 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
       );
       assert.ok(bundledLearnText.includes("name: learn"));
       assert.ok(!bundledLearnText.includes("disable-slash-command"));
+
+      const bundledGrillMeText = fs.readFileSync(
+        path.join(tmpInstallDir, "skills", "grill-me", "SKILL.md"),
+        "utf8",
+      );
+      assert.ok(bundledGrillMeText.includes("name: grill-me"));
+      assert.ok(bundledGrillMeText.includes("ask_human"));
+      assert.ok(bundledGrillMeText.includes("fallbackRequired: true"));
 
       const htmlText = fs.readFileSync(
         path.join(tmpInstallDir, "bin", "app.html"),

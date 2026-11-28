@@ -55,7 +55,7 @@ export class AgileBoardView {
     this.render();
     try {
       const res = await fetchBoard({
-        project: projectId || undefined,
+        project: projectId,
         workspace: this.currentWorkspace || undefined,
         showDone: this.showDone,
       });

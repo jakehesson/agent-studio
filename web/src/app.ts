@@ -46,6 +46,7 @@ const COVER_TABS: Array<{ id: CoverPane; label: string; icon: string }> = [
 
 export interface AgentStudioBootOptions {
   mcpAppMode?: boolean;
+  embed?: boolean;
   lockedIde?: HostIde | null;
   hideMockups?: boolean;
   initialProject?: string;
@@ -108,6 +109,7 @@ export class AgentStudioApp {
 
   constructor(mountEl: HTMLElement, opts: AgentStudioBootOptions = {}) {
     this.mcpAppMode = Boolean(opts.mcpAppMode);
+    this.embedMode = opts.embed === true;
     this.hideMockups = Boolean(opts.hideMockups || opts.mcpAppMode);
     this.mcpReplyCapabilitiesGetter = opts.getReplyCapabilities;
     this.mcpReplyHandler = opts.onReplyToHost;
@@ -115,12 +117,10 @@ export class AgentStudioApp {
       this.lockedIde = opts.lockedIde;
       this.ideFilter = opts.lockedIde;
     }
-    if (opts.initialProject?.trim()) this.selectedProject = opts.initialProject.trim();
+    const initProj = opts.initialProject?.trim();
+    if (initProj) this.selectedProject = initProj === "*" ? "" : initProj;
     if (opts.initialWorkspace?.trim()) this.lockedWorkspace = opts.initialWorkspace.trim();
     if (opts.initialSession?.trim()) this.selectedSessionId = opts.initialSession.trim();
-    if (this.mcpAppMode && (this.selectedProject || this.lockedWorkspace)) {
-      this.embedMode = true;
-    }
 
     mountEl.innerHTML = `
       <div class="app-shell" data-app-shell data-active-view="studio">
@@ -166,12 +166,7 @@ export class AgentStudioApp {
     this.contextBar = new ContextBar(ctxEl, this.getContextState(), {
       onSelectProject: (projectId) => {
         if (this.embedMode) return;
-        this.selectedProject = projectId;
-        this.selectedSessionId = "";
-        this.syncUrlState();
-        this.refreshContextBar();
-        void this.refreshSessionsAndState();
-        this.refreshActiveSecondaryView();
+        this.applyProjectSwitch(projectId);
       },
       onSelectIde: (ide) => {
         if (this.lockedIde) return;
@@ -199,22 +194,18 @@ export class AgentStudioApp {
         void this.refreshSessions();
       },
       onResetFilters: () => {
-        if (this.embedMode || this.lockedIde) {
-          if (!this.embedMode) this.selectedProject = "";
+        if (this.embedMode) {
           this.multiOnly = false;
           this.syncUrlState();
           this.refreshContextBar();
           void this.refreshSessionsAndState();
           return;
         }
-        this.selectedProject = "";
-        this.ideFilter = "all";
+        if (!this.lockedIde) {
+          this.ideFilter = "all";
+        }
         this.multiOnly = false;
-        this.selectedSessionId = "";
-        this.syncUrlState();
-        this.refreshContextBar();
-        void this.refreshSessionsAndState();
-        this.refreshActiveSecondaryView();
+        this.applyProjectSwitch("");
       },
       onSelectView: (view) => this.setView(view),
       onReconnect: () => this.stream.reconnectNow(),
@@ -254,9 +245,7 @@ export class AgentStudioApp {
     this.boardView = new AgileBoardView(this.panels.board, {
       onJumpToLiveStudio: (projectId) => {
         if (!this.embedMode && projectId && projectId !== this.selectedProject) {
-          this.selectedProject = projectId;
-          this.selectedSessionId = "";
-          void this.refreshSessionsAndState();
+          this.applyProjectSwitch(projectId, false);
         }
         this.setView("studio");
       },
@@ -294,6 +283,22 @@ export class AgentStudioApp {
     void this.bootstrap();
   }
 
+  private applyProjectSwitch(projectId: string, refreshSecondary = true): void {
+    const clean = projectId.trim();
+    this.selectedProject = clean === "*" ? "" : clean;
+    this.lockedWorkspace = "";
+    this.selectedSessionId = "";
+    const scope = this.getEmbedScope();
+    this.teamView.setEmbedScope(scope);
+    this.doctorView.setEmbedScope(scope);
+    this.syncUrlState();
+    this.refreshContextBar();
+    void this.refreshSessionsAndState();
+    if (refreshSecondary) {
+      this.refreshActiveSecondaryView();
+    }
+  }
+
   public applyExternalDirective(directive: StudioExternalDirective): void {
     let scopeChanged = false;
 
@@ -306,18 +311,21 @@ export class AgentStudioApp {
     }
 
     if (typeof directive.project === "string") {
-      const nextProj = directive.project.trim();
-      if (nextProj !== this.selectedProject) {
+      const rawProj = directive.project.trim();
+      const nextProj = rawProj === "*" ? "" : rawProj;
+      const projectChanged = nextProj !== this.selectedProject;
+      const clearedWorkspace =
+        typeof directive.workspace !== "string" && Boolean(this.lockedWorkspace);
+      if (projectChanged) {
         this.selectedProject = nextProj;
-        scopeChanged = true;
       }
-    }
-
-    if (this.mcpAppMode) {
-      // Global launch (`{}`): keep Project Switcher visible; workspace/project launch: lock cleanly
-      const nextEmbed = Boolean(this.selectedProject || this.lockedWorkspace);
-      if (nextEmbed !== this.embedMode) {
-        this.embedMode = nextEmbed;
+      if (clearedWorkspace) {
+        this.lockedWorkspace = "";
+      }
+      if (projectChanged || clearedWorkspace) {
+        if (typeof directive.session !== "string" || !directive.session.trim()) {
+          this.selectedSessionId = "";
+        }
         scopeChanged = true;
       }
     }
@@ -446,7 +454,7 @@ export class AgentStudioApp {
   }
 
   private refreshActiveSecondaryView(): void {
-    const ws = this.lockedWorkspace || undefined;
+    const ws = this.lockedWorkspace;
     if (this.activeView === "team") {
       void this.teamView.load(this.selectedProject, ws);
     } else if (this.activeView === "board") {
@@ -534,7 +542,7 @@ export class AgentStudioApp {
     const task = (async () => {
       try {
         const team = await fetchTeam({
-          project: project || undefined,
+          project,
           workspace: workspace || undefined,
         });
         const roster = this.toTeamRosterRefs(team.roster);
@@ -595,7 +603,7 @@ export class AgentStudioApp {
     }
     this.lastSnapshot = snap;
 
-    const scopeProject = snap.projectId || this.selectedProject || undefined;
+    const scopeProject = snap.projectId || this.selectedProject;
     const scopeWorkspace = snap.workspacePath || this.lockedWorkspace || undefined;
     const scopeKey = this.getTeamScopeKey(scopeProject, scopeWorkspace);
     if (snap.teamRoster && snap.teamRoster.length > 0) {
@@ -1038,10 +1046,11 @@ export class AgentStudioApp {
       return;
     }
     const embedRaw = (sp.get("embed") ?? "").trim().toLowerCase();
-    this.embedMode = embedRaw === "1" || embedRaw === "true";
+    this.embedMode = this.embedMode || embedRaw === "1" || embedRaw === "true";
 
     const v = sp.get("view") as PrimaryView | null;
-    const p = (sp.get("project") ?? "").trim();
+    const rawP = (sp.get("project") ?? "").trim();
+    const p = rawP === "*" ? "" : rawP;
     const ws = (sp.get("workspace") ?? "").trim();
     const ide = (sp.get("ide") ?? "").trim() as IdeFilter;
     const sess = (sp.get("session") ?? "").trim();

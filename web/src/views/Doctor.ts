@@ -171,7 +171,7 @@ export class DoctorView {
     this.errorMsg = null;
     this.render();
     try {
-      this.data = await fetchDoctor(projectId || undefined, effectiveWorkspace);
+      this.data = await fetchDoctor(projectId, effectiveWorkspace);
     } catch (err) {
       this.errorMsg = err instanceof Error ? err.message : String(err);
     } finally {
@@ -239,7 +239,7 @@ export class DoctorView {
 
     try {
       const res = await postDoctorTestEvent({
-        project: this.currentProject || undefined,
+        project: this.currentProject,
         ide: this.embedScope.lockedIde ?? "mcp",
       });
       this.testState = {

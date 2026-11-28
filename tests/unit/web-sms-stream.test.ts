@@ -912,6 +912,9 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
           return { TopologySvg: FakeTopologySvg };
         }
         if (specifier === "../state/snapshot.js") return webSnapshot;
+        if (specifier === "../state/executionSteps.js") {
+          return { extractExecutionSteps: () => null };
+        }
         if (specifier === "../state/topologyGrouping.js") return topologyGrouping;
         if (specifier === "../utils/panelResizer.js") {
           return { attachStudioWorkspaceResizers: () => ({ sync() {}, destroy() {} }) };

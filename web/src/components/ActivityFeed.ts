@@ -1,10 +1,14 @@
 import { fetchEventBody } from "../api.js";
 import {
+  diffWorkingDraftTransitions,
   extractSmsStreamWithMeta,
+  extractWorkingDrafts,
+  resolveWorkingDraftVisualState,
   type SmsMessageItem,
   type SmsStreamEntry,
   type TeamAgentCluster,
   type ThreadSelection,
+  type WorkingDraftItem,
 } from "../state/topologyGrouping.js";
 import type {
   AgentNodeSnapshot,
@@ -31,6 +35,8 @@ import {
 import { renderMarkdown } from "../utils/markdown.js";
 import { QuestionCard } from "./QuestionCard.js";
 import { UsageDashboard } from "./UsageDashboard.js";
+import { extractExecutionSteps } from "../state/executionSteps.js";
+import { renderExecutionStepsCardHtml } from "./ExecutionStepsCard.js";
 
 export type FeedFilter = "all" | "messages" | "board" | "errors" | "usage";
 export type FeedMode = "summary" | "detailed";
@@ -63,6 +69,13 @@ export interface ActivityFeedCallbacks {
     allWithBehind: SmsMessageItem[],
     triggerEl: HTMLElement
   ) => void;
+  onOpenDraftBehind?: (
+    draft: WorkingDraftItem,
+    allDrafts: WorkingDraftItem[],
+    triggerEl: HTMLElement,
+    nowMs?: number
+  ) => void;
+  onWorkingDraftTick?: (nowMs: number) => void;
   onThreadChange?: (threadKey: string | null) => void;
   onFilterChange?: (filter: FeedFilter) => void;
   onCoverBackToTopology?: () => void;
@@ -250,6 +263,13 @@ function extractShortTargetLabel(ev: NormalizedEvent): string {
   return truncateWords(summary || ev.toolName || "file", 28);
 }
 
+function formatDraftClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = String(s % 60).padStart(2, "0");
+  return `${m}:${rem}`;
+}
+
 function smsPromptDomSuffix(promptId: string): string {
   return promptId.replace(/[^A-Za-z0-9_-]/g, "_");
 }
@@ -286,6 +306,7 @@ export class ActivityFeed {
   private selectedRunId = "all";
   private showRawTools: boolean = loadSavedRawTools();
   private inspectedEventId: string | null = null;
+  private inspectedDraftAgentId: string | null = null;
   private embedMode = false;
   private mcpAppMode = false;
   private expandedBursts = new Set<string>();
@@ -295,6 +316,15 @@ export class ActivityFeed {
   private loadingBodyEventIds = new Set<string>();
   private sessionResetSeq = 0;
   private latestSmsMessages: SmsMessageItem[] = [];
+  private latestWorkingDrafts: WorkingDraftItem[] = [];
+  private prevDraftSnapshots = new Map<string, WorkingDraftItem>();
+  private prevRenderedMsgIds = new Set<string>();
+  private hasRenderedSmsContext = false;
+  private closingDraftCards = new Map<string, HTMLElement>();
+  private morphedBubbleEventIds = new Set<string>();
+  private morphClearTimers = new Set<number>();
+  private coverDraftsExpanded = false;
+  private draftTickIntervalId: number | null = null;
   private drawerScrollTops = new Map<string, number>();
   private isNearBottom = true;
   private unseenCount = 0;
@@ -303,6 +333,8 @@ export class ActivityFeed {
   private lastSmsHtml = "";
 
   private lastPendingHtml = "";
+  private lastExecStepsHtml = "";
+  private execStepsCollapsed = false;
   private lastListHtml = "";
   private lastListContextKey = "";
   private smsPromptDockCollapsed = false;
@@ -316,6 +348,7 @@ export class ActivityFeed {
   private smsBodyWrapEl: HTMLElement;
   private smsBodyEl: HTMLElement;
   private smsStreamItemsEl: HTMLElement;
+  private smsDraftsEl: HTMLElement;
   private smsPromptDockEl: HTMLElement;
   private smsPromptToggleBtn: HTMLButtonElement;
   private smsPromptBadgeTextEl: HTMLElement;
@@ -356,6 +389,7 @@ export class ActivityFeed {
         </div>
       </div>
       <div class="pending-bar" data-pending-bar hidden></div>
+      <div class="exec-steps-pin" data-exec-steps-pin hidden></div>
       <div class="feed-filters" role="tablist" aria-label="Activity stream filters">
         ${FILTER_TABS.map(
           (f) => `
@@ -388,8 +422,9 @@ export class ActivityFeed {
       <div class="run-filter-bar" data-run-filter-bar role="group" aria-label="Filter messages by agent run" hidden></div>
       <div class="feed-list" data-feed-list></div>
       <div class="sms-body-wrap" data-sms-body-wrap hidden>
-        <div class="sms-body" data-sms-body aria-live="polite">
-          <div class="sms-stream-items" data-sms-stream-items></div>
+        <div class="sms-body" data-sms-body>
+          <div class="sms-stream-items" data-sms-stream-items aria-live="polite"></div>
+          <div class="sms-drafts-region" data-sms-drafts hidden></div>
         </div>
         <button type="button" class="jump-latest-btn" data-jump-latest hidden>↓ Jump to latest</button>
       </div>
@@ -420,6 +455,7 @@ export class ActivityFeed {
     this.smsBodyWrapEl = this.container.querySelector("[data-sms-body-wrap]") as HTMLElement;
     this.smsBodyEl = this.container.querySelector("[data-sms-body]") as HTMLElement;
     this.smsStreamItemsEl = this.container.querySelector("[data-sms-stream-items]") as HTMLElement;
+    this.smsDraftsEl = this.container.querySelector("[data-sms-drafts]") as HTMLElement;
     this.smsPromptDockEl = this.container.querySelector("[data-sms-prompt-dock]") as HTMLElement;
     this.smsPromptToggleBtn = this.container.querySelector("[data-sms-prompt-toggle]") as HTMLButtonElement;
     this.smsPromptBadgeTextEl = this.container.querySelector("[data-sms-prompt-badge-text]") as HTMLElement;
@@ -438,6 +474,13 @@ export class ActivityFeed {
       const aid = btn.dataset.pendingOpenMessages;
       const pid = btn.dataset.pendingPromptId;
       this.openMessagesForAgent(aid, pid);
+    });
+
+    this.container.querySelector("[data-exec-steps-pin]")?.addEventListener("click", (e) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-exec-steps-toggle]");
+      if (!btn) return;
+      this.execStepsCollapsed = !this.execStepsCollapsed;
+      this.renderExecutionSteps();
     });
 
     this.feedListEl.addEventListener("click", (e) => {
@@ -698,6 +741,31 @@ export class ActivityFeed {
         return;
       }
 
+      const draftBtn = target.closest<HTMLButtonElement>("[data-draft-agent]");
+      if (draftBtn && !draftBtn.hasAttribute("data-closing") && !draftBtn.disabled) {
+        const agentId = draftBtn.dataset.draftAgent;
+        if (agentId) {
+          const draft = this.latestWorkingDrafts.find((d) => d.agentId === agentId);
+          if (draft) {
+            this.cb.onOpenDraftBehind?.(
+              draft,
+              this.latestWorkingDrafts,
+              draftBtn,
+              this.isAtTail ? undefined : this.getEffectiveDraftNowMs()
+            );
+          }
+        }
+        return;
+      }
+
+      const moreWorkingBtn = target.closest<HTMLButtonElement>("[data-toggle-more-working]");
+      if (moreWorkingBtn) {
+        this.coverDraftsExpanded = !this.coverDraftsExpanded;
+        this.syncCoverDraftsExpandUi();
+        moreWorkingBtn.focus({ preventScroll: true });
+        return;
+      }
+
       const codeCopyBtn = target.closest<HTMLButtonElement>("[data-code-copy]");
       if (codeCopyBtn) {
         const block = codeCopyBtn.closest(".reader-code-block");
@@ -728,7 +796,23 @@ export class ActivityFeed {
   public setInspectedEventId(evId: string | null): void {
     if (this.inspectedEventId === evId) return;
     this.inspectedEventId = evId;
+    if (evId !== null) this.inspectedDraftAgentId = null;
     this.syncInspectedHighlight();
+  }
+
+  public setInspectedDraftAgentId(agentId: string | null): void {
+    if (this.inspectedDraftAgentId === agentId) return;
+    this.inspectedDraftAgentId = agentId;
+    if (agentId !== null) this.inspectedEventId = null;
+    this.syncInspectedHighlight();
+  }
+
+  public getActiveWorkingDrafts(): WorkingDraftItem[] {
+    return this.latestWorkingDrafts;
+  }
+
+  public getFrozenDraftNowMs(): number | undefined {
+    return this.isAtTail ? undefined : this.getEffectiveDraftNowMs();
   }
 
   private syncInspectedHighlight(): void {
@@ -743,6 +827,21 @@ export class ActivityFeed {
           btn.setAttribute("aria-expanded", isInsp ? "true" : "false");
           const cta = btn.querySelector(".behind-cta");
           if (cta) cta.textContent = isInsp ? "Inspecting →" : "Trace →";
+        }
+      });
+
+    this.smsDraftsEl
+      .querySelectorAll<HTMLButtonElement>(".working-draft-card[data-draft-agent]:not([data-closing])")
+      .forEach((card) => {
+        const agentId = card.dataset.draftAgent ?? "";
+        const isInsp = Boolean(
+          this.inspectedDraftAgentId && agentId === this.inspectedDraftAgentId
+        );
+        card.classList.toggle("is-inspected", isInsp);
+        card.setAttribute("aria-expanded", isInsp ? "true" : "false");
+        const cta = card.querySelector(".draft-inspect-cta");
+        if (cta) {
+          cta.textContent = isInsp ? "▾ Inspecting live trace" : "▸ Inspect recent actions";
         }
       });
   }
@@ -965,12 +1064,23 @@ export class ActivityFeed {
     this.activeThread = ALL_THREAD;
     this.selectedRunId = "all";
     this.inspectedEventId = null;
+    this.inspectedDraftAgentId = null;
     this.expandedBursts.clear();
     this.expandedBubbleTools.clear();
     this.expandedMessageIds.clear();
     this.fetchedBodiesByEventId.clear();
     this.loadingBodyEventIds.clear();
     this.latestSmsMessages = [];
+    this.latestWorkingDrafts = [];
+    this.prevDraftSnapshots.clear();
+    this.prevRenderedMsgIds.clear();
+    this.hasRenderedSmsContext = false;
+    this.clearClosingDraftCards();
+    this.morphedBubbleEventIds.clear();
+    this.coverDraftsExpanded = false;
+    this.syncDraftTickTimer();
+    this.smsDraftsEl.hidden = true;
+    this.smsDraftsEl.innerHTML = "";
     this.drawerScrollTops.clear();
     this.isNearBottom = true;
     this.unseenCount = 0;
@@ -999,6 +1109,15 @@ export class ActivityFeed {
   }
 
   public dispose(): void {
+    if (this.draftTickIntervalId !== null) {
+      window.clearInterval(this.draftTickIntervalId);
+      this.draftTickIntervalId = null;
+    }
+    for (const timerId of this.morphClearTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.morphClearTimers.clear();
+    this.clearClosingDraftCards();
     for (const entry of this.inlineQuestionCards.values()) {
       entry.card.dispose();
     }
@@ -1037,7 +1156,40 @@ export class ActivityFeed {
     }
     this.sessionUsage = sessionUsage;
     this.renderPending();
+    this.renderExecutionSteps();
     this.renderList();
+  }
+
+  private renderExecutionSteps(): void {
+    const slot = this.container.querySelector<HTMLElement>("[data-exec-steps-pin]");
+    if (!slot) return;
+    if (this.filter === "usage") {
+      if (!slot.hidden || this.lastExecStepsHtml !== "") {
+        slot.hidden = true;
+        slot.innerHTML = "";
+        this.lastExecStepsHtml = "";
+      }
+      return;
+    }
+    const state = extractExecutionSteps(this.events, this.agentFilter);
+    if (!state || state.steps.length === 0) {
+      if (!slot.hidden || this.lastExecStepsHtml !== "") {
+        slot.hidden = true;
+        slot.innerHTML = "";
+        this.lastExecStepsHtml = "";
+      }
+      return;
+    }
+    const nextHtml = renderExecutionStepsCardHtml(state, {
+      variant: "pinned",
+      collapsed: this.execStepsCollapsed,
+      isLive: this.isAtTail && !this.sessionCompleted,
+    });
+    if (nextHtml !== this.lastExecStepsHtml) {
+      slot.innerHTML = nextHtml;
+      this.lastExecStepsHtml = nextHtml;
+    }
+    slot.hidden = false;
   }
 
   private renderPending(): void {
@@ -1179,17 +1331,79 @@ export class ActivityFeed {
     return rows;
   }
 
-  private syncJumpLatestBtn(): void {
+  private getEffectiveDraftNowMs(): number {
+    if (this.isAtTail) return Date.now();
+    const lastEv = this.events[this.events.length - 1];
+    if (lastEv) {
+      const evMs =
+        lastEv.epoch > 0
+          ? lastEv.epoch > 1e12
+            ? lastEv.epoch
+            : lastEv.epoch * 1000
+          : Date.parse(lastEv.ts);
+      if (Number.isFinite(evMs) && evMs > 0) return evMs;
+    }
+    let maxAgentMs = 0;
+    for (const a of this.agents) {
+      const ep = a.lastEpoch || a.thinkingEpoch || 0;
+      const ms = ep > 0 ? (ep > 1e12 ? ep : ep * 1000) : 0;
+      if (ms > maxAgentMs) maxAgentMs = ms;
+    }
+    return maxAgentMs > 0 ? maxAgentMs : Date.now();
+  }
+
+  private syncJumpLatestBtn(nowMs = this.getEffectiveDraftNowMs()): void {
     if (this.isNearBottom) {
       this.jumpLatestBtn.hidden = true;
       this.unseenCount = 0;
-    } else {
-      this.jumpLatestBtn.hidden = false;
-      this.jumpLatestBtn.textContent =
-        this.unseenCount > 0
-          ? `↓ Jump to latest (${this.unseenCount} new)`
-          : "↓ Jump to latest";
+      return;
     }
+    this.jumpLatestBtn.hidden = false;
+    const activeCount = this.latestWorkingDrafts.length;
+    if (activeCount === 1) {
+      const d = this.latestWorkingDrafts[0]!;
+      const elapsedSec = Math.max(0, Math.floor((nowMs - d.startedEpochMs) / 1000));
+      const { visualState } = resolveWorkingDraftVisualState(
+        d.status,
+        d.lastEventEpochMs,
+        nowMs
+      );
+      const tone =
+        d.status === "BLOCKED"
+          ? "blocked"
+          : d.status === "WAITING"
+            ? "waiting"
+            : visualState === "thinking"
+              ? "thinking"
+              : "working";
+      const verb =
+        d.status === "BLOCKED"
+          ? "blocked"
+          : d.status === "WAITING"
+            ? "waiting"
+            : visualState === "still-thinking"
+              ? "still thinking"
+              : d.status === "THINKING"
+                ? "thinking"
+                : "working";
+      const suffix = this.unseenCount > 0 ? ` · ${this.unseenCount} new` : "";
+      this.jumpLatestBtn.dataset.pillTone = tone;
+      this.jumpLatestBtn.innerHTML = `<span class="jump-status-dot" aria-hidden="true"></span><span class="tabular-nums">${escHtml(d.agentLabel)} ${escHtml(verb)} ${escHtml(formatDraftClock(elapsedSec))}${escHtml(suffix)} ↓</span>`;
+      return;
+    }
+    if (activeCount >= 2) {
+      const hasBlocked = this.latestWorkingDrafts.some((d) => d.status === "BLOCKED");
+      const suffix = this.unseenCount > 0 ? ` · ${this.unseenCount} new` : "";
+      this.jumpLatestBtn.dataset.pillTone = hasBlocked ? "blocked" : "working";
+      this.jumpLatestBtn.innerHTML = `<span class="jump-status-dot" aria-hidden="true"></span><span class="tabular-nums">${activeCount} agents working${escHtml(suffix)} ↓</span>`;
+      return;
+    }
+
+    delete this.jumpLatestBtn.dataset.pillTone;
+    this.jumpLatestBtn.textContent =
+      this.unseenCount > 0
+        ? `↓ Jump to latest (${this.unseenCount} new)`
+        : "↓ Jump to latest";
   }
 
   private renderToolRowsHtml(events: NormalizedEvent[]): string {
@@ -1334,9 +1548,10 @@ export class ActivityFeed {
         : [];
     const drawerKey = `msg:${m.event.id}`;
 
+    const isMorphed = this.morphedBubbleEventIds.has(m.event.id);
     return `
       <article
-        class="bubble ${m.dir}${m.isHumanAnswer ? " is-human" : ""}${isInspected ? " is-inspected" : ""}"
+        class="bubble ${m.dir}${m.isHumanAnswer ? " is-human" : ""}${isInspected ? " is-inspected" : ""}${isMorphed ? " is-just-morphed" : ""}"
         data-sms-ev-id="${escHtml(m.event.id)}"
         style="--bubble-accent:${escHtml(m.accentColor)}"
       >
@@ -1480,7 +1695,77 @@ export class ActivityFeed {
       (e): e is SmsMessageItem => e.kind === "message"
     );
 
+    const nowMs = this.getEffectiveDraftNowMs();
+    const nextDrafts = extractWorkingDrafts({
+      agents: this.agents,
+      events: this.events,
+      thread: effectiveThread,
+      labelMap: this.labelMap,
+      clusters: this.clusters,
+      nowMs,
+      pendingStepsByAgent: streamResult.pendingStepsByAgent,
+      priorCommAgents: streamResult.priorCommAgents,
+    });
+
+    const contextKey = `${effectiveThread.key}|${this.selectedRunId}|${this.showRawTools ? "raw" : "clean"}`;
+    const sameContext = contextKey === this.lastSmsContextKey;
+    const silentFinishedIds: string[] = [];
+
+    if (!sameContext) {
+      this.prevDraftSnapshots.clear();
+      this.prevRenderedMsgIds.clear();
+      this.hasRenderedSmsContext = false;
+      this.clearClosingDraftCards();
+      this.morphedBubbleEventIds.clear();
+      this.coverDraftsExpanded = false;
+    } else if (this.hasRenderedSmsContext) {
+      const diff = diffWorkingDraftTransitions({
+        prevDraftAgentIds: this.prevDraftSnapshots.keys(),
+        nextDrafts,
+        agents: this.agents,
+        prevMessageIds: this.prevRenderedMsgIds,
+        nextMessages: this.latestSmsMessages,
+      });
+
+      for (const morphedAid of diff.morphedAgentIds) {
+        const closingCard = this.closingDraftCards.get(morphedAid);
+        if (closingCard) {
+          closingCard.remove();
+          this.closingDraftCards.delete(morphedAid);
+        }
+        const arrivedMsg = [...this.latestSmsMessages]
+          .reverse()
+          .find(
+            (m) =>
+              !this.prevRenderedMsgIds.has(m.event.id) &&
+              (m.event.agentId === morphedAid ||
+                (m.event.kind !== "subagent_spawn" && m.runId === morphedAid))
+          );
+        if (arrivedMsg) {
+          const evId = arrivedMsg.event.id;
+          this.morphedBubbleEventIds.add(evId);
+          const timerId = window.setTimeout(() => {
+            this.morphClearTimers.delete(timerId);
+            this.morphedBubbleEventIds.delete(evId);
+            this.smsStreamItemsEl
+              .querySelector(`.bubble[data-sms-ev-id="${CSS.escape(evId)}"]`)
+              ?.classList.remove("is-just-morphed");
+          }, 700);
+          this.morphClearTimers.add(timerId);
+        }
+      }
+
+      for (const silentAid of diff.silentFinishedAgentIds) {
+        if (!this.closingDraftCards.has(silentAid)) {
+          silentFinishedIds.push(silentAid);
+        }
+      }
+    }
+
+    this.latestWorkingDrafts = nextDrafts;
+
     const msgCount = this.latestSmsMessages.length;
+    const draftCount = nextDrafts.length;
     const burstCount = streamEntries.filter((e) => e.kind === "tool_burst").length;
     const hiddenSuffix =
       !this.showRawTools && streamResult.hiddenToolCount > 0
@@ -1496,22 +1781,22 @@ export class ActivityFeed {
 
     const burstSuffix =
       burstCount > 0 ? ` · ${burstCount} tool ${burstCount === 1 ? "burst" : "bursts"}` : "";
+    const draftSuffix = draftCount > 0 ? ` · ${draftCount} working` : "";
 
     if (hintEl) {
       hintEl.textContent = this.showRawTools
-        ? `${msgCount} ${msgCount === 1 ? "msg" : "msgs"}${burstSuffix} · raw audit`
+        ? `${msgCount} ${msgCount === 1 ? "msg" : "msgs"}${burstSuffix}${draftSuffix} · raw audit`
         : hasSpecificPill
-          ? `${msgCount} ${msgCount === 1 ? "msg" : "msgs"} in thread · trace behind responses`
-          : `${msgCount} total msgs · conversation only`;
+          ? `${msgCount} ${msgCount === 1 ? "msg" : "msgs"} in thread${draftSuffix} · trace behind responses`
+          : `${msgCount} total msgs${draftSuffix} · conversation only`;
     }
     if (countEl) {
-      countEl.textContent = `${msgCount} ${msgCount === 1 ? "msg" : "msgs"}${burstCount > 0 ? ` · ${burstCount} ${burstCount === 1 ? "burst" : "bursts"}` : ""}`;
+      countEl.textContent = `${msgCount} ${msgCount === 1 ? "msg" : "msgs"}${draftSuffix}${burstCount > 0 ? ` · ${burstCount} ${burstCount === 1 ? "burst" : "bursts"}` : ""}`;
       countEl.title = this.showRawTools
         ? `Showing ${msgCount} SMS messages and ${burstCount} grouped tool bursts`
         : `Showing ${msgCount} SMS messages (${streamResult.hiddenToolCount} raw tool steps folded behind responses)`;
     }
 
-    const contextKey = `${effectiveThread.key}|${this.selectedRunId}|${this.showRawTools ? "raw" : "clean"}`;
     const dividerLabel =
       effectiveThread.kind === "all"
         ? "All Session Messages · Chronological Stream"
@@ -1525,7 +1810,7 @@ export class ActivityFeed {
     const html = `
       <div class="sms-day-divider">${escHtml(dividerLabel)}</div>
       ${
-        streamEntries.length === 0
+        streamEntries.length === 0 && draftCount === 0
           ? `<div class="sms-day-divider">${escHtml(emptyNotice)}</div>`
           : streamEntries
               .map((entry) =>
@@ -1535,82 +1820,328 @@ export class ActivityFeed {
       }
     `;
 
-    const sameContext = contextKey === this.lastSmsContextKey;
     const streamDirty = !sameContext || html !== this.lastSmsHtml;
-
-    if (!streamDirty) {
-      this.reconcileInlineSmsPrompts(effectiveThread);
-      if (forceScrollBottom && !preserveScroll) {
-        window.requestAnimationFrame(() => {
-          this.smsBodyEl.scrollTop = this.smsBodyEl.scrollHeight;
-          this.isNearBottom = true;
-          this.unseenCount = 0;
-          this.syncJumpLatestBtn();
-        });
-      }
-      return;
-    }
-
     const prevScrollTop = sameContext ? this.smsBodyEl.scrollTop : 0;
     const prevWasNearBottom = sameContext ? this.isNearBottom : true;
 
-    if (sameContext) {
+    if (streamDirty) {
+      if (sameContext) {
+        this.smsStreamItemsEl
+          .querySelectorAll<HTMLElement>(".bubble-tool-drawer[data-drawer-key]")
+          .forEach((drawer) => {
+            const key = drawer.dataset.drawerKey;
+            if (key) {
+              this.drawerScrollTops.set(key, drawer.scrollTop);
+            }
+          });
+      } else {
+        this.drawerScrollTops.clear();
+      }
+
+      if (sameContext && !prevWasNearBottom && msgCount > this.lastSmsCount) {
+        this.unseenCount += msgCount - this.lastSmsCount;
+      } else if (!sameContext || forceScrollBottom || prevWasNearBottom) {
+        this.unseenCount = 0;
+      }
+
+      this.smsStreamItemsEl.innerHTML = html;
+      this.lastSmsHtml = html;
+      this.lastSmsContextKey = contextKey;
+      this.lastSmsCount = msgCount;
+
+      const activeDrawerKeys = new Set<string>();
       this.smsStreamItemsEl
         .querySelectorAll<HTMLElement>(".bubble-tool-drawer[data-drawer-key]")
         .forEach((drawer) => {
           const key = drawer.dataset.drawerKey;
-          if (key) {
-            this.drawerScrollTops.set(key, drawer.scrollTop);
+          if (!key) return;
+          activeDrawerKeys.add(key);
+          const savedTop = this.drawerScrollTops.get(key);
+          if (typeof savedTop === "number" && savedTop > 0) {
+            drawer.scrollTop = savedTop;
           }
         });
-    } else {
-      this.drawerScrollTops.clear();
-    }
-
-    if (sameContext && !prevWasNearBottom && msgCount > this.lastSmsCount) {
-      this.unseenCount += msgCount - this.lastSmsCount;
-    } else if (!sameContext || forceScrollBottom || prevWasNearBottom) {
-      this.unseenCount = 0;
-    }
-
-    this.smsStreamItemsEl.innerHTML = html;
-    this.lastSmsHtml = html;
-    this.lastSmsContextKey = contextKey;
-    this.lastSmsCount = msgCount;
-    this.reconcileInlineSmsPrompts(effectiveThread);
-
-    const activeDrawerKeys = new Set<string>();
-    this.smsStreamItemsEl
-      .querySelectorAll<HTMLElement>(".bubble-tool-drawer[data-drawer-key]")
-      .forEach((drawer) => {
-        const key = drawer.dataset.drawerKey;
-        if (!key) return;
-        activeDrawerKeys.add(key);
-        const savedTop = this.drawerScrollTops.get(key);
-        if (typeof savedTop === "number" && savedTop > 0) {
-          drawer.scrollTop = savedTop;
+      for (const k of Array.from(this.drawerScrollTops.keys())) {
+        if (!activeDrawerKeys.has(k)) {
+          this.drawerScrollTops.delete(k);
         }
-      });
-    for (const k of Array.from(this.drawerScrollTops.keys())) {
-      if (!activeDrawerKeys.has(k)) {
-        this.drawerScrollTops.delete(k);
       }
+    } else {
+      this.lastSmsContextKey = contextKey;
     }
+
+    this.renderWorkingDrafts(nextDrafts, silentFinishedIds, nowMs);
+    this.reconcileInlineSmsPrompts(effectiveThread);
+    this.syncDraftTickTimer();
+
+    this.prevDraftSnapshots = new Map(nextDrafts.map((d) => [d.agentId, d]));
+    this.prevRenderedMsgIds = new Set(this.latestSmsMessages.map((m) => m.event.id));
+    this.hasRenderedSmsContext = true;
 
     if (preserveScroll) {
       this.smsBodyEl.scrollTop = prevScrollTop;
-      this.syncJumpLatestBtn();
+      this.syncJumpLatestBtn(nowMs);
     } else if (forceScrollBottom || prevWasNearBottom) {
       window.requestAnimationFrame(() => {
         this.smsBodyEl.scrollTop = this.smsBodyEl.scrollHeight;
         this.isNearBottom = true;
         this.unseenCount = 0;
-        this.syncJumpLatestBtn();
+        this.syncJumpLatestBtn(this.getEffectiveDraftNowMs());
       });
     } else {
       this.smsBodyEl.scrollTop = prevScrollTop;
-      this.syncJumpLatestBtn();
+      this.syncJumpLatestBtn(nowMs);
     }
+  }
+
+  private clearClosingDraftCards(): void {
+    for (const card of this.closingDraftCards.values()) {
+      card.remove();
+    }
+    this.closingDraftCards.clear();
+  }
+
+  private async animateDraftSilentFinish(agentId: string, card: HTMLButtonElement): Promise<void> {
+    this.closingDraftCards.set(agentId, card);
+    card.disabled = true;
+    card.setAttribute("data-closing", "");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animations = typeof card.getAnimations === "function" ? card.getAnimations() : [];
+    if (animations.length > 0 && !reduced) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise<void>((r) => window.setTimeout(r, 260)),
+      ]);
+    } else if (!reduced) {
+      await new Promise<void>((r) => window.setTimeout(r, 220));
+    }
+    card.remove();
+    if (this.closingDraftCards.get(agentId) === card) {
+      this.closingDraftCards.delete(agentId);
+    }
+    if (this.latestWorkingDrafts.length === 0 && this.closingDraftCards.size === 0) {
+      this.smsDraftsEl.hidden = true;
+      this.smsDraftsEl.innerHTML = "";
+    }
+  }
+
+  private renderDraftCardContent(d: WorkingDraftItem, nowMs: number): {
+    attrState: string;
+    isInspected: boolean;
+    innerHtml: string;
+  } {
+    const elapsedSec = Math.max(0, Math.floor((nowMs - d.startedEpochMs) / 1000));
+    const { visualState, isLongSilentThink } = resolveWorkingDraftVisualState(
+      d.status,
+      d.lastEventEpochMs,
+      nowMs
+    );
+    const isInspected = Boolean(
+      this.inspectedDraftAgentId && this.inspectedDraftAgentId === d.agentId
+    );
+    const pillText = isLongSilentThink
+      ? `Still thinking · ${formatDraftClock(elapsedSec)}`
+      : visualState === "working"
+        ? "WORKING"
+        : visualState === "waiting"
+          ? "WAITING"
+          : visualState === "blocked"
+            ? "BLOCKED"
+            : "THINKING";
+
+    const innerHtml = `
+      <span class="scan-track" aria-hidden="true"></span>
+      <span class="draft-top-row">
+        <span class="draft-agent-group">
+          <span class="status-dot ${escHtml(visualState)}" aria-hidden="true"></span>
+          <span class="draft-agent-name">${escHtml(d.agentLabel)}</span>
+          <span class="bubble-role">${escHtml(d.roleBadge)}</span>
+        </span>
+        <span class="draft-status-group">
+          <span class="draft-state-pill" data-calm-amber="${isLongSilentThink ? "true" : "false"}">${escHtml(pillText)}</span>
+          <span class="draft-timer tabular-nums" ${isLongSilentThink ? "hidden" : ""}>${escHtml(formatDraftClock(elapsedSec))}</span>
+          <span class="draft-tool-count tabular-nums">${d.toolCount}t</span>
+        </span>
+      </span>
+      <span class="draft-active-line">${escHtml(d.activeLine)}</span>
+      <span class="draft-foot-row">
+        <span class="draft-inspect-cta">${isInspected ? "▾ Inspecting live trace" : "▸ Inspect recent actions"}</span>
+        <span class="draft-live-hint">Live draft</span>
+      </span>
+    `;
+    return { attrState: visualState, isInspected, innerHtml };
+  }
+
+  private renderWorkingDrafts(
+    drafts: WorkingDraftItem[],
+    silentFinishedIds: string[],
+    nowMs: number
+  ): void {
+    // Trigger smooth 220ms exit on any active cards that finished silently
+    for (const silentAid of silentFinishedIds) {
+      const existing = this.smsDraftsEl.querySelector<HTMLButtonElement>(
+        `.working-draft-card[data-draft-agent="${CSS.escape(silentAid)}"]:not([data-closing])`
+      );
+      if (existing && !this.closingDraftCards.has(silentAid)) {
+        void this.animateDraftSilentFinish(silentAid, existing);
+      }
+    }
+
+    if (drafts.length <= 2) {
+      this.coverDraftsExpanded = false;
+    }
+
+    if (drafts.length === 0 && this.closingDraftCards.size === 0) {
+      this.smsDraftsEl.hidden = true;
+      this.smsDraftsEl.innerHTML = "";
+      return;
+    }
+
+    this.smsDraftsEl.hidden = false;
+
+    let divider = this.smsDraftsEl.querySelector<HTMLElement>(".drafts-tail-divider");
+    if (!divider) {
+      divider = document.createElement("div");
+      divider.className = "drafts-tail-divider";
+      this.smsDraftsEl.appendChild(divider);
+    }
+    if (drafts.length > 0) {
+      divider.hidden = false;
+      divider.innerHTML = `<span>Live Working Drafts (${drafts.length})</span>`;
+    } else {
+      divider.hidden = true;
+    }
+
+    let stack = this.smsDraftsEl.querySelector<HTMLElement>(".drafts-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.className = "drafts-stack";
+      this.smsDraftsEl.appendChild(stack);
+    }
+    stack.dataset.coverExpanded = this.coverDraftsExpanded ? "true" : "false";
+
+    // Remove existing toggle chip (re-appended at tail if > 2)
+    stack.querySelector("[data-toggle-more-working]")?.remove();
+
+    const activeIds = new Set(drafts.map((d) => d.agentId));
+    const existingById = new Map<string, HTMLButtonElement>();
+    stack.querySelectorAll<HTMLButtonElement>(".working-draft-card[data-draft-agent]").forEach((el) => {
+      const aid = el.dataset.draftAgent ?? "";
+      if (this.closingDraftCards.get(aid) === el) {
+        return; // Keep closing animation node until it removes itself
+      }
+      if (!activeIds.has(aid)) {
+        el.remove();
+      } else {
+        existingById.set(aid, el);
+      }
+    });
+
+    for (const d of drafts) {
+      const { attrState, isInspected, innerHtml } = this.renderDraftCardContent(d, nowMs);
+      let card = existingById.get(d.agentId);
+      if (!card) {
+        card = document.createElement("button");
+        card.type = "button";
+        card.className = "working-draft-card";
+        card.dataset.draftAgent = d.agentId;
+        card.setAttribute("aria-controls", "behindResponseDrawer");
+        stack.appendChild(card);
+      }
+      card.dataset.draftState = attrState;
+      card.style.setProperty("--agent-accent", d.accentColor);
+      card.classList.toggle("is-inspected", isInspected);
+      card.setAttribute("aria-expanded", isInspected ? "true" : "false");
+      if (card.dataset.renderSig !== `${attrState}|${isInspected}|${d.toolCount}|${d.activeLine}|${d.agentLabel}|${d.roleBadge}`) {
+        card.innerHTML = innerHtml;
+        card.dataset.renderSig = `${attrState}|${isInspected}|${d.toolCount}|${d.activeLine}|${d.agentLabel}|${d.roleBadge}`;
+      }
+    }
+
+    if (drafts.length > 2) {
+      const hiddenCount = drafts.length - 2;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "more-working-chip";
+      chip.setAttribute("data-toggle-more-working", "");
+      chip.setAttribute("aria-expanded", this.coverDraftsExpanded ? "true" : "false");
+      const label = this.coverDraftsExpanded ? "Show fewer working" : `+${hiddenCount} more working`;
+      chip.innerHTML = `<span class="status-dot working" aria-hidden="true"></span><span>${escHtml(label)}</span>`;
+      stack.appendChild(chip);
+    }
+  }
+
+  private syncCoverDraftsExpandUi(): void {
+    const stack = this.smsDraftsEl.querySelector<HTMLElement>(".drafts-stack");
+    const chip = this.smsDraftsEl.querySelector<HTMLButtonElement>("[data-toggle-more-working]");
+    if (stack) {
+      stack.dataset.coverExpanded = this.coverDraftsExpanded ? "true" : "false";
+    }
+    if (chip) {
+      chip.setAttribute("aria-expanded", this.coverDraftsExpanded ? "true" : "false");
+      const hiddenCount = Math.max(0, this.latestWorkingDrafts.length - 2);
+      const labelEl = chip.querySelector("span:last-child");
+      if (labelEl) {
+        labelEl.textContent = this.coverDraftsExpanded
+          ? "Show fewer working"
+          : `+${hiddenCount} more working`;
+      }
+    }
+  }
+
+  private syncDraftTickTimer(): void {
+    const shouldRun =
+      this.isAtTail && this.filter === "messages" && this.latestWorkingDrafts.length > 0;
+    if (shouldRun && this.draftTickIntervalId === null) {
+      this.draftTickIntervalId = window.setInterval(() => this.onDraftTick(), 1000);
+    } else if (!shouldRun && this.draftTickIntervalId !== null) {
+      window.clearInterval(this.draftTickIntervalId);
+      this.draftTickIntervalId = null;
+    }
+  }
+
+  private onDraftTick(): void {
+    if (!this.isAtTail || this.filter !== "messages" || this.latestWorkingDrafts.length === 0) {
+      this.syncDraftTickTimer();
+      return;
+    }
+    const nowMs = Date.now();
+    for (const d of this.latestWorkingDrafts) {
+      const card = this.smsDraftsEl.querySelector<HTMLButtonElement>(
+        `.working-draft-card[data-draft-agent="${CSS.escape(d.agentId)}"]:not([data-closing])`
+      );
+      if (!card) continue;
+      const elapsedSec = Math.max(0, Math.floor((nowMs - d.startedEpochMs) / 1000));
+      const { visualState, isLongSilentThink } = resolveWorkingDraftVisualState(
+        d.status,
+        d.lastEventEpochMs,
+        nowMs
+      );
+      card.dataset.draftState = visualState;
+      const pill = card.querySelector<HTMLElement>(".draft-state-pill");
+      const timer = card.querySelector<HTMLElement>(".draft-timer");
+      if (pill && timer) {
+        if (isLongSilentThink) {
+          pill.textContent = `Still thinking · ${formatDraftClock(elapsedSec)}`;
+          pill.dataset.calmAmber = "true";
+          timer.hidden = true;
+        } else {
+          pill.textContent =
+            visualState === "working"
+              ? "WORKING"
+              : visualState === "waiting"
+                ? "WAITING"
+                : visualState === "blocked"
+                  ? "BLOCKED"
+                  : "THINKING";
+          pill.dataset.calmAmber = "false";
+          timer.hidden = false;
+          timer.textContent = formatDraftClock(elapsedSec);
+        }
+      }
+    }
+    this.syncJumpLatestBtn(nowMs);
+    this.cb.onWorkingDraftTick?.(nowMs);
   }
 
   private renderList(forceScrollBottom = false): void {
@@ -1627,6 +2158,7 @@ export class ActivityFeed {
     this.runFilterBarEl.hidden = true;
     this.smsBodyWrapEl.hidden = true;
     this.smsPromptDockEl.hidden = true;
+    this.syncDraftTickTimer();
     listEl.hidden = false;
 
     if (this.filter === "usage") {

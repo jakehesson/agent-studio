@@ -670,6 +670,16 @@ function isOrchestratorRole(
   return false;
 }
 
+function buildAskRedirectDenyReason(ide: IdeSource, toolName: string): string {
+  if (ide === "claude-code") {
+    return `Agent Studio UI is active for this workspace. Use mcp__agent-studio__ask_human (or ask_human) instead of ${toolName} so the user can reply directly in Agent Studio Messages UI.`;
+  }
+  if (ide === "copilot-vscode" || toolName.toLowerCase() === "vscode_askquestions") {
+    return `Agent Studio UI is active for this workspace. Use agent_studio_ask_human (or ask_human) instead of ${toolName} so the user can reply directly in Agent Studio Messages UI.`;
+  }
+  return `Agent Studio UI is active for this workspace. Use ask_human via the Agent Studio MCP server (call_mcp_tool) instead of ${toolName} so the user can reply directly in Agent Studio Messages UI.`;
+}
+
 function evaluatePreToolUseGuardrail(params: {
   toolName: string;
   toolInput: Record<string, unknown>;
@@ -1044,7 +1054,7 @@ export async function runHookEmit(
       });
       if (
         !denyReason &&
-        lowTool === "vscode_askquestions" &&
+        isQuestionTool &&
         manifest?.workflow?.humanQuestions !== "native-ide" &&
         process.env.AGENT_STUDIO_DISABLE_ASK_REDIRECT !== "1"
       ) {
@@ -1059,8 +1069,7 @@ export async function runHookEmit(
               hasActiveUi?: boolean;
             };
             if (healthData && healthData.hasActiveUi === true) {
-              denyReason =
-                "Agent Studio UI is active for this workspace. Use agent_studio_ask_human (or ask_human) instead of vscode_askquestions so the user can reply directly in Agent Studio Messages UI.";
+              denyReason = buildAskRedirectDenyReason(ide, toolName);
             }
           }
         } catch {

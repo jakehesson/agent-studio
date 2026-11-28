@@ -1,12 +1,45 @@
 import { fetchEventBody } from "../api.js";
-import type {
-  BehindStep,
-  BehindThoughtStep,
-  BehindToolStep,
-  SmsMessageItem,
+import {
+  resolveWorkingDraftVisualState,
+  type BehindStep,
+  type BehindThoughtStep,
+  type BehindToolStep,
+  type SmsMessageItem,
+  type WorkingDraftItem,
 } from "../state/topologyGrouping.js";
 import { copyTextSafe, escHtml } from "../utils.js";
 import { renderMarkdown } from "../utils/markdown.js";
+
+function formatDraftClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = String(s % 60).padStart(2, "0");
+  return `${m}:${rem}`;
+}
+
+function formatDraftTimerLabel(draft: WorkingDraftItem, nowMs: number): {
+  label: string;
+  isStillThinking: boolean;
+} {
+  const elapsed = Math.max(0, Math.floor((nowMs - draft.startedEpochMs) / 1000));
+  const { visualState, isLongSilentThink } = resolveWorkingDraftVisualState(
+    draft.status,
+    draft.lastEventEpochMs,
+    nowMs
+  );
+  if (isLongSilentThink) {
+    return { label: `Still thinking · ${formatDraftClock(elapsed)}`, isStillThinking: true };
+  }
+  const stateLabel =
+    visualState === "working"
+      ? "WORKING"
+      : visualState === "waiting"
+        ? "WAITING"
+        : visualState === "blocked"
+          ? "BLOCKED"
+          : "THINKING";
+  return { label: `${stateLabel} · ${formatDraftClock(elapsed)}`, isStillThinking: false };
+}
 
 export interface BehindSessionContext {
   sessionId?: string;
@@ -68,7 +101,10 @@ export class BehindResponseDrawer {
   private getSessionContext: () => BehindSessionContext;
 
   private currentEventId: string | null = null;
+  private currentDraftAgentId: string | null = null;
+  private draftNowMsOverride: number | null = null;
   private entries: SmsMessageItem[] = [];
+  private drafts: WorkingDraftItem[] = [];
   private triggerEl: HTMLElement | null = null;
   private toolDetailsOpen = new Map<string, boolean>();
   private initializedEntryDefaults = new Set<string>();
@@ -185,15 +221,23 @@ export class BehindResponseDrawer {
     this.toolDetailsOpen.clear();
     this.initializedEntryDefaults.clear();
     this.entries = [];
+    this.drafts = [];
     this.close(false);
   }
 
   public isOpen(): boolean {
-    return this.currentEventId !== null && !this.drawerEl.hidden;
+    return (
+      (this.currentEventId !== null || this.currentDraftAgentId !== null) &&
+      !this.drawerEl.hidden
+    );
   }
 
   public getCurrentEventId(): string | null {
     return this.currentEventId;
+  }
+
+  public getCurrentDraftAgentId(): string | null {
+    return this.currentDraftAgentId;
   }
 
   public open(
@@ -202,12 +246,35 @@ export class BehindResponseDrawer {
     triggerEl?: HTMLElement | null
   ): void {
     this.entries = allWithBehind;
+    this.currentDraftAgentId = null;
     this.currentEventId = entry.event.id;
     if (triggerEl) {
       this.triggerEl = triggerEl;
     }
     this.lastSignature = "";
     this.render();
+    if (window.matchMedia("(max-width: 639px)").matches) {
+      this.drawerEl.querySelector<HTMLButtonElement>("[data-behind-close]")?.focus({
+        preventScroll: true,
+      });
+    }
+  }
+
+  public openDraft(
+    draft: WorkingDraftItem,
+    allDrafts: WorkingDraftItem[],
+    triggerEl?: HTMLElement | null,
+    nowMs?: number
+  ): void {
+    this.drafts = allDrafts;
+    this.currentEventId = null;
+    this.currentDraftAgentId = draft.agentId;
+    this.draftNowMsOverride = typeof nowMs === "number" ? nowMs : null;
+    if (triggerEl) {
+      this.triggerEl = triggerEl;
+    }
+    this.lastSignature = "";
+    this.renderDraft();
     if (window.matchMedia("(max-width: 639px)").matches) {
       this.drawerEl.querySelector<HTMLButtonElement>("[data-behind-close]")?.focus({
         preventScroll: true,
@@ -226,10 +293,36 @@ export class BehindResponseDrawer {
     this.render();
   }
 
+  public refreshDrafts(allDrafts: WorkingDraftItem[], nowMs?: number): void {
+    this.drafts = allDrafts;
+    this.draftNowMsOverride = typeof nowMs === "number" ? nowMs : null;
+    if (!this.currentDraftAgentId) return;
+    const stillExists = this.drafts.some((d) => d.agentId === this.currentDraftAgentId);
+    if (!stillExists) {
+      this.close(false);
+      return;
+    }
+    this.renderDraft();
+  }
+
+  public tickDraftTimer(nowMs = Date.now()): void {
+    if (!this.currentDraftAgentId || this.drawerEl.hidden) return;
+    const draft = this.drafts.find((d) => d.agentId === this.currentDraftAgentId);
+    if (!draft) return;
+    const timerEl = this.drawerEl.querySelector<HTMLElement>("[data-drawer-draft-timer]");
+    if (timerEl) {
+      const { label, isStillThinking } = formatDraftTimerLabel(draft, nowMs);
+      timerEl.textContent = label;
+      timerEl.dataset.calmAmber = isStillThinking ? "true" : "false";
+    }
+  }
+
   public close(restoreFocus = false): void {
     const prevId = this.currentEventId;
+    const prevDraftId = this.currentDraftAgentId;
     const opener = this.triggerEl;
     this.currentEventId = null;
+    this.currentDraftAgentId = null;
     this.lastSignature = "";
     this.drawerEl.hidden = true;
     this.drawerEl.innerHTML = "";
@@ -241,7 +334,11 @@ export class BehindResponseDrawer {
           ? opener
           : prevId
             ? document.querySelector<HTMLElement>(`[data-open-behind="${CSS.escape(prevId)}"]`)
-            : null;
+            : prevDraftId
+              ? document.querySelector<HTMLElement>(
+                  `[data-draft-agent="${CSS.escape(prevDraftId)}"]:not([data-closing])`
+                )
+              : null;
       target?.focus({ preventScroll: true });
     }
     this.triggerEl = null;
@@ -252,6 +349,7 @@ export class BehindResponseDrawer {
     document.removeEventListener("keydown", this.onKeyDownBound);
     this.backdropEl.removeEventListener("click", this.onBackdropClickBound);
     this.currentEventId = null;
+    this.currentDraftAgentId = null;
     this.drawerEl.hidden = true;
     this.drawerEl.innerHTML = "";
     this.backdropEl.hidden = true;
@@ -278,7 +376,9 @@ export class BehindResponseDrawer {
       return;
     }
     const entry = this.entries.find((e) => e.event.id === this.currentEventId);
-    const thoughtStep = entry?.behindSteps.find(
+    const draft = this.drafts.find((d) => d.agentId === this.currentDraftAgentId);
+    const steps = entry?.behindSteps ?? draft?.behindSteps ?? [];
+    const thoughtStep = steps.find(
       (s): s is BehindThoughtStep => s.kind === "thought" && s.event.id === thoughtEventId
     );
     const ctx = this.getSessionContext();
@@ -289,7 +389,8 @@ export class BehindResponseDrawer {
     const reqSessionId = sessionId;
     this.loadingThoughtIds.add(thoughtEventId);
     this.lastSignature = "";
-    this.render();
+    if (this.currentDraftAgentId) this.renderDraft();
+    else this.render();
     try {
       const res = await fetchEventBody({
         sessionId,
@@ -313,7 +414,8 @@ export class BehindResponseDrawer {
       this.loadingThoughtIds.delete(thoughtEventId);
       if (reqSeq === this.sessionResetSeq && this.isOpen()) {
         this.lastSignature = "";
-        this.render();
+        if (this.currentDraftAgentId) this.renderDraft();
+        else this.render();
       }
     }
   }
@@ -377,18 +479,22 @@ export class BehindResponseDrawer {
     }, 1500);
   }
 
-  private computeSignature(
-    entry: SmsMessageItem,
-    prevId: string | null,
-    nextId: string | null
-  ): string {
-    const stepSig = entry.behindSteps
+  private computeStepsSignature(steps: BehindStep[]): string {
+    return steps
       .map((s) =>
         s.kind === "thought"
           ? `t:${s.event.id}:${s.text.length}:${this.fetchedThoughtBodies.get(s.event.id)?.length ?? 0}:${this.loadingThoughtIds.has(s.event.id) ? 1 : 0}`
           : `c:${s.event.id}:${s.status}:${s.durationLabel ?? ""}:${s.outputPreview?.length ?? 0}`
       )
       .join("|");
+  }
+
+  private computeSignature(
+    entry: SmsMessageItem,
+    prevId: string | null,
+    nextId: string | null
+  ): string {
+    const stepSig = this.computeStepsSignature(entry.behindSteps);
     return `${entry.event.id}|${prevId ?? ""}|${nextId ?? ""}|${entry.behindSteps.length}|${stepSig}`;
   }
 
@@ -459,34 +565,113 @@ export class BehindResponseDrawer {
     `;
   }
 
-  private renderStepList(entry: SmsMessageItem): string {
-    const totalThoughts = entry.behindSteps.filter((s) => s.kind === "thought").length;
+  private renderStepList(entryKey: string, behindSteps: BehindStep[]): string {
+    const totalThoughts = behindSteps.filter((s) => s.kind === "thought").length;
     let thoughtIdx = 0;
     let toolIdx = 0;
 
-    if (!this.initializedEntryDefaults.has(entry.event.id)) {
-      this.initializedEntryDefaults.add(entry.event.id);
-      const firstTool = entry.behindSteps.find((s): s is BehindToolStep => s.kind === "tool");
+    if (!this.initializedEntryDefaults.has(entryKey)) {
+      this.initializedEntryDefaults.add(entryKey);
+      const firstTool = behindSteps.find((s): s is BehindToolStep => s.kind === "tool");
       if (firstTool) {
-        const key = `${entry.event.id}|${firstTool.event.id || "tool-0"}`;
+        const key = `${entryKey}|${firstTool.event.id || "tool-0"}`;
         if (!this.toolDetailsOpen.has(key)) {
           this.toolDetailsOpen.set(key, true);
         }
       }
     }
 
-    return entry.behindSteps
+    return behindSteps
       .map((step: BehindStep) => {
         if (step.kind === "thought") {
           const html = this.renderThoughtStep(step, thoughtIdx, totalThoughts);
           thoughtIdx += 1;
           return html;
         }
-        const html = this.renderToolStep(entry.event.id, step, toolIdx);
+        const html = this.renderToolStep(entryKey, step, toolIdx);
         toolIdx += 1;
         return html;
       })
       .join("");
+  }
+
+  private renderDraft(): void {
+    const draft = this.drafts.find((d) => d.agentId === this.currentDraftAgentId);
+    if (!draft) {
+      this.close(false);
+      return;
+    }
+
+    const sig = `draft:${draft.agentId}|${draft.visualState}|${draft.toolCount}|${draft.activeLine}|${draft.behindSteps.length}|${this.computeStepsSignature(draft.behindSteps)}`;
+    if (!this.drawerEl.hidden && sig === this.lastSignature) {
+      return;
+    }
+
+    const prevBody = this.drawerEl.querySelector<HTMLElement>(".inspector-body");
+    const prevScrollTop =
+      !this.drawerEl.hidden && prevBody && this.lastSignature.startsWith(`draft:${draft.agentId}|`)
+        ? prevBody.scrollTop
+        : 0;
+
+    this.lastSignature = sig;
+    this.drawerEl.hidden = false;
+    this.backdropEl.hidden = false;
+
+    const { label: timerLabel, isStillThinking } = formatDraftTimerLabel(
+      draft,
+      this.draftNowMsOverride ?? Date.now()
+    );
+    const stepsHtml =
+      draft.behindSteps.length > 0
+        ? this.renderStepList(`draft:${draft.agentId}`, draft.behindSteps)
+        : `<div class="thought-card">
+            <div class="thought-card-head">
+              <span>● In-Flight Activity</span>
+              <span>live</span>
+            </div>
+            <div class="thought-card-body reader-md">${escHtml(draft.activeLine)}</div>
+          </div>`;
+
+    this.drawerEl.innerHTML = `
+      <div class="inspector-head">
+        <div class="inspector-head-top">
+          <div class="inspector-head-title-wrap">
+            <div class="inspector-kicker is-live" data-drawer-draft-kicker>● Live Working Draft</div>
+            <h2 class="inspector-title">
+              <span>${escHtml(draft.agentLabel)}</span>
+              <span class="bubble-role">${escHtml(draft.roleBadge)}</span>
+              <span class="bubble-role tabular-nums" data-drawer-draft-timer data-calm-amber="${isStillThinking ? "true" : "false"}">${escHtml(timerLabel)}</span>
+            </h2>
+          </div>
+          <button
+            type="button"
+            class="btn-ghost-sm"
+            data-behind-close
+            aria-label="Close live working draft drawer"
+          >✕ Close</button>
+        </div>
+        <div class="inspector-nav-row">
+          <span class="inspector-route-label">${draft.toolCount} tool ${draft.toolCount === 1 ? "call" : "calls"} · recent actions</span>
+        </div>
+      </div>
+      <div class="inspector-body">
+        <div class="trace-section-label">
+          <span>In-Flight Thoughts &amp; Recent Actions</span>
+          <span>${draft.behindSteps.length} ${draft.behindSteps.length === 1 ? "step" : "steps"}</span>
+        </div>
+        <div class="trace-timeline">
+          ${stepsHtml}
+        </div>
+        <div class="response-sent-divider is-waiting">
+          <span>waiting for final reply…</span>
+        </div>
+      </div>
+    `;
+
+    if (prevScrollTop > 0) {
+      const nextBody = this.drawerEl.querySelector<HTMLElement>(".inspector-body");
+      if (nextBody) nextBody.scrollTop = prevScrollTop;
+    }
   }
 
   private render(): void {
@@ -564,7 +749,7 @@ export class BehindResponseDrawer {
           ${countSummary ? `<span>${escHtml(countSummary)}</span>` : ""}
         </div>
         <div class="trace-timeline">
-          ${this.renderStepList(entry)}
+          ${this.renderStepList(entry.event.id, entry.behindSteps)}
         </div>
         <div class="response-sent-divider" aria-label="Response sent at ${escHtml(entry.timeLabel)}">
           <span>response sent · ${escHtml(entry.timeLabel)}</span>

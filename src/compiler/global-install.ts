@@ -100,6 +100,26 @@ function writeFileEnsureDir(filePath: string, content: string): string {
   return filePath;
 }
 
+function extractSkillParts(
+  defaultSkills: ReturnType<typeof getDefaultSkills>,
+  id: string,
+  fallbackFrontmatter: Record<string, unknown>,
+  fallbackBody: string,
+): { frontmatter: string; body: string } {
+  const skill = defaultSkills.find((s) => s.id === id);
+  if (skill) {
+    const parts = splitFrontmatter(skill.content);
+    return {
+      frontmatter: parts.frontmatter ?? serializeFrontmatter(fallbackFrontmatter),
+      body: parts.body,
+    };
+  }
+  return {
+    frontmatter: serializeFrontmatter(fallbackFrontmatter),
+    body: fallbackBody,
+  };
+}
+
 export function installGlobalSetupAgent(
   options?: GlobalInstallOptions,
 ): GlobalInstallResult {
@@ -119,29 +139,38 @@ export function installGlobalSetupAgent(
   const warnings: string[] = [];
   const setupPrompt = renderTeamSetupPrompt();
   const defaultSkills = getDefaultSkills();
-  const setupSkill = defaultSkills.find((s) => s.id === "team-setup");
-  const skillParts = setupSkill
-    ? splitFrontmatter(setupSkill.content)
-    : {
-        frontmatter: serializeFrontmatter({
-          name: "team-setup",
-          description: "Onboard any repository to Agent Studio.",
-        }),
-        body: "# Team Setup Skill\n",
-      };
-  const learnSkill = defaultSkills.find((s) => s.id === "learn");
-  const learnParts = learnSkill
-    ? splitFrontmatter(learnSkill.content)
-    : {
-        frontmatter: serializeFrontmatter({
-          name: "learn",
-          description:
-            "Capture durable session learnings (user corrections, bug root causes, invariants, repeated workflows) into AGENTS.md, .agent-team/ agents, or quickref skills and re-sync IDEs.",
-          "argument-hint": "[optional focus]",
-          "disable-model-invocation": true,
-        }),
-        body: "# Session Learning & Knowledge Capture (`/learn`)\n",
-      };
+  const skillParts = extractSkillParts(
+    defaultSkills,
+    "team-setup",
+    {
+      name: "team-setup",
+      description: "Onboard any repository to Agent Studio.",
+    },
+    "# Team Setup Skill\n",
+  );
+  const learnParts = extractSkillParts(
+    defaultSkills,
+    "learn",
+    {
+      name: "learn",
+      description:
+        "Capture durable session learnings (user corrections, bug root causes, invariants, repeated workflows) into AGENTS.md, .agent-team/ agents, or quickref skills and re-sync IDEs.",
+      "argument-hint": "[optional focus]",
+      "disable-model-invocation": true,
+    },
+    "# Session Learning & Knowledge Capture (`/learn`)\n",
+  );
+  const grillMeParts = extractSkillParts(
+    defaultSkills,
+    "grill-me",
+    {
+      name: "grill-me",
+      description:
+        "Relentlessly interview the user about every branch of a plan, architecture, or design until reaching shared understanding, routing all questions through Agent Studio's ask_human override.",
+      "argument-hint": "[topic, plan, or design to interrogate]",
+    },
+    "# Plan & Design Interrogation (`/grill-me`)\n",
+  );
 
   const setupCapabilities = [
     "read",
@@ -210,6 +239,13 @@ export function installGlobalSetupAgent(
         wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
       ),
     );
+
+    installedFiles.push(
+      writeFileEnsureDir(
+        path.join(pluginRoot, "skills", "grill-me", "SKILL.md"),
+        wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+      ),
+    );
   }
 
   if (targets.includes("claude-code")) {
@@ -238,6 +274,12 @@ export function installGlobalSetupAgent(
       writeFileEnsureDir(
         path.join(claudeDir, "skills", "learn", "SKILL.md"),
         wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
+      ),
+    );
+    installedFiles.push(
+      writeFileEnsureDir(
+        path.join(claudeDir, "skills", "grill-me", "SKILL.md"),
+        wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
       ),
     );
   }
@@ -330,6 +372,12 @@ export function installGlobalSetupAgent(
         writeFileEnsureDir(
           path.join(copilotHomeDir, "skills", "learn", "SKILL.md"),
           wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
+        ),
+      );
+      installedFiles.push(
+        writeFileEnsureDir(
+          path.join(copilotHomeDir, "skills", "grill-me", "SKILL.md"),
+          wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
         ),
       );
 

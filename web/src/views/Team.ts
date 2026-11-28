@@ -457,11 +457,11 @@ export class TeamView {
     try {
       const [teamRes, miRes] = await Promise.allSettled([
         fetchTeam({
-          project: projectId || undefined,
+          project: projectId,
           workspace: effectiveWorkspace,
         }),
         fetchModelIndex({
-          project: projectId || undefined,
+          project: projectId,
           workspace: effectiveWorkspace,
           ide: this.embedScope.lockedIde,
         }),

@@ -1,4 +1,5 @@
 import { ActivityFeed } from "../components/ActivityFeed.js";
+import { extractExecutionSteps } from "../state/executionSteps.js";
 import { BehindResponseDrawer } from "../components/BehindResponseDrawer.js";
 import { CommReaderModal } from "../components/CommReaderModal.js";
 import { PayloadInspector } from "../components/PayloadInspector.js";
@@ -64,7 +65,7 @@ export class LiveStudioView {
         </section>
         <div class="panel-resizer" data-resizer="studio-behind" hidden><span class="panel-resizer-pill" aria-hidden="true"></span></div>
         <div class="behind-drawer-backdrop" data-behind-backdrop hidden></div>
-        <aside class="inspector-pane" data-behind-drawer hidden></aside>
+        <aside class="inspector-pane" id="behindResponseDrawer" data-behind-drawer hidden></aside>
       </div>
       <div class="timeline-bar" data-timeline-bar role="region" aria-label="Session timeline scrubber"></div>
     `;
@@ -168,6 +169,7 @@ export class LiveStudioView {
         this.workspaceEl.classList.remove("has-behind-drawer");
         this.syncInspectorVisibility();
         this.feed.setInspectedEventId(null);
+        this.feed.setInspectedDraftAgentId?.(null);
         this.studioResizers.sync();
       },
     });
@@ -245,6 +247,33 @@ export class LiveStudioView {
         this.behindDrawer.open(entry, allWithBehind, triggerEl);
         this.syncInspectorVisibility();
         this.studioResizers.sync();
+      },
+      onOpenDraftBehind: (draft, allDrafts, triggerEl, nowMs) => {
+        if (
+          this.behindDrawer.isOpen() &&
+          this.behindDrawer.getCurrentDraftAgentId?.() === draft.agentId
+        ) {
+          this.behindDrawer.close(true);
+          return;
+        }
+        this.selectedEventId = null;
+        this.feed.setSelectedEvent(null);
+        if (this.selectedAgentId) {
+          this.selectedAgentId = null;
+          this.topology.setSelectedAgent(null);
+          this.feed.setAgentFilter(null);
+        }
+        this.inspector.renderEmpty();
+        this.workspaceEl.classList.add("has-behind-drawer");
+        this.feed.setInspectedDraftAgentId?.(draft.agentId);
+        this.behindDrawer.openDraft?.(draft, allDrafts, triggerEl, nowMs);
+        this.syncInspectorVisibility();
+        this.studioResizers.sync();
+      },
+      onWorkingDraftTick: (nowMs) => {
+        if (this.behindDrawer.isOpen()) {
+          this.behindDrawer.tickDraftTimer?.(nowMs);
+        }
       },
       onThreadChange: (threadKey) => {
         this.topology.setActiveThreadKey(threadKey);
@@ -541,7 +570,31 @@ export class LiveStudioView {
     }
 
     if (this.behindDrawer.isOpen()) {
-      this.behindDrawer.refreshEntries(this.feed.getBehindInspectableMessages());
+      const draftAgentId = this.behindDrawer.getCurrentDraftAgentId?.();
+      if (draftAgentId) {
+        const activeDrafts = this.feed.getActiveWorkingDrafts?.() ?? [];
+        if (activeDrafts.some((d) => d.agentId === draftAgentId)) {
+          this.behindDrawer.refreshDrafts?.(activeDrafts, this.feed.getFrozenDraftNowMs?.());
+        } else {
+          const inspectable = this.feed.getBehindInspectableMessages();
+          const morphedEntry = [...inspectable]
+            .reverse()
+            .find(
+              (m) =>
+                m.event.agentId === draftAgentId ||
+                (m.event.kind !== "subagent_spawn" && m.runId === draftAgentId)
+            );
+          if (morphedEntry) {
+            this.feed.setInspectedDraftAgentId?.(null);
+            this.feed.setInspectedEventId(morphedEntry.event.id);
+            this.behindDrawer.open(morphedEntry, inspectable);
+          } else {
+            this.behindDrawer.close(false);
+          }
+        }
+      } else {
+        this.behindDrawer.refreshEntries(this.feed.getBehindInspectableMessages());
+      }
     }
 
     const curFilter = this.feed.getFilter();
@@ -618,10 +671,19 @@ export class LiveStudioView {
           ? snap.definitions
           : this.fallbackDefinitions;
       const definition = this.findMatchingDefinition(found, effectiveDefinitions);
+      const { cursor, liveTail } = this.scrubber.getState();
+      const isHistory =
+        snap.events.length > 0 && (!liveTail || cursor < snap.events.length - 1);
+      const visibleEvents = isHistory
+        ? snap.events.slice(0, Math.max(0, Math.min(cursor, snap.events.length - 1)) + 1)
+        : snap.events;
+      const executionSteps = extractExecutionSteps(visibleEvents, found.id);
       this.inspector.renderAgent(found, {
         openSheet,
         definition,
         labelMap: this.agentLabelMap,
+        executionSteps,
+        isLive: !isHistory && !snap.isCompleted,
       });
     }
   }

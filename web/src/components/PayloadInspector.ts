@@ -3,6 +3,8 @@ import type {
   NormalizedEvent,
   TeamDefinitionEntry,
 } from "../types.js";
+import type { ExecutionStepsState } from "../state/executionSteps.js";
+import { renderExecutionStepsCardHtml } from "./ExecutionStepsCard.js";
 import {
   classifyEventReadable,
   cleanSummaryText,
@@ -29,6 +31,8 @@ export interface InspectRenderOptions {
   openSheet?: boolean;
   definition?: TeamDefinitionEntry;
   labelMap?: Map<string, string>;
+  executionSteps?: ExecutionStepsState | null;
+  isLive?: boolean;
 }
 
 function extractFullNarrative(ev: NormalizedEvent): string {
@@ -378,6 +382,13 @@ export class PayloadInspector {
       `
       : "";
 
+    const execStepsHtml = opts.executionSteps
+      ? renderExecutionStepsCardHtml(opts.executionSteps, {
+          variant: "inspector",
+          isLive: opts.isLive ?? true,
+        })
+      : "";
+
     const bodyHtml = `
       ${pendingPromptHtml}
       <div class="insp-meta">
@@ -392,6 +403,7 @@ export class PayloadInspector {
         ${agent.activeTool ? `<span><b>Active:</b> <code>${escHtml(agent.activeTool)}</code></span>` : ""}
       </div>
       <div class="insp-summary">${escHtml(cleanSummaryText(agent.summary || agent.role || "Standby"))}</div>
+      ${execStepsHtml}
       ${defBlockHtml}
       ${recentHtml}
     `;

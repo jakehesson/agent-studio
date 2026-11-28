@@ -99,6 +99,16 @@ function cleanArgs(args: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+/**
+ * In MCP App calls, an explicit empty string (`""`) means "All Projects" and must be
+ * sent as `"*"` rather than stripped by `cleanArgs`, so the server does not fall back
+ * to `options.defaultProject`.
+ */
+function mcpProjectArg(project?: string): string | undefined {
+  if (project === "") return "*";
+  return project;
+}
+
 async function acquireMcpSlot(): Promise<void> {
   if (mcpInFlight < MCP_MAX_CONCURRENT) {
     mcpInFlight += 1;
@@ -222,7 +232,7 @@ export async function fetchSessions(opts: {
   const data = mcpTransport
     ? await callMcpToolJson<Record<string, unknown>>("app_get_state", {
         ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
-        project: opts.project,
+        project: mcpProjectArg(opts.project),
         workspace: opts.workspace,
         multiOnly: opts.multiOnly ? true : undefined,
       })
@@ -279,7 +289,7 @@ export async function fetchState(opts: {
     ? await callMcpToolJson<unknown>("app_get_state", {
         session: opts.session,
         ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
-        project: opts.project,
+        project: mcpProjectArg(opts.project),
         workspace: opts.workspace,
       })
     : await fetchJson<unknown>(
@@ -536,7 +546,7 @@ export async function fetchEventBody(params: {
           session: params.sessionId,
           event: params.eventId,
           ide: params.ide && params.ide !== "all" ? params.ide : undefined,
-          project: params.project,
+          project: mcpProjectArg(params.project),
           workspace: params.workspace,
         })
       : await fetchJson<Record<string, unknown>>(
@@ -585,7 +595,7 @@ export async function fetchBoard(opts: {
 }): Promise<BoardApiResponse> {
   const raw = mcpTransport
     ? await callMcpToolJson<Record<string, unknown>>("app_get_board", {
-        project: opts.project,
+        project: mcpProjectArg(opts.project),
         workspace: opts.workspace,
         sprint: opts.sprint,
         showDone: opts.showDone,
@@ -812,7 +822,7 @@ export async function fetchTeam(opts: {
 }): Promise<TeamDetailsResponse> {
   const raw = mcpTransport
     ? await callMcpToolJson<Record<string, unknown>>("app_get_team", {
-        project: opts.project,
+        project: mcpProjectArg(opts.project),
         workspace: opts.workspace,
       })
     : await fetchJson<Record<string, unknown>>(
@@ -1117,7 +1127,7 @@ export async function fetchDoctor(
 ): Promise<DoctorApiResponse> {
   const raw = mcpTransport
     ? await callMcpToolJson<Record<string, unknown>>("app_get_doctor", {
-        project,
+        project: mcpProjectArg(project),
         workspace,
       })
     : await fetchJson<Record<string, unknown>>(
@@ -1386,13 +1396,16 @@ export async function postDoctorTestEvent(payload: {
   const raw = mcpTransport
     ? await callMcpToolJson<Record<string, unknown>>("app_send_test_event", {
         ide: payload.ide ?? "antigravity",
-        project: payload.project,
+        project: mcpProjectArg(payload.project),
         summary: payload.summary ?? "Doctor live telemetry test event",
       })
     : await fetchJson<Record<string, unknown>>("/api/doctor/test-event", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          project: payload.project || undefined,
+        }),
       });
   const ev = asRecord(raw.event);
   const eventId =

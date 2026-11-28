@@ -1356,8 +1356,25 @@ export function summarizeToolCall(
     const title = cleanHumanSummary(unquoteArg(args.title ?? args.name), 80);
     return title ? `Renamed chat: ${title}` : "Renamed chat";
   }
-  if (low === "manage_todo_list") {
+  if (low === "manage_todo_list" || low === "todowrite") {
     return "Updated todo list";
+  }
+  if (low === "update_steps") {
+    const rawSteps = Array.isArray(args.steps) ? args.steps : [];
+    if (rawSteps.length > 0) {
+      const doneCount = rawSteps.filter(
+        (s) =>
+          s &&
+          typeof s === "object" &&
+          String((s as Record<string, unknown>).status ?? "").toLowerCase() === "done",
+      ).length;
+      return `Updated steps (${doneCount}/${rawSteps.length} done)`;
+    }
+    return "Updated steps";
+  }
+  if (low === "update_focus") {
+    const focus = cleanHumanSummary(unquoteArg(args.focus), 80);
+    return focus ? `Focus: ${focus}` : "Updated focus";
   }
 
   return cleanHumanSummary(`Tool: ${tname}`, 120);

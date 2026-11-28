@@ -71,20 +71,13 @@ export function matchProjectIdForWorkspaces(
     .filter((p) => p.root.length > 0)
     .sort((a, b) => b.root.length - a.root.length);
 
-  let bestId: string | undefined;
-  let bestRootLen = -1;
-
   for (const ws of cleanWs) {
     for (const proj of projects) {
       if (ws === proj.root || ws.startsWith(proj.root + "/")) {
-        if (proj.root.length > bestRootLen) {
-          bestRootLen = proj.root.length;
-          bestId = proj.id;
-        }
-        break;
+        return proj.id;
       }
     }
   }
 
-  return bestId;
+  return undefined;
 }

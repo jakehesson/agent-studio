@@ -92,6 +92,8 @@ const PLANNING_TOOLS = new Set([
   "manage_todo_list",
   "todowrite",
   "todoread",
+  "update_steps",
+  "update_focus",
   "enterplanmode",
   "exitplanmode",
   "sql",

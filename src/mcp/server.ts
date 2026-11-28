@@ -104,7 +104,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.17.0";
+  return "0.18.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -818,6 +818,20 @@ function str(val: unknown): string | undefined {
   return typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
 }
 
+function isAllProjectsArg(val: unknown): boolean {
+  if (typeof val !== "string") return false;
+  const trimmed = val.trim().toLowerCase();
+  return trimmed === "" || trimmed === "*" || trimmed === "all";
+}
+
+function resolveProjectArg(
+  val: unknown,
+  fallback?: string,
+): string | undefined {
+  if (isAllProjectsArg(val)) return undefined;
+  return str(val) ?? fallback;
+}
+
 function strArray(val: unknown): string[] | undefined {
   if (!Array.isArray(val)) return undefined;
   return val.filter((v): v is string => typeof v === "string");
@@ -943,7 +957,7 @@ async function executeProjectsTool(
 
   if (op === "info") {
     const resolved = resolveProject(
-      str(args.project) ?? options.defaultProject,
+      resolveProjectArg(args.project, options.defaultProject),
       options.cwd,
     );
     return {
@@ -1099,7 +1113,7 @@ async function executeBoardTool(
 ): Promise<McpToolCallResult> {
   const op = str(args.op);
   const project = resolveProject(
-    str(args.project) ?? options.defaultProject,
+    resolveProjectArg(args.project, options.defaultProject),
     options.cwd,
   );
   const ctx = { project };
@@ -1361,7 +1375,7 @@ async function executeTestrunTool(
 ): Promise<McpToolCallResult> {
   const op = str(args.op);
   const project = resolveProject(
-    str(args.project) ?? options.defaultProject,
+    resolveProjectArg(args.project, options.defaultProject),
     options.cwd,
   );
   const ctx = { project };
@@ -1603,12 +1617,11 @@ async function executeTelemetryTool(
         `Invalid window "${rawWindow}". Expected session, 24h, 7d, or all.`,
       );
     }
-    const rawProj = str(args.project);
     const workspaceFilter = str(args.workspace);
-    const projectFilter =
-      rawProj && rawProj.toLowerCase() === "all"
-        ? undefined
-        : rawProj ?? (!workspaceFilter ? options.defaultProject : undefined);
+    const projectFilter = resolveProjectArg(
+      args.project,
+      !workspaceFilter ? options.defaultProject : undefined,
+    );
     const ideFilter = str(args.ide);
     const sessionFilter = str(args.sessionId);
     const agentFilter = str(args.agentId);
@@ -1643,7 +1656,7 @@ async function executeTelemetryTool(
   let project: ResolvedProject | undefined;
   try {
     project = resolveProject(
-      str(args.project) ?? options.defaultProject,
+      resolveProjectArg(args.project, options.defaultProject),
       options.cwd,
     );
   } catch {
@@ -1764,13 +1777,24 @@ async function executeOpenStudioTool(
     rawView === "doctor"
       ? rawView
       : "studio";
-  const explicitProject = str(args.project) ?? options.defaultProject;
-  let resolvedProjectId = explicitProject;
-  let resolvedWorkspace = str(args.workspace);
+  const allProjectsRequested = isAllProjectsArg(args.project);
+  const explicitProjectArg = allProjectsRequested ? undefined : str(args.project);
+  const explicitWorkspaceArg = str(args.workspace);
+  const hasExplicitScope =
+    explicitProjectArg !== undefined || explicitWorkspaceArg !== undefined;
 
-  if (!resolvedProjectId || !resolvedWorkspace) {
+  let resolvedProjectId: string | undefined = allProjectsRequested
+    ? undefined
+    : explicitProjectArg ??
+      (!explicitWorkspaceArg ? options.defaultProject : undefined);
+  let resolvedWorkspace: string | undefined = explicitWorkspaceArg;
+
+  if (hasExplicitScope && (!resolvedProjectId || !resolvedWorkspace)) {
     try {
-      const proj = resolveProject(explicitProject, options.cwd);
+      const proj = resolveProject(
+        resolvedProjectId,
+        resolvedWorkspace ?? options.cwd,
+      );
       resolvedProjectId = resolvedProjectId ?? proj.id;
       resolvedWorkspace = resolvedWorkspace ?? proj.root;
     } catch {
@@ -1784,6 +1808,7 @@ async function executeOpenStudioTool(
     project: resolvedProjectId ?? null,
     session: session ?? null,
     workspace: resolvedWorkspace ?? null,
+    ...(hasExplicitScope ? {} : { embed: false }),
     ide: "antigravity",
     version: MCP_SERVER_INFO.version,
   };
@@ -1806,8 +1831,11 @@ async function executeAppGetStateTool(
   const aggregator = options.aggregator ?? getMcpAggregator();
   aggregator.touchMcpAppClient();
   const ide = str(args.ide);
-  const project = str(args.project) ?? options.defaultProject;
   const workspace = str(args.workspace);
+  const project = resolveProjectArg(
+    args.project,
+    !workspace ? options.defaultProject : undefined,
+  );
   const session = str(args.session);
   const multiOnly = bool(args.multiOnly);
 
@@ -1933,7 +1961,7 @@ async function executeAppGetEventBodyTool(
     sessionId: session,
     eventId,
     ide: str(args.ide),
-    project: str(args.project) ?? options.defaultProject,
+    project: resolveProjectArg(args.project, options.defaultProject),
     workspace: str(args.workspace),
   });
 
@@ -1968,11 +1996,11 @@ async function executeAppGetBoardTool(
   options: McpServerOptions,
 ): Promise<McpToolCallResult> {
   const workspaceParam = str(args.workspace);
-  const projectParam = str(args.project);
+  const projectParam = resolveProjectArg(args.project, undefined);
   const ref =
-    projectParam && projectParam.toLowerCase() !== "all"
-      ? projectParam
-      : workspaceParam ?? options.defaultProject;
+    projectParam ??
+    workspaceParam ??
+    (isAllProjectsArg(args.project) ? undefined : options.defaultProject);
   const project = resolveProject(ref, workspaceParam ?? options.cwd);
   const ctx = { project };
   const [board, statusRes, gateRes, runsRes] = await Promise.all([
@@ -2013,11 +2041,14 @@ async function executeAppGetTeamTool(
   args: Record<string, unknown>,
   options: McpServerOptions,
 ): Promise<McpToolCallResult> {
-  const projectParam = str(args.project) ?? options.defaultProject;
   const workspaceParam = str(args.workspace);
+  const projectParam = resolveProjectArg(
+    args.project,
+    !workspaceParam ? options.defaultProject : undefined,
+  );
   let resolvedRoot: string | undefined;
 
-  if (projectParam && projectParam.toLowerCase() !== "all") {
+  if (projectParam) {
     try {
       resolvedRoot = resolveProject(projectParam, options.cwd).root;
     } catch {
@@ -2059,7 +2090,7 @@ async function executeAppGetDoctorTool(
   options: McpServerOptions,
 ): Promise<McpToolCallResult> {
   const aggregator = options.aggregator ?? getMcpAggregator();
-  const projectParam = str(args.project) ?? options.defaultProject;
+  const projectParam = resolveProjectArg(args.project, options.defaultProject);
   const workspaceParam = str(args.workspace);
   let resolvedRoot = workspaceParam;
 
@@ -2108,7 +2139,7 @@ async function executeAppSendTestEventTool(
       ? ideRaw
       : "antigravity";
   const sessionId = str(args.sessionId) ?? "doctor-probe";
-  const projectId = str(args.project) ?? options.defaultProject;
+  const projectId = resolveProjectArg(args.project, options.defaultProject);
   const summary = str(args.summary) ?? "Doctor live telemetry test event";
   const epoch = Date.now() / 1000;
 
@@ -2758,7 +2789,7 @@ export async function dispatchToolCall(
     if (name === "board" || name === "testrun") {
       try {
         const project = resolveProject(
-          str(args.project) ?? options.defaultProject,
+          resolveProjectArg(args.project, options.defaultProject),
           options.cwd,
         );
         const event = buildTelemetryEvent({

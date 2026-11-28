@@ -59,6 +59,7 @@ import {
 import {
   detectProjectArchitecture,
   detectRepoStack,
+  getDefaultSkills,
   scaffoldAgentTeam,
 } from "../../src/templates/index.js";
 
@@ -503,18 +504,21 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     assert.ok(fs.existsSync(path.join(agyPluginDir, "skills", "architecture-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(agyPluginDir, "skills", "token-efficiency", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(agyPluginDir, "skills", "learn", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(agyPluginDir, "skills", "grill-me", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "agents", "ux-designer.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "ux-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "code-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "architecture-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "token-efficiency", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "learn", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(repo, ".claude", "skills", "grill-me", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "agents", "ux-designer.agent.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "ux-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "code-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "architecture-review", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "token-efficiency", "SKILL.md")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "learn", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(repo, ".github", "skills", "grill-me", "SKILL.md")));
     // Default "copilot" harness omits .github/prompts/learn.prompt.md in favor of .github/skills/learn/SKILL.md
     assert.equal(fs.existsSync(path.join(repo, ".github", "prompts", "learn.prompt.md")), false);
     assert.equal(fs.existsSync(path.join(repo, ".vscode", "mcp.json")), false);
@@ -605,9 +609,17 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     assert.match(nativeOrch, /Use your host IDE's native question dialog/);
     assert.doesNotMatch(nativeOrch, /NEVER use the native `ask_question` tool/);
 
-    // Verify default manifest includes humanQuestions: studio-mcp
+    // Verify default manifest includes humanQuestions: studio-mcp and grill-me stock skill
     const defaultStack = buildDefaultTeamManifest(repo);
     assert.equal(defaultStack.manifest.workflow.humanQuestions, "studio-mcp");
+    assert.ok(defaultStack.manifest.skills.includes("skills/grill-me"));
+    const stockGrillMe = getDefaultSkills().find((s) => s.id === "grill-me");
+    assert.ok(stockGrillMe);
+    const repoGrillMeRaw = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "skills", "grill-me", "SKILL.md"),
+      "utf8",
+    );
+    assert.equal(repoGrillMeRaw.replace(/\r\n/g, "\n"), stockGrillMe.content);
 
     // Verify always-on Token & Context Discipline rules appear in all 3 IDE rules files
     assert.ok(
@@ -1339,10 +1351,35 @@ describe("CLI Init, Global Install & Doctor", () => {
       "learn",
       "SKILL.md",
     );
+    const copilotGrillMeSkillPath = path.join(
+      fakeHome,
+      ".copilot",
+      "skills",
+      "grill-me",
+      "SKILL.md",
+    );
     assert.ok(fs.existsSync(copilotAgentPath));
     assert.ok(fs.existsSync(copilotInstrPath));
     assert.ok(fs.existsSync(copilotSetupSkillPath));
     assert.ok(fs.existsSync(copilotLearnSkillPath));
+    assert.ok(fs.existsSync(copilotGrillMeSkillPath));
+    assert.ok(
+      fs.existsSync(
+        path.join(
+          fakeHome,
+          ".gemini",
+          "config",
+          "plugins",
+          "agent-studio",
+          "skills",
+          "grill-me",
+          "SKILL.md",
+        ),
+      ),
+    );
+    assert.ok(
+      fs.existsSync(path.join(fakeHome, ".claude", "skills", "grill-me", "SKILL.md")),
+    );
 
     const copilotAgentFm = parseYaml(
       splitFrontmatter(fs.readFileSync(copilotAgentPath, "utf8")).frontmatter ?? "",

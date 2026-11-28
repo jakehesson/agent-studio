@@ -1867,6 +1867,173 @@ skills: []
     assert.equal(notifyRes.event?.payload?.blockingToolCall, false);
   });
 
+  it("S1-83: hook-emit preToolUse redirects native question tools across Claude Code, Copilot, and Antigravity when hasActiveUi === true", async () => {
+    const wsDir = path.join(tmpDir, "hook-redirect-parity-ws");
+    await fs.mkdir(wsDir, { recursive: true });
+    const activeUiFetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({ ok: true, hasActiveUi: true }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 202 });
+    }) as typeof fetch;
+
+    // 1. Claude Code AskUserQuestion -> exit 0 + hookSpecificOutput deny redirecting to mcp__agent-studio__ask_human
+    let ccStdout = "";
+    const ccRes = await runHookEmit(
+      ["--ide", "claude-code", "--event", "PreToolUse", "--cwd", wsDir],
+      {
+        stdinText: JSON.stringify({
+          session_id: "cc-redir-1",
+          tool_name: "AskUserQuestion",
+          tool_use_id: "tc-cc-ask",
+          tool_input: { questions: [{ question: "Choose architecture?" }] },
+        }),
+        stdout: (s) => {
+          ccStdout += s;
+        },
+        stderr: () => {},
+        fetchImpl: activeUiFetch,
+      },
+    );
+    assert.equal(ccRes.denied, true);
+    assert.equal(ccRes.exitCode, 0);
+    assert.equal(ccRes.event?.waitingReason, undefined);
+    const ccDenyJson = JSON.parse(ccStdout.trim()) as {
+      hookSpecificOutput?: {
+        hookEventName?: string;
+        permissionDecision?: string;
+        permissionDecisionReason?: string;
+      };
+    };
+    assert.equal(ccDenyJson.hookSpecificOutput?.hookEventName, "PreToolUse");
+    assert.equal(ccDenyJson.hookSpecificOutput?.permissionDecision, "deny");
+    assert.match(
+      ccDenyJson.hookSpecificOutput?.permissionDecisionReason ?? "",
+      /mcp__agent-studio__ask_human/,
+    );
+
+    // 2. Copilot ask_user / ask_questions (new camelCase preToolUse format) -> exit 0 + top-level deny
+    for (const copTool of ["ask_user", "ask_questions"]) {
+      let copStdout = "";
+      const copRes = await runHookEmit(
+        ["--ide", "copilot-vscode", "--event", "preToolUse", "--cwd", wsDir],
+        {
+          stdinText: JSON.stringify({
+            sessionId: `cop-redir-${copTool}`,
+            toolName: copTool,
+            toolCallId: `tc-${copTool}`,
+            toolArgs: { question: "Pick one?" },
+          }),
+          stdout: (s) => {
+            copStdout += s;
+          },
+          stderr: () => {},
+          fetchImpl: activeUiFetch,
+        },
+      );
+      assert.equal(copRes.denied, true);
+      assert.equal(copRes.exitCode, 0);
+      assert.equal(copRes.event?.waitingReason, undefined);
+      const copDenyJson = JSON.parse(copStdout.trim()) as {
+        permissionDecision?: string;
+        permissionDecisionReason?: string;
+      };
+      assert.equal(copDenyJson.permissionDecision, "deny");
+      assert.match(copDenyJson.permissionDecisionReason ?? "", /agent_studio_ask_human/);
+    }
+
+    // 3. Antigravity ask_question -> exit 2 + hookSpecificOutput deny redirecting to ask_human
+    let agyStdout = "";
+    const agyRes = await runHookEmit(
+      ["--ide", "antigravity", "--event", "preToolUse", "--cwd", wsDir],
+      {
+        stdinText: JSON.stringify({
+          session_id: "agy-redir-1",
+          tool_name: "ask_question",
+          tool_use_id: "tc-agy-ask",
+          tool_input: { question: "Confirm branch?" },
+        }),
+        stdout: (s) => {
+          agyStdout += s;
+        },
+        stderr: () => {},
+        fetchImpl: activeUiFetch,
+      },
+    );
+    assert.equal(agyRes.denied, true);
+    assert.equal(agyRes.exitCode, 2);
+    assert.equal(agyRes.event?.waitingReason, undefined);
+    const agyDenyJson = JSON.parse(agyStdout.trim()) as {
+      hookSpecificOutput?: {
+        permissionDecision?: string;
+        permissionDecisionReason?: string;
+      };
+    };
+    assert.equal(agyDenyJson.hookSpecificOutput?.permissionDecision, "deny");
+    assert.match(agyDenyJson.hookSpecificOutput?.permissionDecisionReason ?? "", /ask_human/);
+
+    // 4. mcp__agent-studio__ask_human must NEVER be redirected
+    const ccAskHumanRes = await runHookEmit(
+      ["--ide", "claude-code", "--event", "PreToolUse", "--cwd", wsDir],
+      {
+        stdinText: JSON.stringify({
+          session_id: "cc-redir-keep",
+          tool_name: "mcp__agent-studio__ask_human",
+          tool_use_id: "tc-cc-mcp-ask",
+          tool_input: { questions: [{ question: "Direct?" }] },
+        }),
+        stdout: () => {},
+        stderr: () => {},
+        fetchImpl: activeUiFetch,
+      },
+    );
+    assert.equal(ccAskHumanRes.denied, false);
+
+    // 5. workflow.humanQuestions === "native-ide" prevents redirect for Claude Code & Antigravity too
+    const nativeWsDir = path.join(tmpDir, "hook-redirect-parity-native");
+    await fs.mkdir(path.join(nativeWsDir, ".agent-team"), { recursive: true });
+    await fs.writeFile(
+      path.join(nativeWsDir, ".agent-team", "team.yaml"),
+      `schemaVersion: 1
+project:
+  id: native-parity
+  title: Native Parity
+  description: Test
+targets: [antigravity, claude-code, copilot-vscode]
+workflow:
+  humanQuestions: native-ide
+roster:
+  - id: orchestrator
+    name: Orchestrator
+    roleType: orchestrator
+    boardRole: orchestrator
+    promptFile: agents/orchestrator.md
+    capabilities: [read]
+skills: []
+`,
+      "utf8",
+    );
+    const nativeCcRes = await runHookEmit(
+      ["--ide", "claude-code", "--event", "PreToolUse", "--cwd", nativeWsDir],
+      {
+        stdinText: JSON.stringify({
+          session_id: "cc-native-1",
+          tool_name: "AskUserQuestion",
+          tool_use_id: "tc-cc-native",
+          tool_input: { questions: [{ question: "Native?" }] },
+        }),
+        stdout: () => {},
+        stderr: () => {},
+        fetchImpl: activeUiFetch,
+      },
+    );
+    assert.equal(nativeCcRes.denied, false);
+  });
+
   it("S1-77 fix: passive Copilot ask_human emits no blocking prompt, and a direct-reply bridge prompt supersedes matching passive prompts", async () => {
     const ws = path.join(tmpDir, "cop-direct-ws");
     await fs.mkdir(ws, { recursive: true });

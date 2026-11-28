@@ -199,6 +199,7 @@ export function buildDefaultTeamManifest(
       "skills/model-routing",
       "skills/team-setup",
       "skills/learn",
+      "skills/grill-me",
     ],
   });
 

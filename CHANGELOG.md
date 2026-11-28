@@ -5,6 +5,23 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-11-28
+
+### Added
+- **Live Working-Draft Cards in Messages View (`S1-85`):**
+  - Added live working-draft cards for active `THINKING` / `WORKING` agents in the Messages stream (`ActivityFeed.ts`, `topologyGrouping.ts`), with smooth morphing into final responses, silent-finish fade-out, and a scrolled-up unread pill.
+  - Added unit coverage in `tests/unit/web-working-drafts.test.ts` and design mockup `docs/mockups/messages-working-draft-cards.html`.
+- **Live Execution Steps Checklist Widget (`S1-86`):**
+  - Added a live Execution Steps checklist widget (`web/src/components/ExecutionStepsCard.ts`, `web/src/state/executionSteps.ts`) surfaced in both the Activity stream and Payload Inspector / Behind-This-Response drawer, backed by `tests/unit/execution-steps.test.ts`.
+- **Cross-IDE `grill-me` Skill Packaging (`S1-83`):**
+  - Packaged the `grill-me` skill across `.agent-team/skills/grill-me/`, compiled IDE targets (`.agents/plugins/agent-studio-team/`, `.claude/`, `.github/`), global Antigravity plugin installer (`src/compiler/global-install.ts`, `antigravity-plugin/scripts/build-plugin.mjs`), and canonical templates (`src/templates/manifest.ts`, `src/templates/skills.ts`), routing all interview questions through Agent Studio's `ask_human` override.
+
+### Fixed
+- **Antigravity Project Switching & Session Discovery (`BUG-34`):**
+  - Fixed Antigravity project switching in the MCP App (`src/mcp/server.ts`, `web/src/api.ts`, `web/src/app.ts`) and hardened `AntigravityAdapter` session discovery and workspace path matching (`src/telemetry/adapters/antigravity.ts`, `src/telemetry/adapters/project-match.ts`), backed by expanded tests in `tests/unit/mcp-stdio.test.ts` and `tests/unit/chat-and-prompts.test.ts`.
+- **Stale `WAITING` Session Decay & Abandoned Pending Prompts:**
+  - Automatically decay stale `WAITING` sessions and clear abandoned pending `ask_human` prompts (`src/telemetry/index.ts`, `src/telemetry/normalizer.ts`, `tests/unit/telemetry.test.ts`).
+
 ## [0.17.0] - 2026-11-27
 
 ### Added

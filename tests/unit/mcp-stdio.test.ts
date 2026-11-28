@@ -7,6 +7,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { initBoardFile } from "../../src/board/store.js";
+import { registerProject } from "../../src/board/registry.js";
 import { handleJsonRpcMessage } from "../../src/mcp/server.js";
 import { NormalizedEventSchema } from "../../src/schema/telemetry.js";
 import { createStudioServer } from "../../src/server/index.js";
@@ -1019,6 +1020,282 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       const resp = await pending;
       const r = resp?.result as { structuredContent?: Record<string, unknown> };
       assert.equal(r.structuredContent?.status, "canceled");
+    } finally {
+      agg.dispose();
+    }
+  });
+
+  it("BUG-34: open_studio does not lock embed on {} and args.project='*' or '' bypasses defaultProject", async () => {
+    const projADir = path.join(tmpDir, "proj-a");
+    const projBDir = path.join(tmpDir, "proj-b");
+    await initBoardFile(path.join(projADir, "pipeline", "board.json"), {
+      projectId: "proj-a",
+      suites: { smoke: ["CP0"] },
+    });
+    await initBoardFile(path.join(projBDir, "pipeline", "board.json"), {
+      projectId: "proj-b",
+      suites: { smoke: ["CP0"] },
+    });
+    registerProject({ id: "proj-a", title: "Project A", root: projADir });
+    registerProject({ id: "proj-b", title: "Project B", root: projBDir });
+
+    const agg = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "b34-brain"),
+      claudeDir: path.join(tmpDir, "b34-claude"),
+      vscodeDir: path.join(tmpDir, "b34-vscode"),
+      copilotHomeDir: path.join(tmpDir, "b34-cop"),
+      includeGlobalTelemetryFile: false,
+      extraWorkspaces: [projADir, projBDir],
+    });
+
+    try {
+      const nowEp = Date.now() / 1000;
+      agg.ingest([
+        {
+          id: "b34-ev-a",
+          ts: new Date(nowEp * 1000).toISOString(),
+          epoch: nowEp,
+          ide: "antigravity",
+          channel: "push",
+          sessionId: "sess-a",
+          projectId: "proj-a",
+          workspacePath: projADir,
+          agentId: "root",
+          kind: "user_input",
+          summary: "Session A",
+        },
+        {
+          id: "b34-ev-b",
+          ts: new Date((nowEp + 1) * 1000).toISOString(),
+          epoch: nowEp + 1,
+          ide: "antigravity",
+          channel: "push",
+          sessionId: "sess-b",
+          projectId: "proj-b",
+          workspacePath: projBDir,
+          agentId: "root",
+          kind: "user_input",
+          summary: "Session B",
+        },
+      ]);
+
+      const opts: Parameters<typeof handleJsonRpcMessage>[1] = {
+        aggregator: agg,
+        cwd: projBDir,
+        defaultProject: "proj-a",
+      };
+
+      // 1. open_studio({}) does not lock embed or workspace
+      const openEmpty = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "open_studio", arguments: {} },
+        },
+        opts,
+      );
+      const openEmptySc = (
+        openEmpty?.result as { structuredContent?: Record<string, unknown> }
+      )?.structuredContent;
+      assert.equal(openEmptySc?.embed, false);
+      assert.equal(openEmptySc?.workspace, null);
+
+      // 2. open_studio({ project: "*" }) clears project & does not lock embed
+      const openAll = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "open_studio", arguments: { project: "*" } },
+        },
+        opts,
+      );
+      const openAllSc = (
+        openAll?.result as { structuredContent?: Record<string, unknown> }
+      )?.structuredContent;
+      assert.equal(openAllSc?.embed, false);
+      assert.equal(openAllSc?.project, null);
+      assert.equal(openAllSc?.workspace, null);
+
+      // 3. open_studio({ project: "proj-b" }) preserves explicit project/workspace scoping
+      const openExplicit = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "open_studio", arguments: { project: "proj-b" } },
+        },
+        opts,
+      );
+      const openExplicitSc = (
+        openExplicit?.result as { structuredContent?: Record<string, unknown> }
+      )?.structuredContent;
+      assert.equal(openExplicitSc?.project, "proj-b");
+      assert.ok(typeof openExplicitSc?.workspace === "string");
+      assert.notEqual(openExplicitSc?.embed, false);
+
+      // 3b. open_studio({ workspace }) ignores defaultProject ("proj-a") and resolves workspace project ("proj-b")
+      const openWs = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 31,
+          method: "tools/call",
+          params: { name: "open_studio", arguments: { workspace: projBDir } },
+        },
+        opts,
+      );
+      const openWsSc = (
+        openWs?.result as { structuredContent?: Record<string, unknown> }
+      )?.structuredContent;
+      assert.equal(openWsSc?.project, "proj-b");
+      assert.equal(
+        path.resolve(String(openWsSc?.workspace ?? "")).toLowerCase(),
+        path.resolve(projBDir).toLowerCase(),
+      );
+
+      // 4. app_get_state with omitted project uses defaultProject ("proj-a")
+      const stateDefault = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "app_get_state", arguments: {} },
+        },
+        opts,
+      );
+      const sessDefault = (
+        (
+          stateDefault?.result as {
+            structuredContent?: { sessions?: Array<{ sessionId: string }> };
+          }
+        )?.structuredContent?.sessions ?? []
+      ).map((s) => s.sessionId);
+      assert.deepEqual(sessDefault, ["sess-a"]);
+
+      // 4b. app_get_state({ workspace }) ignores defaultProject ("proj-a") and returns workspace sessions
+      const stateWs = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 41,
+          method: "tools/call",
+          params: { name: "app_get_state", arguments: { workspace: projBDir } },
+        },
+        opts,
+      );
+      const sessWs = (
+        (
+          stateWs?.result as {
+            structuredContent?: { sessions?: Array<{ sessionId: string }> };
+          }
+        )?.structuredContent?.sessions ?? []
+      ).map((s) => s.sessionId);
+      assert.deepEqual(sessWs, ["sess-b"]);
+
+      // 5. app_get_state with project="*" and project="" bypasses defaultProject
+      for (const allVal of ["*", ""]) {
+        const stateAll = await handleJsonRpcMessage(
+          {
+            jsonrpc: "2.0",
+            id: 5,
+            method: "tools/call",
+            params: { name: "app_get_state", arguments: { project: allVal } },
+          },
+          opts,
+        );
+        const sessAll = (
+          (
+            stateAll?.result as {
+              structuredContent?: { sessions?: Array<{ sessionId: string }> };
+            }
+          )?.structuredContent?.sessions ?? []
+        ).map((s) => s.sessionId);
+        assert.ok(sessAll.includes("sess-a"), `project=${JSON.stringify(allVal)} must include sess-a`);
+        assert.ok(sessAll.includes("sess-b"), `project=${JSON.stringify(allVal)} must include sess-b`);
+      }
+
+      // 6. telemetry breakdown with project="*" bypasses defaultProject
+      const breakdownAll = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 6,
+          method: "tools/call",
+          params: {
+            name: "telemetry",
+            arguments: {
+              op: "breakdown",
+              ide: "antigravity",
+              project: "*",
+              window: "all",
+            },
+          },
+        },
+        opts,
+      );
+      const bdScope = (
+        breakdownAll?.result as {
+          structuredContent?: {
+            scope?: { project?: string; sessionCount?: number; sessionIds?: string[] };
+          };
+        }
+      )?.structuredContent?.scope;
+      assert.equal(bdScope?.project, undefined);
+      assert.equal(bdScope?.sessionCount, 2);
+      assert.ok(bdScope?.sessionIds?.includes("sess-a"));
+      assert.ok(bdScope?.sessionIds?.includes("sess-b"));
+
+      // 7. app_get_board & app_get_doctor with project="*" bypass defaultProject ("proj-a") and resolve cwd ("proj-b")
+      const boardAll = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "app_get_board", arguments: { project: "*" } },
+        },
+        opts,
+      );
+      const boardProj = (
+        boardAll?.result as {
+          structuredContent?: { project?: { id: string } };
+        }
+      )?.structuredContent?.project;
+      assert.equal(boardProj?.id, "proj-b");
+
+      const docAll = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 8,
+          method: "tools/call",
+          params: { name: "app_get_doctor", arguments: { project: "*" } },
+        },
+        opts,
+      );
+      const docReport = (
+        docAll?.result as {
+          structuredContent?: { doctor?: { projectRoot?: string } };
+        }
+      )?.structuredContent?.doctor;
+      assert.equal(
+        path.resolve(docReport?.projectRoot ?? "").toLowerCase(),
+        path.resolve(projBDir).toLowerCase(),
+      );
+
+      // 8. app_get_team with project="*" bypasses defaultProject ("proj-a") and resolves cwd ("proj-b")
+      const teamAll = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 9,
+          method: "tools/call",
+          params: { name: "app_get_team", arguments: { project: "*" } },
+        },
+        opts,
+      );
+      const teamProj = (
+        teamAll?.result as {
+          structuredContent?: { project?: { id: string } };
+        }
+      )?.structuredContent?.project;
+      assert.equal(teamProj?.id, "proj-b");
     } finally {
       agg.dispose();
     }

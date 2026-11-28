@@ -1,0 +1,3588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Agent Studio — Live Working Draft Cards Interactive Mockup</title>
+  <script>
+    // Apply saved mockup theme early to avoid FOUC
+    (function () {
+      try {
+        var saved = localStorage.getItem("agent-studio-mockup:theme");
+        if (saved === "light" || saved === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = saved;
+          document.documentElement.dataset.theme = saved;
+        } else {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.dataset.systemReducedMotion = "true";
+      }
+    })();
+  </script>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens (matches web/src/styles/tokens.css + light mode)
+       ========================================================================= */
+    :root {
+      color-scheme: dark;
+
+      --bg: #070b14;
+      --bg-grad-top: #0b101b;
+      --bg-grad-bot: #070a12;
+      --panel: #0e131f;
+      --panel-2: #141c2e;
+      --panel-3: #1b253d;
+      --panel-elevated: #0a101d;
+      --border: #1e2942;
+      --border-strong: #31446b;
+
+      --text: #e8effa;
+      --text-strong: #f8fafc;
+      --muted: #93a4c2;
+
+      --violet: #a855f7;
+      --thinking: #c084fc;
+      --thinking-bg: rgba(168, 85, 247, 0.10);
+      --thinking-border: rgba(192, 132, 252, 0.34);
+      --thinking-text: #e9d5ff;
+
+      --cyan: #06b6d4;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #818cf8;
+      --slate: #64748b;
+
+      --human-accent: #10b981;
+      --human-bg: rgba(16, 185, 129, 0.11);
+      --human-border: rgba(16, 185, 129, 0.38);
+
+      --target-size: 32px;
+      --scrollbar-thumb: #2b3c5e;
+      --scrollbar-track: #0a0f1a;
+      --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.55);
+
+      accent-color: var(--cyan);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="light"]),
+    :root[data-theme="light"] {
+      color-scheme: light;
+
+      --bg: #eef2f8;
+      --bg-grad-top: #f4f7fc;
+      --bg-grad-bot: #eaeff7;
+      --panel: #ffffff;
+      --panel-2: #f4f7fc;
+      --panel-3: #e7eef9;
+      --panel-elevated: #f8fafd;
+      --border: #d4deee;
+      --border-strong: #9fb2d1;
+
+      --text: #1e293b;
+      --text-strong: #0f172a;
+      --muted: #475569;
+
+      --violet: #7e22ce;
+      --thinking: #7e22ce;
+      --thinking-bg: rgba(126, 34, 206, 0.07);
+      --thinking-border: rgba(126, 34, 206, 0.28);
+      --thinking-text: #4c1d95;
+
+      --cyan: #0e7490;
+      --sky: #0284c7;
+      --emerald: #047857;
+      --amber: #b45309;
+      --rose: #be123c;
+      --indigo: #4338ca;
+      --slate: #475569;
+
+      --human-accent: #059669;
+      --human-bg: rgba(5, 150, 105, 0.09);
+      --human-border: rgba(5, 150, 105, 0.35);
+
+      --scrollbar-thumb: #b4c3db;
+      --scrollbar-track: #edf2f8;
+      --shadow-elevated: 0 14px 36px rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      background: var(--bg);
+      color: var(--text);
+      scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body {
+      margin: 0;
+      height: 100dvh;
+      min-height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.48;
+      display: flex;
+      flex-direction: column;
+      overflow-wrap: break-word;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    :where(button, select, input, [role="tab"], [role="radio"], summary) {
+      touch-action: manipulation;
+      font-family: inherit;
+    }
+
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    @supports not (scrollbar-color: auto) {
+      ::-webkit-scrollbar {
+        width: 9px;
+        height: 9px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 99px;
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+    }
+
+    /* =========================================================================
+       Top Mockup Sandbox Toolbar
+       ========================================================================= */
+    .mockup-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: max(8px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px));
+      background: var(--panel);
+      border-bottom: 1px solid var(--border-strong);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+
+    .toolbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      background: linear-gradient(135deg, var(--violet) 0%, var(--cyan) 100%);
+      box-shadow: 0 2px 10px rgba(168, 85, 247, 0.34);
+      flex-shrink: 0;
+    }
+
+    .toolbar-title-wrap {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .toolbar-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+      padding-bottom: 1px;
+    }
+    .toolbar-controls::-webkit-scrollbar { display: none; }
+
+    .control-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .control-group-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .seg-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .seg-btn:hover:not(:disabled) {
+      color: var(--text-strong);
+      background: color-mix(in srgb, var(--sky) 10%, transparent);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--sky) 18%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--sky) 55%, var(--border));
+      color: var(--text-strong);
+    }
+
+    .seg-btn.is-action {
+      color: var(--text);
+      background: color-mix(in srgb, var(--emerald) 11%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--emerald) 35%, var(--border));
+    }
+
+    .seg-btn.is-action:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--emerald) 20%, var(--panel-2));
+      border-color: var(--emerald);
+    }
+
+    .seg-btn.is-warn {
+      color: var(--text);
+      background: color-mix(in srgb, var(--amber) 11%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--amber) 35%, var(--border));
+    }
+
+    .seg-btn.is-warn:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--amber) 20%, var(--panel-2));
+      border-color: var(--amber);
+    }
+
+    .seg-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* =========================================================================
+       Preview Stage (Centers 780px / 390px device frames or fills Desktop)
+       ========================================================================= */
+    .stage-outer {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      padding: 0;
+      background:
+        radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--violet) 9%, transparent), transparent 46%),
+        radial-gradient(circle at 84% 100%, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 46%),
+        var(--bg);
+      overflow: hidden;
+    }
+
+    .stage-outer[data-viewport="fold-open"],
+    .stage-outer[data-viewport="fold-cover"] {
+      padding: 12px;
+    }
+
+    .preview-frame {
+      flex: 1 1 auto;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      container-type: inline-size;
+      container-name: stage;
+      background: var(--bg);
+      overflow: hidden;
+      transition: max-width 0.22s ease, border-radius 0.22s ease;
+    }
+
+    .stage-outer[data-viewport="fold-open"] .preview-frame {
+      max-width: 780px;
+      border: 2px solid var(--border-strong);
+      border-radius: 20px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .stage-outer[data-viewport="fold-cover"] .preview-frame {
+      max-width: 390px;
+      border: 2px solid var(--border-strong);
+      border-radius: 24px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .fold-hinge-guide {
+      display: none;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 8px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 30;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in srgb, var(--border-strong) 45%, transparent) 50%,
+        transparent
+      );
+      border-left: 1px dashed color-mix(in srgb, var(--muted) 35%, transparent);
+      border-right: 1px dashed color-mix(in srgb, var(--muted) 35%, transparent);
+    }
+
+    .stage-outer[data-viewport="fold-open"] .fold-hinge-guide {
+      display: block;
+    }
+
+    /* =========================================================================
+       Studio App Shell inside Preview Frame
+       ========================================================================= */
+    .studio-shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .studio-ctx-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .ctx-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--emerald);
+      background: color-mix(in srgb, var(--emerald) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--emerald) 40%, transparent);
+      flex-shrink: 0;
+    }
+
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      animation: pulseLive 2s ease-in-out infinite;
+    }
+
+    @keyframes pulseLive {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .session-title {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text-strong);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ctx-metrics {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ctx-chip {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .ctx-chip strong {
+      color: var(--text-strong);
+      font-weight: 700;
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.38fr);
+      gap: 12px;
+      padding: 12px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .workspace.has-side-drawer {
+      grid-template-columns: minmax(220px, 0.65fr) minmax(0, 1.15fr) minmax(320px, 0.92fr);
+    }
+
+    .pane-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .pane-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .pane-title {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      white-space: nowrap;
+    }
+
+    .pane-subtitle {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* =========================================================================
+       Left Pane: Agent Topology / Thread Selector
+       ========================================================================= */
+    .topology-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: linear-gradient(180deg, var(--bg-grad-top), var(--bg-grad-bot));
+    }
+
+    .topo-hint {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .topo-roster {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .agent-node-btn {
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-block-size: 40px;
+      transition: border-color 0.14s ease, background 0.14s ease;
+      position: relative;
+    }
+
+    .agent-node-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--panel-2);
+    }
+
+    .agent-node-btn[aria-pressed="true"] {
+      border-color: var(--node-color, var(--sky));
+      background: color-mix(in srgb, var(--node-color, var(--sky)) 12%, var(--panel));
+      box-shadow: inset 3px 0 0 var(--node-color, var(--sky));
+    }
+
+    .agent-node-btn.is-sub {
+      margin-left: 14px;
+      width: calc(100% - 14px);
+    }
+
+    .node-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--node-color, var(--sky));
+      flex-shrink: 0;
+    }
+
+    .node-dot.is-active {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--node-color, var(--sky)) 25%, transparent);
+    }
+
+    .node-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .node-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .node-name {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .node-role {
+      font-size: 10px;
+      font-weight: 650;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .node-state-pill {
+      font-size: 9.5px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+
+    .node-state-pill[data-kind="thinking"] {
+      color: var(--thinking);
+      background: var(--thinking-bg);
+      border-color: var(--thinking-border);
+    }
+    .node-state-pill[data-kind="working"] {
+      color: var(--amber);
+      background: color-mix(in srgb, var(--amber) 14%, transparent);
+      border-color: color-mix(in srgb, var(--amber) 42%, transparent);
+    }
+    .node-state-pill[data-kind="waiting"] {
+      color: var(--cyan);
+      background: color-mix(in srgb, var(--cyan) 14%, transparent);
+      border-color: color-mix(in srgb, var(--cyan) 42%, transparent);
+    }
+    .node-state-pill[data-kind="blocked"] {
+      color: var(--rose);
+      background: color-mix(in srgb, var(--rose) 14%, transparent);
+      border-color: color-mix(in srgb, var(--rose) 42%, transparent);
+    }
+
+    .node-meta {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .node-count {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .topo-legend-card {
+      margin-top: 2px;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px dashed var(--border-strong);
+      background: color-mix(in srgb, var(--thinking) 6%, var(--panel));
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .topo-legend-card strong {
+      color: var(--text-strong);
+      font-size: 11.5px;
+    }
+
+    /* =========================================================================
+       Feed Pane & Header
+       ========================================================================= */
+    .feed-filters {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .feed-filters::-webkit-scrollbar { display: none; }
+
+    .feed-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+    }
+
+    .feed-tab:hover {
+      color: var(--text-strong);
+      background: var(--panel-2);
+    }
+
+    .feed-tab[aria-selected="true"] {
+      background: color-mix(in srgb, var(--cyan) 16%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--cyan) 45%, var(--border));
+      color: var(--text-strong);
+    }
+
+    .sms-thread-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--panel-elevated);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .sms-pill-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .thread-route-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--sky);
+      background: color-mix(in srgb, var(--sky) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--sky) 38%, transparent);
+    }
+
+    .thread-stats {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .clear-thread-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 26px;
+    }
+    .clear-thread-btn:hover {
+      color: var(--text-strong);
+      border-color: var(--border-strong);
+    }
+
+    /* SMS Stream Scroll Body */
+    .sms-body-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sms-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 14px calc(52px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      background: linear-gradient(180deg, var(--bg-grad-top) 0%, var(--bg-grad-bot) 100%);
+    }
+
+    .sms-day-divider {
+      flex-shrink: 0;
+      align-self: center;
+      font-size: 10.5px;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 11px;
+    }
+
+    .drafts-tail-divider {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+      font-size: 10px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .drafts-tail-divider::before,
+    .drafts-tail-divider::after {
+      content: "";
+      flex: 1;
+      height: 0;
+      border-top: 1px dashed var(--border-strong);
+    }
+
+    /* =========================================================================
+       Delivered Message Bubbles
+       ========================================================================= */
+    .bubble {
+      flex-shrink: 0;
+      max-width: min(92%, 680px);
+      padding: 10px 12px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+      transition: border-color 0.28s ease, background-color 0.28s ease, box-shadow 0.28s ease, opacity 0.22s ease;
+    }
+
+    .bubble.inbound {
+      align-self: flex-start;
+      background: color-mix(in srgb, var(--bubble-accent, var(--slate)) 8%, var(--panel-2));
+      border-left: 3px solid var(--bubble-accent, var(--border-strong));
+      border-bottom-left-radius: 4px;
+    }
+
+    .bubble.outbound {
+      align-self: flex-end;
+      background: color-mix(in srgb, var(--bubble-accent, var(--violet)) 11%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--bubble-accent, var(--violet)) 34%, var(--border));
+      border-right: 3px solid var(--bubble-accent, var(--violet));
+      border-bottom-right-radius: 4px;
+    }
+
+    .bubble.is-human {
+      align-self: flex-end;
+      background: var(--human-bg);
+      border-color: var(--human-border);
+      border-right: 3.5px solid var(--human-accent);
+      border-bottom-right-radius: 4px;
+    }
+
+    .bubble.is-inspected {
+      border-color: var(--sky);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--sky) 28%, transparent);
+    }
+
+    .bubble.is-just-morphed {
+      animation: morphArrive 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes morphArrive {
+      0% {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--emerald) 45%, transparent);
+        transform: translateY(2px);
+      }
+      100% {
+        box-shadow: 0 0 0 0 transparent;
+        transform: translateY(0);
+      }
+    }
+
+    @starting-style {
+      .bubble.is-just-morphed {
+        opacity: 0.75;
+        transform: translateY(4px);
+      }
+    }
+
+    .bubble-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .bubble-route {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-strong);
+      background: color-mix(in srgb, var(--bubble-accent, var(--sky)) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--bubble-accent, var(--sky)) 40%, var(--border));
+      padding: 1px 7px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .bubble.is-human .bubble-route {
+      background: color-mix(in srgb, var(--human-accent) 18%, transparent);
+      border-color: color-mix(in srgb, var(--human-accent) 46%, transparent);
+    }
+
+    .bubble-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .bubble-sender {
+      font-weight: 700;
+      color: var(--text-strong);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .bubble-role {
+      font-size: 10px;
+      font-weight: 650;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 0 5px;
+      border-radius: 4px;
+    }
+
+    .bubble.is-human .bubble-role {
+      color: var(--human-accent);
+      border-color: color-mix(in srgb, var(--human-accent) 40%, transparent);
+      background: color-mix(in srgb, var(--human-accent) 12%, var(--panel));
+    }
+
+    .reply-quote-ref {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--panel) 75%, transparent);
+      border: 1px solid var(--border);
+      border-left: 2.5px solid var(--cyan);
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: left;
+      max-width: 100%;
+      width: fit-content;
+    }
+
+    .reply-quote-ref:hover {
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    .reply-quote-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .bubble-text {
+      font-size: 12.5px;
+      line-height: 1.52;
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    .bubble-text p { margin: 0 0 6px; }
+    .bubble-text p:last-child { margin-bottom: 0; }
+    .bubble-text strong { color: var(--text-strong); font-weight: 700; }
+    .bubble-text code {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      color: var(--sky);
+      padding: 0 4px;
+      border-radius: 4px;
+      font-size: 11.5px;
+    }
+
+    .q-options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 2px;
+    }
+
+    .q-option-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .q-option-pill.is-chosen {
+      border-color: var(--human-accent);
+      background: color-mix(in srgb, var(--human-accent) 13%, var(--panel));
+      color: var(--text-strong);
+      font-weight: 650;
+    }
+
+    .q-check {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      flex-shrink: 0;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+    }
+
+    .q-option-pill.is-chosen .q-check {
+      background: var(--human-accent);
+      border-color: var(--human-accent);
+      color: #ffffff;
+    }
+
+    .q-chosen-tag {
+      margin-left: auto;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--human-accent);
+    }
+
+    .behind-bar {
+      margin-top: 2px;
+      width: 100%;
+      border: 1px solid color-mix(in srgb, var(--thinking) 30%, var(--border));
+      background: color-mix(in srgb, var(--thinking) 7%, var(--panel));
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      min-block-size: 30px;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .behind-bar:hover {
+      background: color-mix(in srgb, var(--thinking) 15%, var(--panel));
+      border-color: var(--thinking);
+    }
+
+    .behind-bar[aria-expanded="true"] {
+      background: color-mix(in srgb, var(--sky) 16%, var(--panel));
+      border-color: var(--sky);
+    }
+
+    .behind-summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .behind-spark { color: var(--thinking); font-weight: 800; }
+    .behind-meta-chip { font-size: 10.5px; color: var(--muted); font-weight: 500; }
+    .behind-cta { color: var(--sky); font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+
+    /* =========================================================================
+       LIVE WORKING DRAFT CARDS (Tail of .sms-body)
+       ========================================================================= */
+    .drafts-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+
+    .working-draft-card {
+      --draft-accent: var(--thinking);
+      --draft-border: var(--thinking-border);
+      --draft-pill-bg: var(--thinking-bg);
+      --draft-pill-text: var(--thinking);
+
+      appearance: none;
+      text-align: left;
+      width: 100%;
+      max-width: min(92%, 680px);
+      align-self: flex-start;
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+
+      padding: 11px 12px 10px;
+      border-radius: 13px;
+      border-bottom-left-radius: 4px;
+      border: 1.5px dashed var(--draft-border);
+      background: color-mix(in srgb, var(--panel-2) 92%, transparent);
+      opacity: 0.92;
+      color: var(--text);
+
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+
+      transition:
+        border-color 0.28s ease,
+        background-color 0.28s ease,
+        box-shadow 0.22s ease,
+        opacity 0.22s ease,
+        transform 0.22s ease;
+    }
+
+    @starting-style {
+      .working-draft-card {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+
+    .working-draft-card:hover {
+      opacity: 1;
+      background: color-mix(in srgb, var(--draft-accent) 7%, var(--panel-2));
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--draft-accent) 14%, transparent);
+    }
+
+    .working-draft-card.is-inspected {
+      opacity: 1;
+      border-color: var(--sky);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--sky) 28%, transparent);
+    }
+
+    /* State Themes for Working Draft Cards */
+    .working-draft-card[data-draft-state="thinking"] {
+      --draft-accent: var(--thinking);
+      --draft-border: var(--thinking-border);
+      --draft-pill-bg: var(--thinking-bg);
+      --draft-pill-text: var(--thinking);
+    }
+
+    .working-draft-card[data-draft-state="working"] {
+      --draft-accent: var(--amber);
+      --draft-border: color-mix(in srgb, var(--amber) 58%, transparent);
+      --draft-pill-bg: color-mix(in srgb, var(--amber) 14%, transparent);
+      --draft-pill-text: var(--amber);
+    }
+
+    .working-draft-card[data-draft-state="still-thinking"] {
+      --draft-accent: var(--amber);
+      --draft-border: color-mix(in srgb, var(--amber) 48%, transparent);
+      --draft-pill-bg: color-mix(in srgb, var(--amber) 12%, transparent);
+      --draft-pill-text: var(--amber);
+    }
+
+    .working-draft-card[data-draft-state="waiting"] {
+      --draft-accent: var(--cyan);
+      --draft-border: color-mix(in srgb, var(--cyan) 60%, transparent);
+      --draft-pill-bg: color-mix(in srgb, var(--cyan) 14%, transparent);
+      --draft-pill-text: var(--cyan);
+    }
+
+    .working-draft-card[data-draft-state="blocked"] {
+      --draft-accent: var(--rose);
+      --draft-border: color-mix(in srgb, var(--rose) 62%, transparent);
+      --draft-pill-bg: color-mix(in srgb, var(--rose) 14%, transparent);
+      --draft-pill-text: var(--rose);
+    }
+
+    /* Top 2px Scan Track Shimmer inside Working Draft Cards */
+    .working-draft-card .scan-track {
+      display: block;
+      position: absolute;
+      inset: 0 10px auto 10px;
+      height: 2px;
+      border-radius: 99px;
+      background: color-mix(in srgb, var(--draft-accent) 22%, transparent);
+      overflow: hidden;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+    }
+
+    .working-draft-card .scan-track::after {
+      content: "";
+      display: block;
+      width: 38%;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, transparent, var(--draft-accent), transparent);
+      animation: scanTrackSlide 1.5s linear infinite;
+    }
+
+    .working-draft-card[data-draft-state="still-thinking"] .scan-track::after {
+      animation-duration: 2.6s;
+    }
+
+    .working-draft-card[data-draft-state="blocked"] .scan-track::after {
+      animation: none;
+      width: 100%;
+      opacity: 0.45;
+      background: var(--rose);
+    }
+
+    @keyframes scanTrackSlide {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(320%); }
+    }
+
+    .draft-top-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .draft-agent-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .draft-pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--draft-accent);
+      flex-shrink: 0;
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--draft-accent) 50%, transparent);
+      animation: draftDotPulse 1.8s ease-out infinite;
+    }
+
+    .working-draft-card[data-draft-state="blocked"] .draft-pulse-dot {
+      animation: none;
+    }
+
+    @keyframes draftDotPulse {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--draft-accent) 55%, transparent); }
+      70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--draft-accent) 0%, transparent); }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+
+    .draft-agent-name {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .draft-status-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .draft-state-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 1.5px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--draft-pill-text);
+      background: var(--draft-pill-bg);
+      border: 1px solid var(--draft-border);
+      transition: color 0.35s ease, background-color 0.35s ease, border-color 0.35s ease;
+    }
+
+    .draft-state-pill[data-calm-amber="true"] {
+      text-transform: none;
+      letter-spacing: 0.01em;
+      font-weight: 700;
+    }
+
+    .draft-timer {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-strong);
+      transition: color 0.35s ease;
+    }
+
+    .working-draft-card[data-draft-state="still-thinking"] .draft-timer {
+      color: var(--amber);
+    }
+
+    .draft-tool-count {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .draft-active-line {
+      width: 100%;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--text);
+      background: color-mix(in srgb, var(--panel) 78%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .draft-foot-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .draft-inspect-cta {
+      color: var(--sky);
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .draft-live-hint {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    /* Smooth Morphing State (Draft -> Delivered Solid Bubble) */
+    .working-draft-card.is-morphing-to-bubble {
+      opacity: 1;
+      border-style: solid;
+      border-width: 1px;
+      border-color: var(--border);
+      border-left: 3px solid var(--agent-accent, var(--sky));
+      background: color-mix(in srgb, var(--agent-accent, var(--slate)) 8%, var(--panel-2));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--emerald) 35%, transparent);
+    }
+
+    .working-draft-card.is-morphing-to-bubble .scan-track {
+      opacity: 0;
+    }
+
+    .morph-body-reveal {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+      width: 100%;
+    }
+
+    .working-draft-card.is-morphing-to-bubble .morph-body-reveal {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .morph-body-inner {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* Smooth Silent Finish Exit (220ms fade out, no leftover chip) */
+    .working-draft-card[data-closing] {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+      pointer-events: none;
+      transition: opacity 220ms ease, transform 220ms ease;
+    }
+
+    /* Mobile Cover (< 640px) "+N more working" Expand/Collapse Chip */
+    .more-working-chip {
+      display: none;
+      align-self: flex-start;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      min-block-size: 44px;
+      border-radius: 999px;
+      border: 1.5px dashed var(--thinking-border);
+      background: color-mix(in srgb, var(--thinking-bg) 90%, var(--panel-2));
+      color: var(--text-strong);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .more-working-chip:hover {
+      background: color-mix(in srgb, var(--thinking) 18%, var(--panel-2));
+      border-color: var(--thinking);
+    }
+
+    /* =========================================================================
+       Enhanced Scrolled-Up Floating Pill (.jump-latest-btn)
+       ========================================================================= */
+    .jump-latest-btn {
+      position: absolute;
+      left: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 6;
+      width: max-content;
+      max-width: calc(100% - 24px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border: 1px solid color-mix(in srgb, var(--sky) 65%, var(--border-strong));
+      background: color-mix(in srgb, var(--panel) 94%, transparent);
+      backdrop-filter: blur(8px);
+      color: var(--text-strong);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow-elevated);
+      min-block-size: 36px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.16s ease, opacity 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    @starting-style {
+      .jump-latest-btn {
+        opacity: 0;
+        transform: translateX(-50%) translateY(8px);
+      }
+    }
+
+    .jump-latest-btn:hover {
+      background: var(--panel-3);
+      border-color: var(--sky);
+    }
+
+    .jump-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+      flex-shrink: 0;
+      animation: pulseLive 1.8s ease-in-out infinite;
+    }
+
+    .jump-latest-btn[data-pill-tone="thinking"] .jump-status-dot { background: var(--thinking); }
+    .jump-latest-btn[data-pill-tone="working"] .jump-status-dot { background: var(--amber); }
+    .jump-latest-btn[data-pill-tone="waiting"] .jump-status-dot { background: var(--cyan); }
+    .jump-latest-btn[data-pill-tone="blocked"] .jump-status-dot { background: var(--rose); animation: none; }
+    .jump-latest-btn[data-pill-tone="idle"] .jump-status-dot { background: var(--sky); animation: none; }
+
+    /* =========================================================================
+       "Behind This Response" / Live Working Draft Drawer
+       ========================================================================= */
+    .inspector-pane {
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .inspector-head {
+      padding: 10px 12px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .inspector-head-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .inspector-kicker {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--thinking);
+    }
+
+    .inspector-kicker.is-live {
+      color: var(--amber);
+    }
+
+    .inspector-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .inspector-nav-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .btn-ghost-sm {
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 30px;
+    }
+
+    .btn-ghost-sm:hover:not(:disabled) {
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    .inspector-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: linear-gradient(180deg, var(--bg-grad-top), var(--bg-grad-bot));
+    }
+
+    .trace-section-label {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .trace-timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      position: relative;
+      padding-left: 14px;
+      border-left: 2px solid var(--border);
+      margin-left: 5px;
+    }
+
+    .thought-card {
+      position: relative;
+      border-radius: 9px;
+      padding: 8px 10px;
+      background: var(--thinking-bg);
+      border: 1px solid var(--thinking-border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .thought-card::before,
+    .tool-step-details::before {
+      content: "";
+      position: absolute;
+      left: -20px;
+      top: 12px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 2px solid var(--panel);
+    }
+
+    .thought-card::before { background: var(--thinking); }
+    .tool-step-details::before { background: var(--sky); }
+
+    .thought-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--thinking);
+    }
+
+    .thought-card-body {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--thinking-text);
+    }
+
+    .tool-step-details {
+      position: relative;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      padding: 6px 9px;
+    }
+
+    .tool-step-details.is-running {
+      border-style: dashed;
+      border-color: color-mix(in srgb, var(--amber) 55%, var(--border));
+    }
+
+    .tool-step-details.is-running::before {
+      background: var(--amber);
+    }
+
+    .tool-step-details summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      list-style: none;
+      font-size: 11.5px;
+      color: var(--text);
+      flex-wrap: wrap;
+    }
+
+    .tool-step-details summary::-webkit-details-marker { display: none; }
+
+    .tool-name-pill {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--sky);
+      background: color-mix(in srgb, var(--sky) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--sky) 35%, transparent);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+
+    .tool-ok-pill {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--emerald);
+      background: color-mix(in srgb, var(--emerald) 14%, transparent);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .tool-running-pill {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--amber);
+      background: color-mix(in srgb, var(--amber) 14%, transparent);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .tool-latency {
+      margin-left: auto;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .tool-step-summary-txt {
+      width: 100%;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .tool-io-block {
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .tool-io-pre {
+      margin: 0;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text);
+      white-space: pre-wrap;
+      overflow-x: auto;
+      max-height: 150px;
+    }
+
+    .response-sent-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 4px;
+      padding: 2px 0;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: lowercase;
+      color: var(--emerald);
+    }
+
+    .response-sent-divider.is-waiting {
+      color: var(--amber);
+    }
+
+    .response-sent-divider::before,
+    .response-sent-divider::after {
+      content: "";
+      flex: 1;
+      height: 0;
+      border-top: 1px dashed color-mix(in srgb, currentColor 55%, var(--border-strong));
+    }
+
+    .inspector-foot {
+      padding: 9px 12px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .btn-primary-sm {
+      flex: 1 1 auto;
+      justify-content: center;
+      border: 1px solid color-mix(in srgb, var(--sky) 65%, var(--border));
+      background: color-mix(in srgb, var(--sky) 20%, var(--panel-2));
+      color: var(--text-strong);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-block-size: 32px;
+    }
+
+    .btn-primary-sm:hover {
+      background: color-mix(in srgb, var(--sky) 30%, var(--panel-2));
+      border-color: var(--sky);
+    }
+
+    /* Bottom Nav (<= 1020px) */
+    .cover-bottom-nav { display: none; }
+
+    /* Toast */
+    .toast-banner {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--panel-3);
+      border: 1px solid var(--sky);
+      color: var(--text-strong);
+      font-size: 12px;
+      font-weight: 650;
+      box-shadow: var(--shadow-elevated);
+      pointer-events: none;
+    }
+
+    /* =========================================================================
+       Three-Tier Responsive Ergonomics (Galaxy Z Fold 7 + Desktop)
+       Works BOTH via @container stage (for preview switcher) AND @media!
+       ========================================================================= */
+    @container stage (max-width: 1020px) {
+      .feed-filters { display: none; }
+      .ctx-chip.is-desktop-only { display: none; }
+      .cover-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 5px;
+        padding: 6px max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+        background: var(--panel);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+      .cover-nav-btn {
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--muted);
+        border-radius: 9px;
+        padding: 7px 3px;
+        font-size: 11px;
+        font-weight: 700;
+        min-block-size: 40px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cover-nav-btn[aria-selected="true"] {
+        background: color-mix(in srgb, var(--sky) 18%, var(--panel-2));
+        border-color: var(--sky);
+        color: var(--text-strong);
+      }
+    }
+
+    /* Tier 2: Z Fold 7 Open (640px - 1020px): 1fr 1fr hinge split */
+    @container stage (min-width: 640px) and (max-width: 1020px) {
+      .workspace,
+      .workspace.has-side-drawer {
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      .inspector-pane {
+        position: absolute;
+        top: 12px;
+        bottom: 12px;
+        left: 12px;
+        width: calc(50% - 21px);
+        z-index: 15;
+      }
+    }
+
+    /* Tier 1: Z Fold 7 Cover (< 640px): single-screen 100dvh + 2-card cap + bottom sheet */
+    @container stage (max-width: 639px) {
+      .studio-ctx-bar { padding: 7px 10px; }
+      .ctx-metrics { display: none; }
+      .workspace,
+      .workspace.has-side-drawer {
+        grid-template-columns: 1fr;
+        padding: 8px;
+        gap: 8px;
+      }
+      .studio-shell[data-cover-tab="messages"] .topology-pane { display: none; }
+      .studio-shell[data-cover-tab="topology"] .feed-pane { display: none; }
+      .bubble,
+      .working-draft-card {
+        max-width: 98%;
+      }
+
+      /* Cap visible draft cards at 2 unless expanded */
+      .drafts-stack[data-cover-expanded="false"] .working-draft-card:nth-of-type(n+3) {
+        display: none;
+      }
+      .more-working-chip {
+        display: inline-flex;
+      }
+
+      .inspector-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(2, 6, 16, 0.68);
+        z-index: 14;
+      }
+      .inspector-pane {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 86%;
+        border-radius: 16px 16px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        z-index: 16;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+    }
+
+    /* Native device media queries */
+    @media (max-width: 1020px) {
+      .feed-filters { display: none; }
+      .cover-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 5px;
+        padding: 6px max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+        background: var(--panel);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+      .cover-nav-btn {
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--muted);
+        border-radius: 9px;
+        padding: 7px 3px;
+        font-size: 11px;
+        font-weight: 700;
+        min-block-size: 40px;
+        cursor: pointer;
+      }
+      .cover-nav-btn[aria-selected="true"] {
+        background: color-mix(in srgb, var(--sky) 18%, var(--panel-2));
+        border-color: var(--sky);
+        color: var(--text-strong);
+      }
+    }
+
+    @media (max-width: 1020px) and (min-width: 640px) {
+      .workspace,
+      .workspace.has-side-drawer {
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      .inspector-pane {
+        position: absolute;
+        top: 12px;
+        bottom: 12px;
+        left: 12px;
+        width: calc(50% - 21px);
+        z-index: 15;
+      }
+    }
+
+    @media (horizontal-viewport-segments: 2) {
+      .workspace {
+        grid-template-columns: env(viewport-segment-width 0 0, 1fr) 1fr;
+        gap: calc(env(viewport-segment-left 1 0, 50%) - env(viewport-segment-right 0 0, 50%));
+      }
+    }
+
+    @media (max-width: 639px) {
+      .toolbar-sub,
+      .control-group[data-viewport-picker] { display: none; }
+      .workspace,
+      .workspace.has-side-drawer {
+        grid-template-columns: 1fr;
+        padding: 8px;
+      }
+      .drafts-stack[data-cover-expanded="false"] .working-draft-card:nth-of-type(n+3) {
+        display: none;
+      }
+      .more-working-chip {
+        display: inline-flex;
+      }
+    }
+
+    @media (pointer: coarse) {
+      .seg-btn,
+      .feed-tab,
+      .behind-bar,
+      .btn-ghost-sm,
+      .btn-primary-sm,
+      .cover-nav-btn,
+      .more-working-chip,
+      .jump-latest-btn {
+        min-block-size: 44px;
+      }
+      .agent-node-btn {
+        min-block-size: 46px;
+      }
+    }
+
+    /* =========================================================================
+       Reduced Motion (System preference OR Toolbar toggle)
+       Keep non-motion color/background transitions; disable spatial/persistent motion.
+       ========================================================================= */
+    @media (prefers-reduced-motion: reduce) {
+      .live-dot,
+      .draft-pulse-dot,
+      .jump-status-dot,
+      .working-draft-card .scan-track::after,
+      .bubble.is-just-morphed {
+        animation: none !important;
+      }
+      .working-draft-card .scan-track::after {
+        width: 100%;
+        opacity: 0.38;
+        transform: none;
+      }
+      .working-draft-card,
+      .working-draft-card[data-closing],
+      .morph-body-reveal,
+      .jump-latest-btn,
+      .preview-frame {
+        transform: none !important;
+        transition-property: opacity, background-color, border-color, color !important;
+        transition-duration: 0.12s !important;
+      }
+      .sms-body {
+        scroll-behavior: auto !important;
+      }
+    }
+
+    :root[data-reduced-motion="true"] .live-dot,
+    :root[data-reduced-motion="true"] .draft-pulse-dot,
+    :root[data-reduced-motion="true"] .jump-status-dot,
+    :root[data-reduced-motion="true"] .working-draft-card .scan-track::after,
+    :root[data-reduced-motion="true"] .bubble.is-just-morphed {
+      animation: none !important;
+    }
+
+    :root[data-reduced-motion="true"] .working-draft-card .scan-track::after {
+      width: 100%;
+      opacity: 0.38;
+      transform: none;
+    }
+
+    :root[data-reduced-motion="true"] .working-draft-card,
+    :root[data-reduced-motion="true"] .working-draft-card[data-closing],
+    :root[data-reduced-motion="true"] .morph-body-reveal,
+    :root[data-reduced-motion="true"] .jump-latest-btn,
+    :root[data-reduced-motion="true"] .preview-frame {
+      transform: none !important;
+      transition-property: opacity, background-color, border-color, color !important;
+      transition-duration: 0.12s !important;
+    }
+
+    :root[data-reduced-motion="true"] .sms-body {
+      scroll-behavior: auto !important;
+    }
+
+    @media (forced-colors: active) {
+      .pane-card,
+      .bubble,
+      .working-draft-card,
+      .behind-bar,
+      .inspector-pane,
+      .more-working-chip,
+      .jump-latest-btn,
+      .seg-btn[aria-pressed="true"] {
+        border: 1px solid CanvasText;
+      }
+      .seg-btn[aria-pressed="true"],
+      .feed-tab[aria-selected="true"],
+      .agent-node-btn[aria-pressed="true"] {
+        outline: 2px solid Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- =======================================================================
+       Interactive Mockup Sandbox Toolbar
+       ======================================================================= -->
+  <header class="mockup-toolbar" aria-label="Interactive mockup controls">
+    <div class="toolbar-brand">
+      <div class="brand-mark" aria-hidden="true">AS</div>
+      <div class="toolbar-title-wrap">
+        <h1 class="toolbar-title">Messages · Live Working Draft Cards</h1>
+        <span class="toolbar-sub">Inline drafts, reply morph, &gt;45s calm amber shift, silent finish &amp; Fold 7</span>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="control-group" role="group" aria-label="Scenario switcher">
+        <span class="control-group-label">Scenario</span>
+        <button type="button" class="seg-btn" data-scenario-btn="parallel" aria-pressed="true">Parallel Team (4 active)</button>
+        <button type="button" class="seg-btn" data-scenario-btn="single" aria-pressed="false">Single Working</button>
+        <button type="button" class="seg-btn" data-scenario-btn="long-think" aria-pressed="false">Long Silent Think (&gt;45s)</button>
+        <button type="button" class="seg-btn" data-scenario-btn="blocked" aria-pressed="false">Blocked / Waiting</button>
+      </div>
+
+      <div class="control-group" role="group" aria-label="Live draft actions">
+        <span class="control-group-label">Simulate</span>
+        <button type="button" class="seg-btn is-action" id="simulateMorphBtn">Simulate Reply Morph</button>
+        <button type="button" class="seg-btn is-warn" id="simulateSilentFinishBtn">Simulate Silent Finish</button>
+        <button type="button" class="seg-btn" id="resetScenarioBtn">Reset</button>
+      </div>
+
+      <div class="control-group" data-viewport-picker role="group" aria-label="Viewport preview size">
+        <span class="control-group-label">Screen</span>
+        <button type="button" class="seg-btn" data-vp-btn="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" class="seg-btn" data-vp-btn="fold-open" aria-pressed="false">Fold Open (780px)</button>
+        <button type="button" class="seg-btn" data-vp-btn="fold-cover" aria-pressed="false">Fold Cover (390px)</button>
+      </div>
+
+      <div class="control-group" role="group" aria-label="Display preferences">
+        <button type="button" class="seg-btn" id="themeToggleBtn" aria-pressed="false" aria-label="Switch to light theme">
+          ☀ Light
+        </button>
+        <button type="button" class="seg-btn" id="reducedMotionBtn" aria-pressed="false">
+          Reduced Motion
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =======================================================================
+       Viewport Preview Stage
+       ======================================================================= -->
+  <div class="stage-outer" id="stageOuter" data-viewport="desktop">
+    <div class="preview-frame" id="previewFrame">
+      <div class="fold-hinge-guide" aria-hidden="true"></div>
+
+      <div class="studio-shell" id="studioShell" data-cover-tab="messages">
+        <!-- Studio Session Context Bar -->
+        <div class="studio-ctx-bar">
+          <div class="ctx-left">
+            <span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Live · Antigravity</span>
+            <span class="session-title">Agent Studio · S1-84 Working Draft Cards</span>
+          </div>
+          <div class="ctx-metrics">
+            <span class="ctx-chip" id="ctxActiveDraftChip"><strong>4</strong> working</span>
+            <span class="ctx-chip is-desktop-only" id="ctxMsgCountChip"><strong>6</strong> delivered</span>
+          </div>
+        </div>
+
+        <!-- Main Workspace -->
+        <main class="workspace" id="workspaceGrid">
+          <!-- Left Pane: Topology / Thread Picker -->
+          <section class="pane-card topology-pane" aria-label="Agent topology and thread filter">
+            <div class="pane-head">
+              <div class="pane-title-group">
+                <h2 class="pane-title">Agent Topology</h2>
+                <span class="pane-subtitle">Filter stream &amp; drafts</span>
+              </div>
+              <button type="button" class="clear-thread-btn" id="resetThreadBtn" hidden>Show All</button>
+            </div>
+
+            <div class="topology-body">
+              <div class="topo-hint">
+                <span>Active team roster</span>
+                <span id="topoFilterStatus">All Session Messages</span>
+              </div>
+
+              <div class="topo-roster" id="topoRoster" role="list"></div>
+
+              <div class="topo-legend-card">
+                <strong>Draft Lifecycle Rules</strong>
+                <span>
+                  1. Dashed cards track live in-flight agents at the tail.<br />
+                  2. &gt;45s without a new event shifts gently to calm amber (<code>Still thinking</code>).<br />
+                  3. Replies morph in place into solid bubbles; silent finishes fade out cleanly in <code>220ms</code>.
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right/Center Pane: Activity Feed (Messages Stream) -->
+          <section class="pane-card feed-pane" aria-label="Activity Feed Messages stream">
+            <div class="pane-head">
+              <div class="pane-title-group">
+                <h2 class="pane-title">Activity Feed</h2>
+                <span class="pane-subtitle" id="feedCountLabel">6 msgs · 4 active</span>
+              </div>
+              <div class="feed-filters" role="tablist" aria-label="Activity feed filters">
+                <button type="button" class="feed-tab" data-mock-tab="All" role="tab" aria-selected="false">All</button>
+                <button type="button" class="feed-tab" data-mock-tab="Messages" role="tab" aria-selected="true">Messages</button>
+                <button type="button" class="feed-tab" data-mock-tab="Board" role="tab" aria-selected="false">Board</button>
+                <button type="button" class="feed-tab" data-mock-tab="Errors" role="tab" aria-selected="false">Errors</button>
+                <button type="button" class="feed-tab" data-mock-tab="Usage" role="tab" aria-selected="false">Usage</button>
+              </div>
+            </div>
+
+            <div class="sms-thread-bar">
+              <div class="sms-pill-meta">
+                <span class="thread-route-pill" id="activeRoutePill">All Session Messages</span>
+                <span class="thread-stats" id="threadStatsLabel">Scroll up to preview live status pill</span>
+              </div>
+            </div>
+
+            <div class="sms-body-wrap">
+              <div class="sms-body" id="smsStreamEl" tabindex="0" aria-label="Messages and live working drafts stream">
+                <!-- Delivered messages + tail working-draft stack rendered here -->
+              </div>
+
+              <!-- Enhanced Scrolled-Up Floating Pill -->
+              <button
+                type="button"
+                class="jump-latest-btn"
+                id="jumpLatestBtn"
+                data-pill-tone="working"
+                hidden
+              >
+                <span class="jump-status-dot" aria-hidden="true"></span>
+                <span id="jumpLatestLabel">4 agents working ↓</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Mobile backdrop for bottom sheet -->
+          <div class="inspector-backdrop" id="inspectorBackdrop" hidden></div>
+
+          <!-- Side Sheet / Bottom Sheet: BehindResponseDrawer (Live Draft + Delivered Trace) -->
+          <aside
+            class="inspector-pane"
+            id="inspectorDrawer"
+            aria-label="Inspect recent actions and reasoning trace"
+            hidden
+          ></aside>
+        </main>
+
+        <!-- Cover & Z Fold 7 Open (<= 1020px) Bottom Nav Menu -->
+        <nav class="cover-bottom-nav" aria-label="Foldable &amp; mobile navigation">
+          <button type="button" class="cover-nav-btn" data-cover-nav="topology" aria-selected="false">Topology</button>
+          <button type="button" class="cover-nav-btn" data-cover-nav="messages" aria-selected="true">Messages</button>
+          <button type="button" class="cover-nav-btn" data-mock-tab="Board" aria-selected="false">Board</button>
+          <button type="button" class="cover-nav-btn" data-mock-tab="Errors" aria-selected="false">Errors</button>
+          <button type="button" class="cover-nav-btn" data-mock-tab="Usage" aria-selected="false">Usage</button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <div class="visually-hidden" id="liveAnnouncer" role="status" aria-live="polite"></div>
+  <div class="toast-banner" id="toastEl" role="status" aria-live="polite" hidden></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =======================================================================
+         Actors & Base Delivered Messages
+         ======================================================================= */
+      const ACTORS = {
+        orchestrator: { id: "orchestrator", label: "orchestrator", role: "orchestrator", color: "var(--violet)", isSub: false },
+        architect: { id: "architect", label: "architect", role: "design", color: "var(--indigo)", isSub: true },
+        "backend-engineer": { id: "backend-engineer", label: "backend-engineer", role: "backend", color: "var(--sky)", isSub: true },
+        "frontend-engineer": { id: "frontend-engineer", label: "frontend-engineer", role: "frontend", color: "var(--cyan)", isSub: true },
+        "qa-validator": { id: "qa-validator", label: "qa-validator", role: "qa", color: "var(--emerald)", isSub: true },
+        human: { id: "human", label: "Jake (You)", role: "human", color: "var(--human-accent)", isSub: false }
+      };
+
+      const BASE_MESSAGES = [
+        {
+          id: "m1",
+          fromId: "orchestrator",
+          toIds: ["architect", "backend-engineer", "frontend-engineer", "qa-validator"],
+          routeLabel: "orchestrator → team",
+          direction: "outbound",
+          time: "14:08:12",
+          bodyHtml: "<p>Kicking off <strong>S1-84: Live Working Draft Cards</strong> in the Messages stream. Keep delivered messages clean and surface active agents inline at the tail instead of hiding work until final reply.</p>",
+          behind: {
+            toolCount: 2,
+            thoughtCount: 1,
+            steps: [
+              { kind: "thought", time: "14:08:04", text: "Check active board item S1-84 and assign architect spec review before coding." },
+              { kind: "tool", name: "board.show", time: "14:08:07", ms: "18ms", summary: "Loaded item S1-84 acceptance criteria", io: "itemId: S1-84 -> status: design" },
+              { kind: "tool", name: "telemetry.sessions", time: "14:08:10", ms: "31ms", summary: "Verified 4 active worker channels", io: "channels: 4 active, sse: connected" }
+            ]
+          }
+        },
+        {
+          id: "m2",
+          fromId: "architect",
+          toIds: ["orchestrator"],
+          routeLabel: "architect → orchestrator",
+          direction: "inbound",
+          time: "14:10:03",
+          bodyHtml: "<p>Spec locked: key each live card by <code>agentId</code> so reply arrival morphs the dashed draft frame directly into a solid <code>.bubble</code>. Shift purple <code>THINKING</code> to calm amber <code>Still thinking</code> after <strong>45s</strong> with no new event.</p>",
+          behind: {
+            toolCount: 3,
+            thoughtCount: 1,
+            steps: [
+              { kind: "tool", name: "read_file", time: "14:09:15", ms: "12ms", summary: "web/src/state/extractSmsStream.ts", io: "Read lines 1-140 (SmsStreamItem union)" },
+              { kind: "tool", name: "rg", time: "14:09:32", ms: "24ms", summary: "Searched .scan-track and .jump-latest-btn", io: "studio.css:3402 .scan-track, :4445 .jump-latest-btn" },
+              { kind: "thought", time: "14:09:50", text: "Keying draft cards by agentId lets React/DOM preserve the element during reply morph instead of unmounting." },
+              { kind: "tool", name: "board.note", time: "14:10:01", ms: "19ms", summary: "Posted S1-84 architecture contract", io: "S1-84 moved design -> dev" }
+            ]
+          }
+        },
+        {
+          id: "m3",
+          fromId: "orchestrator",
+          toIds: ["human"],
+          routeLabel: "orchestrator → Jake (You)",
+          direction: "outbound",
+          time: "14:11:19",
+          bodyHtml: "<p>Quick UX check before we finalize Fold 7 cover behavior: when 4+ agents are working simultaneously on narrow screens (<code>&lt; 640px</code>), how should we prevent draft cards from pushing history off-screen?</p>",
+          questionOptions: [
+            { label: "Cap at 2 visible + \"+N more working\" chip (44px target)", chosen: true },
+            { label: "Render all active draft cards stacked full-height", chosen: false },
+            { label: "Collapse all drafts into a single header pill", chosen: false }
+          ],
+          behind: {
+            toolCount: 1,
+            thoughtCount: 1,
+            steps: [
+              { kind: "thought", time: "14:11:10", text: "Confirm mobile Z Fold 7 cover concurrency cap via ask_human before frontend layout." },
+              { kind: "tool", name: "ask_human", time: "14:11:19", ms: "61s", summary: "Answered by Jake in Studio Messages", io: "Selected: Cap at 2 visible + \"+N more working\" chip" }
+            ]
+          }
+        },
+        {
+          id: "m4",
+          fromId: "human",
+          toIds: ["orchestrator"],
+          routeLabel: "Jake (You) → orchestrator",
+          direction: "outbound",
+          isHuman: true,
+          replyTo: { id: "m3", sender: "orchestrator", snippet: "when 4+ agents are working simultaneously on narrow screens..." },
+          time: "14:12:20",
+          bodyHtml: "<p>Cap at <strong>2 visible</strong> on Fold Cover and put the rest behind a touch-friendly <code>+N more working</code> chip. Also keep the scrolled-up floating pill live with who is working.</p>"
+        },
+        {
+          id: "m5",
+          fromId: "orchestrator",
+          toIds: ["backend-engineer", "frontend-engineer", "qa-validator"],
+          routeLabel: "orchestrator → team",
+          direction: "outbound",
+          time: "14:13:05",
+          bodyHtml: "<p>Decision confirmed. Dispatching <code>backend-engineer</code> on SSE draft delta state, <code>frontend-engineer</code> on draft cards + morph CSS, and <code>qa-validator</code> on responsive &amp; reduced-motion verification.</p>",
+          behind: {
+            toolCount: 2,
+            thoughtCount: 0,
+            steps: [
+              { kind: "tool", name: "invoke_subagent", time: "14:13:01", ms: "42ms", summary: "Dispatched backend-engineer & frontend-engineer", io: "scope: extractSmsStream.ts, studio.css" },
+              { kind: "tool", name: "invoke_subagent", time: "14:13:04", ms: "38ms", summary: "Dispatched qa-validator", io: "scope: WorkingDraft.test.ts" }
+            ]
+          }
+        },
+        {
+          id: "m6",
+          fromId: "qa-validator",
+          toIds: ["orchestrator"],
+          routeLabel: "qa-validator → orchestrator",
+          direction: "inbound",
+          time: "14:14:22",
+          bodyHtml: "<p>Baseline test harness is ready in <code>WorkingDraft.test.ts</code>. Standing by to verify live <code>agentId</code> morphing and the 220ms silent-finish fade once UI hooks land.</p>",
+          behind: {
+            toolCount: 2,
+            thoughtCount: 1,
+            steps: [
+              { kind: "tool", name: "read_file", time: "14:13:45", ms: "14ms", summary: "tests/extractSmsStream.test.ts", io: "Checked existing SMS fixtures" },
+              { kind: "thought", time: "14:14:02", text: "Include a >45s timestamp fixture and silent DONE transition case in test matrix." },
+              { kind: "tool", name: "npm test", time: "14:14:20", ms: "1.4s", summary: "14/14 baseline stream assertions passing", io: "PASS WorkingDraft.test.ts" }
+            ]
+          }
+        }
+      ];
+
+      /* =======================================================================
+         Scenario Templates (Cloned on load/reset)
+         ======================================================================= */
+      function buildScenarioDrafts(scenarioKey) {
+        if (scenarioKey === "parallel") {
+          return [
+            {
+              agentId: "frontend-engineer",
+              state: "WORKING",
+              elapsedSec: 18,
+              lastEventAgeSec: 4,
+              toolCount: 4,
+              activeTool: "⚙ edit_file web/src/components/WorkingDraftCard.tsx",
+              inFlightThought: "Ensuring draft card border smoothly transitions from dashed --amber to solid .bubble border when reply text streams in.",
+              recentActions: [
+                { kind: "tool", name: "rg", time: "14:14:49", ms: "21ms", summary: "rg \"extractSmsStream\" web/src/state/", io: "Matched 4 references across state & components" },
+                { kind: "tool", name: "read_file", time: "14:14:54", ms: "11ms", summary: "web/src/styles/studio.css (lines 4440-4490)", io: "Inspected .jump-latest-btn positioning" },
+                { kind: "thought", time: "14:14:59", text: "Using grid-template-rows: 0fr -> 1fr avoids layout snap while revealing the delivered markdown body." },
+                { kind: "tool", name: "edit_file", time: "14:15:02", ms: "34ms", summary: "Added WorkingDraftCard styles & 2px .scan-track", io: "Modified 48 lines in studio.css" },
+                { kind: "tool", name: "edit_file", time: "14:15:06", ms: "running", running: true, summary: "web/src/components/WorkingDraftCard.tsx", io: "Wiring aria-expanded drawer trigger & tabular timer..." }
+              ],
+              replyPayload: {
+                routeLabel: "frontend-engineer → orchestrator",
+                bodyHtml: "<p>Working draft cards are wired in <code>WorkingDraftCard.tsx</code> with 2px <code>.scan-track</code> shimmer, Fold Cover 2-card cap (<code>44px</code> expand chip), and in-place morph to solid <code>.bubble</code>.</p>"
+              }
+            },
+            {
+              agentId: "backend-engineer",
+              state: "THINKING",
+              elapsedSec: 11,
+              lastEventAgeSec: 6,
+              toolCount: 2,
+              activeTool: "💭 Correlating SSE draft delta events by agentId…",
+              inFlightThought: "Checking whether subagent silent DONE transitions emit a dedicated tail-cleanup frame or infer from status=idle.",
+              recentActions: [
+                { kind: "tool", name: "read_file", time: "14:14:57", ms: "15ms", summary: "src/telemetry/pushBus.ts (lines 80-165)", io: "Verified agentId stability across re-homed turns" },
+                { kind: "tool", name: "rg", time: "14:15:01", ms: "19ms", summary: "rg \"agent_status\" src/server/", io: "Found 3 SSE broadcast call sites" },
+                { kind: "thought", time: "14:15:05", text: "Emit draft_cleared when status becomes DONE/IDLE with zero outbound message so UI runs 220ms fade-out cleanly." }
+              ],
+              replyPayload: {
+                routeLabel: "backend-engineer → orchestrator",
+                bodyHtml: "<p>SSE telemetry now stamps monotonic <code>startedAt</code> and <code>lastEventAt</code> per <code>agentId</code> so elapsed timers and the 45s calm-amber threshold stay synced across reconnects.</p>"
+              }
+            },
+            {
+              agentId: "qa-validator",
+              state: "WORKING",
+              elapsedSec: 27,
+              lastEventAgeSec: 3,
+              toolCount: 6,
+              activeTool: "⚙ npm --prefix web test -- WorkingDraft.test.ts",
+              inFlightThought: "Running assertion matrix for 4 concurrent drafts, cover-mode 2-card cap, and silent fade removal.",
+              recentActions: [
+                { kind: "tool", name: "edit_file", time: "14:14:43", ms: "29ms", summary: "Added >45s still-thinking threshold spec", io: "Added 3 test cases to WorkingDraft.test.ts" },
+                { kind: "tool", name: "npm run check", time: "14:14:52", ms: "1.1s", summary: "TypeScript typecheck clean (0 errors)", io: "tsc --noEmit exited 0" },
+                { kind: "tool", name: "npm test", time: "14:15:04", ms: "running", running: true, summary: "npm --prefix web test -- WorkingDraft.test.ts", io: "Running 18 unit & DOM morph assertions..." }
+              ],
+              replyPayload: {
+                routeLabel: "qa-validator → orchestrator",
+                bodyHtml: "<p>All <strong>18/18</strong> assertions in <code>WorkingDraft.test.ts</code> passed, including Fold Cover 2-card cap and reduced-motion fade fallback.</p>"
+              }
+            },
+            {
+              agentId: "architect",
+              state: "THINKING",
+              elapsedSec: 43,
+              lastEventAgeSec: 43,
+              toolCount: 1,
+              activeTool: "💭 Reviewing morph DOM stability when thread filter changes mid-turn…",
+              inFlightThought: "Almost at 45s quiet thinking — validating edge case where user switches filter from 'All' to 'frontend-engineer' during an active morph.",
+              recentActions: [
+                { kind: "tool", name: "read_file", time: "14:14:25", ms: "16ms", summary: "web/src/components/ActivityFeed.tsx", io: "Checked scroll-anchor preservation during tail updates" },
+                { kind: "thought", time: "14:14:28", text: "Keying both draft and delivered bubble by agentId+turnSeq prevents scroll jumps when filters toggle." }
+              ],
+              replyPayload: {
+                routeLabel: "architect → orchestrator",
+                bodyHtml: "<p>Verified thread-filter edge case: keying stream items by <code>agentId</code> keeps scroll position anchored even if the user filters mid-morph.</p>"
+              }
+            }
+          ];
+        }
+
+        if (scenarioKey === "single") {
+          return [
+            {
+              agentId: "backend-engineer",
+              state: "WORKING",
+              elapsedSec: 18,
+              lastEventAgeSec: 2,
+              toolCount: 4,
+              activeTool: "⚙ rg \"extractSmsStream\" web/src/state/",
+              inFlightThought: "Tracing how raw tool steps roll up into live recentActions[] without duplicating already-delivered messages.",
+              recentActions: [
+                { kind: "tool", name: "read_file", time: "14:14:50", ms: "14ms", summary: "web/src/state/extractSmsStream.ts", io: "Read lines 40-120" },
+                { kind: "tool", name: "rg", time: "14:14:56", ms: "19ms", summary: "rg \"extractSmsStream\" web/src/state/", io: "3 matches in streamSelectors.ts" },
+                { kind: "thought", time: "14:15:01", text: "Attach recentActions[] directly to the active draft slot so BehindResponseDrawer opens without extra fetches." },
+                { kind: "tool", name: "edit_file", time: "14:15:06", ms: "running", running: true, summary: "web/src/state/extractSmsStream.ts", io: "Adding WorkingDraftItem builder..." }
+              ],
+              replyPayload: {
+                routeLabel: "backend-engineer → orchestrator",
+                bodyHtml: "<p>Updated <code>extractSmsStream.ts</code> to emit a single keyed <code>WorkingDraftItem</code> per active agent with live <code>recentActions[]</code>.</p>"
+              }
+            }
+          ];
+        }
+
+        if (scenarioKey === "long-think") {
+          return [
+            {
+              agentId: "architect",
+              state: "THINKING",
+              elapsedSec: 54,
+              lastEventAgeSec: 54,
+              toolCount: 3,
+              activeTool: "💭 Deep reasoning (no new tool event for 54s) — synthesizing cross-IDE state contract",
+              inFlightThought: "Comparing Antigravity transcript tailing vs Claude Code PreToolUse latency so the >45s calm amber state doesn't trigger false alarms during long reasoning.",
+              recentActions: [
+                { kind: "tool", name: "read_file", time: "14:14:04", ms: "18ms", summary: "src/adapters/antigravity.ts", io: "Checked mtime polling cadence (500ms)" },
+                { kind: "tool", name: "read_file", time: "14:14:12", ms: "15ms", summary: "src/adapters/claudeCode.ts", io: "Checked transcript chunk buffering" },
+                { kind: "thought", time: "14:14:14", text: "45s threshold balances responsiveness vs long model thinking turns; calm amber reassures user that the agent is still active." }
+              ],
+              replyPayload: {
+                routeLabel: "architect → orchestrator",
+                bodyHtml: "<p>Confirmed: <strong>45s</strong> quiet thinking shifts smoothly to calm amber <code>Still thinking</code> without error styling, keeping user confidence high during long reasoning turns.</p>"
+              }
+            },
+            {
+              agentId: "backend-engineer",
+              state: "THINKING",
+              elapsedSec: 42,
+              lastEventAgeSec: 42,
+              toolCount: 2,
+              activeTool: "💭 Crossing 45s in 3s — watch purple THINKING shift gently to calm amber…",
+              inFlightThought: "Testing live 45s threshold transition in place without DOM flicker.",
+              recentActions: [
+                { kind: "tool", name: "rg", time: "14:14:24", ms: "22ms", summary: "rg \"lastEventAt\" src/telemetry/", io: "Found 2 monotonic clock helpers" },
+                { kind: "thought", time: "14:14:26", text: "Transitioning border & pill color smoothly at 45s." }
+              ],
+              replyPayload: {
+                routeLabel: "backend-engineer → orchestrator",
+                bodyHtml: "<p>Live 45s transition verified — purple <code>THINKING</code> eased into calm amber <code>Still thinking</code> with zero layout shift.</p>"
+              }
+            }
+          ];
+        }
+
+        // scenarioKey === "blocked"
+        return [
+          {
+            agentId: "backend-engineer",
+            state: "WAITING",
+            elapsedSec: 31,
+            lastEventAgeSec: 8,
+            toolCount: 5,
+            activeTool: "⏳ Waiting on ask_human: confirm SSE keepalive interval (15s vs 30s)",
+            inFlightThought: "Paused awaiting human selection in Studio Messages before writing keepalive constant.",
+            recentActions: [
+              { kind: "tool", name: "read_file", time: "14:14:35", ms: "14ms", summary: "src/server/sse.ts", io: "Current heartbeat: 25000ms" },
+              { kind: "tool", name: "ask_human", time: "14:14:58", ms: "running", running: true, summary: "Waiting on user answer in Messages UI", io: "Options: 15s (faster stale detect) | 30s (lower wakeups)" }
+            ],
+            replyPayload: {
+              routeLabel: "backend-engineer → orchestrator",
+              bodyHtml: "<p>Received confirmation and updated SSE keepalive to <code>15s</code> for faster mobile reconnect detection.</p>"
+            }
+          },
+          {
+            agentId: "qa-validator",
+            state: "BLOCKED",
+            elapsedSec: 62,
+            lastEventAgeSec: 19,
+            toolCount: 7,
+            activeTool: "⚠ Blocked: port 4173 held by orphaned preview process during mobile check",
+            inFlightThought: "Cannot bind preview server on 4173 until existing PID releases or alternate port 4174 is approved.",
+            recentActions: [
+              { kind: "tool", name: "npm --prefix web run build", time: "14:14:18", ms: "2.1s", summary: "Vite production build succeeded", io: "dist/assets/index.js 142 kB" },
+              { kind: "tool", name: "playwright-check", time: "14:14:49", ms: "error", summary: "EADDRINUSE: 127.0.0.1:4173", io: "Waiting for orchestrator/user retry guidance" }
+            ],
+            replyPayload: {
+              routeLabel: "qa-validator → orchestrator",
+              bodyHtml: "<p>Lock cleared on port <code>4174</code>; mobile Fold 7 viewport suite passed.</p>"
+            }
+          },
+          {
+            agentId: "frontend-engineer",
+            state: "WORKING",
+            elapsedSec: 9,
+            lastEventAgeSec: 2,
+            toolCount: 2,
+            activeTool: "⚙ edit_file web/src/styles/responsive.css",
+            inFlightThought: "Verifying --cyan and --rose dashed borders meet 3:1 non-text contrast in both dark and light themes.",
+            recentActions: [
+              { kind: "tool", name: "edit_file", time: "14:15:05", ms: "running", running: true, summary: "web/src/styles/responsive.css", io: "Tuning Fold Cover 44px touch targets" }
+            ],
+            replyPayload: {
+              routeLabel: "frontend-engineer → orchestrator",
+              bodyHtml: "<p>Light &amp; dark dashed border contrast verified across <code>WAITING</code> (cyan) and <code>BLOCKED</code> (rose) states.</p>"
+            }
+          }
+        ];
+      }
+
+      /* =======================================================================
+         Application State
+         ======================================================================= */
+      const state = {
+        scenario: "parallel",
+        viewport: "desktop",
+        coverTab: "messages",
+        activeActor: "all",
+        coverDraftsExpanded: false,
+        theme: document.documentElement.dataset.theme || "dark",
+        reducedMotion: document.documentElement.dataset.systemReducedMotion === "true",
+        messages: [],
+        drafts: [],
+        inspectedTarget: null, // { type: "msg", id } | { type: "draft", agentId } | null
+        morphingAgents: new Set(),
+        closingAgents: new Set(),
+        lastOpenerBtn: null,
+        msgCounter: 100
+      };
+
+      const escHtml = (val) =>
+        String(val ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+
+      function formatTimer(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const rem = String(s % 60).padStart(2, "0");
+        return `${m}:${rem}`;
+      }
+
+      function nowTimeStr() {
+        const d = new Date();
+        return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+      }
+
+      function isReducedMotionActive() {
+        return state.reducedMotion || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      }
+
+      let toastTimer = null;
+      function showToast(text) {
+        const el = document.getElementById("toastEl");
+        el.textContent = text;
+        el.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+      }
+
+      function announcePolite(text) {
+        const el = document.getElementById("liveAnnouncer");
+        el.textContent = "";
+        requestAnimationFrame(() => { el.textContent = text; });
+      }
+
+      /* =======================================================================
+         Draft Visual State Helpers
+         ======================================================================= */
+      function getDraftVisualMeta(draft) {
+        const isSilentLong = draft.state === "THINKING" && draft.lastEventAgeSec >= 45;
+        if (isSilentLong) {
+          return {
+            attrState: "still-thinking",
+            pillLabel: "Still thinking",
+            calmAmber: true,
+            tone: "working",
+            verb: "still thinking"
+          };
+        }
+        switch (draft.state) {
+          case "WORKING":
+            return { attrState: "working", pillLabel: "WORKING", calmAmber: false, tone: "working", verb: "working" };
+          case "WAITING":
+            return { attrState: "waiting", pillLabel: "WAITING", calmAmber: false, tone: "waiting", verb: "waiting" };
+          case "BLOCKED":
+            return { attrState: "blocked", pillLabel: "BLOCKED", calmAmber: false, tone: "blocked", verb: "blocked" };
+          case "THINKING":
+          default:
+            return { attrState: "thinking", pillLabel: "THINKING", calmAmber: false, tone: "thinking", verb: "thinking" };
+        }
+      }
+
+      function getVisibleMessages() {
+        if (state.activeActor === "all") return state.messages;
+        return state.messages.filter(
+          (m) => m.fromId === state.activeActor || (Array.isArray(m.toIds) && m.toIds.includes(state.activeActor))
+        );
+      }
+
+      function getVisibleDrafts() {
+        if (state.activeActor === "all") return state.drafts;
+        return state.drafts.filter((d) => d.agentId === state.activeActor);
+      }
+
+      /* =======================================================================
+         Render Topology Roster
+         ======================================================================= */
+      function renderTopology() {
+        const rosterEl = document.getElementById("topoRoster");
+        const statusEl = document.getElementById("topoFilterStatus");
+        const resetBtn = document.getElementById("resetThreadBtn");
+
+        const draftByAgent = new Map(state.drafts.map((d) => [d.agentId, d]));
+        const visibleMsgs = getVisibleMessages();
+        const visibleDrafts = getVisibleDrafts();
+
+        if (state.activeActor === "all") {
+          statusEl.textContent = "All Session Messages";
+          resetBtn.hidden = true;
+        } else {
+          const actor = ACTORS[state.activeActor];
+          statusEl.textContent = `Filtered: ${actor ? actor.label : state.activeActor}`;
+          resetBtn.hidden = false;
+        }
+
+        const actorOrder = ["orchestrator", "architect", "backend-engineer", "frontend-engineer", "qa-validator", "human"];
+        const rows = [
+          `<button type="button" class="agent-node-btn" data-actor-select="all" aria-pressed="${state.activeActor === "all" ? "true" : "false"}" style="--node-color: var(--sky);">
+            <span class="node-dot" aria-hidden="true"></span>
+            <span class="node-info">
+              <span class="node-name-row">
+                <span class="node-name">All Team Stream</span>
+                <span class="node-role">session</span>
+              </span>
+              <span class="node-meta">${state.drafts.length} active drafts · ${state.messages.length} delivered</span>
+            </span>
+            <span class="node-count tabular-nums">${state.messages.length + state.drafts.length}</span>
+          </button>`
+        ];
+
+        actorOrder.forEach((id) => {
+          const actor = ACTORS[id];
+          const count = state.messages.filter((m) => m.fromId === id || (m.toIds && m.toIds.includes(id))).length;
+          const draft = draftByAgent.get(id);
+          const meta = draft ? getDraftVisualMeta(draft) : null;
+          const subText = draft
+            ? `${meta.pillLabel} · ${formatTimer(draft.elapsedSec)} · ${draft.toolCount}t`
+            : `${count} delivered messages`;
+
+          rows.push(`
+            <button type="button" class="agent-node-btn ${actor.isSub ? "is-sub" : ""}" data-actor-select="${escHtml(id)}" aria-pressed="${state.activeActor === id ? "true" : "false"}" style="--node-color: ${actor.color};">
+              <span class="node-dot ${draft ? "is-active" : ""}" aria-hidden="true"></span>
+              <span class="node-info">
+                <span class="node-name-row">
+                  <span class="node-name">${escHtml(actor.label)}</span>
+                  <span class="node-role">${escHtml(actor.role)}</span>
+                  ${meta ? `<span class="node-state-pill" data-kind="${escHtml(meta.attrState === "still-thinking" ? "working" : meta.attrState)}">${escHtml(meta.pillLabel)}</span>` : ""}
+                </span>
+                <span class="node-meta">${escHtml(subText)}</span>
+              </span>
+              <span class="node-count tabular-nums">${count}${draft ? "+1" : ""}</span>
+            </button>
+          `);
+        });
+
+        rosterEl.innerHTML = rows.join("");
+
+        document.getElementById("ctxActiveDraftChip").innerHTML = `<strong>${state.drafts.length}</strong> working`;
+        document.getElementById("ctxMsgCountChip").innerHTML = `<strong>${state.messages.length}</strong> delivered`;
+        document.getElementById("feedCountLabel").textContent = `${visibleMsgs.length} msgs · ${visibleDrafts.length} active`;
+        document.getElementById("activeRoutePill").textContent =
+          state.activeActor === "all" ? "All Session Messages" : `${ACTORS[state.activeActor]?.label || state.activeActor} thread`;
+      }
+
+      /* =======================================================================
+         Render Message Bubble HTML
+         ======================================================================= */
+      function renderBubbleHtml(m) {
+        const sender = ACTORS[m.fromId] || { label: m.fromId, role: "agent", color: "var(--sky)" };
+        const isInspected = state.inspectedTarget?.type === "msg" && state.inspectedTarget.id === m.id;
+        const classes = ["bubble", m.isHuman ? "is-human" : m.direction];
+        if (isInspected) classes.push("is-inspected");
+        if (m.justMorphed) classes.push("is-just-morphed");
+
+        let quoteHtml = "";
+        if (m.replyTo) {
+          quoteHtml = `
+            <button type="button" class="reply-quote-ref" data-jump-msg="${escHtml(m.replyTo.id)}">
+              <span>↩</span>
+              <strong>${escHtml(m.replyTo.sender)}</strong>
+              <span class="reply-quote-text">"${escHtml(m.replyTo.snippet)}"</span>
+            </button>
+          `;
+        }
+
+        let optionsHtml = "";
+        if (m.questionOptions) {
+          optionsHtml = `
+            <div class="q-options-list">
+              ${m.questionOptions.map((opt) => `
+                <div class="q-option-pill ${opt.chosen ? "is-chosen" : ""}">
+                  <span class="q-check" aria-hidden="true">${opt.chosen ? "✓" : ""}</span>
+                  <span>${escHtml(opt.label)}</span>
+                  ${opt.chosen ? `<span class="q-chosen-tag">Selected</span>` : ""}
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }
+
+        let behindHtml = "";
+        if (m.behind && m.behind.toolCount > 0) {
+          const thoughtLabel = m.behind.thoughtCount > 0 ? `${m.behind.thoughtCount} thought${m.behind.thoughtCount > 1 ? "s" : ""} · ` : "";
+          behindHtml = `
+            <button
+              type="button"
+              class="behind-bar"
+              data-behind-msg="${escHtml(m.id)}"
+              aria-expanded="${isInspected ? "true" : "false"}"
+              aria-controls="inspectorDrawer"
+            >
+              <span class="behind-summary">
+                <span class="behind-spark" aria-hidden="true">✦</span>
+                <span>Behind the Response · ${m.behind.toolCount}t</span>
+                <span class="behind-meta-chip">${escHtml(thoughtLabel)}${m.behind.toolCount} tools</span>
+              </span>
+              <span class="behind-cta">${isInspected ? "Inspecting ✓" : "Inspect ▸"}</span>
+            </button>
+          `;
+        }
+
+        return `
+          <article class="${classes.join(" ")}" data-msg-id="${escHtml(m.id)}" style="--bubble-accent:${sender.color};">
+            <div class="bubble-top-row">
+              <span class="bubble-route">${escHtml(m.routeLabel)}</span>
+              <span class="tabular-nums" style="font-size:10.5px;color:var(--muted);">${escHtml(m.time)}</span>
+            </div>
+            <div class="bubble-head">
+              <span class="bubble-sender">
+                <span>${escHtml(sender.label)}</span>
+                <span class="bubble-role">${escHtml(sender.role)}</span>
+              </span>
+            </div>
+            ${quoteHtml}
+            <div class="bubble-text">${m.bodyHtml}</div>
+            ${optionsHtml}
+            ${behindHtml}
+          </article>
+        `;
+      }
+
+      /* =======================================================================
+         Render Working Draft Card HTML
+         ======================================================================= */
+      function renderDraftCardHtml(d) {
+        const actor = ACTORS[d.agentId] || { label: d.agentId, role: "agent", color: "var(--sky)" };
+        const meta = getDraftVisualMeta(d);
+        const isInspected = state.inspectedTarget?.type === "draft" && state.inspectedTarget.agentId === d.agentId;
+        const isMorphing = state.morphingAgents.has(d.agentId);
+        const isClosing = state.closingAgents.has(d.agentId);
+
+        const classes = ["working-draft-card"];
+        if (isInspected) classes.push("is-inspected");
+        if (isMorphing) classes.push("is-morphing-to-bubble");
+
+        const timerText = meta.calmAmber ? `Still thinking · ${formatTimer(d.elapsedSec)}` : formatTimer(d.elapsedSec);
+        const pillText = meta.calmAmber ? "Still thinking" : meta.pillLabel;
+
+        return `
+          <button
+            type="button"
+            class="${classes.join(" ")}"
+            data-draft-agent="${escHtml(d.agentId)}"
+            data-draft-state="${escHtml(meta.attrState)}"
+            ${isClosing ? 'data-closing=""' : ""}
+            aria-expanded="${isInspected ? "true" : "false"}"
+            aria-controls="inspectorDrawer"
+            style="--agent-accent:${actor.color};"
+          >
+            <span class="scan-track" aria-hidden="true"></span>
+            <span class="draft-top-row">
+              <span class="draft-agent-group">
+                <span class="draft-pulse-dot" aria-hidden="true"></span>
+                <span class="draft-agent-name">${escHtml(actor.label)}</span>
+                <span class="bubble-role">${escHtml(actor.role)}</span>
+              </span>
+              <span class="draft-status-group">
+                <span class="draft-state-pill" data-calm-amber="${meta.calmAmber ? "true" : "false"}">${escHtml(pillText)}</span>
+                <span class="draft-timer tabular-nums" ${meta.calmAmber ? "hidden" : ""}>${escHtml(timerText)}</span>
+                <span class="draft-tool-count tabular-nums">${d.toolCount}t</span>
+              </span>
+            </span>
+
+            <span class="draft-active-line">${escHtml(d.activeTool)}</span>
+
+            <span class="draft-foot-row">
+              <span class="draft-inspect-cta">${isInspected ? "▾ Inspecting live trace" : "▸ Inspect recent actions"}</span>
+              <span class="draft-live-hint">${isMorphing ? "Delivering reply…" : "Live draft"}</span>
+            </span>
+
+            <span class="morph-body-reveal" aria-hidden="${isMorphing ? "false" : "true"}">
+              <span class="morph-body-inner">
+                ${isMorphing ? `<span class="bubble-text">${d.replyPayload.bodyHtml}</span>` : ""}
+              </span>
+            </span>
+          </button>
+        `;
+      }
+
+      /* =======================================================================
+         Render Stream (Preserves scroll & updates smoothly)
+         ======================================================================= */
+      function renderStream(preserveScroll) {
+        const streamEl = document.getElementById("smsStreamEl");
+        const prevScrollTop = streamEl.scrollTop;
+
+        const visibleMsgs = getVisibleMessages();
+        const visibleDrafts = getVisibleDrafts();
+
+        const parts = [
+          `<div class="sms-day-divider">Today · Sprint S1-84 Live Thread</div>`
+        ];
+
+        if (visibleMsgs.length === 0 && visibleDrafts.length === 0) {
+          parts.push(`<div class="sms-day-divider">No messages or active drafts match this filter</div>`);
+        } else {
+          visibleMsgs.forEach((m) => parts.push(renderBubbleHtml(m)));
+        }
+
+        if (visibleDrafts.length > 0) {
+          const hiddenCount = Math.max(0, visibleDrafts.length - 2);
+          parts.push(`<div class="drafts-tail-divider"><span>Live Working Drafts (${visibleDrafts.length})</span></div>`);
+          parts.push(`<div class="drafts-stack" id="draftsStack" data-cover-expanded="${state.coverDraftsExpanded ? "true" : "false"}">`);
+          visibleDrafts.forEach((d) => parts.push(renderDraftCardHtml(d)));
+          if (hiddenCount > 0) {
+            const chipLabel = state.coverDraftsExpanded
+              ? "Show fewer working"
+              : `+${hiddenCount} more working`;
+            parts.push(`
+              <button
+                type="button"
+                class="more-working-chip"
+                id="toggleMoreWorkingBtn"
+                aria-expanded="${state.coverDraftsExpanded ? "true" : "false"}"
+              >
+                <span class="draft-pulse-dot" aria-hidden="true"></span>
+                <span>${escHtml(chipLabel)}</span>
+              </button>
+            `);
+          }
+          parts.push(`</div>`);
+        }
+
+        streamEl.innerHTML = parts.join("");
+
+        if (preserveScroll) {
+          streamEl.scrollTop = prevScrollTop;
+        }
+        syncJumpPill();
+      }
+
+      /* =======================================================================
+         Lightweight 1-Second Ticker (Updates timers & >45s calm amber in-place)
+         ======================================================================= */
+      function tickTimers() {
+        let shouldSyncTopology = false;
+
+        state.drafts.forEach((d) => {
+          if (state.morphingAgents.has(d.agentId) || state.closingAgents.has(d.agentId)) return;
+          d.elapsedSec += 1;
+          d.lastEventAgeSec += 1;
+
+          const card = document.querySelector(`.working-draft-card[data-draft-agent="${CSS.escape(d.agentId)}"]`);
+          if (card) {
+            const meta = getDraftVisualMeta(d);
+            const prevState = card.getAttribute("data-draft-state");
+            if (prevState !== meta.attrState) {
+              card.setAttribute("data-draft-state", meta.attrState);
+              shouldSyncTopology = true;
+            }
+            const pill = card.querySelector(".draft-state-pill");
+            const timer = card.querySelector(".draft-timer");
+            if (pill && timer) {
+              if (meta.calmAmber) {
+                pill.textContent = `Still thinking · ${formatTimer(d.elapsedSec)}`;
+                pill.setAttribute("data-calm-amber", "true");
+                timer.hidden = true;
+              } else {
+                pill.textContent = meta.pillLabel;
+                pill.setAttribute("data-calm-amber", "false");
+                timer.hidden = false;
+                timer.textContent = formatTimer(d.elapsedSec);
+              }
+            }
+          }
+        });
+
+        // Update drawer live timer if inspecting an active draft
+        if (state.inspectedTarget?.type === "draft") {
+          const d = state.drafts.find((item) => item.agentId === state.inspectedTarget.agentId);
+          const drawerTimer = document.getElementById("drawerDraftTimer");
+          if (d && drawerTimer) {
+            const meta = getDraftVisualMeta(d);
+            drawerTimer.textContent = meta.calmAmber
+              ? `Still thinking · ${formatTimer(d.elapsedSec)}`
+              : `${meta.pillLabel} · ${formatTimer(d.elapsedSec)}`;
+          }
+        }
+
+        if (shouldSyncTopology) {
+          renderTopology();
+        } else {
+          // Update topology timer labels lightly
+          const draftByAgent = new Map(state.drafts.map((d) => [d.agentId, d]));
+          document.querySelectorAll(".agent-node-btn[data-actor-select]").forEach((btn) => {
+            const id = btn.dataset.actorSelect;
+            const d = draftByAgent.get(id);
+            if (!d) return;
+            const metaEl = btn.querySelector(".node-meta");
+            if (metaEl) {
+              const meta = getDraftVisualMeta(d);
+              metaEl.textContent = `${meta.pillLabel} · ${formatTimer(d.elapsedSec)} · ${d.toolCount}t`;
+            }
+          });
+        }
+
+        syncJumpPill();
+      }
+
+      /* =======================================================================
+         Scrolled-Up Floating Pill (.jump-latest-btn)
+         ======================================================================= */
+      function syncJumpPill() {
+        const streamEl = document.getElementById("smsStreamEl");
+        const pillBtn = document.getElementById("jumpLatestBtn");
+        const pillLabel = document.getElementById("jumpLatestLabel");
+        if (!streamEl || !pillBtn || !pillLabel) return;
+
+        const distanceFromBottom = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight;
+        const isScrolledUp = distanceFromBottom > 42;
+        pillBtn.hidden = !isScrolledUp;
+        if (!isScrolledUp) return;
+
+        const visibleDrafts = getVisibleDrafts();
+        if (visibleDrafts.length === 0) {
+          pillBtn.dataset.pillTone = "idle";
+          pillLabel.textContent = "Jump to latest ↓";
+        } else if (visibleDrafts.length === 1) {
+          const d = visibleDrafts[0];
+          const meta = getDraftVisualMeta(d);
+          pillBtn.dataset.pillTone = meta.tone;
+          pillLabel.textContent = `${d.agentId} ${meta.verb} ${formatTimer(d.elapsedSec)} ↓`;
+        } else {
+          const hasBlocked = visibleDrafts.some((d) => d.state === "BLOCKED");
+          pillBtn.dataset.pillTone = hasBlocked ? "blocked" : "working";
+          pillLabel.textContent = `${visibleDrafts.length} agents working ↓`;
+        }
+      }
+
+      /* =======================================================================
+         Render BehindResponseDrawer (Live Draft OR Delivered Message)
+         ======================================================================= */
+      function renderStepsHtml(steps) {
+        return steps.map((step) => {
+          if (step.kind === "thought") {
+            return `
+              <div class="thought-card">
+                <div class="thought-card-head">
+                  <span>💭 In-flight thought</span>
+                  <span class="tabular-nums">${escHtml(step.time)}</span>
+                </div>
+                <div class="thought-card-body">${escHtml(step.text)}</div>
+              </div>
+            `;
+          }
+          return `
+            <details class="tool-step-details ${step.running ? "is-running" : ""}" ${step.running ? "open" : ""}>
+              <summary>
+                <span class="tool-name-pill">${escHtml(step.name)}</span>
+                ${step.running
+                  ? `<span class="tool-running-pill">running</span>`
+                  : `<span class="tool-ok-pill">${step.ms === "error" ? "blocked" : "ok"}</span>`}
+                <span class="tool-latency tabular-nums">${escHtml(step.ms)}</span>
+                <span class="tool-step-summary-txt">${escHtml(step.summary)}</span>
+              </summary>
+              <div class="tool-io-block">
+                <pre class="tool-io-pre">${escHtml(step.io)}</pre>
+              </div>
+            </details>
+          `;
+        }).join("");
+      }
+
+      function renderDrawer() {
+        const drawer = document.getElementById("inspectorDrawer");
+        const backdrop = document.getElementById("inspectorBackdrop");
+        const grid = document.getElementById("workspaceGrid");
+
+        let contentHtml = "";
+
+        if (state.inspectedTarget?.type === "draft") {
+          const d = state.drafts.find((item) => item.agentId === state.inspectedTarget.agentId);
+          if (d) {
+            const actor = ACTORS[d.agentId] || { label: d.agentId };
+            const meta = getDraftVisualMeta(d);
+            contentHtml = `
+              <div class="inspector-head">
+                <div class="inspector-head-top">
+                  <div>
+                    <div class="inspector-kicker is-live">● Live Working Draft</div>
+                    <h2 class="inspector-title">
+                      <span>${escHtml(actor.label)}</span>
+                      <span class="bubble-role tabular-nums" id="drawerDraftTimer">${escHtml(meta.pillLabel)} · ${formatTimer(d.elapsedSec)}</span>
+                    </h2>
+                  </div>
+                  <button type="button" class="btn-ghost-sm" id="closeDrawerBtn" aria-label="Close inspector drawer">✕ Close</button>
+                </div>
+                <div class="inspector-nav-row">
+                  <span>${d.toolCount} tool calls · streaming recentActions[]</span>
+                </div>
+              </div>
+              <div class="inspector-body">
+                <div class="trace-section-label">
+                  <span>Current In-Flight Thought</span>
+                </div>
+                <div class="thought-card">
+                  <div class="thought-card-head">
+                    <span>💭 Active reasoning</span>
+                    <span>live</span>
+                  </div>
+                  <div class="thought-card-body">${escHtml(d.inFlightThought)}</div>
+                </div>
+
+                <div class="trace-section-label">
+                  <span>Recent Actions (${d.recentActions.length})</span>
+                </div>
+                <div class="trace-timeline">
+                  ${renderStepsHtml(d.recentActions)}
+                </div>
+
+                <div class="response-sent-divider is-waiting">waiting for final reply…</div>
+              </div>
+              <div class="inspector-foot">
+                <button type="button" class="btn-primary-sm" data-morph-agent="${escHtml(d.agentId)}">
+                  Simulate Reply Morph for ${escHtml(actor.label)} ▸
+                </button>
+              </div>
+            `;
+          }
+        } else if (state.inspectedTarget?.type === "msg") {
+          const msg = state.messages.find((m) => m.id === state.inspectedTarget.id && m.behind);
+          if (msg) {
+            const actor = ACTORS[msg.fromId] || { label: msg.fromId };
+            contentHtml = `
+              <div class="inspector-head">
+                <div class="inspector-head-top">
+                  <div>
+                    <div class="inspector-kicker">✦ Behind This Response</div>
+                    <h2 class="inspector-title">
+                      <span>${escHtml(actor.label)}</span>
+                      <span class="bubble-role tabular-nums">${escHtml(msg.time)}</span>
+                    </h2>
+                  </div>
+                  <button type="button" class="btn-ghost-sm" id="closeDrawerBtn" aria-label="Close inspector drawer">✕ Close</button>
+                </div>
+                <div class="inspector-nav-row">
+                  <span>${escHtml(msg.routeLabel)}</span>
+                  <span>${msg.behind.toolCount}t recorded</span>
+                </div>
+              </div>
+              <div class="inspector-body">
+                <div class="trace-section-label">
+                  <span>Reasoning &amp; Tool Provenance</span>
+                </div>
+                <div class="trace-timeline">
+                  ${renderStepsHtml(msg.behind.steps)}
+                </div>
+                <div class="response-sent-divider">response delivered</div>
+              </div>
+              <div class="inspector-foot">
+                <button type="button" class="btn-primary-sm" data-open-chat="${escHtml(actor.label)}">
+                  Open ${escHtml(actor.label)} Chat Tab ↗
+                </button>
+              </div>
+            `;
+          }
+        }
+
+        if (!contentHtml) {
+          drawer.hidden = true;
+          backdrop.hidden = true;
+          grid.classList.remove("has-side-drawer");
+          return;
+        }
+
+        drawer.hidden = false;
+        backdrop.hidden = !(state.viewport === "fold-cover" || window.innerWidth < 640);
+        grid.classList.add("has-side-drawer");
+        drawer.innerHTML = contentHtml;
+      }
+
+      /* =======================================================================
+         Actions: Simulate Reply Morph & Simulate Silent Finish
+         ======================================================================= */
+      function buildDeliveredMsgFromDraft(draft) {
+        const steps = draft.recentActions.map((a) => ({
+          ...a,
+          running: false,
+          ms: a.ms === "running" ? "28ms" : a.ms
+        }));
+        return {
+          id: `m-${++state.msgCounter}`,
+          fromId: draft.agentId,
+          toIds: ["orchestrator"],
+          routeLabel: draft.replyPayload.routeLabel,
+          direction: "inbound",
+          time: nowTimeStr(),
+          justMorphed: true,
+          bodyHtml: draft.replyPayload.bodyHtml,
+          behind: {
+            toolCount: draft.toolCount,
+            thoughtCount: steps.filter((s) => s.kind === "thought").length + 1,
+            steps: [
+              { kind: "thought", time: nowTimeStr(), text: draft.inFlightThought },
+              ...steps
+            ]
+          }
+        };
+      }
+
+      function triggerReplyMorph(targetAgentId) {
+        const visibleDrafts = getVisibleDrafts().filter(
+          (d) => !state.morphingAgents.has(d.agentId) && !state.closingAgents.has(d.agentId)
+        );
+        const draft = targetAgentId
+          ? visibleDrafts.find((d) => d.agentId === targetAgentId)
+          : visibleDrafts[0];
+
+        if (!draft) {
+          showToast("No active draft cards remaining — click Reset to replay");
+          return;
+        }
+
+        state.morphingAgents.add(draft.agentId);
+
+        const existingCard = document.querySelector(`.working-draft-card[data-draft-agent="${CSS.escape(draft.agentId)}"]`);
+        if (existingCard && !isReducedMotionActive()) {
+          const revealInner = existingCard.querySelector(".morph-body-inner");
+          const liveHint = existingCard.querySelector(".draft-live-hint");
+          const pill = existingCard.querySelector(".draft-state-pill");
+          if (revealInner) {
+            revealInner.innerHTML = `<span class="bubble-text">${draft.replyPayload.bodyHtml}</span>`;
+          }
+          if (liveHint) liveHint.textContent = "Delivering reply…";
+          if (pill) {
+            pill.textContent = "REPLYING";
+            pill.setAttribute("data-calm-amber", "false");
+          }
+          requestAnimationFrame(() => {
+            existingCard.classList.add("is-morphing-to-bubble");
+          });
+        } else {
+          renderStream(true);
+        }
+
+        const commitDelay = isReducedMotionActive() ? 40 : 360;
+        setTimeout(() => {
+          state.morphingAgents.delete(draft.agentId);
+          const idx = state.drafts.findIndex((d) => d.agentId === draft.agentId);
+          if (idx === -1) return;
+
+          const newMsg = buildDeliveredMsgFromDraft(draft);
+          state.drafts.splice(idx, 1);
+          state.messages.push(newMsg);
+
+          if (state.inspectedTarget?.type === "draft" && state.inspectedTarget.agentId === draft.agentId) {
+            state.inspectedTarget = { type: "msg", id: newMsg.id };
+          }
+
+          renderAll({ preserveScroll: true });
+          announcePolite(`${draft.agentId} replied in the stream.`);
+          showToast(`Morphed ${draft.agentId} draft → delivered message bubble`);
+
+          // Clear transient morph arrival class after animation settles
+          setTimeout(() => {
+            newMsg.justMorphed = false;
+          }, 700);
+        }, commitDelay);
+      }
+
+      async function triggerSilentFinish() {
+        const visibleDrafts = getVisibleDrafts().filter(
+          (d) => !state.morphingAgents.has(d.agentId) && !state.closingAgents.has(d.agentId)
+        );
+        const draft = visibleDrafts[visibleDrafts.length - 1];
+        if (!draft) {
+          showToast("No active draft cards remaining — click Reset to replay");
+          return;
+        }
+
+        state.closingAgents.add(draft.agentId);
+        const card = document.querySelector(`.working-draft-card[data-draft-agent="${CSS.escape(draft.agentId)}"]`);
+        if (card) {
+          card.setAttribute("data-closing", "");
+          const animations = card.getAnimations();
+          if (animations.length > 0 && !isReducedMotionActive()) {
+            await Promise.race([
+              Promise.allSettled(animations.map((a) => a.finished)),
+              new Promise((r) => setTimeout(r, 260))
+            ]);
+          } else if (!isReducedMotionActive()) {
+            await new Promise((r) => setTimeout(r, 220));
+          }
+        }
+
+        state.closingAgents.delete(draft.agentId);
+        state.drafts = state.drafts.filter((d) => d.agentId !== draft.agentId);
+
+        if (state.inspectedTarget?.type === "draft" && state.inspectedTarget.agentId === draft.agentId) {
+          state.inspectedTarget = null;
+        }
+
+        renderAll({ preserveScroll: true });
+        announcePolite(`${draft.agentId} finished silently and was removed from the stream.`);
+        showToast(`${draft.agentId} finished silently (faded out cleanly, no leftover chip)`);
+      }
+
+      /* =======================================================================
+         Render All & Scenario Reset
+         ======================================================================= */
+      function loadScenario(scenarioKey) {
+        state.scenario = scenarioKey;
+        state.messages = BASE_MESSAGES.map((m) => ({ ...m }));
+        state.drafts = buildScenarioDrafts(scenarioKey);
+        state.morphingAgents.clear();
+        state.closingAgents.clear();
+        state.coverDraftsExpanded = false;
+        state.activeActor = "all";
+        state.inspectedTarget = state.viewport === "desktop" && state.drafts[0]
+          ? { type: "draft", agentId: state.drafts[0].agentId }
+          : null;
+
+        renderAll({ scrollToBottom: true });
+      }
+
+      function renderAll(opts = {}) {
+        document.querySelectorAll("[data-scenario-btn]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", btn.dataset.scenarioBtn === state.scenario ? "true" : "false");
+        });
+        document.querySelectorAll("[data-vp-btn]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", btn.dataset.vpBtn === state.viewport ? "true" : "false");
+        });
+
+        const stageOuter = document.getElementById("stageOuter");
+        stageOuter.dataset.viewport = state.viewport;
+
+        const shell = document.getElementById("studioShell");
+        shell.dataset.coverTab = state.coverTab;
+        document.querySelectorAll("[data-cover-nav]").forEach((btn) => {
+          btn.setAttribute("aria-selected", btn.dataset.coverNav === state.coverTab ? "true" : "false");
+        });
+
+        const hasActionableDraft = getVisibleDrafts().some(
+          (d) => !state.morphingAgents.has(d.agentId) && !state.closingAgents.has(d.agentId)
+        );
+        document.getElementById("simulateMorphBtn").disabled = !hasActionableDraft;
+        document.getElementById("simulateSilentFinishBtn").disabled = !hasActionableDraft;
+
+        renderTopology();
+        renderStream(Boolean(opts.preserveScroll));
+        renderDrawer();
+
+        if (opts.scrollToBottom) {
+          const streamEl = document.getElementById("smsStreamEl");
+          requestAnimationFrame(() => {
+            streamEl.scrollTop = streamEl.scrollHeight;
+            syncJumpPill();
+          });
+        }
+      }
+
+      function closeDrawer(restoreFocus) {
+        state.inspectedTarget = null;
+        renderAll({ preserveScroll: true });
+        if (restoreFocus && state.lastOpenerBtn && document.contains(state.lastOpenerBtn)) {
+          state.lastOpenerBtn.focus();
+        }
+      }
+
+      /* =======================================================================
+         Event Listeners
+         ======================================================================= */
+      document.addEventListener("click", (e) => {
+        const scenarioBtn = e.target.closest("[data-scenario-btn]");
+        if (scenarioBtn) {
+          loadScenario(scenarioBtn.dataset.scenarioBtn);
+          return;
+        }
+
+        if (e.target.closest("#simulateMorphBtn")) {
+          triggerReplyMorph();
+          return;
+        }
+
+        const morphAgentBtn = e.target.closest("[data-morph-agent]");
+        if (morphAgentBtn) {
+          triggerReplyMorph(morphAgentBtn.dataset.morphAgent);
+          return;
+        }
+
+        if (e.target.closest("#simulateSilentFinishBtn")) {
+          triggerSilentFinish();
+          return;
+        }
+
+        if (e.target.closest("#resetScenarioBtn")) {
+          loadScenario(state.scenario);
+          showToast("Scenario reset");
+          return;
+        }
+
+        const vpBtn = e.target.closest("[data-vp-btn]");
+        if (vpBtn) {
+          state.viewport = vpBtn.dataset.vpBtn;
+          if (state.viewport === "fold-cover") {
+            state.inspectedTarget = null;
+          }
+          renderAll({ preserveScroll: true });
+          return;
+        }
+
+        const coverNav = e.target.closest("[data-cover-nav]");
+        if (coverNav) {
+          state.coverTab = coverNav.dataset.coverNav;
+          if (state.coverTab === "topology" && (state.viewport === "fold-open" || (window.innerWidth >= 640 && window.innerWidth <= 1020))) {
+            state.inspectedTarget = null;
+          }
+          renderAll({ preserveScroll: true });
+          return;
+        }
+
+        const actorBtn = e.target.closest("[data-actor-select]");
+        if (actorBtn) {
+          state.activeActor = actorBtn.dataset.actorSelect;
+          if (state.viewport === "fold-cover") state.coverTab = "messages";
+          renderAll({ scrollToBottom: true });
+          return;
+        }
+
+        if (e.target.closest("#resetThreadBtn")) {
+          state.activeActor = "all";
+          renderAll({ scrollToBottom: true });
+          return;
+        }
+
+        const draftCard = e.target.closest("[data-draft-agent]");
+        if (draftCard) {
+          const agentId = draftCard.dataset.draftAgent;
+          state.lastOpenerBtn = draftCard;
+          const isSame = state.inspectedTarget?.type === "draft" && state.inspectedTarget.agentId === agentId;
+          state.inspectedTarget = isSame ? null : { type: "draft", agentId };
+          renderAll({ preserveScroll: true });
+          if (!isSame && (state.viewport === "fold-cover" || window.innerWidth < 640)) {
+            document.getElementById("closeDrawerBtn")?.focus();
+          }
+          return;
+        }
+
+        const behindMsgBtn = e.target.closest("[data-behind-msg]");
+        if (behindMsgBtn) {
+          const id = behindMsgBtn.dataset.behindMsg;
+          state.lastOpenerBtn = behindMsgBtn;
+          const isSame = state.inspectedTarget?.type === "msg" && state.inspectedTarget.id === id;
+          state.inspectedTarget = isSame ? null : { type: "msg", id };
+          renderAll({ preserveScroll: true });
+          if (!isSame && (state.viewport === "fold-cover" || window.innerWidth < 640)) {
+            document.getElementById("closeDrawerBtn")?.focus();
+          }
+          return;
+        }
+
+        if (e.target.closest("#toggleMoreWorkingBtn")) {
+          state.coverDraftsExpanded = !state.coverDraftsExpanded;
+          renderStream(true);
+          return;
+        }
+
+        if (e.target.closest("#jumpLatestBtn")) {
+          const streamEl = document.getElementById("smsStreamEl");
+          streamEl.scrollTo({
+            top: streamEl.scrollHeight,
+            behavior: isReducedMotionActive() ? "auto" : "smooth"
+          });
+          return;
+        }
+
+        if (e.target.closest("#closeDrawerBtn") || e.target.closest("#inspectorBackdrop")) {
+          closeDrawer(true);
+          return;
+        }
+
+        const jumpMsg = e.target.closest("[data-jump-msg]");
+        if (jumpMsg) {
+          const target = document.querySelector(`[data-msg-id="${CSS.escape(jumpMsg.dataset.jumpMsg)}"]`);
+          target?.scrollIntoView({ block: "center", behavior: isReducedMotionActive() ? "auto" : "smooth" });
+          return;
+        }
+
+        const mockTab = e.target.closest("[data-mock-tab]");
+        if (mockTab && mockTab.dataset.mockTab !== "Messages") {
+          showToast(`Mockup focuses on Messages stream (${mockTab.dataset.mockTab} unchanged)`);
+          return;
+        }
+
+        const chatBtn = e.target.closest("[data-open-chat]");
+        if (chatBtn) {
+          showToast(`Opened "${chatBtn.dataset.openChat}" Chat tab (simulated)`);
+        }
+      });
+
+      document.getElementById("smsStreamEl").addEventListener("scroll", syncJumpPill, { passive: true });
+
+      /* Theme & Reduced Motion Toggles */
+      const themeBtn = document.getElementById("themeToggleBtn");
+      function syncThemeBtn() {
+        const isLight = state.theme === "light";
+        themeBtn.textContent = isLight ? "🌙 Dark" : "☀ Light";
+        themeBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
+        themeBtn.setAttribute("aria-label", isLight ? "Switch to dark theme" : "Switch to light theme");
+      }
+      themeBtn.addEventListener("click", () => {
+        state.theme = state.theme === "dark" ? "light" : "dark";
+        document.querySelector('meta[name="color-scheme"]').content = state.theme;
+        document.documentElement.dataset.theme = state.theme;
+        try { localStorage.setItem("agent-studio-mockup:theme", state.theme); } catch (e) {}
+        syncThemeBtn();
+      });
+
+      const reducedMotionBtn = document.getElementById("reducedMotionBtn");
+      function syncReducedMotionBtn() {
+        document.documentElement.dataset.reducedMotion = state.reducedMotion ? "true" : "false";
+        reducedMotionBtn.setAttribute("aria-pressed", state.reducedMotion ? "true" : "false");
+      }
+      reducedMotionBtn.addEventListener("click", () => {
+        state.reducedMotion = !state.reducedMotion;
+        syncReducedMotionBtn();
+        showToast(state.reducedMotion ? "Reduced Motion enabled" : "Reduced Motion disabled");
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.inspectedTarget) {
+          e.preventDefault();
+          closeDrawer(true);
+        }
+      });
+
+      /* Initialize */
+      syncThemeBtn();
+      syncReducedMotionBtn();
+      loadScenario("parallel");
+      setInterval(tickTimers, 1000);
+    })();
+  </script>
+</body>
+</html>

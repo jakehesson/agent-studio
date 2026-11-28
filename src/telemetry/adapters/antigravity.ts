@@ -28,6 +28,9 @@ import {
 import {
   getKnownProjects,
   matchProjectIdForWorkspaces,
+  normalizeComparePath,
+  pathMatchesRoot,
+  type KnownProjectEntry,
 } from "./project-match.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -99,13 +102,17 @@ const CANCELED_SUBAGENT_RE =
 const MODEL_SELECTION_RE =
   /Model Selection.*?\bto\s+([A-Za-z0-9 ._()/-]+?)(?:\.(?:\s|$)|\n|<|$)/i;
 const ACTIVE_WS_RE =
-  /Active Workspaces?:\s*\n(?:\s*-\s*)?([a-zA-Z]:\/[^\s\n"'<>|]+|\/[^\s\n"'<>|]+)/gi;
+  /Active Workspaces?:(?:[ \t]*\r?\n(?:\s*-\s*)?|[ \t]+(?:-\s*)?)([a-zA-Z]:\/[^\r\n"'<>|]+|\/[^\r\n"'<>|]+)/gi;
 const CMD_CWD_RE =
-  /Command Working Directory:\s*([a-zA-Z]:\/[^\s\n"'<>|]+|\/[^\s\n"'<>|]+)/gi;
+  /Command Working Directory:[ \t]*([a-zA-Z]:\/[^\r\n"'<>|]+|\/[^\r\n"'<>|]+)/gi;
 const FILE_URI_RE = /file:\/\/\/[^\s"'<>|\\)]+/gi;
-const POSIX_FIELD_PATH_RE =
-  /"(?:cwd|workspacePath|workspace_path|root|DirectoryPath|SearchPath|TargetFile|AbsolutePath)"\s*:\s*"(\/[^"\n]+)"/gi;
-const WIN_ABS_PATH_RE = /\b([a-zA-Z]:\/[^"\s\n'<>|,;()`]+)/g;
+const QUOTED_FILE_URI_RE = /["'`](file:\/\/\/[^"'`\r\n<>|\\]+)["'`]/gi;
+const FIELD_PATH_RE =
+  /"(?:cwd|workspacePath|workspace_path|root|DirectoryPath|SearchPath|TargetFile|AbsolutePath)"\s*:\s*"((?:[a-zA-Z]:)?\/[^"\r\n]+)"/gi;
+const QUOTED_WIN_PATH_RE = /["'`]([a-zA-Z]:\/[^"'`\r\n<>|]+)["'`]/g;
+const WIN_ABS_PATH_RE = /\b([a-zA-Z]:\/[^"\s\r\n'<>|,;()`]+)/g;
+const FAST_HEAD_BYTES = 65_536;
+const LARGE_TRANSCRIPT_BYTES = 512 * 1024;
 
 interface AntigravityToolCall {
   name?: string;
@@ -182,15 +189,52 @@ async function readJsonlRows(filePath: string): Promise<AntigravityRow[]> {
   return rows;
 }
 
-function extractWorkspacesFromText(sampleText: string): string[] {
-  // Unescape JSON-encoded transcript text so Windows backslashes & newlines match cleanly
-  const unescaped = sampleText
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\\\/g, "/")
-    .replace(/\\/g, "/");
+async function readHeadChunk(
+  filePath: string,
+  bytes = FAST_HEAD_BYTES,
+): Promise<string> {
+  const fh = await fs.open(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(bytes);
+    const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+    return buf.toString("utf8", 0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
 
-  const found = new Set<string>();
+function unescapeTranscriptPaths(sampleText: string): string {
+  return sampleText
+    .replace(/\\(r\\n|n|t|"|\\)/g, (_, esc: string) => {
+      if (esc === "r\\n" || esc === "n") return "\n";
+      if (esc === "t") return " ";
+      if (esc === '"') return '"';
+      return "/";
+    })
+    .replace(/\\/g, "/");
+}
+
+function stripTrailingFilename(candidate: string): string {
+  const cleaned = candidate.replace(/\/+/g, "/").replace(/\/+$/, "");
+  if (/\/[^/]+\.[a-z0-9]{1,8}$/i.test(cleaned)) {
+    return cleaned.slice(0, cleaned.lastIndexOf("/"));
+  }
+  return cleaned;
+}
+
+function extractWorkspaceCandidates(
+  sampleText: string,
+  knownProjects?: ReadonlyArray<KnownProjectEntry>,
+): { explicit: string[]; fallback: string[] } {
+  const unescaped = unescapeTranscriptPaths(sampleText);
+
+  const explicitSet = new Set<string>();
+  const fallbackSet = new Set<string>();
+  const knownRootsNorm = (knownProjects ?? [])
+    .map((p) => normalizeComparePath(p.root))
+    .filter((r) => r.length > 3)
+    .sort((a, b) => b.length - a.length);
+
   const addCandidate = (raw: string, isExplicitHeader: boolean): void => {
     let cleaned = raw.trim().replace(/["'`,.;:)]+$/g, "");
     cleaned = cleaned.replace(/\/+/g, "/").replace(/\/+$/, "");
@@ -198,28 +242,38 @@ function extractWorkspacesFromText(sampleText: string): string[] {
     if (!norm || norm.length <= 3) return;
     const low = norm.toLowerCase();
     if (!isExplicitHeader) {
+      const normComp = normalizeComparePath(norm);
+      const matchesKnownProject = knownRootsNorm.some(
+        (r) => normComp === r || normComp.startsWith(r + "/"),
+      );
       if (
-        low.includes("/.gemini/") ||
-        low.includes("/appdata/roaming/") ||
-        low.includes("/appdata/local/programs/") ||
-        low.includes("/program files") ||
-        low.includes("/node_modules/") ||
-        low.startsWith("/tmp/") ||
-        low.startsWith("/usr/") ||
-        low.startsWith("/bin/") ||
-        low.startsWith("/etc/")
+        !matchesKnownProject &&
+        (low.includes("/.gemini/") ||
+          low.includes("/appdata/roaming/") ||
+          low.includes("/appdata/local/programs/") ||
+          low.includes("/program files") ||
+          low.includes("/node_modules/") ||
+          low.startsWith("/tmp/") ||
+          low.startsWith("/usr/") ||
+          low.startsWith("/bin/") ||
+          low.startsWith("/etc/"))
       ) {
         return;
       }
+      if (!explicitSet.has(norm)) {
+        fallbackSet.add(norm);
+      }
+      return;
     }
-    found.add(norm);
+    explicitSet.add(norm);
   };
 
-  const activeBlockRe = /Active Workspaces?:\s*\n((?:\s*-\s*[^\n]+\n?)+)/gi;
+  const activeBlockRe =
+    /Active Workspaces?:[ \t]*\r?\n((?:\s*-\s*[^\r\n]+\r?\n?)+)/gi;
   for (const blockMatch of unescaped.matchAll(activeBlockRe)) {
     const block = blockMatch[1] ?? "";
     for (const line of block.split(/\r?\n/)) {
-      const m = /^\s*-\s*([a-zA-Z]:\/[^\n"'<>|]+|\/[^\n"'<>|]+)/.exec(line);
+      const m = /^\s*-\s*([a-zA-Z]:\/[^\r\n"'<>|]+|\/[^\r\n"'<>|]+)/.exec(line);
       if (m?.[1]) addCandidate(m[1].trim(), true);
     }
   }
@@ -229,32 +283,103 @@ function extractWorkspacesFromText(sampleText: string): string[] {
   for (const m of unescaped.matchAll(CMD_CWD_RE)) {
     if (m[1]) addCandidate(m[1], true);
   }
+
+  // Scan registered project roots before unquoted regexes so paths with spaces
+  // are never shadowed by a truncated space-split prefix in fallback[0].
+  if (knownRootsNorm.length > 0) {
+    const unescapedLower = unescaped.toLowerCase();
+    for (const rootNorm of knownRootsNorm) {
+      const isWin = /^[a-z]:\//i.test(rootNorm);
+      const haystack = isWin ? unescapedLower : unescaped;
+      let startIdx = 0;
+      while (startIdx < haystack.length) {
+        const idx = haystack.indexOf(rootNorm, startIdx);
+        if (idx === -1) break;
+        const prevCh = idx > 0 ? haystack[idx - 1]! : "";
+        const nextCh =
+          idx + rootNorm.length < haystack.length
+            ? haystack[idx + rootNorm.length]!
+            : "";
+        const validPrev = !prevCh || !/[a-zA-Z0-9_]/.test(prevCh);
+        const validNext =
+          !nextCh ||
+          nextCh === "/" ||
+          /[\s"'`<>|,;():]/.test(nextCh);
+        if (validPrev && validNext) {
+          addCandidate(unescaped.slice(idx, idx + rootNorm.length), false);
+          break;
+        }
+        startIdx = idx + rootNorm.length;
+      }
+    }
+  }
+
+  for (const m of sampleText.matchAll(QUOTED_FILE_URI_RE)) {
+    if (!m[1]) continue;
+    addCandidate(stripTrailingFilename(normalizeWsPath(m[1])), false);
+  }
   for (const m of sampleText.matchAll(FILE_URI_RE)) {
     if (!m[0]) continue;
-    let decoded = normalizeWsPath(m[0]).replace(/\/+/g, "/").replace(/\/+$/, "");
-    if (/\/[^/]+\.[a-z0-9]{1,8}$/i.test(decoded)) {
-      decoded = decoded.slice(0, decoded.lastIndexOf("/"));
-    }
-    addCandidate(decoded, false);
+    addCandidate(stripTrailingFilename(normalizeWsPath(m[0])), false);
   }
-  for (const m of unescaped.matchAll(POSIX_FIELD_PATH_RE)) {
+  for (const m of unescaped.matchAll(FIELD_PATH_RE)) {
     if (!m[1]) continue;
-    let candidate = m[1].replace(/\/+/g, "/").replace(/\/+$/, "");
-    if (/\/[^/]+\.[a-z0-9]{1,8}$/i.test(candidate)) {
-      candidate = candidate.slice(0, candidate.lastIndexOf("/"));
-    }
-    addCandidate(candidate, false);
+    addCandidate(stripTrailingFilename(m[1]), false);
+  }
+  for (const m of unescaped.matchAll(QUOTED_WIN_PATH_RE)) {
+    if (!m[1]) continue;
+    addCandidate(stripTrailingFilename(m[1]), false);
   }
   for (const m of unescaped.matchAll(WIN_ABS_PATH_RE)) {
     if (!m[1]) continue;
-    let candidate = m[1].replace(/\/+/g, "/").replace(/\/+$/, "");
-    // Strip filename if path ends with an extension like .ts/.py/.json/.md
-    if (/\/[^/]+\.[a-z0-9]{1,8}$/i.test(candidate)) {
-      candidate = candidate.slice(0, candidate.lastIndexOf("/"));
-    }
-    addCandidate(candidate, false);
+    addCandidate(stripTrailingFilename(m[1]), false);
   }
-  return [...found];
+
+  return { explicit: [...explicitSet], fallback: [...fallbackSet] };
+}
+
+function resolveSessionWorkspaces(
+  explicit: string[],
+  fallback: string[],
+  knownProjects: ReadonlyArray<KnownProjectEntry>,
+): {
+  workspacePath: string | undefined;
+  workspaces: string[];
+  projectId: string | undefined;
+} {
+  if (explicit.length > 0) {
+    const explicitProj = matchProjectIdForWorkspaces(explicit, knownProjects);
+    if (explicitProj) {
+      return {
+        workspacePath: explicit[0],
+        workspaces: [...explicit],
+        projectId: explicitProj,
+      };
+    }
+    const fallbackProj = matchProjectIdForWorkspaces(fallback, knownProjects);
+    const merged = [...explicit];
+    if (fallbackProj) {
+      for (const w of fallback) {
+        if (!merged.includes(w)) merged.push(w);
+      }
+    }
+    const primaryWs = explicit[0] ?? fallback[0];
+    return {
+      workspacePath: primaryWs,
+      workspaces: merged,
+      projectId:
+        fallbackProj ?? (primaryWs ? path.basename(primaryWs) : undefined),
+    };
+  }
+
+  const primaryWs = fallback[0];
+  return {
+    workspacePath: primaryWs,
+    workspaces: [...fallback],
+    projectId:
+      matchProjectIdForWorkspaces(fallback, knownProjects) ??
+      (primaryWs ? path.basename(primaryWs) : undefined),
+  };
 }
 
 function detectRootName(rows: AntigravityRow[]): { id: string; role: string } {
@@ -286,7 +411,8 @@ interface CachedDiscoveryMeta {
   sizeBytes: number;
   isChild: boolean;
   spawnedChildren: string[];
-  workspaces: string[];
+  explicitWorkspaces: string[];
+  fallbackWorkspaces: string[];
   isMultiAgent: boolean;
   title: string;
   tailStatus?: AgentStatus;
@@ -386,14 +512,20 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
     }
 
     rawCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    const limit = opts?.limit ?? 100;
+    const limit = Math.max(0, opts?.limit ?? 100);
+    if (limit === 0) return [];
+    const workspaceRoots = (opts?.workspaceRoots ?? [])
+      .map((w) => w.trim())
+      .filter(Boolean);
     const childIds = new Set<string>();
+    const inspectedIds = new Set<string>();
     const inspected: Array<{
       session: DiscoveredSession;
       spawnedChildren: string[];
     }> = [];
+    let activeTopLevel = 0;
 
-    for (const cand of rawCandidates.slice(0, limit * 2)) {
+    for (const cand of rawCandidates) {
       let meta = this.discoveryCache.get(cand.cid);
       if (
         !meta ||
@@ -401,162 +533,215 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         meta.sizeBytes !== cand.sizeBytes
       ) {
         let fullText = "";
-        try {
-          fullText = await fs.readFile(cand.filePath, "utf8");
-        } catch {
-          continue;
-        }
-
-        const lines = fullText.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        const firstLine = lines[0] ?? "";
-        const isChild =
-          (firstLine.includes('"type":"SYSTEM_MESSAGE"') ||
-            firstLine.includes('"type": "SYSTEM_MESSAGE"')) &&
-          firstLine.includes("sender=") &&
-          !fullText.includes('"USER_INPUT"');
-
-        const spawnedChildren: string[] = [];
-        const unescapedText = fullText.replace(/\\"/g, '"');
-        for (const m of unescapedText.matchAll(
-          new RegExp(CREATED_SUBAGENT_RE.source, "gis"),
-        )) {
-          if (m[2]) {
-            spawnedChildren.push(m[2]);
-          }
-        }
-
-        const workspaces = extractWorkspacesFromText(fullText);
-        const isMultiAgent =
-          fullText.includes("invoke_subagent") ||
-          fullText.includes("send_message") ||
-          spawnedChildren.length > 0;
-
-        let title = `Antigravity ${cand.cid.slice(0, 8)}`;
-        for (const line of lines.slice(0, 20)) {
-          if (!line.includes("USER_INPUT")) continue;
+        if (cand.sizeBytes > LARGE_TRANSCRIPT_BYTES) {
           try {
-            const row = JSON.parse(line) as AntigravityRow;
-            if (row.type === "USER_INPUT" && row.content) {
-              const clean = row.content
-                .replace(/<[^>]+>/g, " ")
-                .replace(/\s+/g, " ")
-                .trim();
-              if (clean) {
-                title = clean.slice(0, 80);
-                break;
-              }
+            const head = await readHeadChunk(cand.filePath, FAST_HEAD_BYTES);
+            const firstNl = head.indexOf("\n");
+            const firstLine = (firstNl >= 0 ? head.slice(0, firstNl) : head).trim();
+            const looksLikeChild =
+              (firstLine.includes('"type":"SYSTEM_MESSAGE"') ||
+                firstLine.includes('"type": "SYSTEM_MESSAGE"')) &&
+              firstLine.includes("sender=") &&
+              !head.includes('"USER_INPUT"');
+            if (looksLikeChild) {
+              meta = {
+                mtimeMs: cand.mtimeMs,
+                sizeBytes: cand.sizeBytes,
+                isChild: true,
+                spawnedChildren: [],
+                explicitWorkspaces: [],
+                fallbackWorkspaces: [],
+                isMultiAgent: false,
+                title: `Antigravity ${cand.cid.slice(0, 8)}`,
+              };
+              this.discoveryCache.set(cand.cid, meta);
             }
           } catch {
-            // ignore
+            continue;
           }
         }
 
-        // Inspect tail row for accurate discovery status & waiting state
-        let tailStatus: AgentStatus | undefined;
-        let isCompleted: boolean | undefined;
-        let waitingOn: "user" | "tool_approval" | "subagent" | null = null;
-        let pendingQuestionCount = 0;
-        let waitingSummary: string | undefined;
-        for (let li = lines.length - 1; li >= 0; li--) {
+        if (!meta || meta.mtimeMs !== cand.mtimeMs || meta.sizeBytes !== cand.sizeBytes) {
           try {
-            const tailRow = JSON.parse(lines[li]!) as AntigravityRow;
-            if (tailRow.type === "PLANNER_RESPONSE") {
-              const tcs = Array.isArray(tailRow.tool_calls)
-                ? tailRow.tool_calls
-                : [];
-              const askTc = tcs.find((tc) => tc.name === "ask_question");
-              const notifyBlockedTc = tcs.find(
-                (tc) =>
-                  tc.name === "notify_user" &&
-                  (tc.args?.BlockedOnUser === true ||
-                    unquoteArg(tc.args?.BlockedOnUser).toLowerCase() === "true"),
-              );
-              if (askTc) {
-                const qs = normalizePendingQuestions(
-                  askTc.args?.questions ?? askTc.args,
-                  { defaultAllowCustomInput: true },
+            fullText = await fs.readFile(cand.filePath, "utf8");
+          } catch {
+            continue;
+          }
+
+          const lines = fullText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+          const firstLine = lines[0] ?? "";
+          const isChild =
+            (firstLine.includes('"type":"SYSTEM_MESSAGE"') ||
+              firstLine.includes('"type": "SYSTEM_MESSAGE"')) &&
+            firstLine.includes("sender=") &&
+            !fullText.includes('"USER_INPUT"');
+
+          const spawnedChildren: string[] = [];
+          const unescapedText = fullText.replace(/\\"/g, '"');
+          for (const m of unescapedText.matchAll(
+            new RegExp(CREATED_SUBAGENT_RE.source, "gis"),
+          )) {
+            if (m[2]) {
+              spawnedChildren.push(m[2]);
+            }
+          }
+
+          const { explicit: explicitWorkspaces, fallback: fallbackWorkspaces } =
+            isChild
+              ? { explicit: [], fallback: [] }
+              : extractWorkspaceCandidates(fullText, knownProjects);
+          const isMultiAgent =
+            fullText.includes("invoke_subagent") ||
+            fullText.includes("send_message") ||
+            spawnedChildren.length > 0;
+
+          let title = `Antigravity ${cand.cid.slice(0, 8)}`;
+          for (const line of lines.slice(0, 20)) {
+            if (!line.includes("USER_INPUT")) continue;
+            try {
+              const row = JSON.parse(line) as AntigravityRow;
+              if (row.type === "USER_INPUT" && row.content) {
+                const clean = row.content
+                  .replace(/<[^>]+>/g, " ")
+                  .replace(/\s+/g, " ")
+                  .trim();
+                if (clean) {
+                  title = clean.slice(0, 80);
+                  break;
+                }
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          // Inspect tail row for accurate discovery status & waiting state
+          let tailStatus: AgentStatus | undefined;
+          let isCompleted: boolean | undefined;
+          let waitingOn: "user" | "tool_approval" | "subagent" | null = null;
+          let pendingQuestionCount = 0;
+          let waitingSummary: string | undefined;
+          for (let li = lines.length - 1; li >= 0; li--) {
+            try {
+              const tailRow = JSON.parse(lines[li]!) as AntigravityRow;
+              if (tailRow.type === "PLANNER_RESPONSE") {
+                const tcs = Array.isArray(tailRow.tool_calls)
+                  ? tailRow.tool_calls
+                  : [];
+                const askTc = tcs.find((tc) => tc.name === "ask_question");
+                const notifyBlockedTc = tcs.find(
+                  (tc) =>
+                    tc.name === "notify_user" &&
+                    (tc.args?.BlockedOnUser === true ||
+                      unquoteArg(tc.args?.BlockedOnUser).toLowerCase() === "true"),
                 );
-                tailStatus = "WAITING";
-                isCompleted = false;
-                waitingOn = "user";
-                pendingQuestionCount = Math.max(1, qs.length);
-                waitingSummary =
-                  cleanHumanSummary(
-                    qs[0]?.header ?? qs[0]?.question ?? "Asked user a question",
-                    80,
-                  ) || "Asked user a question";
-              } else if (notifyBlockedTc) {
-                const msg = unquoteArg(notifyBlockedTc.args?.Message).trim();
-                tailStatus = "WAITING";
-                isCompleted = false;
-                waitingOn = "user";
-                pendingQuestionCount = 1;
-                waitingSummary =
-                  cleanHumanSummary(msg || "Waiting for user response", 80) ||
-                  "Waiting for user response";
-              } else if (tcs.length === 0 && tailRow.content?.trim()) {
-                tailStatus = "DONE";
-                isCompleted = true;
-              } else if (tcs.length > 0) {
-                tailStatus = "WORKING";
+                if (askTc) {
+                  const qs = normalizePendingQuestions(
+                    askTc.args?.questions ?? askTc.args,
+                    { defaultAllowCustomInput: true },
+                  );
+                  tailStatus = "WAITING";
+                  isCompleted = false;
+                  waitingOn = "user";
+                  pendingQuestionCount = Math.max(1, qs.length);
+                  waitingSummary =
+                    cleanHumanSummary(
+                      qs[0]?.header ?? qs[0]?.question ?? "Asked user a question",
+                      80,
+                    ) || "Asked user a question";
+                } else if (notifyBlockedTc) {
+                  const msg = unquoteArg(notifyBlockedTc.args?.Message).trim();
+                  tailStatus = "WAITING";
+                  isCompleted = false;
+                  waitingOn = "user";
+                  pendingQuestionCount = 1;
+                  waitingSummary =
+                    cleanHumanSummary(msg || "Waiting for user response", 80) ||
+                    "Waiting for user response";
+                } else if (tcs.length === 0 && tailRow.content?.trim()) {
+                  tailStatus = "DONE";
+                  isCompleted = true;
+                } else if (tcs.length > 0) {
+                  tailStatus = "WORKING";
+                  isCompleted = false;
+                }
+              } else if (tailRow.type === "GENERIC") {
+                if (tailRow.status === "RUNNING") {
+                  tailStatus = "WORKING";
+                  isCompleted = false;
+                } else if (tailRow.status === "ERROR") {
+                  tailStatus = "BLOCKED";
+                  isCompleted = false;
+                }
+              } else if (tailRow.type === "USER_INPUT") {
+                tailStatus = "THINKING";
                 isCompleted = false;
               }
-            } else if (tailRow.type === "GENERIC") {
-              if (tailRow.status === "RUNNING") {
-                tailStatus = "WORKING";
-                isCompleted = false;
-              } else if (tailRow.status === "ERROR") {
-                tailStatus = "BLOCKED";
-                isCompleted = false;
-              }
-            } else if (tailRow.type === "USER_INPUT") {
-              tailStatus = "THINKING";
-              isCompleted = false;
+              break;
+            } catch {
+              // Skip partial trailing line
             }
-            break;
-          } catch {
-            // Skip partial trailing line
           }
-        }
 
-        meta = {
-          mtimeMs: cand.mtimeMs,
-          sizeBytes: cand.sizeBytes,
-          isChild,
-          spawnedChildren,
-          workspaces,
-          isMultiAgent,
-          title,
-          tailStatus,
-          isCompleted,
-          waitingOn,
-          pendingQuestionCount,
-          waitingSummary,
-        };
-        this.discoveryCache.set(cand.cid, meta);
+          meta = {
+            mtimeMs: cand.mtimeMs,
+            sizeBytes: cand.sizeBytes,
+            isChild,
+            spawnedChildren,
+            explicitWorkspaces,
+            fallbackWorkspaces,
+            isMultiAgent,
+            title,
+            tailStatus,
+            isCompleted,
+            waitingOn,
+            pendingQuestionCount,
+            waitingSummary,
+          };
+          this.discoveryCache.set(cand.cid, meta);
+        }
       }
 
       for (const spawnedId of meta.spawnedChildren) {
-        childIds.add(spawnedId);
+        if (!childIds.has(spawnedId)) {
+          childIds.add(spawnedId);
+          if (inspectedIds.has(spawnedId)) {
+            activeTopLevel = Math.max(0, activeTopLevel - 1);
+          }
+        }
       }
-      if (meta.isChild) {
+      if (meta.isChild || childIds.has(cand.cid)) {
         childIds.add(cand.cid);
         continue;
       }
 
-      const primaryWs = meta.workspaces[0];
-      const projectId =
-        matchProjectIdForWorkspaces(meta.workspaces, knownProjects) ??
-        (primaryWs ? path.basename(primaryWs) : undefined);
+      const resolvedWs = resolveSessionWorkspaces(
+        meta.explicitWorkspaces,
+        meta.fallbackWorkspaces,
+        knownProjects,
+      );
+      if (workspaceRoots.length > 0) {
+        const candPaths = [
+          ...(resolvedWs.workspacePath ? [resolvedWs.workspacePath] : []),
+          ...resolvedWs.workspaces,
+        ];
+        const matchesRoot = candPaths.some((ws) =>
+          workspaceRoots.some((root) => pathMatchesRoot(ws, root)),
+        );
+        if (!matchesRoot) {
+          continue;
+        }
+      }
 
+      inspectedIds.add(cand.cid);
       inspected.push({
         session: {
           ide: this.ide,
           sessionId: cand.cid,
           filePath: cand.filePath,
-          workspacePath: primaryWs,
-          workspaces: meta.workspaces,
-          projectId,
+          workspacePath: resolvedWs.workspacePath,
+          workspaces: resolvedWs.workspaces,
+          projectId: resolvedWs.projectId,
           title: meta.title,
           mtimeMs: cand.mtimeMs,
           sizeBytes: cand.sizeBytes,
@@ -572,6 +757,10 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         },
         spawnedChildren: meta.spawnedChildren,
       });
+      activeTopLevel += 1;
+      if (activeTopLevel >= limit + 10) {
+        break;
+      }
     }
 
     const topLevel = inspected
@@ -661,26 +850,33 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
     const rawEvents: EnrichedEvent[] = [];
     const fullBodies = new Map<EnrichedEvent, string>();
 
-    const sampleWorkspaces = (): string[] => {
+    let workspacePath = session.workspacePath;
+    let projectId = session.projectId;
+    if (session.workspaces.length > 0 || workspacePath) {
       const all = [...session.workspaces];
-      if (session.workspacePath && !all.includes(session.workspacePath)) {
-        all.unshift(session.workspacePath);
+      if (workspacePath && !all.includes(workspacePath)) {
+        all.unshift(workspacePath);
       }
-      if (all.length === 0) {
-        const sample = rootRows
-          .slice(0, 12)
-          .map((r) => `${r.content ?? ""} ${JSON.stringify(r.tool_calls ?? [])}`)
-          .join("\n");
-        all.push(...extractWorkspacesFromText(sample));
-      }
-      return all;
-    };
-
-    const allWorkspaces = sampleWorkspaces();
-    const workspacePath = session.workspacePath ?? allWorkspaces[0];
-    const projectId =
-      matchProjectIdForWorkspaces(allWorkspaces, knownProjects) ??
-      session.projectId;
+      workspacePath = workspacePath ?? all[0];
+      projectId =
+        matchProjectIdForWorkspaces(all, knownProjects) ?? session.projectId;
+    } else {
+      const sample = rootRows
+        .slice(0, 12)
+        .map((r) => `${r.content ?? ""} ${JSON.stringify(r.tool_calls ?? [])}`)
+        .join("\n");
+      const { explicit, fallback } = extractWorkspaceCandidates(
+        sample,
+        knownProjects,
+      );
+      const resolved = resolveSessionWorkspaces(
+        explicit,
+        fallback,
+        knownProjects,
+      );
+      workspacePath = resolved.workspacePath;
+      projectId = resolved.projectId ?? session.projectId;
+    }
 
     const makeEvent = (input: {
       epoch: number;
