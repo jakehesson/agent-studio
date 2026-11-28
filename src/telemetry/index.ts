@@ -28,7 +28,7 @@ import {
   aggregateBreakdownsFromSnapshots,
 } from "./breakdown.js";
 import { discoverTeamDetailsCached, type TeamDetails } from "./definitions.js";
-import { buildSessionSnapshot } from "./normalizer.js";
+import { STALE_SESSION_SEC, buildSessionSnapshot } from "./normalizer.js";
 import {
   ACTIVE_SESSION_ATTRIBUTION_WINDOW_MS,
   PromptBridge,
@@ -605,6 +605,32 @@ export class TelemetryAggregator {
           ps.status = pushSummary.suggestedStatus;
         }
         byId.set(ps.sessionId, ps);
+      }
+    }
+
+    // Decay stale passive/push sessions whose last activity exceeds STALE_SESSION_SEC
+    // (e.g. abandoned or canceled ask_question / USER_INPUT transcripts with no closing row).
+    // Active PromptBridge (ask_human) records are overlaid right after and remain WAITING.
+    const nowMs = Date.now();
+    const staleThresholdMs = STALE_SESSION_SEC * 1000;
+    for (const s of byId.values()) {
+      if (s.mtimeMs > 0 && nowMs - s.mtimeMs > staleThresholdMs) {
+        if (
+          s.status === "WAITING" ||
+          s.isWaiting ||
+          s.waitingOn ||
+          (s.pendingQuestionCount ?? 0) > 0
+        ) {
+          s.status = "DONE";
+          s.isCompleted = true;
+          s.isWaiting = false;
+          s.waitingOn = null;
+          s.pendingQuestionCount = 0;
+          delete s.waitingSummary;
+        } else if (s.status === "WORKING" || s.status === "THINKING") {
+          s.status = "DONE";
+          s.isCompleted = true;
+        }
       }
     }
 

@@ -2474,7 +2474,10 @@ export function buildSessionSnapshot(
 
     if (ag.steps === 0) return "IDLE";
     if (ag.hasBlocker) return "BLOCKED";
-    if (ag.waitingReason) return "WAITING";
+    if (ag.waitingReason) {
+      if (age !== null && age > STALE_SESSION_SEC) return "DONE";
+      return "WAITING";
+    }
 
     if (ag.openTools.size > 0) {
       if (age !== null && age > ACTIVE_DECAY_SEC) return "IDLE";
@@ -2782,7 +2785,7 @@ export function buildSessionSnapshot(
       ageSec,
       convId: ag.convId,
       recentActions: ag.recentActions,
-      pendingPrompt: ag.openPendingPrompt,
+      pendingPrompt: status === "WAITING" ? ag.openPendingPrompt : null,
       ...(agentModel ? { model: agentModel } : {}),
       ...(agentUsage ? { usage: agentUsage } : {}),
     });

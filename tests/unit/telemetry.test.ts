@@ -594,6 +594,99 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
       },
     );
     assert.equal(staleThinkingSnap.status, "DONE");
+
+    // Stale unanswered waitingReason (e.g. abandoned/canceled ask_question with no closing row)
+    // stays WAITING within STALE_SESSION_SEC and decays cleanly to DONE + clears pendingPrompt after.
+    const askEv: EnrichedEvent = {
+      ...hookEv,
+      id: "ev-ask-stale",
+      kind: "tool_start",
+      toolName: "ask_question",
+      toolCallId: "tc-ask-stale",
+      waitingReason: "user",
+      summary: "Which language?",
+      payload: {
+        promptTitle: "Which language?",
+        promptKind: "question",
+        blockingToolCall: true,
+        questions: [{ question: "Which language?", options: ["Python", "Go"] }],
+      },
+      mergeKey: undefined,
+    };
+    const freshWaitingSnap = buildSessionSnapshot([askEv], {
+      sessionId: "sess-wait",
+      ide: "antigravity",
+      nowEpochSec: baseEpoch + 60,
+    });
+    assert.equal(freshWaitingSnap.status, "WAITING");
+    assert.equal(freshWaitingSnap.is_waiting, true);
+    assert.equal(freshWaitingSnap.is_completed, false);
+    assert.equal(freshWaitingSnap.waitingOn, "user");
+    assert.equal(freshWaitingSnap.pendingPrompts?.length, 1);
+
+    const staleWaitingSnap = buildSessionSnapshot([askEv], {
+      sessionId: "sess-wait",
+      ide: "antigravity",
+      nowEpochSec: baseEpoch + STALE_SESSION_SEC + 10,
+    });
+    assert.equal(staleWaitingSnap.status, "DONE");
+    assert.equal(staleWaitingSnap.is_waiting, false);
+    assert.equal(staleWaitingSnap.is_completed, true);
+    assert.equal(staleWaitingSnap.waitingOn, null);
+    assert.equal(staleWaitingSnap.pendingPrompts?.length ?? 0, 0);
+    assert.equal(
+      staleWaitingSnap.agents.find((a) => a.id === "root")?.pendingPrompt,
+      null,
+    );
+  });
+
+  it("discoverSessions: decays stale WAITING transcripts to DONE", async () => {
+    const staleBrain = path.join(tmpDir, "stale-wait-brain");
+    const staleCid = "6409394d-4aad-424d-bce2-efbf635f4129";
+    const staleLogDir = path.join(staleBrain, staleCid, ".system_generated", "logs");
+    await fs.mkdir(staleLogDir, { recursive: true });
+    const staleTranscript = path.join(staleLogDir, "transcript.jsonl");
+    await fs.writeFile(
+      staleTranscript,
+      [
+        JSON.stringify({
+          step_index: 0,
+          type: "USER_INPUT",
+          status: "DONE",
+          created_at: "2026-11-26T10:00:00Z",
+          content: "Run test",
+        }),
+        JSON.stringify({
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          created_at: "2026-11-26T10:00:05Z",
+          tool_calls: [
+            {
+              name: "ask_question",
+              args: {
+                questions: JSON.stringify([
+                  { question: "Which language?", options: ["Python", "Go"] },
+                ]),
+              },
+            },
+          ],
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const pastTime = new Date(Date.now() - (STALE_SESSION_SEC + 120) * 1000);
+    await fs.utimes(staleTranscript, pastTime, pastTime);
+    const staleAgg = new TelemetryAggregator({
+      adapters: [new AntigravityAdapter({ brainDir: staleBrain })],
+    });
+    const staleDiscovered = await staleAgg.discoverSessions();
+    assert.equal(staleDiscovered.length, 1);
+    assert.equal(staleDiscovered[0]?.status, "DONE");
+    assert.equal(staleDiscovered[0]?.isCompleted, true);
+    assert.equal(staleDiscovered[0]?.isWaiting, false);
+    assert.equal(staleDiscovered[0]?.waitingOn, null);
+    assert.equal(staleDiscovered[0]?.pendingQuestionCount, 0);
   });
 
   it("hook-emit: falls back to telemetry.jsonl in <200ms offline, and enforces PreToolUse exit-2 guardrails", async () => {
@@ -5740,12 +5833,14 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
       `id: 11111111-aaaa-4aaa-8aaa-111111111111\ncwd: ${JSON.stringify(wsA)}\ngit_root: ${JSON.stringify(wsA)}\nsummary: Build Copilot Harness\n`,
       "utf8",
     );
+    const tsA = (offsetSec: number) =>
+      new Date(Date.now() - (60 - offsetSec) * 1000).toISOString();
     await fs.writeFile(
       path.join(dirA, "events.jsonl"),
       [
         {
           type: "session.start",
-          timestamp: "2026-11-26T10:00:00Z",
+          timestamp: tsA(0),
           data: {
             sessionId: "11111111-aaaa-4aaa-8aaa-111111111111",
             selectedModel: "claude-sonnet-4.6",
@@ -5753,12 +5848,12 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
         },
         {
           type: "user.message",
-          timestamp: "2026-11-26T10:00:01Z",
+          timestamp: tsA(1),
           data: { content: "Implement harness updates" },
         },
         {
           type: "assistant.message",
-          timestamp: "2026-11-26T10:00:02Z",
+          timestamp: tsA(2),
           data: {
             content: "Checking docs and asking question.",
             toolRequests: [
@@ -5783,17 +5878,17 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
         },
         {
           type: "subagent.started",
-          timestamp: "2026-11-26T10:00:03Z",
+          timestamp: tsA(3),
           data: { toolCallId: "tc-task-1", agentName: "explore", agentDisplayName: "Explore" },
         },
         {
           type: "subagent.completed",
-          timestamp: "2026-11-26T10:00:04Z",
+          timestamp: tsA(4),
           data: { toolCallId: "tc-task-1", agentName: "explore", result: "Found 2 files" },
         },
         {
           type: "tool.execution_start",
-          timestamp: "2026-11-26T10:00:05Z",
+          timestamp: tsA(5),
           data: {
             toolCallId: "tc-ask-ss",
             toolName: "ask_user",
@@ -5802,7 +5897,7 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
         },
         {
           type: "session.shutdown",
-          timestamp: "2026-11-26T10:00:06Z",
+          timestamp: tsA(6),
           data: {
             modelMetrics: {
               "claude-sonnet-4.6": {
