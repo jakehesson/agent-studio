@@ -2,12 +2,14 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.19.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.19.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 **IDE-agnostic multi-agent orchestration, QA-gated Agile Board MCP, and unified live monitoring studio** for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code**.
 
 Author your team roster, skills, workflow guardrails, and verification checkpoints once in `.agent-team/`—compile them deterministically across every IDE with SHA-256 drift detection, enforce strict QA gates via stdio MCP + `PreToolUse` hooks, and monitor every multi-agent session live from one local Web Studio, IDE extension, or native Antigravity MCP App.
+
+![Agent Studio Live Studio Walkthrough](docs/media/live-studio-demo.gif)
 
 ---
 
@@ -21,6 +23,32 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Token & Context Smart Zone Dashboard:** Live per-agent context window pressure meters, smart-zone thresholds, model breakdowns, and token usage telemetry across sessions.
 8. **Legacy Python Fallback:** Zero-dependency Python 3 visualizer (`agent_visualizer.py`) and smoke suite (`tests/smoke_test.py`) preserved at the repository root for lightweight local runs.
+
+---
+
+## Visual Walkthrough & Screenshots
+
+### Live Studio — Topology Mesh, Timeline Scrubber & Activity Stream
+
+![Live Studio Topology and Activity Stream](docs/media/live-studio.png)
+
+### Agile Board & QA Gate (`Ready -> Design -> Dev -> Test -> Done`)
+
+![Agile Board and QA Gate Testrun Matrix](docs/media/agile-board.png)
+
+### Token & Credit Smart Zone Usage Dashboard
+
+![Token and Credit Smart Zone Usage Dashboard](docs/media/smart-zone-usage.png)
+
+### Agent Team & 3-Layer Model Routing
+
+![Agent Team Roster and Model Routing](docs/media/team-model-routing.png)
+
+### Galaxy Z Fold 7 Three-Tier Responsive UI
+
+| Unfolded Dual-Pane (`640px – 1020px`) | Cover Screen (`< 640px`) |
+| :---: | :---: |
+| ![Galaxy Z Fold 7 Unfolded Dual-Pane](docs/media/foldable-unfolded.png) | ![Galaxy Z Fold 7 Cover Screen](docs/media/foldable-cover.png) |
 
 ---
 
@@ -47,9 +75,15 @@ npx @jakehesson/agent-studio --version
 ```bash
 git clone https://github.com/jakehesson/agent-studio.git
 cd agent-studio
-npm install
+
+# Install root, Web Studio (web/), and IDE extension (extension/) dependencies
+npm run install:all
+# Equivalent explicit commands:
+# npm install && npm --prefix web install && npm --prefix extension install
+
 npm run check
 npm run build:all
+npm test
 
 # Optional: link `agent-studio` globally so external repositories can invoke it before npm publication
 # (otherwise invoke `node <path-to-agent-studio>/dist/cli/index.js ...`)
@@ -57,6 +91,9 @@ npm link
 ```
 
 ### Initialize a Workspace & Compile IDE Adapters
+
+> [!NOTE]
+> `npx agent-studio ...` resolves locally inside a cloned `agent-studio` repository or in external repositories after `npm link` / global install of `@jakehesson/agent-studio`. In external repositories without global linking, invoke `node <path-to-agent-studio>/dist/cli/index.js ...` or `npx @jakehesson/agent-studio ...`.
 
 ```bash
 # Interactive setup in any repository (scaffolds .agent-team/ + pipeline/board.json)
@@ -120,7 +157,7 @@ flowchart LR
 ```
 
 ### Core Invariants
-- **Single Canonical Source (`.agent-team/`):** Edit roles (`orchestrator`, `architect`, `ux-designer`, `backend-engineer`, `frontend-engineer`, `qa-validator`, `team-setup`), skills, and checkpoints once; `agent-studio sync` preserves user Markdown outside `<!-- agent-studio:begin/end -->` fences and existing MCP/hook JSON keys.
+- **Single Canonical Source (`.agent-team/`):** Edit roles (`orchestrator`, `architect`, `ux-designer`, `backend-engineer`, `frontend-engineer`, `code-reviewer`, `qa-validator`, `team-setup`), skills, and checkpoints once; `agent-studio sync` preserves user Markdown outside `<!-- agent-studio:begin/end -->` fences and existing MCP/hook JSON keys.
 - **Defense-in-Depth Guardrails:** Read-only `orchestrator` tool allowlists (`orchestratorReadOnly: true`), sub-200ms `PreToolUse` hooks blocking raw edits to `pipeline/board.json` (exit code `2`), and server-side MCP QA Gate checks on `test -> done`.
 - **Zero External Network Dependencies:** Local Node.js (`>= 20.0.0`) runtime, locked atomic `pipeline/board.json` storage, and pre-bundled static Web Studio assets (`dist/web/`).
 
@@ -135,11 +172,11 @@ flowchart LR
 | `agent-studio upgrade` | Safely fast-forward stock `.agent-team/` templates (preserving customizations via `.upgrade-state.json`), migrate legacy Copilot configs/models, and sync adapters | `--project <id\|dir>`, `--dry-run`, `--diff`, `--write-incoming`, `--force`, `--global`, `--use-global-index`, `--json` |
 | `agent-studio doctor` | Validate Node version, `team.yaml`, adapter drift hashes, MCP configs, IDE hooks, migration advisories, and telemetry directories | `--project <id\|dir>`, `--json` |
 | `agent-studio serve` | Launch the unified single-port Web Studio (REST + SSE + static UI) | `--port 8767`, `--host 127.0.0.1`, `--open`, `--brain-dir`, `--claude-dir`, `--vscode-dir`, `--mockup-dir` |
-| `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `telemetry`) | `--project <id\|path>`, `--session-id <uuid>` |
-| `agent-studio hook-emit` | Fast IDE hook telemetry emitter & `PreToolUse` board-edit guardrail (`< 200ms` offline fallback) | `--ide <claude-code\|copilot-vscode>`, `--event <PreToolUse\|PostToolUse\|SubagentStart\|SubagentStop\|Stop>`, `--port <N>` |
-| `agent-studio board <op>` | Manage sprint backlog & lifecycle (`status`, `next`, `show`, `add`, `move`, `note`, `owner`, `plan`, `gate`, `report`) | `--project <id\|path>`, `--actor <role>`, `--json` |
+| `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `telemetry`, `open_studio`, `ask_human`) | `--project <id\|path>`, `--session-id <uuid>` |
+| `agent-studio hook-emit` | Fast IDE hook telemetry emitter & `PreToolUse` board-edit guardrail (`< 200ms` offline fallback) | `--ide <claude-code\|copilot-vscode>`, `--event <PreToolUse\|PostToolUse\|PostToolUseFailure\|UserPromptSubmit\|UserPromptSubmitted\|UserPromptTransformed\|PreCompact\|SubagentStart\|SubagentStop\|AgentStop\|Stop>`, `--port <N>` |
+| `agent-studio board <op>` | Manage sprint backlog & lifecycle (`status`, `next`, `show`, `add`, `move`, `note`, `owner`, `handoff`, `split`, `plan`, `gate`, `report`) | `--project <id\|path>`, `--actor <role>`, `--json` |
 | `agent-studio testrun <op>` | Run and record QA verification checkpoints (`start`, `record`, `step`, `close`, `list`) | `--project <id\|path>`, `--suite <name>`, `--json` |
-| `agent-studio models <op>` | Inspect and update the 3-layer Model Index & per-role routing (`show`, `set-tier`, `set-role`, `set-policy`, `upsert`, `discover`, `adopt`, `reset`) | `--project <id\|dir>`, `--ide <ide>`, `--tier <tier>`, `--sync`, `--json` |
+| `agent-studio models <op>` | Inspect and update the 3-layer Model Index & per-role routing (`show`, `set-tier`, `set-role`, `set-policy`, `set-questions`, `upsert`, `discover`, `adopt`, `reset`) | `--project <id\|dir>`, `--ide <ide>`, `--tier <tier>`, `--sync`, `--json` |
 | `agent-studio projects <op>` | Manage registered workspaces in `~/.agent-studio/projects.json` (`list`, `register`, `info`) | `--id`, `--title`, `--root`, `--default`, `--json` |
 
 ---
@@ -158,7 +195,7 @@ flowchart LR
 | [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding with `team-setup`, customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
 | [Telemetry & API Specification](docs/TELEMETRY_SPEC.md) | `NormalizedEvent` schema, passive IDE adapters, deduplication, 6-state machine, and HTTP/SSE API contracts. |
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.19.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.19.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |
@@ -168,6 +205,11 @@ flowchart LR
 ## Local Verification & Legacy Python Fallback
 
 ```bash
+# On a fresh clone, install dependencies across root, web/, and extension/ first
+npm run install:all
+# Or explicitly:
+# npm install && npm --prefix web install && npm --prefix extension install
+
 # TypeScript typecheck, unit/integration tests, and Web Studio bundle
 npm run check
 npm test

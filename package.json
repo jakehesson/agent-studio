@@ -1,6 +1,6 @@
 {
   "name": "@jakehesson/agent-studio",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "description": "IDE-agnostic multi-agent orchestration, QA-gated Agile Board MCP, and live monitoring studio",
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
@@ -56,6 +56,7 @@
     "prepublishOnly": "npm run build:all",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit && npm --prefix extension run check && node scripts/check-version-lockstep.mjs",
     "check:version": "node scripts/check-version-lockstep.mjs",
+    "install:all": "npm install && npm --prefix web install && npm --prefix extension install",
     "test": "npm run build && tsc -p tsconfig.test.json && node -e \"const fs=require('fs'),p=require('path'),cp=require('child_process'),d='dist-test/tests/unit',f=fs.readdirSync(d).filter(x=>x.endsWith('.test.js')).sort().map(x=>p.join(d,x));process.exit(f.length?(cp.spawnSync(process.execPath,['--test',...f],{stdio:'inherit'}).status??1):1)\""
   },
   "dependencies": {

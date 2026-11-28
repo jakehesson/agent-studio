@@ -5,6 +5,22 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-11-28
+
+### Added
+- **Visual Walkthrough & Media Showcase (`S1-87`):**
+  - Added high-resolution screenshots and an animated walkthrough GIF under `docs/media/` (`live-studio-demo.gif`, `live-studio.png`, `agile-board.png`, `smart-zone-usage.png`, `team-model-routing.png`, `foldable-unfolded.png`, `foldable-cover.png`) embedded in `README.md`.
+- **`install:all` Convenience Script (`S1-87`):**
+  - Added `"install:all"` to root `package.json` (`npm install && npm --prefix web install && npm --prefix extension install`) so fresh clones install all workspace subpackages in a single command.
+
+### Changed
+- **Documentation & CLI Reference Sync (`S1-87`):**
+  - Synced `README.md` Core Invariants (`code-reviewer` role) and CLI reference tables (`agent-studio mcp` with `open_studio` / `ask_human`, `hook-emit` lifecycle events, `board` `handoff` / `split` subcommands, `models` `set-questions`, and external-repo `npx` resolution note).
+
+### Fixed
+- **Fresh-Clone Local Build Instructions (`S1-87`):**
+  - Updated `README.md` Install & Build from Source and Local Verification sections to include `web/` and `extension/` dependency installation via `npm run install:all` prior to `npm run check` and `npm run build:all`.
+
 ## [0.19.0] - 2026-11-28
 
 ### Added
