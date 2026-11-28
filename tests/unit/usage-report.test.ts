@@ -5,12 +5,14 @@ import { describe, it } from "node:test";
 import ts from "typescript";
 import type {
   AgentNodeSnapshot,
+  ModelTier,
   NormalizedEvent,
   PendingHumanPrompt,
   SessionUsageSummary,
+  WorkCategoryId,
 } from "../../web/src/types.js";
 
-type UsageSortBy = "context" | "total" | "fresh" | "cost" | "name";
+type UsageSortBy = "context" | "total" | "fresh" | "cost" | "credits" | "name";
 type UsageStatusFilter = "all" | "active" | "done" | "blocked" | "idle";
 type UsageZoneFilter = "all" | "smart" | "drift" | "compact";
 
@@ -19,8 +21,11 @@ interface UsageFilterSortOptions {
   statusFilter?: UsageStatusFilter;
   zoneFilter?: UsageZoneFilter;
   modelFilter?: string;
+  categoryFilter?: WorkCategoryId | "all";
   searchQuery?: string;
   labelMap?: Map<string, string>;
+  agentCreditsById?: Map<string, number>;
+  agentCategoryById?: Map<string, WorkCategoryId>;
 }
 
 interface UsageFilterSortResult {
@@ -58,6 +63,29 @@ interface SessionCompletionReport {
   usageSourceLabel: string;
   costUsd?: number;
   costLabel: string;
+  credits?: number;
+  creditsLabel: string;
+  premiumRequests?: number;
+  topCategory: {
+    category: WorkCategoryId;
+    label: string;
+    totalTokens: number;
+    sharePercent: number;
+    credits: number;
+  } | null;
+  tierSplit: Array<{
+    tier: ModelTier;
+    agentCount: number;
+    sharePercent: number;
+    credits: number;
+    totalTokens: number;
+  }>;
+  topInsights: Array<{
+    id: string;
+    severity: "info" | "opportunity" | "warning";
+    title: string;
+    recommendation: string;
+  }>;
   models: Array<{
     model: string;
     agentCount: number;
@@ -654,5 +682,231 @@ describe("S1-84 web/src/state/usageReport helpers", () => {
     assert.equal(usageSrc.includes("data-usage-copy-report"), true);
     assert.equal(usageSrc.includes('role="status"'), true);
     assert.equal(usageSrc.includes("disabled"), false);
+  });
+
+  it("filterAndSortUsageAgents supports credits sort and categoryFilter", () => {
+    const agents: AgentNodeSnapshot[] = [
+      makeAgent({
+        id: "root",
+        label: "Coordinator",
+        usage: {
+          model: "claude-opus-4-6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 5_000,
+          outputTokens: 1_000,
+          cachedTokens: 10_000,
+          totalTokens: 16_000,
+          contextTokens: 15_000,
+          contextWindow: 200_000,
+          contextPercent: 7.5,
+          credits: 12.4,
+          dominantCategory: "orchestration_subagents",
+        },
+      }),
+      makeAgent({
+        id: "fe-dev",
+        label: "Frontend Engineer",
+        parentAgentId: "root",
+        usage: {
+          model: "claude-sonnet-4-6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 12_000,
+          outputTokens: 4_000,
+          cachedTokens: 30_000,
+          totalTokens: 46_000,
+          contextTokens: 40_000,
+          contextWindow: 200_000,
+          contextPercent: 20,
+          credits: 28.6,
+          dominantCategory: "code_editing",
+        },
+      }),
+      makeAgent({
+        id: "qa-val",
+        label: "QA Validator",
+        parentAgentId: "root",
+        usage: {
+          model: "claude-haiku-4-5",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 4_000,
+          outputTokens: 500,
+          cachedTokens: 5_000,
+          totalTokens: 9_500,
+          contextTokens: 8_000,
+          contextWindow: 200_000,
+          contextPercent: 4,
+          costUsd: 0.05,
+        },
+      }),
+    ];
+
+    const byCredits = usageReport.filterAndSortUsageAgents(agents, {
+      sortBy: "credits",
+    });
+    assert.deepEqual(
+      byCredits.agents.map((a) => a.id),
+      ["fe-dev", "root", "qa-val"]
+    );
+
+    const byCat = usageReport.filterAndSortUsageAgents(agents, {
+      categoryFilter: "code_editing",
+    });
+    assert.equal(byCat.hasActiveFilters, true);
+    assert.deepEqual(byCat.agents.map((a) => a.id), ["fe-dev"]);
+
+    const byCatMap = usageReport.filterAndSortUsageAgents(agents, {
+      categoryFilter: "shell_build_tests",
+      agentCategoryById: new Map([["qa-val", "shell_build_tests"]]),
+    });
+    assert.deepEqual(byCatMap.agents.map((a) => a.id), ["qa-val"]);
+  });
+
+  it("buildSessionCompletionReport and Markdown include Credits, Top Category, Tier Split, and Top Insights from breakdown", () => {
+    const agents: AgentNodeSnapshot[] = [
+      makeAgent({
+        id: "root",
+        label: "Coordinator",
+        status: "DONE",
+        toolCalls: 3,
+        model: "claude-opus-4-6",
+        usage: {
+          model: "claude-opus-4-6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 10_000,
+          outputTokens: 2_000,
+          cachedTokens: 40_000,
+          totalTokens: 52_000,
+          contextTokens: 45_000,
+          contextWindow: 200_000,
+          contextPercent: 22.5,
+          costUsd: 0.35,
+          credits: 35,
+        },
+      }),
+    ];
+    const events: NormalizedEvent[] = [
+      makeEvent(0, { kind: "user_input", epoch: 1795867200, agentId: "root" }),
+      makeEvent(1, { kind: "assistant_turn_end", epoch: 1795867260, agentId: "root" }),
+    ];
+
+    const sessionUsage: SessionUsageSummary = {
+      totalTokens: 52_000,
+      inputTokens: 10_000,
+      outputTokens: 2_000,
+      cachedTokens: 40_000,
+      peakContextPercent: 22.5,
+      peakContextAgentId: "root",
+      usageSource: "exact",
+      costUsd: 0.35,
+      credits: 35,
+      premiumRequests: 3,
+      models: [{ model: "claude-opus-4-6", agentCount: 1, totalTokens: 52_000, sharePercent: 100 }],
+      breakdown: {
+        composition: {
+          uncachedInputTokens: 10_000,
+          cacheReadTokens: 35_000,
+          cacheWriteTokens: 5_000,
+          nonReasoningOutputTokens: 1_500,
+          reasoningTokens: 500,
+          totalTokens: 52_000,
+          freshTokens: 12_000,
+          cacheSplitKnown: true,
+          cacheHitRate: 70,
+          effectiveMultiplier: 4.33,
+          reasoningSource: "exact",
+        },
+        byCategory: [
+          {
+            category: "code_editing",
+            label: "Code Editing",
+            attribution: "attributed",
+            uncachedInputTokens: 6_000,
+            cacheReadTokens: 25_000,
+            cacheWriteTokens: 3_000,
+            outputTokens: 1_200,
+            reasoningTokens: 300,
+            freshTokens: 7_200,
+            totalTokens: 35_200,
+            sharePercent: 67.7,
+            freshSharePercent: 60,
+            costUsd: 0.24,
+            credits: 24,
+            eventCount: 5,
+            toolCalls: 3,
+            errorCount: 0,
+            topTools: ["edit_file"],
+          },
+        ],
+        byAgent: [],
+        byModel: [],
+        byTier: [
+          {
+            tier: "reasoning",
+            agentCount: 1,
+            modelCount: 1,
+            totalTokens: 52_000,
+            freshTokens: 12_000,
+            sharePercent: 100,
+            costUsd: 0.35,
+            credits: 35,
+            premiumRequests: 3,
+          },
+        ],
+        insights: [
+          {
+            id: "ins-info",
+            severity: "info",
+            title: "Info item",
+            detail: "Info detail",
+            recommendation: "Info rec",
+            metricValue: 1,
+            metricUnit: "count",
+          },
+          {
+            id: "ins-warn",
+            severity: "warning",
+            title: "High reasoning share",
+            detail: "Reasoning tokens high",
+            recommendation: "Switch subagents to balanced tier",
+            metricValue: 35,
+            metricUnit: "%",
+          },
+        ],
+        totals: {
+          costUsd: 0.35,
+          costSource: "exact",
+          credits: 35,
+          creditUnit: "compute_credits",
+          creditSource: "exact",
+          premiumRequests: 3,
+          turns: 1,
+        },
+      },
+    };
+
+    const report = usageReport.buildSessionCompletionReport({
+      sessionId: "sess-bd",
+      agents,
+      events,
+      sessionUsage,
+    });
+
+    assert.equal(report.credits, 35);
+    assert.equal(report.creditsLabel, "35.0 cr");
+    assert.equal(report.premiumRequests, 3);
+    assert.equal(report.topCategory?.category, "code_editing");
+    assert.equal(report.tierSplit.length, 1);
+    assert.equal(report.topInsights[0]?.id, "ins-warn");
+
+    const md = usageReport.formatSessionCompletionMarkdown(report);
+    assert.match(md, /\*\*Compute Credits:\*\* 35\.0 cr · \*\*Copilot PR:\*\* 3/);
+    assert.match(md, /\*\*Top Work Category:\*\* Code Editing — 35\.2k tok \(67\.7% · 24\.0 cr\)/);
+    assert.match(md, /\*\*Tier Split:\*\* reasoning: 1a · 100% \(35\.0 cr\)/);
+    assert.match(md, /### Top Efficiency Insights/);
+    assert.match(md, /\[warning\] \*\*High reasoning share:\*\* Switch subagents to balanced tier/);
   });
 });

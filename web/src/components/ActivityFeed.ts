@@ -2176,17 +2176,57 @@ export class ActivityFeed {
       if (!this.usageDashboard) {
         this.usageDashboard = new UsageDashboard(listEl);
       }
+      const ctx = this.cb.getSessionContext?.();
+      let sp: URLSearchParams | null = null;
+      try {
+        sp = new URLSearchParams(window.location.search);
+      } catch {
+        sp = null;
+      }
+      const embedMode = this.embedMode;
+      const mcpAppMode = this.mcpAppMode;
+      const rawSpProject = sp?.get("project");
+      const spProject =
+        rawSpProject && rawSpProject !== "*" ? rawSpProject : undefined;
+      const lockedIdeAttr =
+        typeof document !== "undefined"
+          ? document.querySelector<HTMLElement>("[data-app-shell]")?.dataset.lockedIde
+          : undefined;
+      const scopeIde = embedMode
+        ? sp?.get("ide") || lockedIdeAttr || ctx?.ide || undefined
+        : sp?.get("ide") || undefined;
+      const scopeProject = embedMode
+        ? spProject || (ctx?.project && ctx.project !== "*" ? ctx.project : undefined)
+        : spProject;
+      const scopeWorkspace = embedMode
+        ? sp?.get("workspace") || ctx?.workspace || undefined
+        : sp?.get("workspace") || undefined;
+
       this.usageDashboard.render({
         agents: this.agents,
         sessionUsage: this.sessionUsage,
         labelMap: this.labelMap,
         selectedAgentId: this.agentFilter,
         onHighlightAgent: (aid) => this.cb.onHighlightAgent?.(aid),
+        onJumpToLive: () => {
+          const studioPanel = this.container.closest<HTMLElement>('[data-panel="studio"]');
+          const liveBtn =
+            studioPanel?.querySelector<HTMLButtonElement>('[data-tl="live"]') ??
+            document.querySelector<HTMLButtonElement>('[data-timeline-bar] [data-tl="live"]');
+          liveBtn?.click();
+        },
         sessionId: this.sessionId,
         events: this.events,
         pendingPrompts: this.pendingPrompts,
         sessionCompleted: this.sessionCompleted,
         isAtTail: this.isAtTail,
+        scopeContext: {
+          ide: scopeIde,
+          project: scopeProject,
+          workspace: scopeWorkspace,
+          embedMode,
+          mcpAppMode,
+        },
       });
       this.decorateUsageCards();
       return;

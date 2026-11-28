@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   AgentUsageMetrics,
   IdeSource,
+  ModelTier,
   ModelUsageBucket,
   NormalizedEvent,
   PendingHumanPrompt,
@@ -11,6 +12,7 @@ import type {
   PendingQuestionOption,
   PromptSource,
   PromptStatus,
+  ReasoningSource,
   SessionCounters,
   SessionSnapshot,
   SessionUsageSummary,
@@ -38,6 +40,10 @@ interface UsageDeltaLike {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  reasoningSource?: ReasoningSource;
   contextTokens?: number;
   contextWindow?: number;
   costUsd?: number;
@@ -52,6 +58,10 @@ interface UsageAcc {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  reasoningSource?: ReasoningSource;
   contextTokens: number;
   contextWindow?: number;
   costUsd?: number;
@@ -317,15 +327,44 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
   let inputTokens = 0;
   let outputTokens = 0;
   let cachedTokens = 0;
+  let cacheReadTokens = 0;
+  let hasCacheRead = false;
+  let cacheWriteTokens = 0;
+  let hasCacheWrite = false;
+  let reasoningTokens = 0;
+  let hasReasoning = false;
   let peakContextPercent = 0;
   let peakContextTokens = 0;
   let peakContextAgentId: string | null = null;
   let costSum = 0;
   let hasCost = false;
+  let creditsSum = 0;
+  let hasCredits = false;
+  let prSum = 0;
+  let hasPr = false;
   let exactCount = 0;
   let estCount = 0;
 
-  const modelBuckets = new Map<string, { agentCount: number; totalTokens: number }>();
+  const modelBuckets = new Map<
+    string,
+    {
+      agentCount: number;
+      totalTokens: number;
+      tier?: ModelTier;
+      costSum: number;
+      hasCost: boolean;
+      creditsSum: number;
+      hasCredits: boolean;
+      prSum: number;
+      hasPr: boolean;
+      cacheReadTokens: number;
+      hasCacheRead: boolean;
+      cacheWriteTokens: number;
+      hasCacheWrite: boolean;
+      reasoningTokens: number;
+      hasReasoning: boolean;
+    }
+  >();
 
   for (const a of aiAgents) {
     const u = a.usage;
@@ -334,6 +373,18 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
     inputTokens += u.inputTokens;
     outputTokens += u.outputTokens;
     cachedTokens += u.cachedTokens;
+    if (typeof u.cacheReadTokens === "number" && Number.isFinite(u.cacheReadTokens)) {
+      cacheReadTokens += u.cacheReadTokens;
+      hasCacheRead = true;
+    }
+    if (typeof u.cacheWriteTokens === "number" && Number.isFinite(u.cacheWriteTokens)) {
+      cacheWriteTokens += u.cacheWriteTokens;
+      hasCacheWrite = true;
+    }
+    if (typeof u.reasoningTokens === "number" && Number.isFinite(u.reasoningTokens)) {
+      reasoningTokens += u.reasoningTokens;
+      hasReasoning = true;
+    }
     if (
       u.contextTokens > 0 &&
       (u.contextPercent > peakContextPercent ||
@@ -349,6 +400,14 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
       costSum += u.costUsd;
       hasCost = true;
     }
+    if (typeof u.credits === "number" && Number.isFinite(u.credits)) {
+      creditsSum += u.credits;
+      hasCredits = true;
+    }
+    if (typeof u.premiumRequests === "number" && Number.isFinite(u.premiumRequests)) {
+      prSum += u.premiumRequests;
+      hasPr = true;
+    }
     if (u.usageSource === "exact") exactCount += 1;
     else estCount += 1;
 
@@ -357,8 +416,49 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
     if (prev) {
       prev.agentCount += 1;
       prev.totalTokens += u.totalTokens;
+      if (!prev.tier && u.tier) prev.tier = u.tier;
+      if (typeof u.costUsd === "number" && Number.isFinite(u.costUsd)) {
+        prev.costSum += u.costUsd;
+        prev.hasCost = true;
+      }
+      if (typeof u.credits === "number" && Number.isFinite(u.credits)) {
+        prev.creditsSum += u.credits;
+        prev.hasCredits = true;
+      }
+      if (typeof u.premiumRequests === "number" && Number.isFinite(u.premiumRequests)) {
+        prev.prSum += u.premiumRequests;
+        prev.hasPr = true;
+      }
+      if (typeof u.cacheReadTokens === "number" && Number.isFinite(u.cacheReadTokens)) {
+        prev.cacheReadTokens += u.cacheReadTokens;
+        prev.hasCacheRead = true;
+      }
+      if (typeof u.cacheWriteTokens === "number" && Number.isFinite(u.cacheWriteTokens)) {
+        prev.cacheWriteTokens += u.cacheWriteTokens;
+        prev.hasCacheWrite = true;
+      }
+      if (typeof u.reasoningTokens === "number" && Number.isFinite(u.reasoningTokens)) {
+        prev.reasoningTokens += u.reasoningTokens;
+        prev.hasReasoning = true;
+      }
     } else {
-      modelBuckets.set(modelName, { agentCount: 1, totalTokens: u.totalTokens });
+      modelBuckets.set(modelName, {
+        agentCount: 1,
+        totalTokens: u.totalTokens,
+        tier: u.tier,
+        costSum: typeof u.costUsd === "number" && Number.isFinite(u.costUsd) ? u.costUsd : 0,
+        hasCost: typeof u.costUsd === "number" && Number.isFinite(u.costUsd),
+        creditsSum: typeof u.credits === "number" && Number.isFinite(u.credits) ? u.credits : 0,
+        hasCredits: typeof u.credits === "number" && Number.isFinite(u.credits),
+        prSum: typeof u.premiumRequests === "number" && Number.isFinite(u.premiumRequests) ? u.premiumRequests : 0,
+        hasPr: typeof u.premiumRequests === "number" && Number.isFinite(u.premiumRequests),
+        cacheReadTokens: typeof u.cacheReadTokens === "number" && Number.isFinite(u.cacheReadTokens) ? u.cacheReadTokens : 0,
+        hasCacheRead: typeof u.cacheReadTokens === "number" && Number.isFinite(u.cacheReadTokens),
+        cacheWriteTokens: typeof u.cacheWriteTokens === "number" && Number.isFinite(u.cacheWriteTokens) ? u.cacheWriteTokens : 0,
+        hasCacheWrite: typeof u.cacheWriteTokens === "number" && Number.isFinite(u.cacheWriteTokens),
+        reasoningTokens: typeof u.reasoningTokens === "number" && Number.isFinite(u.reasoningTokens) ? u.reasoningTokens : 0,
+        hasReasoning: typeof u.reasoningTokens === "number" && Number.isFinite(u.reasoningTokens),
+      });
     }
   }
 
@@ -373,6 +473,13 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
           : aiAgents.length > 0
             ? Math.round((b.agentCount / aiAgents.length) * 1000) / 10
             : 0,
+      ...(b.tier ? { tier: b.tier } : {}),
+      ...(b.hasCost ? { costUsd: Math.round(b.costSum * 10000) / 10000 } : {}),
+      ...(b.hasCredits ? { credits: Math.round(b.creditsSum * 10) / 10 } : {}),
+      ...(b.hasPr ? { premiumRequests: Math.round(b.prSum * 100) / 100 } : {}),
+      ...(b.hasCacheRead ? { cacheReadTokens: b.cacheReadTokens } : {}),
+      ...(b.hasCacheWrite ? { cacheWriteTokens: b.cacheWriteTokens } : {}),
+      ...(b.hasReasoning ? { reasoningTokens: b.reasoningTokens } : {}),
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens || b.agentCount - a.agentCount);
 
@@ -388,10 +495,15 @@ export function synthesizeSessionUsage(agents: AgentNodeSnapshot[]): SessionUsag
     inputTokens,
     outputTokens,
     cachedTokens,
+    ...(hasCacheRead ? { cacheReadTokens } : {}),
+    ...(hasCacheWrite ? { cacheWriteTokens } : {}),
+    ...(hasReasoning ? { reasoningTokens } : {}),
     peakContextPercent: Math.round(peakContextPercent * 10) / 10,
     peakContextAgentId,
     usageSource,
     ...(hasCost ? { costUsd: Math.round(costSum * 10000) / 10000 } : {}),
+    ...(hasCredits ? { credits: Math.round(creditsSum * 10) / 10 } : {}),
+    ...(hasPr ? { premiumRequests: Math.round(prSum * 100) / 100 } : {}),
     models,
   };
 }
@@ -669,10 +781,25 @@ export function buildSnapshot(
         const inTok = Math.max(0, Math.round(uDelta.inputTokens ?? 0));
         const outTok = Math.max(0, Math.round(uDelta.outputTokens ?? 0));
         const cachedTok = Math.max(0, Math.round(uDelta.cachedTokens ?? 0));
+        const cacheReadTok =
+          typeof uDelta.cacheReadTokens === "number" && Number.isFinite(uDelta.cacheReadTokens)
+            ? Math.max(0, Math.round(uDelta.cacheReadTokens))
+            : undefined;
+        const cacheWriteTok =
+          typeof uDelta.cacheWriteTokens === "number" && Number.isFinite(uDelta.cacheWriteTokens)
+            ? Math.max(0, Math.round(uDelta.cacheWriteTokens))
+            : undefined;
+        const reasonTok =
+          typeof uDelta.reasoningTokens === "number" && Number.isFinite(uDelta.reasoningTokens)
+            ? Math.max(0, Math.round(uDelta.reasoningTokens))
+            : undefined;
         if (uDelta.isTotal) {
           uAcc.inputTokens = inTok;
           uAcc.outputTokens = outTok;
           uAcc.cachedTokens = cachedTok;
+          if (cacheReadTok !== undefined) uAcc.cacheReadTokens = cacheReadTok;
+          if (cacheWriteTok !== undefined) uAcc.cacheWriteTokens = cacheWriteTok;
+          if (reasonTok !== undefined) uAcc.reasoningTokens = reasonTok;
           uAcc.contextTokens = Math.max(
             0,
             Math.round(uDelta.contextTokens ?? inTok + outTok)
@@ -681,6 +808,15 @@ export function buildSnapshot(
           uAcc.inputTokens += inTok;
           uAcc.outputTokens += outTok;
           uAcc.cachedTokens += cachedTok;
+          if (cacheReadTok !== undefined) {
+            uAcc.cacheReadTokens = (uAcc.cacheReadTokens ?? 0) + cacheReadTok;
+          }
+          if (cacheWriteTok !== undefined) {
+            uAcc.cacheWriteTokens = (uAcc.cacheWriteTokens ?? 0) + cacheWriteTok;
+          }
+          if (reasonTok !== undefined) {
+            uAcc.reasoningTokens = (uAcc.reasoningTokens ?? 0) + reasonTok;
+          }
           if (
             typeof uDelta.contextTokens === "number" &&
             Number.isFinite(uDelta.contextTokens) &&
@@ -693,6 +829,9 @@ export function buildSnapshot(
           ) {
             uAcc.contextTokens = inTok + cachedTok + outTok;
           }
+        }
+        if (uDelta.reasoningSource) {
+          uAcc.reasoningSource = uDelta.reasoningSource;
         }
       }
       if (typeof uDelta.costUsd === "number" && Number.isFinite(uDelta.costUsd)) {
@@ -1069,6 +1208,10 @@ export function buildSnapshot(
         inputTokens: uAcc.inputTokens,
         outputTokens: uAcc.outputTokens,
         cachedTokens: uAcc.cachedTokens,
+        ...(uAcc.cacheReadTokens !== undefined ? { cacheReadTokens: uAcc.cacheReadTokens } : {}),
+        ...(uAcc.cacheWriteTokens !== undefined ? { cacheWriteTokens: uAcc.cacheWriteTokens } : {}),
+        ...(uAcc.reasoningTokens !== undefined ? { reasoningTokens: uAcc.reasoningTokens } : {}),
+        ...(uAcc.reasoningSource ? { reasoningSource: uAcc.reasoningSource } : {}),
         totalTokens,
         contextTokens,
         contextWindow,

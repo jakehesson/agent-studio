@@ -1,8 +1,11 @@
 import type {
   AgentNodeSnapshot,
+  EfficiencyInsight,
+  ModelTier,
   NormalizedEvent,
   PendingHumanPrompt,
   SessionUsageSummary,
+  WorkCategoryId,
 } from "../types.js";
 import {
   fmtContextWindow,
@@ -18,7 +21,7 @@ import {
   type AgentContextStats,
 } from "./snapshot.js";
 
-export type UsageSortBy = "context" | "total" | "fresh" | "cost" | "name";
+export type UsageSortBy = "context" | "total" | "fresh" | "cost" | "credits" | "name";
 export type UsageStatusFilter = "all" | "active" | "done" | "blocked" | "idle";
 export type UsageZoneFilter = "all" | "smart" | "drift" | "compact";
 
@@ -27,9 +30,12 @@ export interface UsageFilterSortOptions {
   statusFilter?: UsageStatusFilter;
   zoneFilter?: UsageZoneFilter;
   modelFilter?: string;
+  categoryFilter?: WorkCategoryId | "all";
   searchQuery?: string;
   labelMap?: Map<string, string>;
   statsById?: Map<string, AgentContextStats>;
+  agentCreditsById?: Map<string, number>;
+  agentCategoryById?: Map<string, WorkCategoryId>;
 }
 
 export interface UsageFilterSortResult {
@@ -77,6 +83,29 @@ export interface SessionCompletionReport {
   usageSourceLabel: string;
   costUsd?: number;
   costLabel: string;
+  credits?: number;
+  creditsLabel: string;
+  premiumRequests?: number;
+  topCategory: {
+    category: WorkCategoryId;
+    label: string;
+    totalTokens: number;
+    sharePercent: number;
+    credits: number;
+  } | null;
+  tierSplit: Array<{
+    tier: ModelTier;
+    agentCount: number;
+    sharePercent: number;
+    credits: number;
+    totalTokens: number;
+  }>;
+  topInsights: Array<{
+    id: string;
+    severity: EfficiencyInsight["severity"];
+    title: string;
+    recommendation: string;
+  }>;
   models: CompletionModelBreakdown[];
   totalTokens: number;
   freshTokens: number;
@@ -175,6 +204,7 @@ export function filterAndSortUsageAgents(
   const statusFilter: UsageStatusFilter = opts.statusFilter ?? "all";
   const zoneFilter: UsageZoneFilter = opts.zoneFilter ?? "all";
   const modelFilter = opts.modelFilter ?? "all";
+  const categoryFilter = opts.categoryFilter ?? "all";
   const q = (opts.searchQuery ?? "").trim().toLowerCase();
 
   const getStats = (a: AgentNodeSnapshot): AgentContextStats =>
@@ -189,6 +219,10 @@ export function filterAndSortUsageAgents(
     if (modelFilter !== "all") {
       const modelName = a.usage?.model || a.model || "Unknown";
       if (modelName !== modelFilter) return false;
+    }
+    if (categoryFilter !== "all") {
+      const domCat = a.usage?.dominantCategory ?? opts.agentCategoryById?.get(a.id);
+      if (domCat !== categoryFilter) return false;
     }
     if (q.length > 0) {
       const displayName = formatActorName(a.id, opts.labelMap, a.label).toLowerCase();
@@ -256,6 +290,27 @@ export function filterAndSortUsageAgents(
       if (tokDiff !== 0) return tokDiff;
       const freshDiff = bFresh - aFresh;
       if (freshDiff !== 0) return freshDiff;
+    } else if (sortBy === "credits") {
+      const resolveCredits = (ag: AgentNodeSnapshot): number => {
+        if (typeof ag.usage?.credits === "number" && Number.isFinite(ag.usage.credits)) {
+          return ag.usage.credits;
+        }
+        const fromMap = opts.agentCreditsById?.get(ag.id);
+        if (typeof fromMap === "number" && Number.isFinite(fromMap)) {
+          return fromMap;
+        }
+        if (typeof ag.usage?.costUsd === "number" && Number.isFinite(ag.usage.costUsd)) {
+          return ag.usage.costUsd * 100;
+        }
+        return -1;
+      };
+      const aCr = resolveCredits(a);
+      const bCr = resolveCredits(b);
+      if (bCr !== aCr) return bCr - aCr;
+      const tokDiff = bTotal - aTotal;
+      if (tokDiff !== 0) return tokDiff;
+      const freshDiff = bFresh - aFresh;
+      if (freshDiff !== 0) return freshDiff;
     }
 
     const nameA = formatActorName(a.id, opts.labelMap, a.label);
@@ -270,6 +325,7 @@ export function filterAndSortUsageAgents(
     statusFilter !== "all" ||
     zoneFilter !== "all" ||
     modelFilter !== "all" ||
+    categoryFilter !== "all" ||
     q.length > 0;
 
   return {
@@ -624,6 +680,62 @@ export function buildSessionCompletionReport(
     });
   }
 
+  const bd = summary.breakdown;
+  const credits =
+    typeof bd?.totals.credits === "number" && Number.isFinite(bd.totals.credits)
+      ? bd.totals.credits
+      : typeof summary.credits === "number" && Number.isFinite(summary.credits)
+        ? summary.credits
+        : costUsd !== undefined
+          ? Math.round(costUsd * 1000) / 10
+          : undefined;
+  const creditsLabel =
+    credits !== undefined ? `${credits.toFixed(1)} cr` : "—";
+  const premiumRequests =
+    typeof bd?.totals.premiumRequests === "number" && Number.isFinite(bd.totals.premiumRequests)
+      ? bd.totals.premiumRequests
+      : typeof summary.premiumRequests === "number" && Number.isFinite(summary.premiumRequests)
+        ? summary.premiumRequests
+        : undefined;
+
+  const activeTopCat = (bd?.byCategory ?? []).find(
+    (c) => c.totalTokens > 0 || c.eventCount > 0
+  );
+  const topCategory = activeTopCat
+    ? {
+        category: activeTopCat.category,
+        label: activeTopCat.label,
+        totalTokens: activeTopCat.totalTokens,
+        sharePercent: activeTopCat.sharePercent,
+        credits: activeTopCat.credits,
+      }
+    : null;
+
+  const tierSplit = (bd?.byTier ?? [])
+    .filter((t) => t.agentCount > 0 || t.totalTokens > 0)
+    .map((t) => ({
+      tier: t.tier,
+      agentCount: t.agentCount,
+      sharePercent: t.sharePercent,
+      credits: t.credits,
+      totalTokens: t.totalTokens,
+    }));
+
+  const sevRank: Record<EfficiencyInsight["severity"], number> = {
+    warning: 0,
+    opportunity: 1,
+    info: 2,
+  };
+  const topInsights = [...(bd?.insights ?? [])]
+    .sort((a, b) => (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3))
+    .slice(0, 2)
+    .map((ins) => ({
+      id: ins.id,
+      severity: ins.severity,
+      title: ins.title,
+      recommendation: ins.recommendation,
+    }));
+
   return {
     sessionId: input.sessionId,
     statusLabel,
@@ -636,6 +748,12 @@ export function buildSessionCompletionReport(
     usageSourceLabel,
     costUsd,
     costLabel,
+    credits,
+    creditsLabel,
+    ...(premiumRequests !== undefined ? { premiumRequests } : {}),
+    topCategory,
+    tierSplit,
+    topInsights,
     models,
     totalTokens,
     freshTokens,
@@ -675,6 +793,25 @@ export function formatSessionCompletionMarkdown(
 
   lines.push("### Cost & Breakdown");
   lines.push(`- **Total Cost:** ${report.costLabel} (${report.usageSourceLabel})`);
+  if (report.credits !== undefined) {
+    const prPart =
+      report.premiumRequests !== undefined
+        ? ` · **Copilot PR:** ${report.premiumRequests}`
+        : "";
+    lines.push(`- **Compute Credits:** ${report.creditsLabel}${prPart}`);
+  }
+  if (report.topCategory) {
+    lines.push(
+      `- **Top Work Category:** ${report.topCategory.label} — ${fmtTokens(report.topCategory.totalTokens)} tok (${report.topCategory.sharePercent.toFixed(1)}% · ${report.topCategory.credits.toFixed(1)} cr)`
+    );
+  }
+  if (report.tierSplit.length > 0) {
+    const tierParts = report.tierSplit.map(
+      (t) =>
+        `${t.tier}: ${t.agentCount}a · ${t.sharePercent.toFixed(0)}% (${t.credits.toFixed(1)} cr)`
+    );
+    lines.push(`- **Tier Split:** ${tierParts.join(" | ")}`);
+  }
   if (report.models.length > 0) {
     for (const m of report.models) {
       const costPart =
@@ -717,6 +854,14 @@ export function formatSessionCompletionMarkdown(
   lines.push(
     `- **Models Active:** ${report.models.length} · **Turns:** ${report.turns} · **Tool Calls:** ${report.totalTools}`
   );
+
+  if (report.topInsights.length > 0) {
+    lines.push("");
+    lines.push("### Top Efficiency Insights");
+    for (const ins of report.topInsights) {
+      lines.push(`- [${ins.severity}] **${ins.title}:** ${ins.recommendation}`);
+    }
+  }
 
   if (report.contributors.length > 0) {
     lines.push("");

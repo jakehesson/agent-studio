@@ -5,6 +5,17 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-11-28
+
+### Added
+- **Token & Credit Breakdown Usage Dashboard (`S1-78`):**
+  - Upgraded the Usage tab (`web/src/components/UsageDashboard.ts`, `web/src/state/snapshot.ts`, `web/src/state/usageReport.ts`, `web/src/api.ts`, `web/src/types.ts`) with granular 5-segment token composition (uncached input, cache read, cache write, non-reasoning output, reasoning), 8 work-category attributions, model & tier (`fast` / `balanced` / `reasoning`) breakdown views, normalized compute credits (`1 cr = $0.01 USD`), and Copilot premium request tracking.
+  - Added deterministic Efficiency Insights callouts with clickable `affectedAgentIds` focus chips, `[Session | 24h | 7d | All]` window aggregation via `GET /api/telemetry/breakdown` (respecting `embed=1` host-IDE and workspace scoping, with MCP App session-only guard and out-of-order request cancellation), and narrow-viewport auto-collapse plus Galaxy Z Fold 7 responsive & high-contrast styling (`web/src/styles/base.css`, `web/src/styles/mcp-app-theme.css`).
+  - Extended Session Completion Report & Markdown export with Credits, Top Category, Tier Split, and Top Insight, backed by design mockup `docs/mockups/s1-78-usage-panel.html` and unit tests in `tests/unit/usage-report.test.ts` and `tests/unit/web-usage-dashboard.test.ts`.
+- **Structured `ask_human` Formatting & Interactive Specialist Design Rules:**
+  - Added the `Format ask_human for Human Consumption` rule to compiled shared team rules (`src/compiler/shared.ts`, `tests/unit/compiler.test.ts`) requiring short `title` / `summary`, structured `questions[]` (`single_select`, `multi_select`, `text`), and `allowCustomInput: true`.
+  - Enabled `ask_user` / `ask_human` interactive design sessions for `ux-designer` and direct specialist-human iteration guidance in `.agent-team/` and compiled IDE adapters.
+
 ## [0.18.0] - 2026-11-28
 
 ### Added

@@ -1392,3 +1392,164 @@ body {
 :root[data-theme="light"] .response-sent-divider.is-waiting {
   color: #b45309;
 }
+
+/* Usage Dashboard v2 Light Theme Overrides */
+:root[data-theme="light"] .usage-controls-bar,
+:root[data-theme="light"] .usage-insight-card {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-seg-group {
+  background: var(--panel);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .usage-seg-btn {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .usage-seg-btn[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .usage-window-banner {
+  background: rgba(2, 132, 199, 0.09);
+  border-color: rgba(2, 132, 199, 0.38);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-history-notice {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(180, 83, 9, 0.42);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-window-back-btn,
+:root[data-theme="light"] .usage-window-retry-btn,
+:root[data-theme="light"] .usage-jump-live-btn,
+:root[data-theme="light"] .usage-insight-toggle,
+:root[data-theme="light"] .usage-expand-more-btn,
+:root[data-theme="light"] .usage-insight-agent-pill,
+:root[data-theme="light"] .usage-insight-agent-tag {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .usage-insight-agent-pill,
+:root[data-theme="light"] .usage-insight-agent-tag {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-insight-agent-pill.selected,
+:root[data-theme="light"] .usage-cat-row.selected,
+:root[data-theme="light"] .usage-model-row-btn.selected {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+}
+
+:root[data-theme="light"] .usage-insights-healthy {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(4, 120, 87, 0.4);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .usage-insight-card.sev-warning {
+  background: rgba(245, 158, 11, 0.1);
+}
+
+:root[data-theme="light"] .usage-insight-card.sev-opportunity {
+  background: rgba(2, 132, 199, 0.08);
+}
+
+:root[data-theme="light"] .usage-insight-card.sev-info {
+  background: rgba(99, 102, 241, 0.08);
+}
+
+:root[data-theme="light"] .sev-warning .usage-insight-sev {
+  background: rgba(245, 158, 11, 0.22);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .sev-opportunity .usage-insight-sev {
+  background: rgba(2, 132, 199, 0.18);
+  color: #075985;
+}
+
+:root[data-theme="light"] .sev-info .usage-insight-sev {
+  background: rgba(99, 102, 241, 0.18);
+  color: #3730a3;
+}
+
+:root[data-theme="light"] .usage-savings-chip {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(4, 120, 87, 0.4);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .tok-comp-bar,
+:root[data-theme="light"] .usage-cat-track {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+:root[data-theme="light"] .usage-cat-row,
+:root[data-theme="light"] .usage-model-row-btn,
+:root[data-theme="light"] .usage-tier-row {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .usage-cat-metric strong {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .usage-cat-err {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .usage-pr-chip {
+  background: rgba(79, 70, 229, 0.12);
+  border-color: rgba(79, 70, 229, 0.36);
+  color: #3730a3;
+}
+
+:root[data-theme="light"] .usage-role-chip {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+:root[data-theme="light"] .usage-dom-cat-chip,
+:root[data-theme="light"] .usage-cat-active-chip {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.38);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .usage-collapse-head {
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="light"] .usage-seg-btn:hover,
+  :root[data-theme="light"] .usage-window-back-btn:hover,
+  :root[data-theme="light"] .usage-window-retry-btn:hover,
+  :root[data-theme="light"] .usage-jump-live-btn:hover,
+  :root[data-theme="light"] .usage-insight-toggle:hover,
+  :root[data-theme="light"] .usage-expand-more-btn:hover,
+  :root[data-theme="light"] .usage-insight-agent-pill:hover,
+  :root[data-theme="light"] .usage-collapse-head:hover,
+  :root[data-theme="light"] .usage-cat-row:not(.is-static):hover,
+  :root[data-theme="light"] .usage-model-row-btn:not(.is-static):hover {
+    background: var(--panel-3);
+    color: var(--text-strong);
+  }
+}

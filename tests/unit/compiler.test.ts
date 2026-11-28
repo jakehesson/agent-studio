@@ -574,6 +574,8 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
 
     const agyRules = fs.readFileSync(path.join(agyPluginDir, "rules", "AGENTS.md"), "utf8");
     assert.match(agyRules, /ask_human/);
+    assert.match(agyRules, /Format `ask_human` for Human Consumption/);
+    assert.match(agyRules, /allowCustomInput: true/);
     assert.match(agyRules, /agent_studio_ask_human/);
     assert.match(agyRules, /NEVER use native ask tools/);
     assert.match(agyRules, /EnableMCPTools: true/);

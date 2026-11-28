@@ -30,6 +30,8 @@ import type {
   SessionsResponse,
   TeamDetailsResponse,
   TestrunRecord,
+  UsageBreakdownResponse,
+  UsageBreakdownWindow,
   WorkflowModelRouting,
 } from "./types.js";
 import {
@@ -301,6 +303,112 @@ export async function fetchState(opts: {
         })}`
       );
   return normalizeServerSnapshot(raw);
+}
+
+function emptyBreakdownResponse(
+  opts: {
+    window: UsageBreakdownWindow;
+    ide?: string;
+    project?: string;
+    workspace?: string;
+    session?: string;
+    agent?: string;
+    multiOnly?: boolean;
+  },
+  error: string,
+  unavailable = false
+): UsageBreakdownResponse {
+  return {
+    ok: false,
+    unavailable,
+    error,
+    scope: {
+      window: opts.window,
+      ...(opts.ide && opts.ide !== "all" ? { ide: opts.ide } : {}),
+      ...(opts.project ? { project: opts.project } : {}),
+      ...(opts.workspace ? { workspace: opts.workspace } : {}),
+      ...(opts.session ? { sessionId: opts.session } : {}),
+      ...(opts.agent ? { agentId: opts.agent } : {}),
+      ...(opts.multiOnly ? { multiOnly: true } : {}),
+      sessionCount: 0,
+      sessionIds: [],
+    },
+    summary: {
+      totalTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      peakContextPercent: 0,
+      peakContextAgentId: null,
+      usageSource: "estimated",
+      models: [],
+    },
+    breakdown: {
+      composition: {
+        uncachedInputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        nonReasoningOutputTokens: 0,
+        reasoningTokens: 0,
+        totalTokens: 0,
+        freshTokens: 0,
+        cacheSplitKnown: false,
+        cacheHitRate: 0,
+        effectiveMultiplier: 1,
+        reasoningSource: "none",
+      },
+      byCategory: [],
+      byAgent: [],
+      byModel: [],
+      byTier: [],
+      insights: [],
+      totals: {
+        costUsd: 0,
+        costSource: "estimated",
+        credits: 0,
+        creditUnit: "compute_credits",
+        creditSource: "estimated",
+        turns: 0,
+      },
+    },
+  };
+}
+
+export async function fetchUsageBreakdown(opts: {
+  window: UsageBreakdownWindow;
+  ide?: IdeFilter | string;
+  project?: string;
+  workspace?: string;
+  session?: string;
+  agent?: string;
+  multiOnly?: boolean;
+}): Promise<UsageBreakdownResponse> {
+  if (mcpTransport) {
+    return emptyBreakdownResponse(
+      opts,
+      "Cross-session window aggregation (24h / 7d / All) requires the Agent Studio HTTP server; Session view uses live MCP telemetry.",
+      true
+    );
+  }
+  try {
+    const raw = await fetchJson<UsageBreakdownResponse>(
+      `/api/telemetry/breakdown${qs({
+        window: opts.window,
+        ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+        session: opts.session || undefined,
+        agent: opts.agent || undefined,
+        multiOnly: opts.multiOnly ? "true" : undefined,
+      })}`
+    );
+    return raw;
+  } catch (err) {
+    return emptyBreakdownResponse(
+      opts,
+      err instanceof Error ? err.message : "Failed to load telemetry breakdown"
+    );
+  }
 }
 
 export function extractMcpResultPayload<T>(

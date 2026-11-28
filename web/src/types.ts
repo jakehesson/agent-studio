@@ -62,6 +62,147 @@ export interface NormalizedEvent {
   payload?: Record<string, unknown>;
 }
 
+export type WorkCategoryId =
+  | "exploration_reads"
+  | "code_editing"
+  | "shell_build_tests"
+  | "reasoning_planning"
+  | "orchestration_subagents"
+  | "board_mcp_workflow"
+  | "web_docs_external"
+  | "conversation_overhead";
+
+export type BreakdownAttribution = "exact" | "attributed" | "estimated";
+export type ReasoningSource = "exact" | "estimated" | "none";
+export type UsageBreakdownWindow = "session" | "24h" | "7d" | "all";
+
+export interface TokenCompositionBreakdown {
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  nonReasoningOutputTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  freshTokens: number;
+  cacheSplitKnown: boolean;
+  cacheHitRate: number;
+  effectiveMultiplier: number;
+  reasoningSource: ReasoningSource;
+}
+
+export interface CategoryUsageBucket {
+  category: WorkCategoryId;
+  label: string;
+  attribution: BreakdownAttribution;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  freshTokens: number;
+  totalTokens: number;
+  sharePercent: number;
+  freshSharePercent: number;
+  costUsd: number;
+  credits: number;
+  eventCount: number;
+  toolCalls: number;
+  errorCount: number;
+  topTools: string[];
+}
+
+export interface AgentBreakdownEntry {
+  agentId: string;
+  label: string;
+  role: string;
+  model: string;
+  tier: ModelTier;
+  usageSource: "exact" | "estimated";
+  costSource: "exact" | "estimated";
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  freshTokens: number;
+  totalTokens: number;
+  sharePercent: number;
+  cacheHitRate: number;
+  costUsd: number;
+  credits: number;
+  premiumRequests?: number;
+  toolCalls: number;
+  turns: number;
+  dominantCategory: WorkCategoryId;
+}
+
+export interface TierUsageBucket {
+  tier: ModelTier;
+  agentCount: number;
+  modelCount: number;
+  totalTokens: number;
+  freshTokens: number;
+  sharePercent: number;
+  costUsd: number;
+  credits: number;
+  premiumRequests?: number;
+}
+
+export interface EfficiencyInsight {
+  id: string;
+  severity: "info" | "opportunity" | "warning";
+  title: string;
+  detail: string;
+  recommendation: string;
+  metricValue: number;
+  metricUnit: "%" | "tokens" | "credits" | "count";
+  estimatedSavingsTokens?: number;
+  estimatedSavingsCredits?: number;
+  estimatedSavingsUsd?: number;
+  affectedAgentIds?: string[];
+}
+
+export interface SessionUsageBreakdownTotals {
+  costUsd: number;
+  costSource: "exact" | "estimated" | "mixed";
+  credits: number;
+  creditUnit: "compute_credits";
+  creditSource: "exact" | "estimated" | "mixed";
+  premiumRequests?: number;
+  turns: number;
+}
+
+export interface SessionUsageBreakdown {
+  composition: TokenCompositionBreakdown;
+  byCategory: CategoryUsageBucket[];
+  byAgent: AgentBreakdownEntry[];
+  byModel: ModelUsageBucket[];
+  byTier: TierUsageBucket[];
+  insights: EfficiencyInsight[];
+  totals: SessionUsageBreakdownTotals;
+}
+
+export interface UsageBreakdownScope {
+  window: UsageBreakdownWindow;
+  ide?: string;
+  project?: string;
+  workspace?: string;
+  sessionId?: string;
+  agentId?: string;
+  multiOnly?: boolean;
+  sessionCount: number;
+  sessionIds: string[];
+}
+
+export interface UsageBreakdownResponse {
+  ok: boolean;
+  scope: UsageBreakdownScope;
+  summary: SessionUsageSummary;
+  breakdown: SessionUsageBreakdown;
+  unavailable?: boolean;
+  error?: string;
+}
+
 export interface AgentUsageMetrics {
   model: string;
   modelSource: "exact" | "inherited" | "definition" | "unknown";
@@ -75,6 +216,17 @@ export interface AgentUsageMetrics {
   nominalContextWindow?: number;
   contextPercent: number;
   costUsd?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  reasoningSource?: ReasoningSource;
+  tier?: ModelTier;
+  credits?: number;
+  creditSource?: "exact" | "estimated";
+  premiumMultiplier?: number;
+  premiumRequests?: number;
+  turns?: number;
+  dominantCategory?: WorkCategoryId;
 }
 
 export interface ModelUsageBucket {
@@ -82,6 +234,15 @@ export interface ModelUsageBucket {
   agentCount: number;
   totalTokens: number;
   sharePercent: number;
+  tier?: ModelTier;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  costUsd?: number;
+  costSource?: "exact" | "estimated" | "mixed";
+  credits?: number;
+  premiumMultiplier?: number;
+  premiumRequests?: number;
 }
 
 export interface SessionUsageSummary {
@@ -94,6 +255,13 @@ export interface SessionUsageSummary {
   usageSource: "exact" | "estimated" | "mixed";
   costUsd?: number;
   models: ModelUsageBucket[];
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  credits?: number;
+  creditSource?: "exact" | "estimated" | "mixed";
+  premiumRequests?: number;
+  breakdown?: SessionUsageBreakdown;
 }
 
 export interface AgentRecentAction {

@@ -1,0 +1,2802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Agent Studio — S1-78 Token &amp; Credit Breakdown Interactive Mockup</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("agent-studio-mockup:theme");
+        var theme = saved === "light" || saved === "dark" ? saved : "dark";
+        document.querySelector('meta[name="color-scheme"]').content = theme;
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    })();
+  </script>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens (matches web/src/styles/tokens.css + mcp-app-theme.css)
+       ========================================================================= */
+    :root {
+      color-scheme: dark;
+
+      --bg: #07090f;
+      --panel: #0e131f;
+      --panel-2: #141c2e;
+      --panel-3: #1b253d;
+      --panel-elevated: #0a0f1a;
+      --border: #1e2942;
+      --border-strong: #31446b;
+
+      --text: #e8effa;
+      --text-strong: #f8fafc;
+      --muted: #93a4c2;
+
+      --violet: #a855f7;
+      --thinking: #c084fc;
+      --cyan: #06b6d4;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #818cf8;
+      --slate: #64748b;
+
+      --target-size: 30px;
+      --scrollbar-thumb: #2b3c5e;
+      --scrollbar-track: #0a0f1a;
+      --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.55);
+
+      accent-color: var(--cyan);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+
+      --bg: #eef2f8;
+      --panel: #ffffff;
+      --panel-2: #f4f7fc;
+      --panel-3: #e7eef9;
+      --panel-elevated: #f8fafd;
+      --border: #d4deee;
+      --border-strong: #9fb2d1;
+
+      --text: #1e293b;
+      --text-strong: #0f172a;
+      --muted: #475569;
+
+      --violet: #7e22ce;
+      --thinking: #7e22ce;
+      --cyan: #0e7490;
+      --sky: #0284c7;
+      --emerald: #047857;
+      --amber: #b45309;
+      --rose: #be123c;
+      --indigo: #4338ca;
+      --slate: #475569;
+
+      --scrollbar-thumb: #b4c3db;
+      --scrollbar-track: #edf2f8;
+      --shadow-elevated: 0 14px 36px rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    :where(button, select, input, summary) {
+      font-family: inherit;
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    code, .mono {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* =========================================================================
+       Top Mockup Harness Bar (Viewport Tier + Scenario + Theme)
+       ========================================================================= */
+    .mockup-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      flex-wrap: wrap;
+      padding: max(8px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px));
+      background: var(--panel);
+      border-bottom: 1px solid var(--border-strong);
+      flex-shrink: 0;
+      z-index: 25;
+    }
+
+    .toolbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      background: linear-gradient(135deg, var(--violet) 0%, var(--cyan) 100%);
+      flex-shrink: 0;
+    }
+
+    .toolbar-title-wrap {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .toolbar-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .toolbar-controls::-webkit-scrollbar { display: none; }
+
+    .control-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .control-group-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      position: relative;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-strong);
+      background: color-mix(in oklab, var(--sky) 10%, transparent);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: color-mix(in oklab, var(--sky) 18%, var(--panel-2));
+      border-color: color-mix(in oklab, var(--sky) 55%, var(--border));
+      color: var(--text-strong);
+    }
+
+    /* =========================================================================
+       Preview Stage (Desktop / Fold Open 780px / Fold Cover 390px)
+       ========================================================================= */
+    .stage-outer {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 18% 0%, color-mix(in oklab, var(--violet) 9%, transparent), transparent 45%),
+        radial-gradient(circle at 84% 100%, color-mix(in oklab, var(--cyan) 8%, transparent), transparent 45%),
+        var(--bg);
+      overflow: hidden;
+    }
+
+    .stage-outer[data-viewport="fold-open"],
+    .stage-outer[data-viewport="fold-cover"] {
+      padding: 12px;
+    }
+
+    .preview-frame {
+      flex: 1 1 auto;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      container: stage / inline-size;
+      background: var(--bg);
+      overflow: hidden;
+      transition: max-width 0.2s ease, border-radius 0.2s ease;
+    }
+
+    .stage-outer[data-viewport="fold-open"] .preview-frame {
+      max-width: 780px;
+      border: 2px solid var(--border-strong);
+      border-radius: 20px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .stage-outer[data-viewport="fold-cover"] .preview-frame {
+      max-width: 390px;
+      border: 2px solid var(--border-strong);
+      border-radius: 24px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .fold-hinge-guide {
+      display: none;
+      position: absolute;
+      inset: 0 auto 0 50%;
+      width: 10px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 30;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in oklab, var(--border-strong) 45%, transparent) 50%,
+        transparent
+      );
+      border-left: 1px dashed color-mix(in oklab, var(--muted) 40%, transparent);
+      border-right: 1px dashed color-mix(in oklab, var(--muted) 40%, transparent);
+    }
+
+    .stage-outer[data-viewport="fold-open"] .fold-hinge-guide {
+      display: block;
+    }
+
+    /* =========================================================================
+       Studio App Shell inside Preview Frame
+       ========================================================================= */
+    .studio-shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .studio-ctx-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .ctx-left, .ctx-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .ctx-session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 7px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--emerald) 22%, transparent);
+      flex-shrink: 0;
+    }
+
+    .ctx-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 700;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(220px, 1.05fr) minmax(320px, 1.35fr);
+      gap: 12px;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+      min-height: 0;
+      container: pane / inline-size;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text-strong);
+    }
+
+    .pane-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px;
+    }
+
+    /* Topology Pane (Left context) */
+    .topo-canvas {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .topo-hint {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--panel-elevated);
+      border: 1px dashed var(--border);
+    }
+
+    .topo-node {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .topo-node:hover {
+      border-color: var(--border-strong);
+    }
+
+    .topo-node.is-selected {
+      border-color: var(--sky);
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--sky) 28%, transparent);
+    }
+
+    .topo-node.is-sub {
+      margin-inline-start: 14px;
+      width: calc(100% - 14px);
+    }
+
+    .topo-node-left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .topo-node-name {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .topo-node-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    /* Feed Tabs inside Right Pane */
+    .feed-filters {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-elevated);
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+    .feed-filters::-webkit-scrollbar { display: none; }
+
+    .filter-chip {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      border-radius: 99px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      min-block-size: 26px;
+    }
+
+    .filter-chip:hover {
+      color: var(--text-strong);
+      border-color: var(--border-strong);
+    }
+
+    .filter-chip[aria-selected="true"],
+    .filter-chip[aria-pressed="true"] {
+      background: color-mix(in oklab, var(--cyan) 20%, var(--panel-2));
+      border-color: var(--cyan);
+      color: var(--text-strong);
+    }
+
+    /* Pills & Tier Badges */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .pill.ok {
+      background: color-mix(in oklab, var(--emerald) 16%, transparent);
+      border-color: color-mix(in oklab, var(--emerald) 45%, transparent);
+      color: #6ee7b7;
+    }
+    .pill.dispatch {
+      background: color-mix(in oklab, var(--sky) 16%, transparent);
+      border-color: color-mix(in oklab, var(--sky) 45%, transparent);
+      color: #7dd3fc;
+    }
+    .pill.tool {
+      background: color-mix(in oklab, var(--amber) 16%, transparent);
+      border-color: color-mix(in oklab, var(--amber) 45%, transparent);
+      color: #fde68a;
+    }
+    .pill.blocker {
+      background: color-mix(in oklab, var(--rose) 18%, transparent);
+      border-color: color-mix(in oklab, var(--rose) 50%, transparent);
+      color: #fda4af;
+    }
+
+    :root[data-theme="light"] .pill.ok { color: #065f46; }
+    :root[data-theme="light"] .pill.dispatch { color: #075985; }
+    :root[data-theme="light"] .pill.tool { color: #92400e; }
+    :root[data-theme="light"] .pill.blocker { color: #9f1239; }
+
+    .tier-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 99px;
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .tier-pill.tier-fast {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+    .tier-pill.tier-balanced {
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .tier-pill.tier-reasoning {
+      color: #e9d5ff;
+      background: rgba(168, 85, 247, 0.22);
+      border-color: rgba(192, 132, 252, 0.5);
+    }
+    :root[data-theme="light"] .tier-pill.tier-fast { color: #065f46; }
+    :root[data-theme="light"] .tier-pill.tier-balanced { color: #075985; }
+    :root[data-theme="light"] .tier-pill.tier-reasoning { color: #5b21b6; }
+
+    /* =========================================================================
+       S1-78 UsageDashboard Integration Styles
+       ========================================================================= */
+    .usage-dashboard {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 14px;
+    }
+
+    /* Controls Bar (Scope + Metric Mode + Source + Help) */
+    .usage-controls-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 8px;
+      flex-wrap: wrap;
+      padding: 6px 8px;
+      border-radius: 9px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+    }
+
+    .usage-controls-left,
+    .usage-controls-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .usage-info-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 24px;
+      min-block-size: 24px;
+      padding: 0 7px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .usage-info-btn[aria-expanded="true"] {
+      border-color: var(--sky);
+      background: color-mix(in oklab, var(--sky) 16%, var(--panel-2));
+    }
+
+    .usage-explain-note {
+      background: var(--panel-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    /* History Scrub / Window Notices */
+    .usage-banner-note {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: color-mix(in oklab, var(--sky) 10%, var(--panel-elevated));
+      border: 1px solid color-mix(in oklab, var(--sky) 42%, var(--border));
+      font-size: 11.5px;
+      color: var(--text);
+    }
+
+    .btn-sm {
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--text-strong);
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+    .btn-sm:hover {
+      border-color: var(--sky);
+    }
+
+    /* 4-Card KPI Strip */
+    .usage-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    @container pane (inline-size < 540px) {
+      .usage-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .usage-kpi {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .usage-kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .usage-kpi-val {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .usage-kpi b {
+      font-size: 14.5px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--text-strong);
+      line-height: 1.2;
+    }
+
+    .usage-kpi-tot {
+      font-size: 10.5px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .usage-kpi small {
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    /* Zone Pills */
+    .zone-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-size: 9.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .zone-ok {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .zone-warn {
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+    }
+    :root[data-theme="light"] .zone-ok { color: #065f46; }
+    :root[data-theme="light"] .zone-warn { color: #92400e; }
+
+    /* Top Efficiency Insights Callouts */
+    .insights-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .insights-optimal {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: color-mix(in oklab, var(--emerald) 10%, var(--panel-elevated));
+      border: 1px solid color-mix(in oklab, var(--emerald) 40%, var(--border));
+      font-size: 11.5px;
+      color: var(--text);
+    }
+
+    .insight-card {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-inline-start-width: 3px;
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .insight-card.sev-warning {
+      border-inline-start-color: var(--rose);
+      background: color-mix(in oklab, var(--rose) 5%, var(--panel-elevated));
+    }
+
+    .insight-card.sev-opportunity {
+      border-inline-start-color: var(--amber);
+      background: color-mix(in oklab, var(--amber) 5%, var(--panel-elevated));
+    }
+
+    .insight-card.sev-info {
+      border-inline-start-color: var(--sky);
+    }
+
+    .insight-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .insight-title-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .insight-title {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .insight-savings {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: color-mix(in oklab, var(--emerald) 16%, var(--panel-2));
+      border: 1px solid color-mix(in oklab, var(--emerald) 42%, transparent);
+      color: #6ee7b7;
+      white-space: nowrap;
+    }
+    :root[data-theme="light"] .insight-savings { color: #065f46; }
+
+    .insight-detail {
+      font-size: 11.5px;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .insight-rec {
+      font-size: 11px;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .insight-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .insight-agent-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--sky);
+      font-size: 10.5px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: 26px;
+    }
+    .insight-agent-chip[aria-pressed="true"] {
+      background: color-mix(in oklab, var(--sky) 20%, var(--panel-2));
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    /* Section Cards & Collapsible <details> Cards (Narrow Auto-Collapse) */
+    .usage-section-card {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .usage-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+    }
+
+    .usage-section-title {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .usage-details-card {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .usage-details-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 9px 11px;
+      cursor: pointer;
+      user-select: none;
+      min-block-size: 38px;
+    }
+    .usage-details-summary::-webkit-details-marker { display: none; }
+
+    .summary-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .summary-chevron {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--muted);
+      transition: transform 0.16s ease;
+    }
+
+    .usage-details-card[open] > .usage-details-summary .summary-chevron {
+      transform: rotate(90deg);
+    }
+
+    .summary-preview {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+
+    .usage-details-card[open] > .usage-details-summary .summary-preview {
+      display: none;
+    }
+
+    .usage-details-body {
+      padding: 0 11px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Smart Zone Window */
+    .smart-zone-track {
+      position: relative;
+      height: 26px;
+      border-radius: 8px;
+      background: color-mix(in oklab, var(--bg) 80%, var(--panel));
+      border: 1px solid var(--border-strong);
+      margin-top: 12px;
+    }
+
+    .sz-band {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+    .sz-band-smart { left: 0; width: 40%; background: rgba(16, 185, 129, 0.14); border-radius: 7px 0 0 7px; }
+    .sz-band-drift { left: 40%; width: 30%; background: rgba(245, 158, 11, 0.12); }
+    .sz-band-compact { left: 70%; width: 30%; background: rgba(239, 68, 68, 0.14); border-radius: 0 7px 7px 0; }
+
+    .sz-thresh {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+    .sz-thresh.t40 { left: 40%; background: #10b981; }
+    .sz-thresh.t55 { left: 55%; background: repeating-linear-gradient(to bottom, #fb923c 0 3px, transparent 3px 5px); }
+    .sz-thresh.t70 { left: 70%; background: #ef4444; }
+    .sz-thresh em {
+      position: absolute;
+      top: -13px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-style: normal;
+      font-size: 9px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .sz-marker {
+      position: absolute;
+      top: 50%;
+      width: 11px;
+      height: 11px;
+      padding: 0;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      border: 1.5px solid #0b1220;
+      cursor: pointer;
+      z-index: 3;
+    }
+    .sz-marker.is-main {
+      border-radius: 2px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      border-color: #f8fafc;
+    }
+    .sz-marker.sz-ok { background: #10b981; }
+    .sz-marker.sz-warn { background: #f59e0b; }
+    .sz-marker.is-selected {
+      box-shadow: 0 0 0 2px var(--sky), 0 0 0 4px rgba(56, 189, 248, 0.28);
+      z-index: 5;
+    }
+
+    .sz-pills-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .sz-summary-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .sz-summary-pill[aria-pressed="true"] {
+      border-color: var(--sky);
+      background: color-mix(in oklab, var(--sky) 18%, var(--panel-2));
+    }
+
+    /* =========================================================================
+       5-Segment Token Composition Bar (Color + Pattern, Never Color Alone)
+       ========================================================================= */
+    .comp-stack-track {
+      display: flex;
+      width: 100%;
+      height: 12px;
+      border-radius: 99px;
+      overflow: hidden;
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      gap: 1px;
+    }
+
+    .comp-seg {
+      height: 100%;
+      min-width: 3px;
+      transition: width 0.18s ease;
+    }
+
+    .seg-uncached {
+      background: var(--cyan);
+    }
+
+    .seg-cache-write {
+      background: repeating-linear-gradient(
+        90deg,
+        var(--sky) 0 4px,
+        color-mix(in oklab, var(--sky) 35%, var(--panel-2)) 4px 7px
+      );
+    }
+
+    .seg-cache-read {
+      background: repeating-linear-gradient(
+        135deg,
+        var(--emerald) 0 4px,
+        color-mix(in oklab, var(--emerald) 28%, var(--panel-2)) 4px 8px
+      );
+    }
+
+    .seg-output {
+      background: var(--violet);
+    }
+
+    .seg-reasoning {
+      background: repeating-linear-gradient(
+        45deg,
+        var(--amber) 0 3px,
+        color-mix(in oklab, var(--rose) 55%, var(--panel-2)) 3px 6px
+      );
+    }
+
+    .comp-legend-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 6px 10px;
+    }
+
+    @container pane (inline-size < 540px) {
+      .comp-legend-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px 8px;
+      }
+    }
+
+    .comp-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 11px;
+    }
+
+    .sw-box {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      border: 1px solid color-mix(in oklab, var(--text) 28%, transparent);
+    }
+
+    .comp-legend-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      line-height: 1.2;
+    }
+
+    .comp-legend-label {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .comp-legend-val {
+      font-family: ui-monospace, Consolas, monospace;
+      font-weight: 700;
+      color: var(--text-strong);
+      font-size: 11px;
+    }
+
+    /* =========================================================================
+       Work Category Attribution Rows (Clickable Cross-Filter)
+       ========================================================================= */
+    .cat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .cat-row-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: var(--text);
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .cat-row-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--panel-3);
+    }
+
+    .cat-row-btn[aria-pressed="true"] {
+      border-color: var(--sky);
+      background: color-mix(in oklab, var(--sky) 15%, var(--panel-2));
+      box-shadow: 0 0 0 1px var(--sky);
+    }
+
+    .cat-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .cat-row-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+      font-weight: 650;
+      font-size: 11.5px;
+      color: var(--text-strong);
+    }
+
+    .cat-row-metric {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      white-space: nowrap;
+    }
+
+    .cat-bar-track {
+      position: relative;
+      display: flex;
+      width: 100%;
+      height: 7px;
+      border-radius: 99px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .cat-bar-fresh {
+      height: 100%;
+      background: var(--cyan);
+    }
+
+    .cat-bar-cached {
+      height: 100%;
+      background: repeating-linear-gradient(
+        135deg,
+        var(--emerald) 0 3px,
+        color-mix(in oklab, var(--emerald) 30%, var(--panel-2)) 3px 6px
+      );
+    }
+
+    .cat-row-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .cat-tools-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .cat-tools-row::-webkit-scrollbar { display: none; }
+
+    .tool-tag {
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 9.5px;
+      color: var(--text);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       Models & Tiers Card (By Tier | By Model)
+       ========================================================================= */
+    .mt-stack-bar {
+      display: flex;
+      width: 100%;
+      height: 10px;
+      border-radius: 99px;
+      overflow: hidden;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      gap: 1px;
+    }
+
+    .mt-seg { height: 100%; min-width: 3px; }
+    .mt-tier-reasoning { background: var(--violet); }
+    .mt-tier-balanced { background: var(--sky); }
+    .mt-tier-fast { background: var(--emerald); }
+
+    .mt-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .mt-row-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      min-width: 0;
+    }
+    .mt-row-btn:hover { border-color: var(--border-strong); }
+    .mt-row-btn[aria-pressed="true"] {
+      border-color: var(--sky);
+      background: color-mix(in oklab, var(--sky) 15%, var(--panel-2));
+    }
+
+    .mt-row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .mt-row-right {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      color: var(--text-strong);
+      margin-inline-start: auto;
+    }
+
+    /* =========================================================================
+       Per-Agent Usage Toolbar & Enriched Agent Cards
+       ========================================================================= */
+    .usage-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+    }
+
+    .usage-toolbar-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .usage-search-input,
+    .usage-sort-select {
+      min-block-size: var(--target-size);
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 11.5px;
+    }
+
+    .usage-search-input { flex: 1 1 130px; min-width: 0; }
+
+    .usage-filter-chips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .usage-agents-list {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 7px;
+    }
+
+    @container pane (inline-size >= 680px) {
+      .usage-agents-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .usage-agent-card {
+      width: 100%;
+      min-width: 0;
+      text-align: left;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .usage-agent-card:hover {
+      border-color: var(--border-strong);
+      background: var(--panel-3);
+    }
+
+    .usage-agent-card[aria-pressed="true"] {
+      border-color: var(--sky);
+      background: color-mix(in oklab, var(--sky) 14%, var(--panel-2));
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--sky) 28%, transparent);
+    }
+
+    .usage-agent-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .usage-agent-ident {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .usage-agent-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+    }
+
+    .usage-agent-metrics {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      font-family: ui-monospace, Consolas, monospace;
+    }
+
+    .usage-agent-total {
+      font-size: 12px;
+      font-weight: 750;
+      color: var(--sky);
+    }
+
+    .usage-model-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      font-size: 10.5px;
+    }
+
+    .usage-model-pill {
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(192, 132, 252, 0.38);
+      color: #e9d5ff;
+      font-weight: 650;
+    }
+    :root[data-theme="light"] .usage-model-pill { color: #5b21b6; }
+
+    .usage-cat-chip {
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .ctx-meter-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 99px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+    }
+    .ctx-meter-fill {
+      height: 100%;
+      border-radius: 99px;
+    }
+    .ctx-ok { background: var(--emerald); }
+    .ctx-warn { background: var(--amber); }
+
+    /* =========================================================================
+       Three-Tier Responsive Ergonomics (Galaxy Z Fold 7 + Desktop)
+       Works via @container stage (Preview Toggle) AND @media (Real Devices)
+       ========================================================================= */
+    .cover-bottom-nav { display: none; }
+
+    /* Tier 1 & 2 shared (<= 1020px): Bottom Nav replaces top feed tabs on Cover/Open */
+    @container stage (max-width: 1020px) {
+      .cover-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 4px;
+        padding: 6px max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+        background: var(--panel);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .cover-nav-btn {
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--muted);
+        border-radius: 8px;
+        padding: 6px 4px;
+        font-size: 10.5px;
+        font-weight: 700;
+        min-block-size: 44px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .cover-nav-btn[aria-selected="true"] {
+        background: color-mix(in oklab, var(--sky) 18%, var(--panel-2));
+        border-color: var(--sky);
+        color: var(--text-strong);
+      }
+
+      /* Coarse touch targets simulated on Fold Open & Fold Cover previews */
+      .seg-btn,
+      .filter-chip,
+      .usage-info-btn,
+      .btn-sm,
+      .cat-row-btn,
+      .mt-row-btn,
+      .usage-details-summary,
+      .insight-agent-chip,
+      .sz-summary-pill,
+      .usage-search-input,
+      .usage-sort-select {
+        min-block-size: 44px;
+      }
+      .usage-info-btn { min-inline-size: 44px; }
+    }
+
+    /* Tier 2: Z Fold 7 Open (640px - 1020px): 1fr 1fr across hinge */
+    @container stage (min-width: 640px) and (max-width: 1020px) {
+      .workspace {
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        padding: 10px;
+      }
+    }
+
+    /* Tier 1: Z Fold 7 Cover (< 640px): single-screen 100dvh, horizontal chip scroll */
+    @container stage (max-width: 639px) {
+      .studio-ctx-bar { padding: 7px 10px; }
+      .workspace {
+        grid-template-columns: 1fr;
+        padding: 8px;
+        gap: 8px;
+      }
+      .studio-shell[data-cover-pane="usage"] .pane-topology {
+        display: none;
+      }
+      .studio-shell[data-cover-pane="topology"] .pane-stream {
+        display: none;
+      }
+      .usage-filter-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        padding-bottom: 2px;
+      }
+      .usage-filter-chips::-webkit-scrollbar { display: none; }
+      .usage-filter-chips > * {
+        flex: none;
+        scroll-snap-align: start;
+      }
+    }
+
+    @media (max-width: 639px) {
+      .toolbar-sub,
+      .control-group[data-vp-group] {
+        display: none;
+      }
+    }
+
+    @media (pointer: coarse) {
+      :root { --target-size: 44px; }
+      .seg-btn,
+      .filter-chip,
+      .usage-info-btn,
+      .btn-sm,
+      .cat-row-btn,
+      .mt-row-btn,
+      .usage-details-summary,
+      .insight-agent-chip,
+      .sz-summary-pill,
+      .usage-search-input,
+      .usage-sort-select,
+      .cover-nav-btn {
+        min-block-size: 44px;
+      }
+      .usage-info-btn { min-inline-size: 44px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    @media (forced-colors: active) {
+      .card, .usage-kpi, .usage-section-card, .usage-details-card,
+      .insight-card, .cat-row-btn, .mt-row-btn, .usage-agent-card,
+      .comp-stack-track, .comp-seg, .cat-bar-track, .mt-stack-bar,
+      .smart-zone-track, .ctx-meter-track, .seg-btn, .filter-chip,
+      .pill, .tier-pill, .usage-controls-bar, .usage-toolbar {
+        border: 1px solid CanvasText;
+      }
+      .seg-btn[aria-pressed="true"],
+      .filter-chip[aria-selected="true"],
+      .filter-chip[aria-pressed="true"],
+      .cat-row-btn[aria-pressed="true"],
+      .mt-row-btn[aria-pressed="true"],
+      .usage-agent-card[aria-pressed="true"],
+      :focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+      .ctx-meter-fill, .cat-bar-fresh {
+        background: Highlight;
+        forced-color-adjust: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="mockup-toolbar" aria-label="Mockup sandbox controls">
+    <div class="toolbar-brand">
+      <div class="brand-mark" aria-hidden="true">AS</div>
+      <div class="toolbar-title-wrap">
+        <h1 class="toolbar-title">S1-78 Usage Panel UX Mockup</h1>
+        <span class="toolbar-sub">Stacked + Narrow Auto-Collapse · Tokens First · Top Insights · Session + Window Toggle</span>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="control-group" data-vp-group role="group" aria-label="Viewport tier preview">
+        <span class="control-group-label">Viewport</span>
+        <button type="button" class="seg-btn" data-vp-btn="desktop" aria-pressed="true">Desktop (&ge;1021px)</button>
+        <button type="button" class="seg-btn" data-vp-btn="fold-open" aria-pressed="false">Fold Open (780px)</button>
+        <button type="button" class="seg-btn" data-vp-btn="fold-cover" aria-pressed="false">Fold Cover (390px)</button>
+      </div>
+
+      <div class="control-group" role="group" aria-label="Telemetry scenario">
+        <span class="control-group-label">Scenario</span>
+        <button type="button" class="seg-btn" data-scn-btn="active" aria-pressed="true">Multi-Agent</button>
+        <button type="button" class="seg-btn" data-scn-btn="optimal" aria-pressed="false">All Optimal</button>
+        <button type="button" class="seg-btn" data-scn-btn="scrub" aria-pressed="false">History Scrub</button>
+      </div>
+
+      <div class="control-group" role="group" aria-label="Color theme">
+        <button type="button" class="seg-btn" data-theme-btn="dark" aria-pressed="true">Dark</button>
+        <button type="button" class="seg-btn" data-theme-btn="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage-outer" id="stageOuter" data-viewport="desktop">
+    <div class="preview-frame" id="previewFrame">
+      <div class="fold-hinge-guide" aria-hidden="true"></div>
+
+      <div class="studio-shell" id="studioShell" data-cover-pane="usage">
+        <div class="studio-ctx-bar">
+          <div class="ctx-left">
+            <span class="ctx-session-pill">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="ctxSessionLabel">agent-studio · S1-78</span>
+            </span>
+            <span class="ctx-badge" id="ctxScopeBadge">Antigravity + Copilot · Scoped</span>
+          </div>
+          <div class="ctx-right">
+            <span class="ctx-badge mono" id="paneWidthBadge">Pane: 620px</span>
+          </div>
+        </div>
+
+        <div class="workspace">
+          <!-- Left Pane: Topology Context -->
+          <section class="card pane-topology" aria-label="Agent Topology">
+            <div class="card-head">
+              <span class="card-title">Agent Topology (5)</span>
+              <span class="muted" style="font-size:11px">Synced w/ Usage selection</span>
+            </div>
+            <div class="pane-body">
+              <div class="topo-canvas" id="topoList"></div>
+            </div>
+          </section>
+
+          <!-- Right Pane: Activity & Comms -> Usage Tab -->
+          <section class="card pane-stream" aria-label="Activity and Usage">
+            <div class="card-head">
+              <span class="card-title">Activity &amp; Comms</span>
+              <span class="muted mono" style="font-size:11px" id="feedHeaderStat">5 agents · 286.4k tok</span>
+            </div>
+
+            <div class="feed-filters" role="tablist" aria-label="Activity stream tabs">
+              <button type="button" role="tab" class="filter-chip" aria-selected="false">All</button>
+              <button type="button" role="tab" class="filter-chip" aria-selected="false">Messages</button>
+              <button type="button" role="tab" class="filter-chip" aria-selected="false">Board</button>
+              <button type="button" role="tab" class="filter-chip" aria-selected="false">Errors</button>
+              <button type="button" role="tab" class="filter-chip" aria-selected="true">Usage</button>
+            </div>
+
+            <div class="pane-body" id="usageScrollPane">
+              <div class="usage-dashboard" id="usageRoot"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tier 1 & 2 Bottom Segmented Navigation -->
+        <nav class="cover-bottom-nav" aria-label="Mobile studio views">
+          <button type="button" class="cover-nav-btn" data-cover-nav="topology" aria-selected="false">Mesh</button>
+          <button type="button" class="cover-nav-btn" data-cover-nav="usage" aria-selected="true">Usage</button>
+          <button type="button" class="cover-nav-btn" disabled aria-selected="false">Board</button>
+          <button type="button" class="cover-nav-btn" disabled aria-selected="false">Team</button>
+          <button type="button" class="cover-nav-btn" disabled aria-selected="false">Doctor</button>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var SCENARIOS = {
+        active: {
+          session: {
+            usageSource: "mixed",
+            creditSource: "mixed",
+            totalTokens: 286400,
+            freshTokens: 84200,
+            inputTokens: 61400,
+            outputTokens: 22800,
+            cachedTokens: 202200,
+            cacheHitRate: 74.1,
+            effectiveMultiplier: 3.4,
+            credits: 184.0,
+            costUsd: 1.84,
+            premiumRequests: 4.5,
+            turns: 14,
+            toolCalls: 46,
+            composition: {
+              uncachedInputTokens: 61400,
+              cacheWriteTokens: 21800,
+              cacheReadTokens: 180400,
+              nonReasoningOutputTokens: 15200,
+              reasoningTokens: 7600,
+              reasoningSource: "estimated",
+              cacheSplitKnown: true
+            },
+            insights: [
+              {
+                id: "reasoning_tier_on_routine_work",
+                severity: "warning",
+                title: "Reasoning-Tier Model on Routine Work",
+                detail: "explorer spent 78.4k tokens predominantly on exploration & reads.",
+                recommendation: "Route file discovery & read scans to a fast or balanced tier model.",
+                savingsTok: 31200,
+                savingsCr: 46.0,
+                affectedAgentIds: ["explorer"]
+              },
+              {
+                id: "high_exploration_ratio",
+                severity: "opportunity",
+                title: "High Exploration-to-Execution Ratio",
+                detail: "Exploration & reads consume 41.2% (34.7k fresh tokens across 18 calls).",
+                recommendation: "Use narrow StartLine/EndLine reads and symbol search before opening files.",
+                savingsTok: 10400,
+                savingsCr: 9.5,
+                affectedAgentIds: ["explorer", "tester"]
+              },
+              {
+                id: "repeated_tool_churn",
+                severity: "info",
+                title: "Repeated Tool Call Churn",
+                detail: "Detected 4 redundant grep/test retries across shell & read calls.",
+                recommendation: "Reuse earlier grep results and inspect stderr before retrying.",
+                savingsTok: 4200,
+                savingsCr: 3.1,
+                affectedAgentIds: ["tester"]
+              }
+            ],
+            byCategory: [
+              { id: "exploration_reads", label: "Exploration & Reads", attr: "attributed", totalTokens: 118000, freshTokens: 34700, cachedTokens: 83300, sharePercent: 41.2, freshSharePercent: 41.2, credits: 71.4, costUsd: 0.714, calls: 18, errors: 0, topTools: ["read_file", "grep_search", "find_by_name"] },
+              { id: "shell_build_tests", label: "Shell, Build & Tests", attr: "attributed", totalTokens: 74500, freshTokens: 21100, cachedTokens: 53400, sharePercent: 26.0, freshSharePercent: 25.1, credits: 42.8, costUsd: 0.428, calls: 11, errors: 2, topTools: ["run_command", "bash"] },
+              { id: "code_editing", label: "Code Editing", attr: "exact", totalTokens: 54400, freshTokens: 16200, cachedTokens: 38200, sharePercent: 19.0, freshSharePercent: 19.2, credits: 39.6, costUsd: 0.396, calls: 9, errors: 0, topTools: ["edit_file", "write_file"] },
+              { id: "reasoning_planning", label: "Reasoning & Planning", attr: "estimated", totalTokens: 22900, freshTokens: 7400, cachedTokens: 15500, sharePercent: 8.0, freshSharePercent: 8.8, credits: 19.2, costUsd: 0.192, calls: 4, errors: 0, topTools: ["manage_todo_list"] },
+              { id: "orchestration_subagents", label: "Orchestration & Subagents", attr: "exact", totalTokens: 10900, freshTokens: 3100, cachedTokens: 7800, sharePercent: 3.8, freshSharePercent: 3.7, credits: 7.4, costUsd: 0.074, calls: 3, errors: 0, topTools: ["invoke_subagent", "send_message"] },
+              { id: "board_mcp_workflow", label: "Board & MCP Workflow", attr: "exact", totalTokens: 5700, freshTokens: 1700, cachedTokens: 4000, sharePercent: 2.0, freshSharePercent: 2.0, credits: 3.6, costUsd: 0.036, calls: 1, errors: 0, topTools: ["board"] }
+            ],
+            byTier: [
+              { tier: "reasoning", label: "Reasoning", agentCount: 1, modelCount: 1, totalTokens: 142000, freshTokens: 41200, sharePercent: 49.6, credits: 114.1, costUsd: 1.141, premiumRequests: 3.0 },
+              { tier: "balanced", label: "Balanced", agentCount: 2, modelCount: 1, totalTokens: 98400, freshTokens: 29800, sharePercent: 34.4, credits: 53.4, costUsd: 0.534, premiumRequests: 1.5 },
+              { tier: "fast", label: "Fast", agentCount: 2, modelCount: 1, totalTokens: 46000, freshTokens: 13200, sharePercent: 16.0, credits: 16.5, costUsd: 0.165 }
+            ],
+            byModel: [
+              { model: "claude-opus-4.6", tier: "reasoning", agentCount: 1, totalTokens: 142000, sharePercent: 49.6, credits: 114.1, costUsd: 1.141, premiumMultiplier: 3, premiumRequests: 3.0 },
+              { model: "claude-sonnet-4.6", tier: "balanced", agentCount: 2, totalTokens: 98400, sharePercent: 34.4, credits: 53.4, costUsd: 0.534, premiumMultiplier: 1, premiumRequests: 1.5 },
+              { model: "gemini-2.5-flash", tier: "fast", agentCount: 2, totalTokens: 46000, sharePercent: 16.0, credits: 16.5, costUsd: 0.165 }
+            ],
+            agents: [
+              { id: "root", label: "orchestrator", role: "Coordinator", isMain: true, status: "WORKING", model: "claude-sonnet-4.6", tier: "balanced", source: "exact", dominantCategory: "orchestration_subagents", dominantLabel: "Orchestration", ctxPct: 34.2, ctxTokens: 68400, ctxWindow: 200000, freshTokens: 18400, totalTokens: 62000, credits: 33.4, costUsd: 0.334, pr: 1.0, tools: 6, turns: 4, segs: [14, 7, 35, 5, 1] },
+              { id: "explorer", label: "explorer", role: "Researcher", isMain: false, status: "DONE", model: "claude-opus-4.6", tier: "reasoning", source: "exact", dominantCategory: "exploration_reads", dominantLabel: "Exploration & Reads", ctxPct: 49.0, ctxTokens: 98000, ctxWindow: 200000, freshTokens: 41200, totalTokens: 142000, credits: 114.1, costUsd: 1.141, pr: 3.0, tools: 18, turns: 5, segs: [31, 9, 44, 10, 6] },
+              { id: "builder", label: "frontend-eng", role: "UI Engineer", isMain: false, status: "WORKING", model: "claude-sonnet-4.6", tier: "balanced", source: "mixed", dominantCategory: "code_editing", dominantLabel: "Code Editing", ctxPct: 24.5, ctxTokens: 49000, ctxWindow: 200000, freshTokens: 11400, totalTokens: 36400, credits: 20.0, costUsd: 0.20, pr: 0.5, tools: 9, turns: 2, segs: [10, 4, 18, 4, 1] },
+              { id: "tester", label: "qa-validator", role: "QA", isMain: false, status: "DONE", model: "gemini-2.5-flash", tier: "fast", source: "estimated", dominantCategory: "shell_build_tests", dominantLabel: "Shell & Tests", ctxPct: 16.0, ctxTokens: 160000, ctxWindow: 1000000, freshTokens: 9600, totalTokens: 34000, credits: 12.1, costUsd: 0.121, tools: 10, turns: 2, segs: [8, 2, 16, 4, 0] },
+              { id: "reviewer", label: "ux-designer", role: "UX", isMain: false, status: "DONE", model: "gemini-2.5-flash", tier: "fast", source: "exact", dominantCategory: "board_mcp_workflow", dominantLabel: "Board & MCP", ctxPct: 8.2, ctxTokens: 82000, ctxWindow: 1000000, freshTokens: 3600, totalTokens: 12000, credits: 4.4, costUsd: 0.044, tools: 3, turns: 1, segs: [4, 1, 5, 2, 0] }
+            ]
+          },
+          windows: {
+            "24h": { mult: 4.2, label: "Last 24h · 9 sessions" },
+            "7d": { mult: 14.8, label: "Last 7d · 34 sessions" },
+            "all": { mult: 29.5, label: "All time · 71 sessions" }
+          }
+        },
+        optimal: {
+          session: {
+            usageSource: "exact",
+            creditSource: "exact",
+            totalTokens: 148000,
+            freshTokens: 28000,
+            inputTokens: 20400,
+            outputTokens: 7600,
+            cachedTokens: 120000,
+            cacheHitRate: 85.4,
+            effectiveMultiplier: 5.29,
+            credits: 41.2,
+            costUsd: 0.412,
+            premiumRequests: 1.0,
+            turns: 8,
+            toolCalls: 22,
+            composition: {
+              uncachedInputTokens: 20400,
+              cacheWriteTokens: 11000,
+              cacheReadTokens: 109000,
+              nonReasoningOutputTokens: 6400,
+              reasoningTokens: 1200,
+              reasoningSource: "exact",
+              cacheSplitKnown: true
+            },
+            insights: [],
+            byCategory: [
+              { id: "code_editing", label: "Code Editing", attr: "exact", totalTokens: 68000, freshTokens: 12800, cachedTokens: 55200, sharePercent: 45.9, freshSharePercent: 45.7, credits: 19.6, costUsd: 0.196, calls: 9, errors: 0, topTools: ["edit_file", "write_file"] },
+              { id: "shell_build_tests", label: "Shell, Build & Tests", attr: "exact", totalTokens: 44400, freshTokens: 8200, cachedTokens: 36200, sharePercent: 30.0, freshSharePercent: 29.3, credits: 11.4, costUsd: 0.114, calls: 7, errors: 0, topTools: ["run_command"] },
+              { id: "exploration_reads", label: "Exploration & Reads", attr: "exact", totalTokens: 23600, freshTokens: 4600, cachedTokens: 19000, sharePercent: 15.9, freshSharePercent: 16.4, credits: 6.4, costUsd: 0.064, calls: 4, errors: 0, topTools: ["read_file", "rg"] },
+              { id: "board_mcp_workflow", label: "Board & MCP Workflow", attr: "exact", totalTokens: 12000, freshTokens: 2400, cachedTokens: 9600, sharePercent: 8.2, freshSharePercent: 8.6, credits: 3.8, costUsd: 0.038, calls: 2, errors: 0, topTools: ["board", "testrun"] }
+            ],
+            byTier: [
+              { tier: "balanced", label: "Balanced", agentCount: 2, modelCount: 1, totalTokens: 102000, freshTokens: 19200, sharePercent: 68.9, credits: 32.8, costUsd: 0.328, premiumRequests: 1.0 },
+              { tier: "fast", label: "Fast", agentCount: 1, modelCount: 1, totalTokens: 46000, freshTokens: 8800, sharePercent: 31.1, credits: 8.4, costUsd: 0.084 }
+            ],
+            byModel: [
+              { model: "claude-sonnet-4.6", tier: "balanced", agentCount: 2, totalTokens: 102000, sharePercent: 68.9, credits: 32.8, costUsd: 0.328, premiumMultiplier: 1, premiumRequests: 1.0 },
+              { model: "gemini-2.5-flash", tier: "fast", agentCount: 1, totalTokens: 46000, sharePercent: 31.1, credits: 8.4, costUsd: 0.084 }
+            ],
+            agents: [
+              { id: "root", label: "orchestrator", role: "Coordinator", isMain: true, status: "DONE", model: "claude-sonnet-4.6", tier: "balanced", source: "exact", dominantCategory: "board_mcp_workflow", dominantLabel: "Board & MCP", ctxPct: 21.0, ctxTokens: 42000, ctxWindow: 200000, freshTokens: 9200, totalTokens: 46000, credits: 14.8, costUsd: 0.148, pr: 0.5, tools: 4, turns: 3, segs: [10, 5, 42, 4, 1] },
+              { id: "builder", label: "backend-eng", role: "Backend", isMain: false, status: "DONE", model: "claude-sonnet-4.6", tier: "balanced", source: "exact", dominantCategory: "code_editing", dominantLabel: "Code Editing", ctxPct: 28.5, ctxTokens: 57000, ctxWindow: 200000, freshTokens: 10000, totalTokens: 56000, credits: 18.0, costUsd: 0.18, pr: 0.5, tools: 11, turns: 3, segs: [12, 6, 48, 5, 1] },
+              { id: "tester", label: "qa-validator", role: "QA", isMain: false, status: "DONE", model: "gemini-2.5-flash", tier: "fast", source: "exact", dominantCategory: "shell_build_tests", dominantLabel: "Shell & Tests", ctxPct: 11.4, ctxTokens: 114000, ctxWindow: 1000000, freshTokens: 8800, totalTokens: 46000, credits: 8.4, costUsd: 0.084, tools: 7, turns: 2, segs: [8, 3, 35, 3, 0] }
+            ]
+          },
+          windows: {
+            "24h": { mult: 3.1, label: "Last 24h · 6 sessions" },
+            "7d": { mult: 10.2, label: "Last 7d · 21 sessions" },
+            "all": { mult: 18.0, label: "All time · 40 sessions" }
+          }
+        },
+        scrub: {
+          isHistoryScrub: true,
+          session: null
+        }
+      };
+
+      var state = {
+        viewport: "desktop",
+        scenario: "active",
+        theme: document.documentElement.dataset.theme || "dark",
+        coverPane: "usage",
+        metric: "tokens", // tokens | credits | percent
+        windowScope: "session", // session | 24h | 7d | all
+        modelTab: "tier", // tier | model
+        showHelp: false,
+        showAllInsights: false,
+        showAllCats: false,
+        selectedAgentId: null,
+        selectedCategoryId: null,
+        statusFilter: "all",
+        sortBy: "context",
+        searchQuery: "",
+        userDetailsOverrides: {}
+      };
+
+      function fmtTok(n) {
+        if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.00$/, "") + "M";
+        if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+        return String(Math.round(n));
+      }
+
+      function fmtCr(cr) {
+        return cr >= 100 ? cr.toFixed(0) + " cr" : cr.toFixed(1) + " cr";
+      }
+
+      function fmtUsd(usd) {
+        return usd < 0.01 ? "$" + usd.toFixed(3) : "$" + usd.toFixed(2);
+      }
+
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function isNarrowPane() {
+        var card = document.querySelector(".pane-stream");
+        return card ? card.clientWidth > 0 && card.clientWidth < 540 : state.viewport !== "desktop";
+      }
+
+      function getCurrentData() {
+        if (state.scenario === "scrub") {
+          var base = SCENARIOS.active.session;
+          return {
+            isHistoryScrub: true,
+            usageSource: "estimated",
+            totalTokens: 112000,
+            freshTokens: 41000,
+            inputTokens: 31200,
+            outputTokens: 9800,
+            cachedTokens: 71000,
+            byModel: base.byModel,
+            agents: base.agents.slice(0, 3)
+          };
+        }
+        var sc = SCENARIOS[state.scenario];
+        var s = sc.session;
+        if (state.windowScope === "session") {
+          return Object.assign({ isHistoryScrub: false, windowLabel: "Current session" }, s);
+        }
+        var wm = sc.windows[state.windowScope];
+        var m = wm.mult;
+        return {
+          isHistoryScrub: false,
+          isAggregateWindow: true,
+          windowLabel: wm.label,
+          usageSource: s.usageSource,
+          creditSource: s.creditSource,
+          totalTokens: Math.round(s.totalTokens * m),
+          freshTokens: Math.round(s.freshTokens * m),
+          inputTokens: Math.round(s.inputTokens * m),
+          outputTokens: Math.round(s.outputTokens * m),
+          cachedTokens: Math.round(s.cachedTokens * m),
+          cacheHitRate: s.cacheHitRate,
+          effectiveMultiplier: s.effectiveMultiplier,
+          credits: Math.round(s.credits * m * 10) / 10,
+          costUsd: Math.round(s.costUsd * m * 100) / 100,
+          premiumRequests: s.premiumRequests ? Math.round(s.premiumRequests * m * 10) / 10 : undefined,
+          turns: Math.round(s.turns * m),
+          toolCalls: Math.round(s.toolCalls * m),
+          composition: {
+            uncachedInputTokens: Math.round(s.composition.uncachedInputTokens * m),
+            cacheWriteTokens: Math.round(s.composition.cacheWriteTokens * m),
+            cacheReadTokens: Math.round(s.composition.cacheReadTokens * m),
+            nonReasoningOutputTokens: Math.round(s.composition.nonReasoningOutputTokens * m),
+            reasoningTokens: Math.round(s.composition.reasoningTokens * m),
+            reasoningSource: s.composition.reasoningSource,
+            cacheSplitKnown: s.composition.cacheSplitKnown
+          },
+          insights: s.insights.map(function (ins) {
+            return Object.assign({}, ins, {
+              savingsTok: Math.round(ins.savingsTok * m),
+              savingsCr: Math.round(ins.savingsCr * m * 10) / 10
+            });
+          }),
+          byCategory: s.byCategory.map(function (c) {
+            return Object.assign({}, c, {
+              totalTokens: Math.round(c.totalTokens * m),
+              freshTokens: Math.round(c.freshTokens * m),
+              cachedTokens: Math.round(c.cachedTokens * m),
+              credits: Math.round(c.credits * m * 10) / 10,
+              costUsd: Math.round(c.costUsd * m * 100) / 100,
+              calls: Math.round(c.calls * m),
+              errors: Math.round(c.errors * m)
+            });
+          }),
+          byTier: s.byTier.map(function (t) {
+            return Object.assign({}, t, {
+              totalTokens: Math.round(t.totalTokens * m),
+              credits: Math.round(t.credits * m * 10) / 10,
+              costUsd: Math.round(t.costUsd * m * 100) / 100,
+              agentCount: Math.round(t.agentCount * Math.max(1, m / 2))
+            });
+          }),
+          byModel: s.byModel.map(function (mb) {
+            return Object.assign({}, mb, {
+              totalTokens: Math.round(mb.totalTokens * m),
+              credits: Math.round(mb.credits * m * 10) / 10,
+              costUsd: Math.round(mb.costUsd * m * 100) / 100,
+              agentCount: Math.round(mb.agentCount * Math.max(1, m / 2))
+            });
+          }),
+          agents: s.agents
+        };
+      }
+
+      function fmtMetric(tokens, credits, sharePct, costUsd) {
+        if (state.metric === "credits") {
+          return fmtCr(credits) + " (" + fmtUsd(costUsd !== undefined ? costUsd : credits * 0.01) + ")";
+        }
+        if (state.metric === "percent") {
+          return sharePct.toFixed(1) + "%";
+        }
+        return fmtTok(tokens) + " tok";
+      }
+
+      function renderTopology(data) {
+        var el = document.getElementById("topoList");
+        var agents = data.agents || [];
+        el.innerHTML =
+          '<div class="topo-hint">Cross-linked: clicking an agent or Efficiency Insight highlights both panes.</div>' +
+          agents.map(function (a) {
+            var isSel = state.selectedAgentId === a.id;
+            return (
+              '<button type="button" class="topo-node ' + (a.isMain ? "" : "is-sub") + (isSel ? " is-selected" : "") + '" data-select-agent="' + esc(a.id) + '" aria-pressed="' + (isSel ? "true" : "false") + '">' +
+                '<div class="topo-node-left">' +
+                  '<span class="topo-node-name">' + esc(a.label) + (a.isMain ? ' <span class="pill dispatch">Main</span>' : "") + '</span>' +
+                  '<span class="topo-node-sub">' + esc(a.model) + ' · ' + esc(a.dominantLabel) + '</span>' +
+                '</div>' +
+                '<span class="tier-pill tier-' + esc(a.tier) + '">' + esc(a.tier) + '</span>' +
+              '</button>'
+            );
+          }).join("");
+      }
+
+      function renderUsage() {
+        var scrollPane = document.getElementById("usageScrollPane");
+        var prevScrollTop = scrollPane ? scrollPane.scrollTop : 0;
+        var root = document.getElementById("usageRoot");
+        var data = getCurrentData();
+        var narrow = isNarrowPane();
+        var isLiveSession = !data.isHistoryScrub && !data.isAggregateWindow;
+
+        var paneCard = document.querySelector(".pane-stream");
+        if (paneCard) {
+          document.getElementById("paneWidthBadge").textContent =
+            "Pane: " + Math.round(paneCard.clientWidth) + "px" + (narrow ? " (<540 auto-collapse)" : "");
+        }
+        document.getElementById("feedHeaderStat").textContent =
+          (data.isAggregateWindow ? data.windowLabel : (data.agents.length + " agents")) + " · " + fmtTok(data.totalTokens) + " tok";
+
+        var srcPill =
+          data.usageSource === "exact"
+            ? '<span class="pill ok">Exact</span>'
+            : data.usageSource === "mixed"
+              ? '<span class="pill dispatch">Mixed</span>'
+              : '<span class="pill tool">~Est.</span>';
+
+        var controlsHtml =
+          '<div class="usage-controls-bar" aria-label="Usage metric and time window controls">' +
+            '<div class="usage-controls-left">' +
+              '<div class="seg-group" role="group" aria-label="Metric display unit">' +
+                '<button type="button" class="seg-btn" data-metric="tokens" aria-pressed="' + (state.metric === "tokens") + '">Tokens</button>' +
+                '<button type="button" class="seg-btn" data-metric="credits" aria-pressed="' + (state.metric === "credits") + '">Credits</button>' +
+                '<button type="button" class="seg-btn" data-metric="percent" aria-pressed="' + (state.metric === "percent") + '">%</button>' +
+              '</div>' +
+              (data.isHistoryScrub ? "" :
+                '<div class="seg-group" role="group" aria-label="Time window">' +
+                  '<button type="button" class="seg-btn" data-window="session" aria-pressed="' + (state.windowScope === "session") + '">Session</button>' +
+                  '<button type="button" class="seg-btn" data-window="24h" aria-pressed="' + (state.windowScope === "24h") + '">24h</button>' +
+                  '<button type="button" class="seg-btn" data-window="7d" aria-pressed="' + (state.windowScope === "7d") + '">7d</button>' +
+                  '<button type="button" class="seg-btn" data-window="all" aria-pressed="' + (state.windowScope === "all") + '">All</button>' +
+                '</div>'
+              ) +
+            '</div>' +
+            '<div class="usage-controls-right">' +
+              srcPill +
+              '<button type="button" class="usage-info-btn" data-toggle-help aria-expanded="' + state.showHelp + '" aria-label="Explain credits, multiplier, and attribution">?</button>' +
+            '</div>' +
+          '</div>';
+
+        var helpHtml = state.showHelp
+          ? '<div class="usage-explain-note" role="note">' +
+              '<strong>Compute Credits:</strong> <code>1 credit = $0.01</code> normalized est. USD. Copilot Premium Requests (<code>PR</code>) show beside credits when present.<br>' +
+              '<strong>Efficiency Multiplier:</strong> <code>Total / Fresh</code> tokens (e.g. <code>3.4×</code> means prompt caching amplified each fresh token 3.4×).<br>' +
+              '<strong>Attribution:</strong> <code>Exact</code> (direct provider telemetry), <code>Attributed</code> (projected by tool/event share), <code>~Est.</code> (char/rate estimate).' +
+            '</div>'
+          : "";
+
+        // History scrub fallback notice
+        if (data.isHistoryScrub) {
+          var scrubHtml =
+            controlsHtml +
+            helpHtml +
+            '<div class="usage-banner-note" role="status">' +
+              '<span>Detailed token composition, category attribution &amp; efficiency insights are computed at <strong>Live Tail</strong>. Showing token &amp; context history here.</span>' +
+              '<button type="button" class="btn-sm" data-jump-live>Jump to Live</button>' +
+            '</div>' +
+            renderKpiOnlyForScrub(data) +
+            renderSmartZone(data) +
+            renderAgentsSection(data, true);
+          root.innerHTML = scrubHtml;
+          return;
+        }
+
+        // Aggregate window notice
+        var windowBanner = data.isAggregateWindow
+          ? '<div class="usage-banner-note" role="status">' +
+              '<span><strong>' + esc(data.windowLabel) + '</strong> · Scoped to host IDE &amp; workspace. Switch to <code>Session</code> for live Smart Zone &amp; per-agent context gauges.</span>' +
+              '<button type="button" class="btn-sm" data-window="session">Back to Session</button>' +
+            '</div>'
+          : "";
+
+        // 4-Card KPI Strip
+        var mainAgent = data.agents[0];
+        var kpiHtml =
+          '<section class="usage-kpi-strip" aria-label="Session token and credit KPIs">' +
+            '<div class="usage-kpi">' +
+              '<div class="usage-kpi-top"><span>' + (state.metric === "credits" ? "Total Credits" : "Fresh Tokens") + '</span></div>' +
+              '<div class="usage-kpi-val">' +
+                '<b>' + (state.metric === "credits" ? fmtCr(data.credits) : fmtTok(data.freshTokens)) + '</b>' +
+                '<span class="usage-kpi-tot">' + (state.metric === "credits" ? fmtUsd(data.costUsd) : ("/ " + fmtTok(data.totalTokens))) + '</span>' +
+              '</div>' +
+              '<small>Cache Hit ' + data.cacheHitRate + '% · <b>' + data.effectiveMultiplier + '×</b> eff.</small>' +
+            '</div>' +
+
+            '<div class="usage-kpi">' +
+              '<div class="usage-kpi-top"><span>' + (isLiveSession ? "Main Context" : "Cache Reuse") + '</span>' +
+                (isLiveSession ? '<span class="zone-pill zone-ok">Smart Zone</span>' : '<span class="pill ok">' + data.cacheHitRate + '%</span>') +
+              '</div>' +
+              '<div class="usage-kpi-val">' +
+                '<b>' + (isLiveSession ? (mainAgent.ctxPct.toFixed(1) + "%") : (data.effectiveMultiplier + "×")) + '</b>' +
+                '<span class="usage-kpi-tot">' + (isLiveSession ? (fmtTok(mainAgent.ctxTokens) + " / " + fmtTok(mainAgent.ctxWindow)) : (fmtTok(data.cachedTokens) + " cached")) + '</span>' +
+              '</div>' +
+              '<small>' + (isLiveSession ? "Peak subagent: explorer (49.0%)" : "Total / Fresh context ratio") + '</small>' +
+            '</div>' +
+
+            '<div class="usage-kpi">' +
+              '<div class="usage-kpi-top"><span>Credits &amp; Cost</span><span class="pill ' + (data.creditSource === "exact" ? "ok" : "dispatch") + '">' + (data.creditSource === "exact" ? "Exact" : "Mixed") + '</span></div>' +
+              '<div class="usage-kpi-val">' +
+                '<b>' + fmtCr(data.credits) + '</b>' +
+                '<span class="usage-kpi-tot">' + fmtUsd(data.costUsd) + '</span>' +
+              '</div>' +
+              '<small>' + (data.premiumRequests ? (data.premiumRequests + " PR (Copilot) · ") : "") + '$0.01 / credit</small>' +
+            '</div>' +
+
+            '<div class="usage-kpi">' +
+              '<div class="usage-kpi-top"><span>Models &amp; Tiers</span></div>' +
+              '<b>' + data.byModel.length + 'm · ' + data.byTier.map(function (t) { return t.agentCount + t.tier[0].toUpperCase(); }).join("/") + '</b>' +
+              '<small>' + data.toolCalls + ' tools · ' + data.turns + ' turns</small>' +
+            '</div>' +
+          '</section>';
+
+        // Top Insights Callouts
+        var insightsHtml = "";
+        if (data.insights.length === 0) {
+          insightsHtml =
+            '<div class="insights-optimal" role="status">' +
+              '<span><strong>✓ Optimal efficiency</strong> — No cache hit, model-tier, bloat, or tool-churn warnings detected.</span>' +
+              '<span class="pill ok">' + data.cacheHitRate + '% cache</span>' +
+            '</div>';
+        } else {
+          var visibleIns = state.showAllInsights ? data.insights : data.insights.slice(0, 2);
+          insightsHtml =
+            '<section class="insights-strip" aria-label="Efficiency insights">' +
+              visibleIns.map(function (ins) {
+                var sevBadge =
+                  ins.severity === "warning"
+                    ? '<span class="pill blocker">⚠ Warning</span>'
+                    : ins.severity === "opportunity"
+                      ? '<span class="pill tool">✦ Opportunity</span>'
+                      : '<span class="pill dispatch">ℹ Info</span>';
+                var savingsText =
+                  state.metric === "credits"
+                    ? "Save ~" + fmtCr(ins.savingsCr) + " (" + fmtTok(ins.savingsTok) + ")"
+                    : "Save ~" + fmtTok(ins.savingsTok) + " tok · " + fmtCr(ins.savingsCr);
+                return (
+                  '<article class="insight-card sev-' + esc(ins.severity) + '">' +
+                    '<div class="insight-head">' +
+                      '<div class="insight-title-group">' + sevBadge + '<span class="insight-title">' + esc(ins.title) + '</span></div>' +
+                      '<span class="insight-savings">' + esc(savingsText) + '</span>' +
+                    '</div>' +
+                    '<p class="insight-detail">' + esc(ins.detail) + '</p>' +
+                    '<p class="insight-rec"><strong>Tip:</strong> ' + esc(ins.recommendation) + '</p>' +
+                    '<div class="insight-actions">' +
+                      (ins.affectedAgentIds || []).map(function (aid) {
+                        var isSel = state.selectedAgentId === aid;
+                        return '<button type="button" class="insight-agent-chip" data-select-agent="' + esc(aid) + '" aria-pressed="' + isSel + '">Focus @' + esc(aid) + '</button>';
+                      }).join("") +
+                    '</div>' +
+                  '</article>'
+                );
+              }).join("") +
+              (data.insights.length > 2
+                ? '<button type="button" class="btn-sm" data-toggle-insights style="align-self:flex-start">' +
+                    (state.showAllInsights ? "Show fewer insights" : ("+ " + (data.insights.length - 2) + " more insight")) +
+                  '</button>'
+                : "") +
+            '</section>';
+        }
+
+        // Smart Zone (Session only)
+        var smartZoneHtml = isLiveSession ? renderSmartZone(data) : "";
+
+        // 5-Segment Token Composition Card (always expanded)
+        var c = data.composition;
+        var compTotal = Math.max(1, c.uncachedInputTokens + c.cacheWriteTokens + c.cacheReadTokens + c.nonReasoningOutputTokens + c.reasoningTokens);
+        var pUncached = (c.uncachedInputTokens / compTotal) * 100;
+        var pCW = (c.cacheWriteTokens / compTotal) * 100;
+        var pCR = (c.cacheReadTokens / compTotal) * 100;
+        var pOut = (c.nonReasoningOutputTokens / compTotal) * 100;
+        var pReas = (c.reasoningTokens / compTotal) * 100;
+
+        var compItems = [
+          { cls: "seg-uncached", label: "Uncached In", tok: c.uncachedInputTokens, pct: pUncached, cr: data.credits * (pUncached / 100) },
+          { cls: "seg-cache-write", label: "Cache Write", tok: c.cacheWriteTokens, pct: pCW, cr: data.credits * (pCW / 100) },
+          { cls: "seg-cache-read", label: "Cache Read", tok: c.cacheReadTokens, pct: pCR, cr: data.credits * (pCR / 100) },
+          { cls: "seg-output", label: "Output (Text)", tok: c.nonReasoningOutputTokens, pct: pOut, cr: data.credits * (pOut / 100) },
+          { cls: "seg-reasoning", label: "Reasoning (" + c.reasoningSource + ")", tok: c.reasoningTokens, pct: pReas, cr: data.credits * (pReas / 100) }
+        ];
+
+        var compHtml =
+          '<section class="usage-section-card" aria-label="Token composition breakdown">' +
+            '<div class="usage-section-head">' +
+              '<span class="usage-section-title">Token Composition</span>' +
+              '<div style="display:flex;gap:5px;flex-wrap:wrap">' +
+                '<span class="pill ok">Cache Hit ' + data.cacheHitRate + '%</span>' +
+                '<span class="pill dispatch">' + data.effectiveMultiplier + '× Eff.</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="comp-stack-track" role="img" aria-label="Token composition across uncached input, cache write, cache read, output, and reasoning">' +
+              compItems.map(function (it) {
+                return it.tok > 0
+                  ? '<span class="comp-seg ' + it.cls + '" style="width:' + it.pct.toFixed(1) + '%" title="' + esc(it.label + ": " + fmtTok(it.tok) + " (" + it.pct.toFixed(1) + "%)") + '"></span>'
+                  : "";
+              }).join("") +
+            '</div>' +
+            '<div class="comp-legend-grid">' +
+              compItems.map(function (it) {
+                var valStr = state.metric === "credits"
+                  ? fmtCr(it.cr) + " · " + it.pct.toFixed(0) + "%"
+                  : state.metric === "percent"
+                    ? it.pct.toFixed(1) + "% · " + fmtTok(it.tok)
+                    : fmtTok(it.tok) + " (" + it.pct.toFixed(0) + "%)";
+                return (
+                  '<div class="comp-legend-item">' +
+                    '<span class="sw-box ' + it.cls + '" aria-hidden="true"></span>' +
+                    '<div class="comp-legend-text">' +
+                      '<span class="comp-legend-label">' + esc(it.label) + '</span>' +
+                      '<span class="comp-legend-val">' + esc(valStr) + '</span>' +
+                    '</div>' +
+                  '</div>'
+                );
+              }).join("") +
+            '</div>' +
+          '</section>';
+
+        // Work Categories Collapsible Card (auto-collapsed when pane < 540px!)
+        var catsOpen = resolveDetailsOpen("categories", !narrow);
+        var topCatsSummary = data.byCategory.slice(0, 3).map(function (cat) {
+          return cat.label.split(" ")[0] + " " + cat.sharePercent.toFixed(0) + "%";
+        }).join(" · ");
+        var visibleCats = state.showAllCats ? data.byCategory : data.byCategory.slice(0, 5);
+        var maxCatTok = Math.max(1, data.byCategory[0] ? data.byCategory[0].totalTokens : 1);
+
+        var catsHtml =
+          '<details class="usage-details-card" data-details-id="categories" ' + (catsOpen ? "open" : "") + '>' +
+            '<summary class="usage-details-summary">' +
+              '<span class="summary-left"><span class="summary-chevron" aria-hidden="true">▸</span><span class="usage-section-title">Work Categories (' + data.byCategory.length + ')</span></span>' +
+              '<span class="summary-preview">' + esc(topCatsSummary) + '</span>' +
+            '</summary>' +
+            '<div class="usage-details-body">' +
+              '<div class="cat-list">' +
+                visibleCats.map(function (cat) {
+                  var isSel = state.selectedCategoryId === cat.id;
+                  var attrPill =
+                    cat.attr === "exact"
+                      ? '<span class="pill ok">Exact</span>'
+                      : cat.attr === "attributed"
+                        ? '<span class="pill dispatch">Attr.</span>'
+                        : '<span class="pill tool">~Est.</span>';
+                  var barScale = (cat.totalTokens / maxCatTok) * 100;
+                  var freshRatio = cat.totalTokens > 0 ? (cat.freshTokens / cat.totalTokens) : 0.3;
+                  var freshW = barScale * freshRatio;
+                  var cachedW = barScale * (1 - freshRatio);
+                  return (
+                    '<button type="button" class="cat-row-btn" data-select-category="' + esc(cat.id) + '" aria-pressed="' + isSel + '">' +
+                      '<div class="cat-row-top">' +
+                        '<span class="cat-row-title">' + esc(cat.label) + ' ' + attrPill + '</span>' +
+                        '<span class="cat-row-metric">' + esc(fmtMetric(cat.totalTokens, cat.credits, cat.sharePercent, cat.costUsd)) + ' <span class="muted">(' + cat.freshSharePercent.toFixed(0) + '% fresh)</span></span>' +
+                      '</div>' +
+                      '<div class="cat-bar-track" aria-hidden="true">' +
+                        '<span class="cat-bar-fresh" style="width:' + freshW.toFixed(1) + '%"></span>' +
+                        '<span class="cat-bar-cached" style="width:' + cachedW.toFixed(1) + '%"></span>' +
+                      '</div>' +
+                      '<div class="cat-row-meta">' +
+                        '<span>' + cat.calls + ' calls' + (cat.errors > 0 ? ' · <strong style="color:var(--rose)">' + cat.errors + ' err</strong>' : "") + '</span>' +
+                        '<div class="cat-tools-row">' +
+                          cat.topTools.map(function (t) { return '<span class="tool-tag">' + esc(t) + '</span>'; }).join("") +
+                        '</div>' +
+                      '</div>' +
+                    '</button>'
+                  );
+                }).join("") +
+              '</div>' +
+              (data.byCategory.length > 5
+                ? '<button type="button" class="btn-sm" data-toggle-cats style="align-self:flex-start">' +
+                    (state.showAllCats ? "Show top 5 categories" : ("Show all " + data.byCategory.length + " categories")) +
+                  '</button>'
+                : "") +
+            '</div>' +
+          '</details>';
+
+        // Models & Tiers Collapsible Card (auto-collapsed when pane < 540px!)
+        var modelsOpen = resolveDetailsOpen("models", !narrow);
+        var tierSummary = data.byTier.map(function (t) {
+          return t.label + " " + t.sharePercent.toFixed(0) + "%";
+        }).join(" · ");
+
+        var modelsContent = state.modelTab === "tier"
+          ? '<div class="mt-stack-bar" role="img" aria-label="Share by model tier">' +
+              data.byTier.map(function (t) {
+                return '<span class="mt-seg mt-tier-' + esc(t.tier) + '" style="width:' + t.sharePercent.toFixed(1) + '%"></span>';
+              }).join("") +
+            '</div>' +
+            '<div class="mt-rows">' +
+              data.byTier.map(function (t) {
+                return (
+                  '<div class="mt-row-btn" style="cursor:default">' +
+                    '<div class="mt-row-left">' +
+                      '<span class="tier-pill tier-' + esc(t.tier) + '">' + esc(t.label) + '</span>' +
+                      '<span class="muted" style="font-size:11px">' + t.agentCount + 'a · ' + t.modelCount + 'm</span>' +
+                    '</div>' +
+                    '<span class="mt-row-right">' + esc(fmtMetric(t.totalTokens, t.credits, t.sharePercent, t.costUsd)) + ' · ' + t.sharePercent.toFixed(0) + '%</span>' +
+                  '</div>'
+                );
+              }).join("") +
+            '</div>'
+          : '<div class="mt-stack-bar" role="img" aria-label="Share by model">' +
+              data.byModel.map(function (mb) {
+                return '<span class="mt-seg mt-tier-' + esc(mb.tier) + '" style="width:' + mb.sharePercent.toFixed(1) + '%"></span>';
+              }).join("") +
+            '</div>' +
+            '<div class="mt-rows">' +
+              data.byModel.map(function (mb) {
+                return (
+                  '<div class="mt-row-btn" style="cursor:default">' +
+                    '<div class="mt-row-left">' +
+                      '<span class="usage-model-pill">' + esc(mb.model) + '</span>' +
+                      '<span class="tier-pill tier-' + esc(mb.tier) + '">' + esc(mb.tier) + '</span>' +
+                      (mb.premiumRequests ? '<span class="pill dispatch">' + mb.premiumRequests + ' PR (' + mb.premiumMultiplier + '×)</span>' : "") +
+                    '</div>' +
+                    '<span class="mt-row-right">' + esc(fmtMetric(mb.totalTokens, mb.credits, mb.sharePercent, mb.costUsd)) + '</span>' +
+                  '</div>'
+                );
+              }).join("") +
+            '</div>';
+
+        var modelsHtml =
+          '<details class="usage-details-card" data-details-id="models" ' + (modelsOpen ? "open" : "") + '>' +
+            '<summary class="usage-details-summary">' +
+              '<span class="summary-left"><span class="summary-chevron" aria-hidden="true">▸</span><span class="usage-section-title">Models &amp; Tiers (' + data.byModel.length + ')</span></span>' +
+              '<span class="summary-preview">' + esc(tierSummary) + '</span>' +
+            '</summary>' +
+            '<div class="usage-details-body">' +
+              '<div class="seg-group" role="group" aria-label="Models or Tiers grouping" style="align-self:flex-start">' +
+                '<button type="button" class="seg-btn" data-model-tab="tier" aria-pressed="' + (state.modelTab === "tier") + '">By Tier</button>' +
+                '<button type="button" class="seg-btn" data-model-tab="model" aria-pressed="' + (state.modelTab === "model") + '">By Model</button>' +
+              '</div>' +
+              modelsContent +
+            '</div>' +
+          '</details>';
+
+        var agentsHtml = isLiveSession ? renderAgentsSection(data, false) : "";
+
+        root.innerHTML =
+          controlsHtml +
+          helpHtml +
+          windowBanner +
+          kpiHtml +
+          insightsHtml +
+          smartZoneHtml +
+          compHtml +
+          catsHtml +
+          modelsHtml +
+          agentsHtml;
+
+        if (scrollPane && prevScrollTop > 0) {
+          scrollPane.scrollTop = prevScrollTop;
+        }
+      }
+
+      function renderKpiOnlyForScrub(data) {
+        return (
+          '<section class="usage-kpi-strip" aria-label="Historical session KPIs">' +
+            '<div class="usage-kpi"><div class="usage-kpi-top"><span>Fresh Tokens</span></div><b>' + fmtTok(data.freshTokens) + '</b><small>/ ' + fmtTok(data.totalTokens) + ' tot</small></div>' +
+            '<div class="usage-kpi"><div class="usage-kpi-top"><span>Main Context</span></div><b>22.4%</b><small>orchestrator</small></div>' +
+            '<div class="usage-kpi"><div class="usage-kpi-top"><span>Models</span></div><b>' + data.byModel.length + '</b><small>historical slice</small></div>' +
+            '<div class="usage-kpi"><div class="usage-kpi-top"><span>Agents</span></div><b>' + data.agents.length + 'a</b><small>timeline cursor</small></div>' +
+          '</section>'
+        );
+      }
+
+      function renderSmartZone(data) {
+        var agents = data.agents || [];
+        return (
+          '<section class="usage-section-card" aria-label="Context Smart Zone window">' +
+            '<div class="usage-section-head">' +
+              '<span class="usage-section-title">Context Smart Zone Window</span>' +
+              '<span class="muted">' + agents.filter(function (a) { return a.ctxPct <= 40; }).length + '/' + agents.length + ' in Smart Zone</span>' +
+            '</div>' +
+            '<div class="smart-zone-track">' +
+              '<span class="sz-band sz-band-smart"></span>' +
+              '<span class="sz-band sz-band-drift"></span>' +
+              '<span class="sz-band sz-band-compact"></span>' +
+              '<span class="sz-thresh t40"><em>40%</em></span>' +
+              '<span class="sz-thresh t55"><em>55%</em></span>' +
+              '<span class="sz-thresh t70"><em>70%</em></span>' +
+              agents.map(function (a) {
+                var isSel = state.selectedAgentId === a.id;
+                var zCls = a.ctxPct > 40 ? "sz-warn" : "sz-ok";
+                return '<button type="button" class="sz-marker ' + zCls + (a.isMain ? " is-main" : "") + (isSel ? " is-selected" : "") + '" style="left:' + Math.max(2, Math.min(97, a.ctxPct)).toFixed(1) + '%" data-select-agent="' + esc(a.id) + '" aria-pressed="' + isSel + '" aria-label="' + esc(a.label + " " + a.ctxPct.toFixed(1) + "% context") + '"></button>';
+              }).join("") +
+            '</div>' +
+            '<div class="sz-pills-row">' +
+              agents.slice(0, 2).map(function (a) {
+                var isSel = state.selectedAgentId === a.id;
+                return '<button type="button" class="sz-summary-pill" data-select-agent="' + esc(a.id) + '" aria-pressed="' + isSel + '">' +
+                  '<span>' + (a.isMain ? "Main: " : "Peak: ") + '<strong>' + esc(a.label) + '</strong> ' + a.ctxPct.toFixed(1) + '%</span>' +
+                '</button>';
+              }).join("") +
+            '</div>' +
+          '</section>'
+        );
+      }
+
+      function renderAgentsSection(data, scrubMode) {
+        var list = (data.agents || []).filter(function (a) {
+          if (state.selectedCategoryId && a.dominantCategory !== state.selectedCategoryId) return false;
+          if (state.statusFilter === "active" && a.status !== "WORKING") return false;
+          if (state.statusFilter === "done" && a.status !== "DONE") return false;
+          if (state.searchQuery) {
+            var q = state.searchQuery.toLowerCase();
+            if (a.label.toLowerCase().indexOf(q) === -1 && a.model.toLowerCase().indexOf(q) === -1) return false;
+          }
+          return true;
+        }).slice().sort(function (a, b) {
+          if (state.sortBy === "credits") return b.credits - a.credits;
+          if (state.sortBy === "total") return b.totalTokens - a.totalTokens;
+          return (a.isMain === b.isMain ? b.ctxPct - a.ctxPct : (a.isMain ? -1 : 1));
+        });
+
+        var catChip = state.selectedCategoryId
+          ? '<button type="button" class="filter-chip" data-clear-cat aria-pressed="true">Category: ' + esc(state.selectedCategoryId.replace(/_/g, " ")) + ' ✕</button>'
+          : "";
+
+        return (
+          '<section style="display:flex;flex-direction:column;gap:7px" aria-label="Per-agent usage cards">' +
+            '<div class="usage-section-head">' +
+              '<span class="usage-section-title">Per-Agent Usage (' + list.length + '/' + data.agents.length + ')</span>' +
+              '<span class="muted">sorted by ' + esc(state.sortBy) + '</span>' +
+            '</div>' +
+            '<div class="usage-toolbar">' +
+              '<div class="usage-toolbar-top">' +
+                '<input type="search" class="usage-search-input" data-search placeholder="Filter agents or models…" aria-label="Filter agents" value="' + esc(state.searchQuery) + '" />' +
+                '<select class="usage-sort-select" data-sort aria-label="Sort agents">' +
+                  '<option value="context"' + (state.sortBy === "context" ? " selected" : "") + '>Sort: Context %</option>' +
+                  '<option value="credits"' + (state.sortBy === "credits" ? " selected" : "") + '>Sort: Credits</option>' +
+                  '<option value="total"' + (state.sortBy === "total" ? " selected" : "") + '>Sort: Total Tok</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="usage-filter-chips" role="group" aria-label="Filter agents">' +
+                '<button type="button" class="filter-chip" data-status="all" aria-pressed="' + (state.statusFilter === "all") + '">All</button>' +
+                '<button type="button" class="filter-chip" data-status="active" aria-pressed="' + (state.statusFilter === "active") + '">Active</button>' +
+                '<button type="button" class="filter-chip" data-status="done" aria-pressed="' + (state.statusFilter === "done") + '">Done</button>' +
+                catChip +
+              '</div>' +
+            '</div>' +
+            '<div class="usage-agents-list">' +
+              (list.length === 0
+                ? '<div class="usage-banner-note"><span>No agents match the active category/status filters.</span><button type="button" class="btn-sm" data-clear-all>Reset</button></div>'
+                : list.map(function (a) {
+                    var isSel = state.selectedAgentId === a.id;
+                    var primaryMetric =
+                      state.metric === "credits"
+                        ? fmtCr(a.credits)
+                        : state.metric === "percent"
+                          ? ((a.totalTokens / Math.max(1, data.totalTokens)) * 100).toFixed(1) + "%"
+                          : fmtTok(a.freshTokens) + " fresh";
+                    var secondaryMetric =
+                      state.metric === "credits"
+                        ? fmtUsd(a.costUsd)
+                        : fmtTok(a.totalTokens) + " tot";
+                    return (
+                      '<button type="button" class="usage-agent-card" data-select-agent="' + esc(a.id) + '" aria-pressed="' + isSel + '">' +
+                        '<div class="usage-agent-top">' +
+                          '<div class="usage-agent-ident">' +
+                            '<span class="usage-agent-name">' + esc(a.label) + '</span>' +
+                            (a.isMain ? '<span class="pill dispatch">Main</span>' : "") +
+                            '<span class="tier-pill tier-' + esc(a.tier) + '">' + esc(a.tier) + '</span>' +
+                            '<span class="pill ' + (a.status === "DONE" ? "ok" : "dispatch") + '">' + esc(a.status) + '</span>' +
+                          '</div>' +
+                          '<div class="usage-agent-metrics">' +
+                            '<span class="usage-agent-total">' + esc(primaryMetric) + '</span>' +
+                            '<span class="muted" style="font-size:10.5px">' + esc(secondaryMetric) + '</span>' +
+                          '</div>' +
+                        '</div>' +
+                        '<div class="usage-model-row">' +
+                          '<span class="usage-model-pill">' + esc(a.model) + '</span>' +
+                          '<span class="pill ' + (a.source === "exact" ? "ok" : a.source === "mixed" ? "dispatch" : "tool") + '">' + (a.source === "exact" ? "Exact" : a.source === "mixed" ? "Mixed" : "~Est.") + '</span>' +
+                          (!scrubMode ? '<span class="usage-cat-chip">' + esc(a.dominantLabel) + ' · ' + a.tools + 't · ' + a.turns + ' turns</span>' : "") +
+                          (a.pr && !scrubMode ? '<span class="pill dispatch">' + a.pr + ' PR</span>' : "") +
+                        '</div>' +
+                        '<div class="comp-stack-track" style="height:7px" aria-hidden="true">' +
+                          '<span class="comp-seg seg-uncached" style="width:' + a.segs[0] + '%"></span>' +
+                          '<span class="comp-seg seg-cache-write" style="width:' + a.segs[1] + '%"></span>' +
+                          '<span class="comp-seg seg-cache-read" style="width:' + a.segs[2] + '%"></span>' +
+                          '<span class="comp-seg seg-output" style="width:' + a.segs[3] + '%"></span>' +
+                          (a.segs[4] > 0 ? '<span class="comp-seg seg-reasoning" style="width:' + a.segs[4] + '%"></span>' : "") +
+                        '</div>' +
+                        '<div style="display:flex;justify-content:space-between;font-size:10.5px">' +
+                          '<span class="muted">Context ' + fmtTok(a.ctxTokens) + ' / ' + fmtTok(a.ctxWindow) + ' · <strong>' + a.ctxPct.toFixed(1) + '%</strong></span>' +
+                          '<span class="zone-pill ' + (a.ctxPct > 40 ? "zone-warn" : "zone-ok") + '">' + (a.ctxPct > 40 ? "Drift" : "Smart Zone") + '</span>' +
+                        '</div>' +
+                        '<div class="ctx-meter-track" aria-hidden="true"><div class="ctx-meter-fill ' + (a.ctxPct > 40 ? "ctx-warn" : "ctx-ok") + '" style="width:' + Math.min(100, a.ctxPct) + '%"></div></div>' +
+                      '</button>'
+                    );
+                  }).join("")) +
+            '</div>' +
+          '</section>'
+        );
+      }
+
+      function resolveDetailsOpen(id, defaultOpen) {
+        if (Object.prototype.hasOwnProperty.call(state.userDetailsOverrides, id)) {
+          return state.userDetailsOverrides[id];
+        }
+        return defaultOpen;
+      }
+
+      function renderAll() {
+        var data = getCurrentData();
+        renderTopology(data);
+        renderUsage();
+      }
+
+      // Event wiring
+      document.addEventListener("click", function (ev) {
+        var t = ev.target;
+        if (!t || !t.closest) return;
+
+        var vpBtn = t.closest("[data-vp-btn]");
+        if (vpBtn) {
+          state.viewport = vpBtn.dataset.vpBtn;
+          state.userDetailsOverrides = {};
+          document.getElementById("stageOuter").dataset.viewport = state.viewport;
+          document.querySelectorAll("[data-vp-btn]").forEach(function (b) {
+            b.setAttribute("aria-pressed", String(b === vpBtn));
+          });
+          window.requestAnimationFrame(renderAll);
+          return;
+        }
+
+        var scnBtn = t.closest("[data-scn-btn]");
+        if (scnBtn) {
+          state.scenario = scnBtn.dataset.scnBtn;
+          state.windowScope = "session";
+          state.selectedCategoryId = null;
+          state.selectedAgentId = null;
+          document.querySelectorAll("[data-scn-btn]").forEach(function (b) {
+            b.setAttribute("aria-pressed", String(b === scnBtn));
+          });
+          renderAll();
+          return;
+        }
+
+        var themeBtn = t.closest("[data-theme-btn]");
+        if (themeBtn) {
+          state.theme = themeBtn.dataset.themeBtn;
+          document.documentElement.dataset.theme = state.theme;
+          document.querySelector('meta[name="color-scheme"]').content = state.theme;
+          try { localStorage.setItem("agent-studio-mockup:theme", state.theme); } catch (e) {}
+          document.querySelectorAll("[data-theme-btn]").forEach(function (b) {
+            b.setAttribute("aria-pressed", String(b === themeBtn));
+          });
+          return;
+        }
+
+        var covBtn = t.closest("[data-cover-nav]");
+        if (covBtn) {
+          state.coverPane = covBtn.dataset.coverNav;
+          document.getElementById("studioShell").dataset.coverPane = state.coverPane;
+          document.querySelectorAll("[data-cover-nav]").forEach(function (b) {
+            b.setAttribute("aria-selected", String(b === covBtn));
+          });
+          window.requestAnimationFrame(renderAll);
+          return;
+        }
+
+        var metricBtn = t.closest("[data-metric]");
+        if (metricBtn) {
+          state.metric = metricBtn.dataset.metric;
+          renderAll();
+          return;
+        }
+
+        var winBtn = t.closest("[data-window]");
+        if (winBtn) {
+          state.windowScope = winBtn.dataset.window;
+          renderAll();
+          return;
+        }
+
+        var helpBtn = t.closest("[data-toggle-help]");
+        if (helpBtn) {
+          state.showHelp = !state.showHelp;
+          renderAll();
+          return;
+        }
+
+        var jumpBtn = t.closest("[data-jump-live]");
+        if (jumpBtn) {
+          state.scenario = "active";
+          document.querySelectorAll("[data-scn-btn]").forEach(function (b) {
+            b.setAttribute("aria-pressed", String(b.dataset.scnBtn === "active"));
+          });
+          renderAll();
+          return;
+        }
+
+        var insBtn = t.closest("[data-toggle-insights]");
+        if (insBtn) {
+          state.showAllInsights = !state.showAllInsights;
+          renderAll();
+          return;
+        }
+
+        var catsBtn = t.closest("[data-toggle-cats]");
+        if (catsBtn) {
+          state.showAllCats = !state.showAllCats;
+          renderAll();
+          return;
+        }
+
+        var mtBtn = t.closest("[data-model-tab]");
+        if (mtBtn) {
+          state.modelTab = mtBtn.dataset.modelTab;
+          renderAll();
+          return;
+        }
+
+        var catBtn = t.closest("[data-select-category]");
+        if (catBtn) {
+          var cid = catBtn.dataset.selectCategory;
+          state.selectedCategoryId = state.selectedCategoryId === cid ? null : cid;
+          renderAll();
+          return;
+        }
+
+        var clearCat = t.closest("[data-clear-cat]");
+        if (clearCat) {
+          state.selectedCategoryId = null;
+          renderAll();
+          return;
+        }
+
+        var clearAll = t.closest("[data-clear-all]");
+        if (clearAll) {
+          state.selectedCategoryId = null;
+          state.statusFilter = "all";
+          state.searchQuery = "";
+          renderAll();
+          return;
+        }
+
+        var stBtn = t.closest("[data-status]");
+        if (stBtn) {
+          state.statusFilter = stBtn.dataset.status;
+          renderAll();
+          return;
+        }
+
+        var agBtn = t.closest("[data-select-agent]");
+        if (agBtn) {
+          var aid = agBtn.dataset.selectAgent;
+          state.selectedAgentId = state.selectedAgentId === aid ? null : aid;
+          renderAll();
+        }
+      });
+
+      document.addEventListener("toggle", function (ev) {
+        var det = ev.target;
+        if (det && det.matches && det.matches("[data-details-id]")) {
+          state.userDetailsOverrides[det.dataset.detailsId] = det.open;
+        }
+      }, true);
+
+      document.addEventListener("input", function (ev) {
+        if (ev.target && ev.target.matches("[data-search]")) {
+          state.searchQuery = ev.target.value;
+          renderUsage();
+          var inp = document.querySelector("[data-search]");
+          if (inp) {
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+        }
+      });
+
+      document.addEventListener("change", function (ev) {
+        if (ev.target && ev.target.matches("[data-sort]")) {
+          state.sortBy = ev.target.value;
+          renderUsage();
+        }
+      });
+
+      if (typeof ResizeObserver !== "undefined") {
+        var ro = new ResizeObserver(function () {
+          renderUsage();
+        });
+        var pane = document.querySelector(".pane-stream");
+        if (pane) ro.observe(pane);
+      }
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

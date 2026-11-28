@@ -125,6 +125,7 @@ roster:
       - read
       - search
       - write_docs
+      - ask_user
       - mcp_board
     description: Usability engineering, interaction design, layout/overflow audits,
       WCAG AA accessibility, and Galaxy Z Fold 7 three-tier responsive
