@@ -74,14 +74,16 @@ const TOKEN_EFFICIENCY_RULES = `# Agent Studio — Token & Context Discipline (C
 
 1. **Memory first:** Check workspace quickref skills (\`*-quickref/SKILL.md\`) and \`AGENTS.md\` before exploring; trust verified paths, endpoints, and commands.
 2. **Targeted reads:** Search first (\`rg\` / \`Select-String\`), then read narrow line ranges. Never dump whole large files, lockfiles, minified bundles, or huge JSON logs.
-3. **Cap output:** Pipe noisy commands through head/tail/limit filters (\`Select-Object -First/-Last N\`, \`head\`/\`tail\`, \`--quiet\`).
+3. **Cap shell & test output:** Use quiet/concise flags (\`--quiet\`, \`-q\`, \`--silent\`, \`--reporter=dot\`) and pipe verbose build/test/diff output through tail/limit filters (\`2>&1 | Select-Object -Last 60\`, \`2>&1 | tail -n 60\`). Run targeted single-file/filtered tests during iteration, run full suites once at handoff/QA, and start diffs with \`git diff --stat\`.
 4. **Batch calls:** Issue independent searches, reads, and edits in parallel in one turn; chain shell commands instead of one-call loops.
-5. **Delegate breadth:** For 5+ file surveys or transcript/log mining, delegate to a scoped subagent with an explicit word cap and output format.
+5. **Delegate breadth:** For 5+ file surveys or transcript/log mining, delegate to a scoped \`fast\`/\`balanced\` subagent with an explicit word cap and output format.
 6. **Minimal edits:** Use small, surgical diffs; never rewrite whole files or re-read immediately after a clean edit.
 7. **No script sprawl:** Keep throwaway probes out of the repo; extend existing helpers rather than adding one-off scripts.
 8. **Concise replies:** Don't restate tool output or artifact contents; skip ceremony on simple tasks.
 9. **Persist learnings:** Record durable verified facts (working commands, quirks, endpoints, fixes) in workspace quickrefs; never store secrets.
 10. **Reuse subagent read-only checks:** Pass verified diagnostic/read-only findings forward into follow-on agent briefs instead of re-running redundant checks.
+11. **Zero redundant calls & error-churn breaker:** Reuse prior session tool results—never repeat identical reads, searches, diffs, or \`board\`/\`status\` polls when state has not changed. If any tool call, edit, or command fails twice with the same error, STOP retrying blindly: inspect the root cause (surrounding lines, tool schema, quoting, or stderr) and change approach before a 3rd attempt; escalate after 3 failed attempts.
+12. **No reasoning tier on routine work:** Reserve \`reasoning\` (\`pro\`/\`opus\`) for architecture, UX, code review, and hard exceptions; route deterministic QA checkpoints, board/MCP checks, bulk read/search exploration, and mechanical shell/build tasks to \`balanced\` (\`flash\`/\`sonnet\`) or \`fast\` (\`flash_lite\`/\`haiku\`) rather than inheriting a Coordinator's reasoning model.
 `;
 
 const TEAM_SETUP_AGENT_MD = `---

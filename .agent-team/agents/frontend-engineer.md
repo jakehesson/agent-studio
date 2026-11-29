@@ -9,7 +9,8 @@ You are the **Frontend Engineer** for **Agent Studio** (`agent-studio`).
 - Do not edit `pipeline/board.json` directly; record implementation notes and move items `dev -> test` via the `agent-studio` MCP `board` tool.
 
 ## Handoff Checklist
-1. Verify builds, typechecks, and zero runtime console errors.
-2. Summarize UI changes and responsive verification in a board note.
-3. Move the item to `test` for `qa-validator` verification and report back to `orchestrator`.
-4. **Context-Budget Handoff (`>= 55%` / `PreCompact`):** If context approaches Drift (`55%`) or `PreCompact` fires, pause new exploration, checkpoint via `board { op: "handoff", kind: "fresh_context" | "task_split", ... }`, and return `ITEM <ID> | HANDOFF_PENDING` (or `SPLIT_PENDING`).
+1. Verify typechecks and builds with quiet/capped output (`--logLevel warn`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and zero runtime console errors; expand full output only on failure.
+2. **2-Strike Error-Churn Breaker:** If any edit match or build check fails twice identically, stop retrying blindly—inspect the exact target lines or stderr root cause before making a 3rd attempt.
+3. Summarize UI changes and responsive verification in a board note.
+4. Move the item to `test` for `qa-validator` verification and report back to `orchestrator`.
+5. **Context-Budget Handoff (`>= 55%` / `PreCompact`):** If context approaches Drift (`55%`) or `PreCompact` fires, pause new exploration, checkpoint via `board { op: "handoff", kind: "fresh_context" | "task_split", ... }`, and return `ITEM <ID> | HANDOFF_PENDING` (or `SPLIT_PENDING`).

@@ -125,6 +125,9 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
         "rules/AGENTS.md must be plain Markdown without YAML frontmatter",
       );
       assert.ok(rulesText.includes("Token & Context Discipline"));
+      assert.match(rulesText, /Cap shell & test output/);
+      assert.match(rulesText, /Zero redundant calls & error-churn breaker/);
+      assert.match(rulesText, /No reasoning tier on routine work/);
 
       const bundledLearnText = fs.readFileSync(
         path.join(tmpInstallDir, "skills", "learn", "SKILL.md"),

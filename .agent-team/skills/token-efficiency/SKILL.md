@@ -11,21 +11,25 @@ description: Core playbook for minimizing token and context usage across all age
   - **PowerShell:** `Get-ChildItem -Depth 2 -Name -Exclude node_modules,dist,.git`
   - **Bash / POSIX:** `find . -maxdepth 3 -not -path '*/.*' -not -path './node_modules*' -not -path './dist*'`
 
-## 2. Targeted Search & Read Cheatsheet
+## 2. Targeted Search, Read & Shell Output Cheatsheet
 - Always locate line numbers first, then read only the targeted window (`StartLine` / `EndLine`):
   - **Search (PowerShell):** `Select-String -Path src\**\*.ts -Pattern 'symbolName' | Select-Object -First 30`
   - **Search (Bash / rg):** `rg -n 'symbolName' src/ | head -n 30`
-- Cap verbose test or build output so logs never flood context:
-  - **PowerShell:** `<cmd> | Select-Object -Last 60`
-  - **Bash / POSIX:** `<cmd> | tail -n 60`
+- **Cap shell, build, test & diff output** so stdout never floods context:
+  - Run targeted single-file or filtered tests while iterating (`npx vitest run path/to/file`, `node --test path/to/file.test.js`, `pytest -q tests/test_x.py`, `cargo test -q <filter>`, `go test ./... -run TestName`); run full suites once at handoff/QA.
+  - Use quiet/concise flags (`--quiet`, `-q`, `--silent`, `--reporter=dot`, `--logLevel warn`) and cap combined stdout+stderr while preserving exit codes:
+    - **PowerShell:** `<cmd> 2>&1 | Select-Object -Last 60; "EXIT=$LASTEXITCODE"`
+    - **Bash / POSIX:** `<cmd> 2>&1 | tail -n 60` (or redirect noisy logs to a scratch file and inspect only failing slices on non-zero exit)
+  - Start git reviews with `git diff --stat` before scoped `git diff -- <path>`.
 - Inspect large JSON keys without dumping payloads:
   - **PowerShell:** `(Get-Content file.json -Raw | ConvertFrom-Json).PSObject.Properties.Name`
   - **Bash / Node:** `node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync("file.json","utf8"))))'`
 - Never dump lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock`), minified bundles, or full JSONL logs.
 
-## 3. Delegation & Batching Discipline
+## 3. Delegation, Model-Tier & Batching Discipline
 - Batch independent read, search, and edit calls in parallel in a single turn; chain related shell steps with `;` or `&&`.
-- For broad surveys (5+ files or multi-session log mining), delegate to a scoped subagent with an explicit **word cap** and compact table/bullet output format.
+- For broad surveys (5+ files or multi-session log mining), delegate to a scoped `fast`/`balanced` subagent with an explicit **word cap** and compact table/bullet output format.
+- **No reasoning tier on routine work:** Route read/search exploration, deterministic QA checkpoints, board/MCP triage, and mechanical shell/build tasks to `balanced` (`flash`/`sonnet`) or `fast` (`flash_lite`/`haiku`)—never let routine subagents inherit a Coordinator's `reasoning` model unless explicitly requested.
 - **Reuse verified read-only checks:** Pass verified diagnostic results forward into subsequent agent briefs rather than repeating identical read-only probes.
 
 ## 4. Workspace Quickref Memory (`*-quickref/SKILL.md`)
@@ -36,7 +40,12 @@ description: Core playbook for minimizing token and context usage across all age
 - Use surgical, contiguous edits instead of rewriting whole files; do not re-read a file immediately after a clean edit unless verification fails.
 - Keep throwaway diagnostic scripts out of the repository (use temporary/scratch directories or extend existing reusable helpers).
 
-## 6. Context-Budget Handoff & Task-Splitting (`>= 55%` / `PreCompact`)
+## 6. Zero Redundant Calls & Error-Churn Circuit Breaker
+- **Reuse session results:** Keep verified file slices, search hits, `git status`, and `board { op: "status" }` snapshots in working memory; never repeat an identical read, search, diff, or status check unless state actually changed.
+- **No polling loops:** Wait reactively for subagents, background tasks, and `ask_human` resolutions instead of repeatedly polling status or files.
+- **2-strike root-cause pause:** If any tool call, `edit_file` target match, MCP call, or shell command fails **twice** with the same error, STOP retrying blindly. Pause to inspect the exact root cause (surrounding 20 lines for edit whitespace/context, MCP schema arguments, shell quoting, or stderr) and change approach before a 3rd attempt. After 3 failed attempts on the same blocker, escalate or hand off cleanly.
+
+## 7. Context-Budget Handoff & Task-Splitting (`>= 55%` / `PreCompact`)
 - **Thresholds:** `45%` warn -> `55%` handoff (`15%` margin before `70%` Compact).
 - **Fresh-Context Handoff (`kind: "fresh_context"`):** When remaining work is cohesive and fits in one fresh Smart Zone (`<= 40%`), checkpoint verified state via `board { op: "handoff", ... }`, return `ITEM <ID> | HANDOFF_PENDING`, and stop so `orchestrator` dispatches a fresh subagent from `board { op: "show", itemId }`.
 - **Orchestrator Task-Split (`kind: "task_split"`):** When remaining work spans multiple modules/roles, attach `splitProposals` (exclusive file scopes + ACs) via `board { op: "handoff", kind: "task_split", ... }` and stop so `orchestrator` runs `board { op: "split", itemId }`.

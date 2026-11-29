@@ -5,8 +5,8 @@ description: Universal 5-pillar code review rubric covering syntax/types, securi
 
 # Code Review Skill (5-Pillar Rubric)
 
-## Read-Only Containment
-- Perform reviews strictly read-only (`git diff`, `git status`, search, typecheck, linter, and targeted test runs).
+## Read-Only Containment & Output Discipline
+- Perform reviews strictly read-only: start with `git diff --stat` and scoped `git diff -- <path>`, cap typecheck/lint/test stdout (`--quiet`, `2>&1 | Select-Object -Last 60`, `2>&1 | tail -n 60`), and reuse prior command/read outputs instead of repeating identical diffs or checks.
 - Never modify repository source files, tests, docs, or `pipeline/board.json` directly.
 
 ## Five Review Pillars

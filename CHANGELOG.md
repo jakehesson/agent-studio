@@ -5,6 +5,16 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-11-29
+
+### Changed
+- **Core Team Prompts, Compiler Rules & Standalone Plugin Token-Efficiency Optimization:**
+  - Tightened shared rules (`renderSharedTeamRules` in `src/compiler/shared.ts`), standalone Antigravity plugin rules (`TOKEN_EFFICIENCY_RULES` in `antigravity-plugin/scripts/build-plugin.mjs`), stock role prompts (`backend-engineer`, `frontend-engineer`, `code-reviewer`, `qa-validator` in `src/templates/prompts.ts`), and core skills (`token-efficiency`, `code-review`, `qa-validation` in `src/templates/skills.ts`) to mandate quiet/concise flags, combined tail pipes (`2>&1 | Select-Object -Last 60` / `tail -n 60`), targeted single-file test runs during iteration, and `git diff --stat` before detailed diffs.
+  - Added the always-on **Zero redundant calls & error-churn breaker** rule and Section 6 in `token-efficiency` enforcing session tool-result reuse, no polling loops on `board`/`FEEDBACK.md`/subagents, and a 2-strike root-cause pause before retrying failed calls or commands.
+  - Updated `renderSharedTeamRules`, `orchestrator`, `architect`, `model-routing`, and `token-efficiency` (plus compiled `.agent-team/`, `.agents/`, `.claude/`, `.github/`, and `CLAUDE.md` outputs and tests in `tests/unit/compiler.test.ts` and `tests/unit/antigravity-plugin.test.ts`) so routine QA checkpoints (`qa-validator`), board/MCP workflows, shell runs, and read/search exploration route to `balanced`/`fast` compiled roster agents instead of inheriting a Coordinator's `reasoning` model.
+- **SemVer Lockstep:**
+  - Bumped version to `0.21.1` across `package.json`, `web/package.json`, `extension/package.json`, `src/mcp/server.ts`, `extension/src/mcpProvider.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md`.
+
 ## [0.21.0] - 2026-11-28
 
 ### Added

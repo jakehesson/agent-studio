@@ -624,11 +624,14 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     assert.equal(repoGrillMeRaw.replace(/\r\n/g, "\n"), stockGrillMe.content);
 
     // Verify always-on Token & Context Discipline rules appear in all 3 IDE rules files
-    assert.ok(
-      fs
-        .readFileSync(path.join(agyPluginDir, "rules", "AGENTS.md"), "utf8")
-        .includes("Token & Context Discipline"),
+    const agyRulesText = fs.readFileSync(
+      path.join(agyPluginDir, "rules", "AGENTS.md"),
+      "utf8",
     );
+    assert.ok(agyRulesText.includes("Token & Context Discipline"));
+    assert.match(agyRulesText, /Cap shell & test output/);
+    assert.match(agyRulesText, /Zero redundant calls & error-churn breaker/);
+    assert.match(agyRulesText, /No Reasoning Tier on Routine Work/);
     assert.ok(
       fs.readFileSync(path.join(repo, "CLAUDE.md"), "utf8").includes("Token & Context Discipline"),
     );
@@ -636,6 +639,17 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
       fs
         .readFileSync(path.join(repo, ".github", "copilot-instructions.md"), "utf8")
         .includes("Token & Context Discipline"),
+    );
+
+    // Verify stock token-efficiency skill enforces shell capping, anti-churn breaker, anti-reasoning-bleed, and < 8KB cap
+    const stockTokenEff = getDefaultSkills().find((s) => s.id === "token-efficiency");
+    assert.ok(stockTokenEff);
+    assert.match(stockTokenEff.content, /Zero Redundant Calls & Error-Churn Circuit Breaker/);
+    assert.match(stockTokenEff.content, /No reasoning tier on routine work/);
+    assert.match(stockTokenEff.content, /Cap shell, build, test & diff output/);
+    assert.ok(
+      Buffer.byteLength(stockTokenEff.content, "utf8") < 8192,
+      "token-efficiency/SKILL.md should remain under 8 KB",
     );
 
     const copilotHooks = JSON.parse(
