@@ -5,6 +5,9 @@
 [![Version](https://img.shields.io/badge/version-0.19.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
+> [!NOTE]
+> **AI-Assisted Development Disclosure:** Agent Studio is built and maintained using AI coding agents orchestrated via Agent Studio itself (across **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code**), with human oversight and automated QA-gated verification.
+
 **IDE-agnostic multi-agent orchestration, QA-gated Agile Board MCP, and unified live monitoring studio** for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code**.
 
 Author your team roster, skills, workflow guardrails, and verification checkpoints once in `.agent-team/`—compile them deterministically across every IDE with SHA-256 drift detection, enforce strict QA gates via stdio MCP + `PreToolUse` hooks, and monitor every multi-agent session live from one local Web Studio, IDE extension, or native Antigravity MCP App.
