@@ -41,11 +41,22 @@ Follow this sequence whenever preparing a new **Agent Studio** release:
    - Add a `## [<version>] - YYYY-MM-DD` section at the top of `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) (`Added`, `Changed`, `Fixed`, `Security`).
    - Verify `.github/workflows/release.yml` extracts the exact `## [<version>]` section cleanly (matching `TAG_VERSION="${GITHUB_REF_NAME#v}"`).
 
-3. **Verify QA Validation Status (Do Not Re-Run QA Suites)**
+3. **Refresh Relevant `README.md` Visuals After UI/UX Changes**
+   - Check the release diff (`git diff <prev-tag>..HEAD --stat -- web/ extension/src/`) for any user-visible UI/UX changes.
+   - Whenever UI/UX changed, re-capture and update **only the relevant affected images/GIFs** referenced by `README.md` under `docs/media/` (and update captions/alt text if needed):
+     - Live Studio (Visual Topology, Messages, Timeline, Live Checklist): `docs/media/live-studio.png`, `docs/media/live-studio-demo.gif`
+     - Galaxy Z Fold 7 / Responsive layouts: `docs/media/foldable-unfolded.png`, `docs/media/foldable-cover.png`
+     - Agile Board & QA Gate: `docs/media/agile-board.png`
+     - Usage / Smart Zone Dashboard: `docs/media/smart-zone-usage.png`
+     - Team Roster & Model Routing: `docs/media/team-model-routing.png`
+   - Capture against sanitized/demo session data (zero personal paths, usernames, hostnames, UUIDs, or private repo names visible in screenshots) and visually verify the saved images before committing.
+   - If a release has no UI/UX changes (backend/CLI/docs-only), explicitly note `"No UI/UX changes — README media unchanged"` in the release summary.
+
+4. **Verify QA Validation Status (Do Not Re-Run QA Suites)**
    - Check via `agent-studio` MCP (`testrun` / `board`) or the orchestrator handoff that `qa-validator` has already recorded closed, passing `testrun`s covering all items in the release.
    - Do **not** re-run `npm test` or `python tests/smoke_test.py` when QA has already signed off (since release edits only touch version lockstep, `CHANGELOG.md`, and docs). If QA sign-off is missing or stale after code changes, flag `orchestrator` / `qa-validator` rather than duplicating QA.
 
-4. **Run Build, Lockstep & Packaging Verification Pipeline**
+5. **Run Build, Lockstep & Packaging Verification Pipeline**
    ```bash
    npm run check
    npm --prefix web run check
@@ -58,11 +69,11 @@ Follow this sequence whenever preparing a new **Agent Studio** release:
    ```
    - Confirm `extension/agent-studio-<version>.vsix` exists and `antigravity-plugin/dist/plugin.json` reports `<version>`.
 
-5. **Verify Privacy & Release Hygiene**
+6. **Verify Privacy & Release Hygiene**
    - Ensure zero personal paths, hostnames, UUIDs, or `pipeline/board.json` are staged.
    - Verify `SECURITY.md` lists the current minor branch (e.g. `0.5.x`) as supported.
 
-6. **Install Local IDE Plugins & Extensions for Pre-Push Testing**
+7. **Install Local IDE Plugins & Extensions for Pre-Push Testing**
    - Refresh the native Antigravity MCP App plugin (`~/.gemini/config/plugins/agent-studio/`) and install `./extension/agent-studio-<version>.vsix --force` into every available local IDE CLI on `PATH`, explicitly checking **Antigravity IDE** (`antigravity-ide`, plus fallback aliases `antigravity` / `agy`) and **VS Code** (`code`, plus `code-insiders` if present):
      ```bash
      node antigravity-plugin/scripts/build-plugin.mjs --install
@@ -75,7 +86,7 @@ Follow this sequence whenever preparing a new **Agent Studio** release:
    - Verify post-install versions: run `<cli> --list-extensions --show-versions` (filtered to `agent-studio`) for each detected IDE CLI and confirm `~/.gemini/config/plugins/agent-studio/plugin.json` matches `<version>`. Report the exact installed version per IDE (and warn explicitly if no Antigravity IDE CLI is found on `PATH` or if a version mismatches).
    - Remind the user to reload IDE windows / refresh the `agent-studio-app` MCP server to test locally before approving `git push`.
 
-7. **Prepare Pre-Push / Pre-Tag Checklist for User Approval**
+8. **Prepare Pre-Push / Pre-Tag Checklist for User Approval**
    - Never run `git push` or force-push without explicit user confirmation.
    - Present the exact commit, tag, and push commands for the user to approve or execute:
      ```bash
