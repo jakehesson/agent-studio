@@ -3,7 +3,7 @@
   "displayName": "Agent Studio — Multi-Agent Monitor & Agile Board",
   "description": "IDE-agnostic live multi-agent topology monitor, QA-gated Agile Board, Agent Team inspector, and Setup/Doctor studio for VS Code and Antigravity.",
   "publisher": "agent-studio",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "license": "MIT",
   "author": "Jake Hesson",
   "repository": {
@@ -103,6 +103,11 @@
         "command": "agentStudio.refreshModelIndex",
         "title": "Refresh Live Model Index",
         "category": "Agent Studio"
+      },
+      {
+        "command": "agentStudio.focusNativeChat",
+        "title": "Jump to Native Chat",
+        "category": "Agent Studio"
       }
     ],
     "configuration": {
@@ -132,6 +137,11 @@
           "type": "boolean",
           "default": true,
           "description": "Automatically register the bundled Agent Studio stdio MCP server via VS Code's MCP provider API when supported by the host IDE."
+        },
+        "agentStudio.notifyOnPendingApproval": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a VS Code notification toast with a Jump to Native Chat action when a session appears to be waiting for user input or tool approval."
         }
       }
     },

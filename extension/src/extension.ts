@@ -9,6 +9,7 @@ import { ModelSyncManager, type LanguageModelApiLike } from "./modelSync";
 import { ServerManager } from "./serverManager";
 import { StatusBarManager } from "./statusBar";
 import {
+  handleFocusNativeChat,
   StudioPanel,
   StudioSidebarProvider,
   type StudioPanelOpenOptions,
@@ -104,6 +105,20 @@ export function activate(context: vscode.ExtensionContext): void {
       await manager.ensureRunning(true);
       const url = manager.buildViewUrl(manager.getBrowserBaseUrl(), "studio");
       await vscode.env.openExternal(vscode.Uri.parse(url));
+    }),
+    vscode.commands.registerCommand("agentStudio.focusNativeChat", async () => {
+      const res = await handleFocusNativeChat(
+        { requestId: `cmd-${Date.now()}` },
+        {
+          getCommands: async (filterInternal) =>
+            await vscode.commands.getCommands(filterInternal),
+          executeCommand: async (command, ...args) =>
+            await vscode.commands.executeCommand(command, ...args),
+        },
+      );
+      if (!res.ok) {
+        void vscode.window.showWarningMessage(res.message);
+      }
     }),
     vscode.commands.registerCommand("agentStudio.initWorkspace", async () => {
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();

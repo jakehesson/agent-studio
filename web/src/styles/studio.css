@@ -270,6 +270,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -4975,8 +4976,44 @@
   min-width: 0;
 }
 
-.pending-messages-btn {
+.pending-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   flex-shrink: 0;
+}
+
+.pending-messages-btn,
+.pending-focus-chat-btn {
+  flex-shrink: 0;
+}
+
+.pending-focus-chat-btn:focus-visible,
+.qc-focus-chat-btn:focus-visible {
+  outline: 2px solid var(--accent, #60a5fa);
+  outline-offset: 2px;
+}
+
+.pending-native-hint,
+.qc-native-standalone-note {
+  font-size: 11px;
+  color: #fcd34d;
+  line-height: 1.4;
+}
+
+.pending-card.likely-approval {
+  border-color: rgba(245, 158, 11, 0.62);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(14, 19, 31, 0.96));
+}
+
+@media (pointer: coarse) {
+  .pending-focus-chat-btn,
+  .pending-messages-btn,
+  .qc-focus-chat-btn {
+    min-block-size: 42px;
+    padding-inline: 12px;
+  }
 }
 
 /* Inspector waiting notice & header buttons */

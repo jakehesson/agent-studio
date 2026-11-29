@@ -107,6 +107,9 @@ function createVscodeMock() {
   }> = [];
   const executedCommands: Array<{ command: string; args: unknown[] }> = [];
   const clipboardWrites: string[] = [];
+  const warningMessages: Array<{ message: string; items: string[] }> = [];
+  let warningReply: string | undefined;
+  let notifyOnPendingApproval = true;
   let availableCommands: string[] = ["workbench.action.chat.open"];
   let executeCommandImpl:
     | ((command: string, ...args: unknown[]) => Promise<unknown>)
@@ -139,6 +142,14 @@ function createVscodeMock() {
     },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: REPO_ROOT }, name: "AgentVisualizer" }],
+      getConfiguration: (_section?: string) => ({
+        get: <T>(key: string, defaultVal?: T): T | undefined => {
+          if (key === "notifyOnPendingApproval") {
+            return notifyOnPendingApproval as unknown as T;
+          }
+          return defaultVal;
+        },
+      }),
     },
     extensions: {
       getExtension: () => ({ packageJSON: { version: EXPECTED_VERSION } }),
@@ -164,7 +175,10 @@ function createVscodeMock() {
       },
     },
     window: {
-      showWarningMessage: async () => undefined,
+      showWarningMessage: async (message: string, ...items: string[]) => {
+        warningMessages.push({ message, items });
+        return warningReply;
+      },
       createStatusBarItem: () => {
         const item = {
           command: undefined as string | undefined,
@@ -244,6 +258,13 @@ function createVscodeMock() {
     createdPanels,
     executedCommands,
     clipboardWrites,
+    warningMessages,
+    setWarningReply: (reply: string | undefined) => {
+      warningReply = reply;
+    },
+    setNotifyOnPendingApproval: (enabled: boolean) => {
+      notifyOnPendingApproval = enabled;
+    },
     setAvailableCommands: (cmds: string[]) => {
       availableCommands = cmds;
     },
@@ -291,6 +312,28 @@ function loadExtensionStatusBarModule(vscodeMock: unknown) {
       waitingCount: number;
       activeCount: number;
     };
+    buildWaitingAlertKey: (session: {
+      sessionId: string;
+      waitingOn?: string | null;
+      waitingSummary?: string;
+    }) => string;
+    collectNewWaitingAlerts: (
+      sessions: Array<{
+        sessionId: string;
+        title?: string;
+        status?: string;
+        ide?: string;
+        waitingOn?: string | null;
+        pendingQuestionCount?: number;
+        waitingSummary?: string;
+      }>,
+      seenKeys: Set<string>,
+    ) => Array<{
+      key: string;
+      sessionId: string;
+      waitingOn: string;
+      message: string;
+    }>;
     StatusBarManager: new (serverManager: unknown) => {
       poll(): Promise<void>;
       dispose(): void;
@@ -333,6 +376,19 @@ function loadExtensionWebviewProviderModule(vscodeMock: unknown) {
       requestId: string;
       ok: boolean;
       mode: "prefilled" | "focused_copied" | "copied" | "error";
+      message: string;
+    }>;
+    handleFocusNativeChat: (
+      raw: unknown,
+      deps: {
+        getCommands(filterInternal?: boolean): Promise<string[]>;
+        executeCommand(command: string, ...rest: unknown[]): Promise<unknown>;
+      },
+    ) => Promise<{
+      type: "agentStudio:focusNativeChatResult";
+      requestId: string;
+      ok: boolean;
+      mode: "focused" | "unavailable" | "error";
       message: string;
     }>;
     renderSidebarSessionsHtml: (
@@ -1316,6 +1372,162 @@ describe("VS Code / Antigravity IDE Extension (.vsix)", () => {
       });
     } finally {
       StudioPanel.currentPanel?.dispose();
+    }
+  });
+
+  it("handles agentStudio:focusNativeChat jump links, fallback chat command, and deduplicated statusBar warning toasts", async () => {
+    const mock = createVscodeMock();
+    const { StudioPanel, handleFocusNativeChat } =
+      loadExtensionWebviewProviderModule(mock.vscodeMock);
+    const { StatusBarManager, collectNewWaitingAlerts } =
+      loadExtensionStatusBarModule(mock.vscodeMock);
+    const { buildScopedViewUrl } = loadExtensionScopingModule();
+
+    const makeFocusDeps = () => ({
+      getCommands: () => mock.vscodeMock.commands.getCommands(),
+      executeCommand: (cmd: string, ...args: unknown[]) =>
+        mock.vscodeMock.commands.executeCommand(cmd, ...args),
+    });
+
+    // Validation rejection
+    const invalid = await handleFocusNativeChat({ requestId: "" }, makeFocusDeps());
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.mode, "error");
+
+    // Primary command workbench.action.chat.open
+    const focusedPrimary = await handleFocusNativeChat(
+      { requestId: "focus-1", sessionId: "sess-a" },
+      makeFocusDeps(),
+    );
+    assert.equal(focusedPrimary.ok, true);
+    assert.equal(focusedPrimary.mode, "focused");
+    assert.equal(mock.executedCommands.at(-1)?.command, "workbench.action.chat.open");
+
+    // Fallback to workbench.panel.chat.view.copilot.focus when chat.open is absent
+    mock.setAvailableCommands(["workbench.panel.chat.view.copilot.focus"]);
+    const focusedFallback = await handleFocusNativeChat(
+      { requestId: "focus-2" },
+      makeFocusDeps(),
+    );
+    assert.equal(focusedFallback.ok, true);
+    assert.equal(focusedFallback.mode, "focused");
+    assert.equal(
+      mock.executedCommands.at(-1)?.command,
+      "workbench.panel.chat.view.copilot.focus",
+    );
+
+    // Unavailable when neither command is registered
+    mock.setAvailableCommands([]);
+    const unavail = await handleFocusNativeChat(
+      { requestId: "focus-3" },
+      makeFocusDeps(),
+    );
+    assert.equal(unavail.ok, false);
+    assert.equal(unavail.mode, "unavailable");
+
+    // End-to-end StudioPanel relay for agentStudio:focusNativeChat
+    mock.setAvailableCommands(["workbench.action.chat.open"]);
+    const fakeServerManager = {
+      onStatusChanged: () => ({ dispose() {} }),
+      ensureRunning: async () => ({ online: true }),
+      getStatus: () => ({
+        mode: "managed",
+        online: true,
+        localBaseUrl: "http://127.0.0.1:8767",
+        browserBaseUrl: "http://127.0.0.1:8767",
+        port: 8767,
+      }),
+      getLocalBaseUrl: () => "http://127.0.0.1:8767",
+      checkHealth: async () => true,
+      detectWorkspaceProjectId: () => "agent-studio",
+      getHostIdeDisplayName: () => "VS Code",
+      getWorkspaceLabel: () => "AgentVisualizer",
+      buildScopedSessionsQuery: () => "?ide=copilot-vscode&limit=25",
+      buildViewUrl: (baseUrl: string, view?: string, projectId?: string, opts?: { embed?: boolean; sessionId?: string }) =>
+        buildScopedViewUrl({ baseUrl, view: view as "studio", projectId, sessionId: opts?.sessionId, embed: opts?.embed }),
+      fetchJson: async () => ({ sessions: [], board: { active_sprint: "S1", items: [] } }),
+    };
+
+    try {
+      await StudioPanel.createOrShow(fakeServerManager, "studio", "sess-focus");
+      const panel = mock.createdPanels[0]!;
+      assert.match(panel.webview.html, /agentStudio:focusNativeChat/);
+      assert.match(panel.webview.html, /agentStudio:focusNativeChatResult/);
+      await panel.webview.emitMessage({
+        type: "agentStudio:focusNativeChat",
+        requestId: "focus-e2e",
+        sessionId: "sess-focus",
+      });
+      assert.deepEqual(panel.webview.postedMessages.at(-1), {
+        type: "agentStudio:focusNativeChatResult",
+        requestId: "focus-e2e",
+        ok: true,
+        mode: "focused",
+        message: "Focused native IDE Chat — review and confirm the pending prompt there.",
+      });
+    } finally {
+      StudioPanel.currentPanel?.dispose();
+    }
+
+    // Deduplicated toast alert helper: fires once, suppresses repeat, re-fires after clear
+    const seen = new Set<string>();
+    const waitSess = [
+      {
+        sessionId: "s-term",
+        title: "Inventory Repo",
+        status: "WAITING",
+        waitingOn: "tool_approval",
+        waitingSummary: "Check VS Code Chat: Run in terminal",
+      },
+    ];
+    const firstAlerts = collectNewWaitingAlerts(waitSess, seen);
+    assert.equal(firstAlerts.length, 1);
+    assert.match(firstAlerts[0]!.message, /pending approval in native Chat/);
+    assert.equal(collectNewWaitingAlerts(waitSess, seen).length, 0);
+    // Clear then re-trigger -> alerts again
+    assert.equal(
+      collectNewWaitingAlerts([{ sessionId: "s-term", status: "WORKING", waitingOn: null }], seen)
+        .length,
+      0,
+    );
+    assert.equal(collectNewWaitingAlerts(waitSess, seen).length, 1);
+
+    // StatusBarManager triggers toast with Open Native Chat action and executes agentStudio.focusNativeChat
+    let pollSessions: Array<{
+      sessionId: string;
+      title?: string;
+      status?: string;
+      waitingOn?: string | null;
+      waitingSummary?: string;
+    }> = waitSess;
+    mock.setWarningReply("Open Native Chat");
+    const toastMgr = new StatusBarManager({
+      ...fakeServerManager,
+      fetchJson: async (endpoint: string) =>
+        endpoint.startsWith("/api/sessions")
+          ? { sessions: pollSessions }
+          : { board: { active_sprint: "S1", items: [] } },
+    });
+    try {
+      await toastMgr.poll();
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(mock.warningMessages.length, 1);
+      assert.deepEqual(mock.warningMessages[0]?.items, ["Open Native Chat", "Open Studio"]);
+      assert.equal(mock.executedCommands.at(-1)?.command, "agentStudio.focusNativeChat");
+
+      // Repeated poll with same waiting session does not spam another toast
+      await toastMgr.poll();
+      assert.equal(mock.warningMessages.length, 1);
+
+      // Setting notifyOnPendingApproval=false suppresses toasts
+      pollSessions = [];
+      await toastMgr.poll();
+      mock.setNotifyOnPendingApproval(false);
+      pollSessions = waitSess;
+      await toastMgr.poll();
+      assert.equal(mock.warningMessages.length, 1);
+    } finally {
+      toastMgr.dispose();
     }
   });
 });

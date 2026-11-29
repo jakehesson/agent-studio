@@ -373,6 +373,7 @@ export interface PendingHumanPrompt {
   options?: Array<{ label: string; recommended?: boolean }>;
   ts?: string;
   blockingToolCall: boolean;
+  likelyApproval?: boolean;
   directReply?: boolean;
   promptSource?: PromptSource;
   status?: PromptStatus;
@@ -407,6 +408,12 @@ export interface ReplyCapabilities {
   canSendMessage: boolean;
   isMcpApp: boolean;
   isEmbed: boolean;
+}
+
+export interface FocusNativeChatResult {
+  ok: boolean;
+  mode: "focused" | "unavailable" | "error";
+  message: string;
 }
 
 export interface TeamRosterRef {

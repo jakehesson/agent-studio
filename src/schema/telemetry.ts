@@ -382,6 +382,7 @@ export const PendingHumanPromptSchema = z.object({
     .optional(),
   ts: z.string().optional(),
   blockingToolCall: z.boolean(),
+  likelyApproval: z.boolean().optional(),
   directReply: z.boolean().optional(),
   promptSource: PromptSourceSchema.optional(),
   status: PromptStatusSchema.optional(),

@@ -66,11 +66,18 @@ function mergePayloads(
   high: Record<string, unknown> | undefined,
   channels: Set<TelemetryChannel>,
 ): Record<string, unknown> {
-  return {
+  const merged: Record<string, unknown> = {
     ...(low ?? {}),
     ...(high ?? {}),
     _channels: [...channels],
   };
+  if (
+    low?.awaitingExecutionStart === false ||
+    high?.awaitingExecutionStart === false
+  ) {
+    merged.awaitingExecutionStart = false;
+  }
+  return merged;
 }
 
 function mergeTwoEvents(a: EnrichedEvent, b: EnrichedEvent): EnrichedEvent {
@@ -404,6 +411,10 @@ interface MutableAgentState {
   lastEventEpoch: number;
   firstEventEpoch: number;
   openTools: Map<string, string>;
+  openToolMeta: Map<
+    string,
+    { event: EnrichedEvent; awaitingExecutionStart: boolean }
+  >;
   isThinking: boolean;
   thinkingSinceEpoch?: number;
   thinkingAction?: string;
@@ -588,6 +599,7 @@ function buildPendingPromptForEvent(
     typeof ev.payload?.blockingToolCall === "boolean"
       ? ev.payload.blockingToolCall
       : Boolean(ev.toolName);
+  const likelyApproval = ev.payload?.likelyApproval === true ? true : undefined;
   const directReply = ev.payload?.directReply === true ? true : undefined;
   const promptSource =
     ev.payload?.promptSource === "native" ||
@@ -624,6 +636,7 @@ function buildPendingPromptForEvent(
     ...(options ? { options } : {}),
     ts: ev.ts,
     blockingToolCall,
+    ...(likelyApproval !== undefined ? { likelyApproval } : {}),
     ...(directReply !== undefined ? { directReply } : {}),
     ...(promptSource !== undefined ? { promptSource } : {}),
     ...(promptStatus !== undefined ? { status: promptStatus } : {}),
@@ -1589,6 +1602,7 @@ export function buildSessionSnapshot(
         lastEventEpoch: extra?.epoch ?? 0,
         firstEventEpoch: extra?.epoch ?? 0,
         openTools: new Map(),
+        openToolMeta: new Map(),
         isThinking: false,
         hasBlocker: false,
         reportedDone: false,
@@ -2074,6 +2088,19 @@ export function buildSessionSnapshot(
           ag.waitingReason = null;
           ag.waitingDetail = null;
           ag.openTools.set(callKey, toolLabel);
+          const prevMeta = ag.openToolMeta.get(callKey);
+          const awaitingExec =
+            ev.payload?.awaitingExecutionStart === false
+              ? false
+              : ev.payload?.awaitingExecutionStart === true
+                ? prevMeta
+                  ? prevMeta.awaitingExecutionStart
+                  : true
+                : false;
+          ag.openToolMeta.set(callKey, {
+            event: ev,
+            awaitingExecutionStart: awaitingExec,
+          });
         }
 
         let targetId = ev.targetAgentId ?? ag.id;
@@ -2156,6 +2183,7 @@ export function buildSessionSnapshot(
 
         if (ev.toolCallId && ag.openTools.has(ev.toolCallId)) {
           ag.openTools.delete(ev.toolCallId);
+          ag.openToolMeta.delete(ev.toolCallId);
         } else if (ag.openTools.size > 0) {
           let deleted = false;
           const endToolName = ev.toolName?.trim();
@@ -2163,6 +2191,7 @@ export function buildSessionSnapshot(
             for (const [k, v] of ag.openTools.entries()) {
               if (v === endToolName) {
                 ag.openTools.delete(k);
+                ag.openToolMeta.delete(k);
                 deleted = true;
                 break;
               }
@@ -2170,7 +2199,10 @@ export function buildSessionSnapshot(
           }
           if (!deleted) {
             const firstKey = ag.openTools.keys().next().value;
-            if (firstKey !== undefined) ag.openTools.delete(firstKey);
+            if (firstKey !== undefined) {
+              ag.openTools.delete(firstKey);
+              ag.openToolMeta.delete(firstKey);
+            }
           }
         }
 
@@ -2273,13 +2305,16 @@ export function buildSessionSnapshot(
         if (ev.toolCallId) {
           if (ag.id !== doneAgent.id) {
             ag.openTools.delete(ev.toolCallId);
+            ag.openToolMeta.delete(ev.toolCallId);
           }
           const parentId = doneAgent.parentAgentId || ev.parentAgentId || rootId;
           if (parentId && parentId !== doneAgent.id) {
             agentMap.get(parentId)?.openTools.delete(ev.toolCallId);
+            agentMap.get(parentId)?.openToolMeta.delete(ev.toolCallId);
           }
         }
         doneAgent.openTools.clear();
+        doneAgent.openToolMeta.clear();
         doneAgent.isThinking = false;
         doneAgent.thinkingSinceEpoch = undefined;
         doneAgent.waitingReason = null;
@@ -2425,6 +2460,7 @@ export function buildSessionSnapshot(
 
       case "assistant_turn_end": {
         ag.openTools.clear();
+        ag.openToolMeta.clear();
         ag.isThinking = false;
         ag.thinkingSinceEpoch = undefined;
         ag.waitingReason = null;
@@ -2450,6 +2486,119 @@ export function buildSessionSnapshot(
         break;
       }
     }
+  }
+
+function isExplicitlyConfirmedPayload(
+  payload: Record<string, unknown> | undefined,
+): boolean {
+  if (!payload || payload.isConfirmed === undefined) return false;
+  if (payload.isConfirmed === true) return true;
+  if (
+    payload.isConfirmed &&
+    typeof payload.isConfirmed === "object" &&
+    !Array.isArray(payload.isConfirmed)
+  ) {
+    const rec = payload.isConfirmed as Record<string, unknown>;
+    if (
+      rec.confirmed === false ||
+      rec.approved === false ||
+      rec.type === 0 ||
+      String(rec.state ?? "").toLowerCase() === "pending"
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isLikelyApprovalGatedTool(toolName?: string): boolean {
+  const low = (toolName ?? "").trim().toLowerCase();
+  if (!low) return false;
+  if (
+    low === "ask_human" ||
+    low === "agent_studio_ask_human" ||
+    low === "mcp__agent-studio__ask_human" ||
+    low === "agent-studio/ask_human"
+  ) {
+    return false;
+  }
+  const canon = canonicalDedupToolName(low);
+  if (canon === "shell" || canon === "fs_edit") return true;
+  if (
+    low === "pwsh" ||
+    low === "shell" ||
+    low === "terminal" ||
+    low === "execute" ||
+    low === "delete_file" ||
+    low.includes("runinterminal") ||
+    low.includes("run_in_terminal") ||
+    low.includes("terminal") ||
+    low.startsWith("mcp_") ||
+    low.startsWith("mcp__")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const COPILOT_UNSTARTED_APPROVAL_SEC = 2;
+const COPILOT_GATED_APPROVAL_SEC = 4;
+
+  // Detect stalled VS Code Copilot tool calls that are likely paused at a native
+  // `Allow Once / Skip` confirmation dialog (which VS Code does not expose via hooks).
+  for (const id of agentOrder) {
+    const ag = agentMap.get(id)!;
+    if (
+      ag.nodeType !== "agent" ||
+      ag.waitingReason ||
+      ag.hasBlocker ||
+      ag.openToolMeta.size === 0
+    ) {
+      continue;
+    }
+    const effectiveIde = ag.ide ?? opts.ide;
+    if (effectiveIde !== "copilot-vscode") continue;
+
+    let candidate: { event: EnrichedEvent; awaitingExecutionStart: boolean } | null =
+      null;
+    for (const entry of ag.openToolMeta.values()) {
+      const tname = entry.event.toolName ?? "";
+      if (!tname) continue;
+      if (canonicalDedupToolName(tname) === "subagent") continue;
+      if (isExplicitlyConfirmedPayload(entry.event.payload)) continue;
+      if (!candidate || entry.event.epoch >= candidate.event.epoch) {
+        candidate = entry;
+      }
+    }
+    if (!candidate) continue;
+
+    const openAgeSec = Math.max(0, nowSec - candidate.event.epoch);
+    const shouldFlag =
+      openAgeSec <= ACTIVE_DECAY_SEC &&
+      ((candidate.awaitingExecutionStart &&
+        openAgeSec >= COPILOT_UNSTARTED_APPROVAL_SEC) ||
+        (isLikelyApprovalGatedTool(candidate.event.toolName) &&
+          openAgeSec >= COPILOT_GATED_APPROVAL_SEC));
+    if (!shouldFlag) continue;
+
+    const openEv = candidate.event;
+    const toolDisplay = openEv.summary || openEv.toolName || "Tool call";
+    ag.waitingReason = "tool_approval";
+    ag.waitingDetail = "Check VS Code Chat for pending approval";
+    ag.openPendingPrompt = buildPendingPromptForEvent(ag, {
+      ...openEv,
+      waitingReason: "tool_approval",
+      payload: {
+        ...(openEv.payload ?? {}),
+        promptKind: "approval",
+        likelyApproval: true,
+        blockingToolCall: true,
+        promptTitle: cleanHumanSummary(toolDisplay, 140) || "Check VS Code Chat",
+        promptSummary:
+          "Paused awaiting execution — check VS Code native Chat for a pending Allow Once / Skip confirmation.",
+      },
+    });
   }
 
   // Finalize per-agent 6-state computation

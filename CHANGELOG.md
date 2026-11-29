@@ -5,6 +5,19 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-11-28
+
+### Added
+- **VS Code Pending-Approval Detection, Native Chat Jump Links & Toast Notifications (`S1-89`):**
+  - Broadened `CopilotVSCodeAdapter` (`src/telemetry/adapters/copilot-vscode.ts`) and `buildSessionSnapshot` (`src/telemetry/normalizer.ts`, `src/schema/telemetry.ts`) to detect unconfirmed VS Code `chatSessions` tool invocations (`isConfirmed: false`, object pending states, and `confirmationMessages` / `presentation: "confirmation"`), explicit `permission.requested` / `tool.confirmation_requested` events, and stalled Copilot CLI `events.jsonl` tool calls likely paused at VS Code's native `Allow Once / Skip` gate (`likelyApproval: true`, without falsely flagging already-confirmed running tools).
+  - Added the `agentStudio:focusNativeChat` webview bridge and `agentStudio.focusNativeChat` command (`extension/src/webviewProvider.ts`, `extension/src/extension.ts`, `extension/package.json`) invoking `workbench.action.chat.open` (with fallback to `workbench.panel.chat.view.copilot.focus`).
+  - Added deduplicated VS Code warning toast notifications in `StatusBarManager` (`extension/src/statusBar.ts`) with **`Open Native Chat`** and **`Open Studio`** action buttons, configurable via `agentStudio.notifyOnPendingApproval` (default `true`).
+  - Added one-click **`Jump to Native Chat`** buttons to pending approval banners (`web/src/components/ActivityFeed.ts`) and inline native blocking approval cards (`web/src/components/QuestionCard.ts`), plus accessible `role="status"` live announcements, touch-friendly `42px` coarse-pointer targets (`web/src/styles/studio.css`), and browser tab title alerts (`(!) Approval Needed — Agent Studio`) in `web/src/app.ts`.
+
+### Changed
+- **README AI-Assisted Development Disclosure:**
+  - Added an AI-assisted development disclosure section to `README.md`.
+
 ## [0.19.1] - 2026-11-28
 
 ### Added

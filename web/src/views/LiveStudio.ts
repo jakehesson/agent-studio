@@ -13,6 +13,7 @@ import {
 } from "../utils/panelResizer.js";
 import type {
   AgentNodeSnapshot,
+  FocusNativeChatResult,
   NormalizedEvent,
   ReplyCapabilities,
   ReplyToHostRequest,
@@ -26,6 +27,7 @@ export interface LiveStudioCallbacks {
   onCoverSubPaneChange?: (pane: "topology" | "feed") => void;
   getReplyCapabilities?: () => ReplyCapabilities;
   onReplyToHost?: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
+  onFocusNativeChat?: (sessionId?: string) => Promise<FocusNativeChatResult>;
   onCancelPrompt?: (promptId: string, reason?: string) => Promise<ReplyToHostResult>;
 }
 
@@ -311,6 +313,7 @@ export class LiveStudioView {
       },
       getReplyCapabilities,
       onReplyToHost,
+      onFocusNativeChat: this.cb.onFocusNativeChat,
       onCancelPrompt: this.cb.onCancelPrompt,
     });
 

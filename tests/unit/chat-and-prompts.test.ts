@@ -15,6 +15,7 @@ import {
   buildSessionSnapshot,
   type EnrichedEvent,
 } from "../../src/telemetry/index.js";
+import { isCopilotToolAwaitingConfirmation } from "../../src/telemetry/adapters/copilot-vscode.js";
 
 describe("S1-66: Pending Human Prompts & Waiting Detection", () => {
   let tmpDir: string;
@@ -2146,5 +2147,153 @@ skills: []
     } finally {
       agg.dispose();
     }
+  });
+
+  it("S1-89: CopilotVSCodeAdapter & Normalizer detect object/confirmationMessages approvals and stalled Copilot CLI terminal approvals without false positives on confirmed tools", async () => {
+    // 1. Broadened chatSessions confirmation helper
+    assert.equal(
+      isCopilotToolAwaitingConfirmation({ isComplete: false, isConfirmed: false }, false),
+      true,
+    );
+    assert.equal(
+      isCopilotToolAwaitingConfirmation({ isComplete: false, isConfirmed: { type: 0 } }, false),
+      true,
+    );
+    assert.equal(
+      isCopilotToolAwaitingConfirmation({ isComplete: false, isConfirmed: { type: 1 } }, false),
+      false,
+    );
+    assert.equal(
+      isCopilotToolAwaitingConfirmation(
+        { isComplete: false, confirmationMessages: { title: "Run in terminal?" } },
+        false,
+      ),
+      true,
+    );
+    assert.equal(
+      isCopilotToolAwaitingConfirmation(
+        { isComplete: true, confirmationMessages: { title: "Run in terminal?" } },
+        false,
+      ),
+      false,
+    );
+
+    // 2. Copilot CLI events.jsonl stalled unstarted toolRequests -> waitingOn: "tool_approval" & likelyApproval: true
+    const storageDir = path.join(tmpDir, "vsc-stalled");
+    const wsHash = path.join(storageDir, "hash-stalled");
+    const transcriptsDir = path.join(wsHash, "GitHub.copilot-chat", "transcripts");
+    await fs.mkdir(transcriptsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(wsHash, "workspace.json"),
+      JSON.stringify({ folder: "file:///c%3A/Projects/StalledApp" }),
+      "utf8",
+    );
+
+    const nowMs = Date.now();
+    const reqTs = new Date(nowMs - 6_000).toISOString();
+    const trFile = path.join(transcriptsDir, "tr-stalled.jsonl");
+    await fs.writeFile(
+      trFile,
+      [
+        {
+          type: "session.start",
+          timestamp: new Date(nowMs - 10_000).toISOString(),
+          data: { sessionId: "vsc-stalled-term" },
+        },
+        {
+          type: "user.message",
+          timestamp: new Date(nowMs - 8_000).toISOString(),
+          data: { content: "Inventory agent-team and github files" },
+        },
+        {
+          type: "assistant.message",
+          timestamp: reqTs,
+          data: {
+            content: "Let me inspect the files.",
+            toolRequests: [
+              {
+                toolCallId: "call-term-1",
+                name: "run_in_terminal",
+                arguments: {
+                  command: "Get-Content .agent-team/team.yaml",
+                  description: "Inventory agent-team and github files",
+                },
+              },
+            ],
+          },
+        },
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+      "utf8",
+    );
+
+    const adapter = new CopilotVSCodeAdapter({ storageDir });
+    const discovered = await adapter.discoverSessions();
+    const sess = discovered.find((s) => s.sessionId === "vsc-stalled-term");
+    assert.ok(sess, "Expected stalled Copilot transcript session to be discovered");
+    assert.equal(sess!.waitingOn, "tool_approval");
+    assert.equal(sess!.pendingQuestionCount, 1);
+    assert.match(sess!.waitingSummary ?? "", /Check VS Code Chat/);
+
+    const events = await adapter.parseSession(sess!);
+    const snap = buildSessionSnapshot(events, {
+      sessionId: "vsc-stalled-term",
+      ide: "copilot-vscode",
+      nowEpochSec: nowMs / 1000,
+    });
+    assert.equal(snap.status, "WAITING");
+    assert.equal(snap.waitingOn, "tool_approval");
+    assert.equal(snap.pendingPrompts?.length, 1);
+    assert.equal(snap.pendingPrompts?.[0]?.kind, "approval");
+    assert.equal(snap.pendingPrompts?.[0]?.likelyApproval, true);
+    assert.equal(snap.pendingPrompts?.[0]?.blockingToolCall, true);
+
+    // 3. Once tool.execution_complete arrives, likelyApproval clears cleanly
+    await fs.appendFile(
+      trFile,
+      JSON.stringify({
+        type: "tool.execution_complete",
+        timestamp: new Date(nowMs - 1_000).toISOString(),
+        data: { toolCallId: "call-term-1", toolName: "run_in_terminal", success: true },
+      }) + "\n",
+      "utf8",
+    );
+    const snapAfter = buildSessionSnapshot(await adapter.parseSession(sess!), {
+      sessionId: "vsc-stalled-term",
+      ide: "copilot-vscode",
+      nowEpochSec: nowMs / 1000,
+    });
+    assert.equal(snapAfter.waitingOn, null);
+    assert.equal(snapAfter.pendingPrompts?.length ?? 0, 0);
+
+    // 4. Already-confirmed running tool (isConfirmed: true) must NOT trigger likelyApproval
+    const t0 = nowMs / 1000 - 15;
+    const confirmedSnap = buildSessionSnapshot(
+      [
+        {
+          id: "ev-conf-1",
+          ts: new Date(t0 * 1000).toISOString(),
+          epoch: t0,
+          ide: "copilot-vscode",
+          channel: "passive",
+          sessionId: "vsc-confirmed-run",
+          agentId: "root",
+          kind: "tool_start",
+          toolName: "run_in_terminal",
+          toolCallId: "call-confirmed",
+          summary: "Running npm test",
+          payload: { isConfirmed: true },
+        },
+      ],
+      {
+        sessionId: "vsc-confirmed-run",
+        ide: "copilot-vscode",
+        nowEpochSec: nowMs / 1000,
+      },
+    );
+    assert.equal(confirmedSnap.status, "WORKING");
+    assert.equal(confirmedSnap.waitingOn, null);
+    assert.equal(confirmedSnap.pendingPrompts?.length ?? 0, 0);
   });
 });

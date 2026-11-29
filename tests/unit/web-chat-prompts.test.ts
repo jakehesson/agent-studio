@@ -95,6 +95,11 @@ interface WebQuestionCardExports {
       showHeader?: boolean;
       getCapabilities: () => ReplyCapabilities;
       onReply: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
+      onFocusNativeChat?: (sessionId?: string) => Promise<{
+        ok: boolean;
+        mode: "focused" | "unavailable" | "error";
+        message: string;
+      }>;
       onCancel?: (promptId: string, reason?: string) => Promise<ReplyToHostResult>;
     }
   ) => {
@@ -906,6 +911,7 @@ function installFakeQcDom(): {
     ["[data-qc-cancel-confirm-yes]", "BUTTON"],
     ["[data-qc-retry]", "BUTTON"],
     ["[data-qc-error-copy]", "BUTTON"],
+    ["[data-qc-focus-chat]", "BUTTON"],
     [".qc-status", "DIV"],
     ["[data-qc-status-msg]", "SPAN"],
     ["[data-qc-error-actions]", "DIV"],
@@ -1130,6 +1136,49 @@ describe("Web Studio S1-77 QuestionCard lock & safety", () => {
       card.dispose();
     } finally {
       webQuestionCard.clearPromptDraft("qc-xss-1");
+      dom.restore();
+    }
+  });
+
+  it("S1-89: renders one-click Jump to Native Chat for native blocking approval cards in embed mode", async () => {
+    const dom = installFakeQcDom();
+    try {
+      const container = dom.createContainer();
+      const focusedSessions: Array<string | undefined> = [];
+      const card = new webQuestionCard.QuestionCard(container, {
+        prompt: makeQcPrompt("qc-native-approval-1", {
+          kind: "approval",
+          title: "Run in terminal: Inventory agent-team and github files",
+          blockingToolCall: true,
+          likelyApproval: true,
+          directReply: false,
+        }),
+        sessionId: "vsc-stalled-1",
+        getCapabilities: qcCaps,
+        onReply: async () => ({ ok: true, mode: "focused_copied", message: "ok" }),
+        onFocusNativeChat: async (sid) => {
+          focusedSessions.push(sid);
+          return {
+            ok: true,
+            mode: "focused",
+            message: "Focused native IDE Chat — review and confirm the pending prompt there.",
+          };
+        },
+      });
+
+      assert.ok(container.innerHTML.includes("Check Native Chat"));
+      assert.ok(container.innerHTML.includes("Jump to Native Chat"));
+      assert.ok(!container.innerHTML.includes("<fieldset"), "native blocking approval should omit unusable Approve/Reject form");
+
+      const focusBtn = container.getEl("[data-qc-focus-chat]");
+      assert.ok(focusBtn, "Expected Jump to Native Chat button");
+      await focusBtn!.dispatch("click");
+      await qcTick();
+      assert.deepEqual(focusedSessions, ["vsc-stalled-1"]);
+      assert.ok(container.innerHTML.includes("Focused native IDE Chat"));
+      card.dispose();
+    } finally {
+      webQuestionCard.clearPromptDraft("qc-native-approval-1");
       dom.restore();
     }
   });

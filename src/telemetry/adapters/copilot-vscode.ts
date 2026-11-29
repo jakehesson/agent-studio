@@ -75,7 +75,9 @@ interface VSCodeResponseItem {
   toolName?: string;
   toolCallId?: string;
   isComplete?: boolean;
-  isConfirmed?: boolean;
+  isConfirmed?: boolean | Record<string, unknown>;
+  confirmationMessages?: Record<string, unknown>;
+  presentation?: string;
   isUsed?: boolean;
   data?: unknown;
   questions?: unknown[];
@@ -181,6 +183,15 @@ export interface CopilotTranscriptParseOptions extends ParseSessionOptions {
   allowedRoots?: ReadonlyArray<string>;
 }
 
+interface PendingTranscriptToolMeta {
+  callId: string;
+  toolName: string;
+  summary: string;
+  epoch: number;
+  started: boolean;
+  explicitApproval?: boolean;
+}
+
 interface CachedTranscriptDiscoveryMeta {
   mtimeMs: number;
   sizeBytes: number;
@@ -194,7 +205,103 @@ interface CachedTranscriptDiscoveryMeta {
   waitingOn: "user" | "tool_approval" | "subagent" | null;
   pendingQuestionCount: number;
   waitingSummary?: string;
+  openPendingTool?: PendingTranscriptToolMeta | null;
 }
+
+const COPILOT_PERMISSION_GATED_TOOLS = new Set([
+  "bash",
+  "powershell",
+  "pwsh",
+  "shell",
+  "terminal",
+  "execute",
+  "run_command",
+  "run_in_terminal",
+  "execute/runinterminal",
+  "copilot_runinterminal",
+  "edit",
+  "edit_file",
+  "multiedit",
+  "write",
+  "write_file",
+  "create",
+  "apply_patch",
+  "str_replace",
+  "str_replace_editor",
+  "copilot_applypatch",
+  "copilot_edit",
+  "copilot_replacestring",
+  "copilot_multireplacestring",
+  "copilot_createfile",
+  "edit/editfiles",
+  "edit/createfile",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "delete_file",
+]);
+
+export function isCopilotPermissionGatedTool(toolName?: string): boolean {
+  const low = (toolName ?? "").trim().toLowerCase();
+  if (!low) return false;
+  if (COPILOT_PERMISSION_GATED_TOOLS.has(low)) return true;
+  if (
+    low.includes("runinterminal") ||
+    low.includes("run_in_terminal") ||
+    low.includes("terminal") ||
+    low.startsWith("mcp_") ||
+    low.startsWith("mcp__")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Determines whether a VS Code Copilot `toolInvocationSerialized` response item
+ * is actively waiting for manual user confirmation (e.g. `Allow Once / Skip`).
+ * Handles both legacy boolean `isConfirmed: false` and newer object/omitted
+ * confirmation states carrying `confirmationMessages` or `presentation: "confirmation"`.
+ */
+export function isCopilotToolAwaitingConfirmation(
+  item: Pick<
+    VSCodeResponseItem,
+    "isComplete" | "isConfirmed" | "confirmationMessages" | "presentation"
+  >,
+  reqCompleted: boolean,
+): boolean {
+  if (reqCompleted || item.isComplete === true) return false;
+  if (item.isConfirmed === false) return true;
+  if (
+    item.isConfirmed &&
+    typeof item.isConfirmed === "object" &&
+    !Array.isArray(item.isConfirmed)
+  ) {
+    const rec = item.isConfirmed as Record<string, unknown>;
+    if (
+      rec.confirmed === false ||
+      rec.approved === false ||
+      rec.type === 0 ||
+      String(rec.state ?? "").toLowerCase() === "pending"
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (item.isConfirmed === undefined) {
+    if (item.confirmationMessages !== undefined) return true;
+    if (
+      typeof item.presentation === "string" &&
+      item.presentation.toLowerCase().includes("confirm")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export const COPILOT_STALLED_UNSTARTED_APPROVAL_SEC = 2;
+export const COPILOT_STALLED_GATED_APPROVAL_SEC = 4;
+export const COPILOT_STALLED_APPROVAL_MAX_AGE_SEC = 900;
 
 /**
  * Agent Studio's own direct-reply ask tools. These are answered through the
@@ -410,7 +517,7 @@ function analyzeCopilotRequestQuestions(
             ) || "Waiting for user answer";
           break;
         }
-        if (item.isComplete === false && item.isConfirmed === false) {
+        if (isCopilotToolAwaitingConfirmation(item, reqCompleted)) {
           const msg =
             extractMessageText(item.invocationMessage) ||
             item.generatedTitle ||
@@ -1490,6 +1597,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         let isSubagentTranscript = false;
         const distinctAgents = new Set<string>();
         let openAskCallId: string | null = null;
+        let openPendingTool: PendingTranscriptToolMeta | null = null;
         let pendingQuestionCount = 0;
         let waitingSummary: string | undefined;
 
@@ -1497,6 +1605,13 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           const rtype = (row.type ?? row.event ?? "").toLowerCase();
           const d =
             row.data && typeof row.data === "object" ? row.data : undefined;
+          const rawTs =
+            typeof row.timestamp === "string" || typeof row.timestamp === "number"
+              ? row.timestamp
+              : typeof d?.timestamp === "string" || typeof d?.timestamp === "number"
+                ? d.timestamp
+                : undefined;
+          const rowEpoch = parseEpochSeconds(rawTs) ?? cand.mtimeMs / 1000;
           if (rtype === "session.start") {
             const sid =
               (typeof d?.sessionId === "string" && d.sessionId.trim()) ||
@@ -1534,6 +1649,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           }
           if (rtype === "user.message") {
             openAskCallId = null;
+            openPendingTool = null;
             pendingQuestionCount = 0;
             waitingSummary = undefined;
             if (title.startsWith("Copilot ")) {
@@ -1550,46 +1666,116 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           }
           if (rtype === "assistant.message" && Array.isArray(d?.toolRequests)) {
             for (const tr of d.toolRequests as Array<Record<string, unknown>>) {
-              const tname = String(tr.name ?? tr.toolName ?? "").toLowerCase();
+              const rawName = String(tr.name ?? tr.toolName ?? "");
+              const tname = rawName.toLowerCase();
+              const args =
+                tr.arguments && typeof tr.arguments === "object"
+                  ? (tr.arguments as Record<string, unknown>)
+                  : {};
+              const callId =
+                typeof tr.toolCallId === "string" ? tr.toolCallId : "__tool__";
               if (isCopilotAskTool(tname)) {
-                const args =
-                  tr.arguments && typeof tr.arguments === "object"
-                    ? (tr.arguments as Record<string, unknown>)
-                    : {};
                 const qs = normalizePendingQuestions(args, {
                   defaultAllowCustomInput: true,
                 });
                 openAskCallId =
                   typeof tr.toolCallId === "string" ? tr.toolCallId : "__ask__";
+                openPendingTool = null;
                 pendingQuestionCount = Math.max(1, qs.length);
                 waitingSummary =
                   cleanHumanSummary(
                     qs[0]?.header ?? qs[0]?.question ?? "Waiting for user answer",
                     80,
                   ) || "Waiting for user answer";
+              } else if (
+                tname &&
+                !isSubagentToolName(tname) &&
+                !isMessageToolName(tname) &&
+                !isStudioDirectAskTool(tname)
+              ) {
+                const sum = summarizeToolCall(rawName || tname, args);
+                if (!isSelfDaemonCommand(sum + " " + JSON.stringify(args))) {
+                  openPendingTool = {
+                    callId,
+                    toolName: rawName || tname,
+                    summary: cleanHumanSummary(sum, 80) || rawName || tname,
+                    epoch: rowEpoch,
+                    started: false,
+                  };
+                }
               }
             }
           }
+          if (
+            rtype === "permission.requested" ||
+            rtype === "tool.confirmation_requested" ||
+            rtype === "permission_request"
+          ) {
+            const rawName = String(
+              d?.toolName ?? d?.tool ?? d?.name ?? "tool",
+            );
+            const callId =
+              typeof d?.toolCallId === "string" ? d.toolCallId : "__perm__";
+            const desc =
+              (typeof d?.message === "string" && d.message) ||
+              (typeof d?.description === "string" && d.description) ||
+              (typeof d?.command === "string" && d.command) ||
+              rawName;
+            openPendingTool = {
+              callId,
+              toolName: rawName,
+              summary: cleanHumanSummary(desc, 80) || rawName,
+              epoch: rowEpoch,
+              started: false,
+              explicitApproval: true,
+            };
+          }
           if (rtype === "tool.execution_start") {
-            const tname = String(
-              d?.mcpToolName ?? d?.toolName ?? "",
-            ).toLowerCase();
+            const rawName = String(d?.mcpToolName ?? d?.toolName ?? "");
+            const tname = rawName.toLowerCase();
+            const args =
+              d?.arguments && typeof d.arguments === "object"
+                ? (d.arguments as Record<string, unknown>)
+                : {};
+            const callId =
+              typeof d?.toolCallId === "string" ? d.toolCallId : "__tool__";
             if (isCopilotAskTool(tname)) {
-              const args =
-                d?.arguments && typeof d.arguments === "object"
-                  ? (d.arguments as Record<string, unknown>)
-                  : {};
               const qs = normalizePendingQuestions(args, {
                 defaultAllowCustomInput: true,
               });
               openAskCallId =
                 typeof d?.toolCallId === "string" ? d.toolCallId : "__ask__";
+              openPendingTool = null;
               pendingQuestionCount = Math.max(1, qs.length);
               waitingSummary =
                 cleanHumanSummary(
                   qs[0]?.header ?? qs[0]?.question ?? "Waiting for user answer",
                   80,
                 ) || "Waiting for user answer";
+            } else if (
+              tname &&
+              !isSubagentToolName(tname) &&
+              !isMessageToolName(tname) &&
+              !isStudioDirectAskTool(tname)
+            ) {
+              if (openPendingTool && openPendingTool.callId === callId) {
+                openPendingTool = {
+                  ...openPendingTool,
+                  started: true,
+                  explicitApproval: false,
+                };
+              } else if (isCopilotPermissionGatedTool(rawName || tname)) {
+                const sum = summarizeToolCall(rawName || tname, args);
+                if (!isSelfDaemonCommand(sum + " " + JSON.stringify(args))) {
+                  openPendingTool = {
+                    callId,
+                    toolName: rawName || tname,
+                    summary: cleanHumanSummary(sum, 80) || rawName || tname,
+                    epoch: rowEpoch,
+                    started: true,
+                  };
+                }
+              }
             }
           }
           if (rtype === "tool.execution_complete") {
@@ -1600,11 +1786,18 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
               pendingQuestionCount = 0;
               waitingSummary = undefined;
             }
+            if (openPendingTool && (!callId || callId === openPendingTool.callId)) {
+              openPendingTool = null;
+            }
           }
           if (rtype === "assistant.turn_end") {
             openAskCallId = null;
+            openPendingTool = null;
             pendingQuestionCount = 0;
             waitingSummary = undefined;
+          }
+          if (rtype === "session.shutdown") {
+            openPendingTool = null;
           }
           if (rtype.startsWith("subagent.")) {
             isMultiAgent = true;
@@ -1629,11 +1822,36 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           waitingOn: openAskCallId ? "user" : null,
           pendingQuestionCount,
           waitingSummary,
+          openPendingTool,
         };
         this.transcriptDiscoveryCache.set(cand.filePath, meta);
       }
 
       if (meta.isSubagentTranscript) continue;
+
+      let effectiveWaitingOn = meta.waitingOn;
+      let effectivePendingCount = meta.pendingQuestionCount;
+      let effectiveWaitingSummary = meta.waitingSummary;
+      if (!effectiveWaitingOn && meta.openPendingTool) {
+        const pt = meta.openPendingTool;
+        const ageSec = Math.max(0, Date.now() / 1000 - pt.epoch);
+        const withinWindow = ageSec <= COPILOT_STALLED_APPROVAL_MAX_AGE_SEC;
+        if (
+          withinWindow &&
+          (pt.explicitApproval ||
+            (!pt.started && ageSec >= COPILOT_STALLED_UNSTARTED_APPROVAL_SEC) ||
+            (pt.started &&
+              isCopilotPermissionGatedTool(pt.toolName) &&
+              ageSec >= COPILOT_STALLED_GATED_APPROVAL_SEC))
+        ) {
+          effectiveWaitingOn = "tool_approval";
+          effectivePendingCount = 1;
+          effectiveWaitingSummary = pt.explicitApproval
+            ? pt.summary
+            : cleanHumanSummary(`Check VS Code Chat: ${pt.summary}`, 80) ||
+              "Check VS Code Chat for pending approval";
+        }
+      }
 
       const mergedWorkspaces: string[] = [];
       for (const ws of [...(cand.workspaces ?? []), ...meta.workspaces]) {
@@ -1670,10 +1888,10 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         if (prev.title?.startsWith("Copilot ") && !meta.title.startsWith("Copilot ")) {
           prev.title = meta.title;
         }
-        if (!prev.waitingOn && meta.waitingOn) {
-          prev.waitingOn = meta.waitingOn;
-          prev.pendingQuestionCount = meta.pendingQuestionCount;
-          prev.waitingSummary = meta.waitingSummary;
+        if (!prev.waitingOn && effectiveWaitingOn) {
+          prev.waitingOn = effectiveWaitingOn;
+          prev.pendingQuestionCount = effectivePendingCount;
+          prev.waitingSummary = effectiveWaitingSummary;
           prev.status = "WAITING";
           prev.isWaiting = true;
         }
@@ -1689,10 +1907,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           mtimeMs: cand.mtimeMs,
           sizeBytes: cand.sizeBytes,
           isMultiAgent: meta.isMultiAgent || meta.distinctAgentsCount > 1,
-          waitingOn: meta.waitingOn,
-          pendingQuestionCount: meta.pendingQuestionCount,
-          ...(meta.waitingSummary ? { waitingSummary: meta.waitingSummary } : {}),
-          ...(meta.waitingOn ? { status: "WAITING", isWaiting: true } : {}),
+          waitingOn: effectiveWaitingOn,
+          pendingQuestionCount: effectivePendingCount,
+          ...(effectiveWaitingSummary
+            ? { waitingSummary: effectiveWaitingSummary }
+            : {}),
+          ...(effectiveWaitingOn ? { status: "WAITING", isWaiting: true } : {}),
         });
       }
     }
@@ -2308,6 +2528,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
               payload: {
                 args: msgInfo?.compactArgs ?? args,
                 ...(msgInfo?.inlineBody ? { body: msgInfo.inlineBody } : {}),
+                ...(!isAskTool && !isMsgTool ? { awaitingExecutionStart: true } : {}),
                 ...(isAskTool
                   ? {
                       questions: parsedQuestions,
@@ -2344,6 +2565,40 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             status: "ok",
           });
         }
+      } else if (
+        rtype === "permission.requested" ||
+        rtype === "tool.confirmation_requested" ||
+        rtype === "permission_request"
+      ) {
+        const tname =
+          (typeof d.mcpToolName === "string" && d.mcpToolName) ||
+          (typeof d.toolName === "string" && d.toolName) ||
+          (typeof d.tool === "string" && d.tool) ||
+          "tool";
+        const callId =
+          (typeof d.toolCallId === "string" && d.toolCallId) ||
+          `${idx}:perm:${tname}`;
+        const desc =
+          (typeof d.message === "string" && d.message) ||
+          (typeof d.description === "string" && d.description) ||
+          (typeof d.command === "string" && d.command) ||
+          `Approve ${tname}`;
+        const cleanDesc = cleanHumanSummary(desc, 140) || `Approve ${tname}`;
+        emit({
+          kind: "tool_start",
+          toolName: tname,
+          toolCallId: callId,
+          targetAgentId: "human",
+          waitingReason: "tool_approval",
+          summary: cleanDesc,
+          status: "running",
+          payload: {
+            promptKind: "approval",
+            promptTitle: cleanDesc,
+            promptSummary: cleanDesc,
+            blockingToolCall: true,
+          },
+        });
       } else if (rtype === "tool.execution_start") {
         const tname =
           (typeof d.mcpToolName === "string" && d.mcpToolName) ||
@@ -2409,6 +2664,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           payload: {
             args: msgInfo?.compactArgs ?? args,
             ...(msgInfo?.inlineBody ? { body: msgInfo.inlineBody } : {}),
+            ...(!isAskTool && !isMsgTool ? { awaitingExecutionStart: false } : {}),
             ...(isAskTool
               ? {
                   questions: parsedQuestions,
@@ -3440,10 +3696,10 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
               );
             }
           } else {
-            const needsApproval =
-              !reqCompleted &&
-              item.isComplete === false &&
-              item.isConfirmed === false;
+            const needsApproval = isCopilotToolAwaitingConfirmation(
+              item,
+              reqCompleted,
+            );
             const specificArgs = item.toolSpecificData ?? {};
             const isBoardMut = isBoardMutationToolCall(tname, specificArgs);
             const isMsgTool = isMessageToolName(lowTool);

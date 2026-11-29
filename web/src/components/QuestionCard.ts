@@ -1,4 +1,5 @@
 import type {
+  FocusNativeChatResult,
   PendingHumanPrompt,
   PendingQuestionItem,
   ReplyCapabilities,
@@ -33,6 +34,7 @@ export interface QuestionCardOptions {
   showHeader?: boolean;
   getCapabilities: () => ReplyCapabilities;
   onReply: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
+  onFocusNativeChat?: (sessionId?: string) => Promise<FocusNativeChatResult>;
   onCancel?: (promptId: string, reason?: string) => Promise<ReplyToHostResult>;
 }
 
@@ -221,6 +223,7 @@ export function computePromptStructureFingerprint(
     id: prompt.id,
     kind: prompt.kind,
     blocking: prompt.blockingToolCall,
+    likelyApproval: Boolean(prompt.likelyApproval),
     directReply: Boolean(prompt.directReply),
     status: prompt.status ?? "pending",
     questions: prompt.questions,
@@ -560,17 +563,35 @@ export class QuestionCard {
     const statusRole = this.statusTone === "err" ? "alert" : "status";
     const statusLive = this.statusTone === "err" ? "assertive" : "polite";
     const copyFallbackText = this.lastFailedAnswerText || previewText;
+    const isNativeBlockingApproval =
+      prompt.kind === "approval" && prompt.blockingToolCall && !isDirectReply;
+    const canJumpNativeChat =
+      caps.isEmbed &&
+      prompt.blockingToolCall &&
+      !isDirectReply &&
+      Boolean(this.opts.onFocusNativeChat);
+    const badgeLabel =
+      prompt.kind === "approval"
+        ? prompt.likelyApproval
+          ? "Check Native Chat"
+          : "Approval Needed"
+        : "Needs Input";
+    const blockingNoteText = isNativeBlockingApproval
+      ? prompt.likelyApproval
+        ? "Paused awaiting execution — check VS Code native Chat for a pending Allow Once / Skip prompt."
+        : "This tool approval must be confirmed in your IDE's native chat panel."
+      : "Active tool prompt requires confirming in your IDE chat";
 
     this.container.innerHTML = `
-      <form class="qc-card ${prompt.kind === "approval" ? "is-approval" : ""} ${isDirectReply ? "is-direct-reply" : ""} ${this.opts.compact ? "is-compact" : ""} ${this.isResolved() ? "is-resolved" : ""}" data-qc-form>
+      <form class="qc-card ${prompt.kind === "approval" ? "is-approval" : ""} ${prompt.likelyApproval ? "is-likely-approval" : ""} ${isDirectReply ? "is-direct-reply" : ""} ${this.opts.compact ? "is-compact" : ""} ${this.isResolved() ? "is-resolved" : ""}" data-qc-form>
         ${
           showHeader
             ? `
               <div class="qc-head">
                 <div class="qc-head-left">
                   <span class="qc-waiting-badge">
-                    <span aria-hidden="true">?</span>
-                    <span>${prompt.kind === "approval" ? "Approval Needed" : "Needs Input"}</span>
+                    <span aria-hidden="true">${prompt.kind === "approval" ? "!" : "?"}</span>
+                    <span>${badgeLabel}</span>
                   </span>
                   ${isDirectReply ? `<span class="qc-direct-pill">Direct Reply</span>` : ""}
                   <span class="qc-agent-name">${escHtml(prompt.agentLabel || prompt.agentId)}</span>
@@ -580,25 +601,31 @@ export class QuestionCard {
             : ""
         }
         ${
-          prompt.title && (showHeader || cleanSummaryText(prompt.title) !== cleanSummaryText(activeQ.question))
+          prompt.title && (showHeader || isNativeBlockingApproval || cleanSummaryText(prompt.title) !== cleanSummaryText(activeQ.question))
             ? `<div class="qc-title">${escHtml(cleanSummaryText(prompt.title))}</div>`
             : ""
         }
         <div class="qc-summary" ${cleanSummary ? "" : "hidden"}>${escHtml(cleanSummary)}</div>
 
-        ${tabsHtml}
-
-        <fieldset class="qc-fieldset">
-          <legend class="qc-legend">
-            ${questions.length > 1 ? `<span class="qc-q-num">Q${activeIdx + 1}.</span> ` : ""}${escHtml(cleanSummaryText(activeQ.question))}
-            ${activeQ.type === "multi_select" ? `<span class="qc-multi-hint">(Select one or more)</span>` : ""}
-          </legend>
-          ${optionsHtml}
-          ${customAreaHtml}
-        </fieldset>
+        ${isNativeBlockingApproval ? "" : tabsHtml}
 
         ${
-          questions.length > 1
+          isNativeBlockingApproval
+            ? ""
+            : `
+              <fieldset class="qc-fieldset">
+                <legend class="qc-legend">
+                  ${questions.length > 1 ? `<span class="qc-q-num">Q${activeIdx + 1}.</span> ` : ""}${escHtml(cleanSummaryText(activeQ.question))}
+                  ${activeQ.type === "multi_select" ? `<span class="qc-multi-hint">(Select one or more)</span>` : ""}
+                </legend>
+                ${optionsHtml}
+                ${customAreaHtml}
+              </fieldset>
+            `
+        }
+
+        ${
+          !isNativeBlockingApproval && questions.length > 1
             ? `
               <div class="qc-nav-row">
                 <button type="button" class="btn-ghost btn-sm" data-qc-prev ${activeIdx <= 0 || isLocked ? "disabled" : ""}>← Prev</button>
@@ -610,23 +637,36 @@ export class QuestionCard {
 
         ${
           prompt.blockingToolCall && !isDirectReply
-            ? `<div class="qc-blocking-note" role="note">Active tool prompt requires confirming in your IDE chat</div>`
+            ? `<div class="qc-blocking-note" role="note">${escHtml(blockingNoteText)}</div>`
             : ""
         }
 
         <div class="qc-actions">
-          <button
-            type="submit"
-            class="btn-primary btn-sm qc-primary-btn"
-            ${isLocked ? "disabled" : ""}
-            ${this.sending ? 'aria-busy="true"' : ""}
-          >${this.sending ? "Sending…" : escHtml(actionMeta.label)}</button>
           ${
-            actionMeta.showSecondaryCopy
-              ? `<button type="button" class="btn-secondary btn-sm qc-copy-btn" data-qc-copy ${isLocked ? "disabled" : ""}>Copy</button>`
-              : ""
+            isNativeBlockingApproval
+              ? canJumpNativeChat
+                ? `<button type="button" class="btn-primary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${this.sending ? 'disabled aria-busy="true"' : ""}>${this.sending ? "Opening Chat…" : "Jump to Native Chat"}</button>`
+                : `<span class="qc-native-standalone-note">Confirm or skip directly in your IDE's native Chat panel.</span>`
+              : `
+                <button
+                  type="submit"
+                  class="btn-primary btn-sm qc-primary-btn"
+                  ${isLocked ? "disabled" : ""}
+                  ${this.sending ? 'aria-busy="true"' : ""}
+                >${this.sending ? "Sending…" : escHtml(actionMeta.label)}</button>
+                ${
+                  canJumpNativeChat
+                    ? `<button type="button" class="btn-secondary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${isLocked ? "disabled" : ""}>Jump to Native Chat</button>`
+                    : ""
+                }
+                ${
+                  actionMeta.showSecondaryCopy
+                    ? `<button type="button" class="btn-secondary btn-sm qc-copy-btn" data-qc-copy ${isLocked ? "disabled" : ""}>Copy</button>`
+                    : ""
+                }
+                <span class="qc-ready-chip" data-qc-ready ${previewText ? "" : "hidden"} title="${escHtml(previewText)}">Ready</span>
+              `
           }
-          <span class="qc-ready-chip" data-qc-ready ${previewText ? "" : "hidden"} title="${escHtml(previewText)}">Ready</span>
           ${
             showCancel
               ? `<button type="button" class="btn-ghost btn-sm qc-cancel-btn" data-qc-cancel ${isLocked ? "disabled" : ""}>Cancel</button>`
@@ -787,6 +827,10 @@ export class QuestionCard {
       void this.handleCopyOnly(questions, draft);
     });
 
+    this.container.querySelector("[data-qc-focus-chat]")?.addEventListener("click", () => {
+      void this.handleFocusNativeChat();
+    });
+
     this.container.querySelector("[data-qc-cancel]")?.addEventListener("click", () => {
       if (this.sending || this.canceling || this.isResolved()) return;
       this.cancelConfirmOpen = true;
@@ -914,6 +958,32 @@ export class QuestionCard {
         if (mEl) mEl.textContent = "";
         if (el) el.hidden = true;
       }, 4500);
+    }
+  }
+
+  private async handleFocusNativeChat(): Promise<void> {
+    if (!this.opts.onFocusNativeChat || this.sending || this.isResolved()) return;
+    this.sending = true;
+    this.setStatus("Opening native IDE Chat…", "ok");
+    this.renderInner("[data-qc-focus-chat]");
+    try {
+      const res = await this.opts.onFocusNativeChat(this.opts.sessionId);
+      this.sending = false;
+      this.setStatus(
+        res.message ||
+          (res.ok
+            ? "Focused native IDE Chat — review and confirm the pending prompt there."
+            : "Switch to your IDE's native Chat panel to confirm."),
+        res.ok ? "ok" : "warn"
+      );
+      this.renderInner("[data-qc-focus-chat]");
+    } catch (err) {
+      this.sending = false;
+      this.setStatus(
+        err instanceof Error ? err.message : "Unable to focus native IDE Chat.",
+        "err"
+      );
+      this.renderInner("[data-qc-focus-chat]");
     }
   }
 

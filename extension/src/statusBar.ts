@@ -114,10 +114,73 @@ export function buildStatusBarPresentation(input: {
   };
 }
 
+export interface WaitingAlertItem {
+  key: string;
+  sessionId: string;
+  waitingOn: string;
+  message: string;
+}
+
+export function buildWaitingAlertKey(session: StatusBarSessionItem): string {
+  const waitingOn = (session.waitingOn ?? "waiting").trim().toLowerCase();
+  const summary = (session.waitingSummary ?? "").trim().slice(0, 120);
+  return `${session.sessionId}::${waitingOn}::${summary}`;
+}
+
+/**
+ * Computes deduplicated pending-input/approval alerts for newly waiting sessions
+ * and prunes previously notified keys whose sessions are no longer waiting so
+ * subsequent approvals in the same session alert again cleanly.
+ */
+export function collectNewWaitingAlerts(
+  sessions: StatusBarSessionItem[],
+  seenKeys: Set<string>,
+): WaitingAlertItem[] {
+  const waitingSessions = sessions.filter(isSessionWaitingForHuman);
+  const activeKeys = new Set<string>();
+  const fresh: WaitingAlertItem[] = [];
+
+  for (const s of waitingSessions) {
+    const key = buildWaitingAlertKey(s);
+    activeKeys.add(key);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const sessionLabel = sanitizeInlineMarkdown(
+      s.title || s.sessionId.slice(0, 8),
+    );
+    const summary =
+      typeof s.waitingSummary === "string" && s.waitingSummary.trim()
+        ? sanitizeInlineMarkdown(s.waitingSummary)
+        : "";
+    const isApproval = (s.waitingOn ?? "").toLowerCase() === "tool_approval";
+    const headline = isApproval
+      ? `Agent Studio: "${sessionLabel}" has a pending approval in native Chat`
+      : `Agent Studio: "${sessionLabel}" is waiting for your input`;
+    const message = summary ? `${headline} — ${summary}` : headline;
+
+    fresh.push({
+      key,
+      sessionId: s.sessionId,
+      waitingOn: s.waitingOn ?? "user",
+      message,
+    });
+  }
+
+  for (const prevKey of [...seenKeys]) {
+    if (!activeKeys.has(prevKey)) {
+      seenKeys.delete(prevKey);
+    }
+  }
+
+  return fresh;
+}
+
 export class StatusBarManager implements vscode.Disposable {
   private readonly item: vscode.StatusBarItem;
   private pollTimer: NodeJS.Timeout | undefined;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly notifiedWaitingKeys = new Set<string>();
 
   constructor(private readonly serverManager: ServerManager) {
     this.item = vscode.window.createStatusBarItem(
@@ -194,6 +257,34 @@ export class StatusBarManager implements vscode.Disposable {
     this.item.tooltip = new vscode.MarkdownString(
       presentation.tooltipLines.join("\n"),
     );
+
+    const notifyEnabled =
+      vscode.workspace
+        ?.getConfiguration?.("agentStudio")
+        ?.get<boolean>("notifyOnPendingApproval", true) ?? true;
+    const freshAlerts = collectNewWaitingAlerts(
+      sessions,
+      this.notifiedWaitingKeys,
+    );
+    if (notifyEnabled && freshAlerts.length > 0) {
+      const alert = freshAlerts[0]!;
+      void vscode.window
+        .showWarningMessage(
+          alert.message,
+          "Open Native Chat",
+          "Open Studio",
+        )
+        .then((choice) => {
+          if (choice === "Open Native Chat") {
+            void vscode.commands.executeCommand("agentStudio.focusNativeChat");
+          } else if (choice === "Open Studio") {
+            void vscode.commands.executeCommand("agentStudio.openStudio", {
+              sessionId: alert.sessionId,
+              openWaiting: true,
+            });
+          }
+        });
+    }
   }
 
   public dispose(): void {

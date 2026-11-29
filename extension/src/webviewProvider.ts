@@ -46,6 +46,122 @@ export interface ReplyBridgeDeps {
   executeCommand(command: string, ...rest: unknown[]): Promise<unknown>;
 }
 
+export type FocusNativeChatMode = "focused" | "unavailable" | "error";
+
+export interface FocusNativeChatResult {
+  type: "agentStudio:focusNativeChatResult";
+  requestId: string;
+  ok: boolean;
+  mode: FocusNativeChatMode;
+  message: string;
+}
+
+export interface FocusNativeChatDeps {
+  getCommands(filterInternal?: boolean): Promise<string[]>;
+  executeCommand(command: string, ...rest: unknown[]): Promise<unknown>;
+}
+
+export const FOCUS_CHAT_COMMANDS = [
+  "workbench.action.chat.open",
+  "workbench.panel.chat.view.copilot.focus",
+] as const;
+
+export function validateFocusNativeChatMessage(
+  raw: unknown,
+):
+  | { ok: true; requestId: string; sessionId?: string }
+  | { ok: false; requestId: string; reason: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, requestId: "", reason: "Invalid focus chat payload." };
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawReqId = obj.requestId;
+  const requestId =
+    typeof rawReqId === "string" &&
+    rawReqId.trim().length > 0 &&
+    rawReqId.length <= 256
+      ? rawReqId.trim()
+      : "";
+  if (!requestId) {
+    return {
+      ok: false,
+      requestId: "",
+      reason: "Missing or invalid requestId.",
+    };
+  }
+  const sessionId =
+    typeof obj.sessionId === "string" &&
+    obj.sessionId.trim().length > 0 &&
+    obj.sessionId.length <= 256
+      ? obj.sessionId.trim()
+      : undefined;
+  return { ok: true, requestId, sessionId };
+}
+
+export async function handleFocusNativeChat(
+  raw: unknown,
+  deps: FocusNativeChatDeps,
+): Promise<FocusNativeChatResult> {
+  const checked = validateFocusNativeChatMessage(raw);
+  if (!checked.ok) {
+    return {
+      type: "agentStudio:focusNativeChatResult",
+      requestId: checked.requestId,
+      ok: false,
+      mode: "error",
+      message: checked.reason,
+    };
+  }
+
+  let availableCommands: Set<string> | null = null;
+  try {
+    const cmds = await deps.getCommands(true);
+    if (Array.isArray(cmds)) {
+      availableCommands = new Set(cmds);
+    }
+  } catch {
+    availableCommands = null;
+  }
+
+  const candidates = FOCUS_CHAT_COMMANDS.filter(
+    (cmd) => !availableCommands || availableCommands.has(cmd),
+  );
+  if (candidates.length === 0) {
+    return {
+      type: "agentStudio:focusNativeChatResult",
+      requestId: checked.requestId,
+      ok: false,
+      mode: "unavailable",
+      message:
+        "VS Code native Chat command is unavailable in this host — switch to your IDE chat panel manually.",
+    };
+  }
+
+  for (const cmd of candidates) {
+    try {
+      await deps.executeCommand(cmd);
+      return {
+        type: "agentStudio:focusNativeChatResult",
+        requestId: checked.requestId,
+        ok: true,
+        mode: "focused",
+        message:
+          "Focused native IDE Chat — review and confirm the pending prompt there.",
+      };
+    } catch {
+      // Try next fallback command
+    }
+  }
+
+  return {
+    type: "agentStudio:focusNativeChatResult",
+    requestId: checked.requestId,
+    ok: false,
+    mode: "error",
+    message: "Unable to focus native IDE Chat panel.",
+  };
+}
+
 export function validateReplyToAgentMessage(
   raw: unknown,
 ):
@@ -385,6 +501,16 @@ async function handleSharedWebviewMessage(
     void panel.webview.postMessage(reply);
     return true;
   }
+  if (msg?.type === "agentStudio:focusNativeChat") {
+    const res = await handleFocusNativeChat(msg, {
+      getCommands: async (filterInternal) =>
+        await vscode.commands.getCommands(filterInternal),
+      executeCommand: async (command, ...args) =>
+        await vscode.commands.executeCommand(command, ...args),
+    });
+    void panel.webview.postMessage(res);
+    return true;
+  }
   return false;
 }
 
@@ -560,7 +686,8 @@ function renderEmbeddedIframeHtml(opts: {
             data.type === "agentStudio:submitFeedbackResult" ||
             data.type === "agentStudio:feedbackSubmitResult" ||
             data.type === "agentStudio:focusSession" ||
-            data.type === "agentStudio:replyResult")
+            data.type === "agentStudio:replyResult" ||
+            data.type === "agentStudio:focusNativeChatResult")
         ) {
           if (data.type === "agentStudio:focusSession" && !loaded) {
             pendingFocusMessage = data;
@@ -600,6 +727,12 @@ function renderEmbeddedIframeHtml(opts: {
           requestId: typeof data.requestId === "string" ? data.requestId : "",
           text: typeof data.text === "string" && data.text.length <= 65536 ? data.text : "",
           blockingToolCall: typeof data.blockingToolCall === "boolean" ? data.blockingToolCall : null,
+        });
+      } else if (data.type === "agentStudio:focusNativeChat") {
+        vscode.postMessage({
+          type: "agentStudio:focusNativeChat",
+          requestId: typeof data.requestId === "string" ? data.requestId : "",
+          sessionId: typeof data.sessionId === "string" ? data.sessionId : "",
         });
       }
     });

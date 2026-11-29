@@ -12,6 +12,7 @@ import {
 } from "../state/topologyGrouping.js";
 import type {
   AgentNodeSnapshot,
+  FocusNativeChatResult,
   NormalizedEvent,
   PendingHumanPrompt,
   ReplyCapabilities,
@@ -84,6 +85,7 @@ export interface ActivityFeedCallbacks {
   getSessionContext?: () => FeedSessionContext;
   getReplyCapabilities?: () => ReplyCapabilities;
   onReplyToHost?: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
+  onFocusNativeChat?: (sessionId?: string) => Promise<FocusNativeChatResult>;
   onCancelPrompt?: (promptId: string, reason?: string) => Promise<ReplyToHostResult>;
 }
 
@@ -388,7 +390,7 @@ export class ActivityFeed {
           <span class="feed-count" data-feed-count>0 key events</span>
         </div>
       </div>
-      <div class="pending-bar" data-pending-bar hidden></div>
+      <div class="pending-bar" data-pending-bar role="status" aria-live="polite" hidden></div>
       <div class="exec-steps-pin" data-exec-steps-pin hidden></div>
       <div class="feed-filters" role="tablist" aria-label="Activity stream filters">
         ${FILTER_TABS.map(
@@ -469,7 +471,13 @@ export class ActivityFeed {
 
   private bindEvents(): void {
     this.container.querySelector("[data-pending-bar]")?.addEventListener("click", (e) => {
-      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-pending-open-messages]");
+      const target = e.target as Element | null;
+      const focusBtn = target?.closest<HTMLButtonElement>("[data-pending-focus-chat]");
+      if (focusBtn) {
+        void this.handleFocusNativeChatClick(focusBtn);
+        return;
+      }
+      const btn = target?.closest<HTMLButtonElement>("[data-pending-open-messages]");
       if (!btn) return;
       const aid = btn.dataset.pendingOpenMessages;
       const pid = btn.dataset.pendingPromptId;
@@ -1204,26 +1212,77 @@ export class ActivityFeed {
       return;
     }
     const nextHtml = this.pendingPrompts
-      .map(
-        (p) => `
-          <div class="pending-card ${p.kind === "approval" ? "approval" : ""}">
+      .map((p) => {
+        const actorName = formatActorName(p.agentId, this.labelMap, p.agentLabel);
+        const isNativeApproval = p.kind === "approval" && p.blockingToolCall && !p.directReply;
+        const canJumpChat =
+          Boolean(this.cb.embedMode && this.cb.onFocusNativeChat) &&
+          p.blockingToolCall &&
+          !p.directReply;
+        const badgeText =
+          p.kind === "approval"
+            ? p.likelyApproval
+              ? "CHECK NATIVE CHAT"
+              : "APPROVAL NEEDED"
+            : "WAITING ON USER";
+        return `
+          <div class="pending-card ${p.kind === "approval" ? "approval" : ""} ${p.likelyApproval ? "likely-approval" : ""}">
             <div class="pending-head">
               <div class="pending-head-left">
-                <span class="pending-badge"><span aria-hidden="true">?</span> ${p.kind === "approval" ? "APPROVAL NEEDED" : "WAITING ON USER"}</span>
-                <span class="pending-agent">${escHtml(formatActorName(p.agentId, this.labelMap, p.agentLabel))}</span>
+                <span class="pending-badge"><span aria-hidden="true">${p.kind === "approval" ? "!" : "?"}</span> ${badgeText}</span>
+                <span class="pending-agent">${escHtml(actorName)}</span>
               </div>
-              <button type="button" class="btn-primary btn-sm pending-messages-btn" data-pending-open-messages="${escHtml(p.agentId)}" data-pending-prompt-id="${escHtml(p.id)}">View in Messages</button>
+              <div class="pending-actions">
+                ${
+                  canJumpChat
+                    ? `<button type="button" class="btn-primary btn-sm pending-focus-chat-btn" data-pending-focus-chat="${escHtml(p.id)}" aria-label="Jump to Native Chat for ${escHtml(actorName)}">Jump to Native Chat</button>`
+                    : ""
+                }
+                <button type="button" class="${canJumpChat ? "btn-secondary" : "btn-primary"} btn-sm pending-messages-btn" data-pending-open-messages="${escHtml(p.agentId)}" data-pending-prompt-id="${escHtml(p.id)}">View in Messages</button>
+              </div>
             </div>
             <div class="pending-q-text">${escHtml(cleanSummaryText(p.title))}</div>
             ${p.summary ? `<div class="pending-summary">${escHtml(cleanSummaryText(p.summary))}</div>` : ""}
+            ${
+              !canJumpChat && isNativeApproval
+                ? `<div class="pending-native-hint">Pending in native IDE Chat — switch to your IDE chat panel to confirm or skip.</div>`
+                : ""
+            }
           </div>
-        `
-      )
+        `;
+      })
       .join("");
     if (bar.hidden || nextHtml !== this.lastPendingHtml) {
       bar.hidden = false;
       bar.innerHTML = nextHtml;
       this.lastPendingHtml = nextHtml;
+    }
+  }
+
+  private async handleFocusNativeChatClick(btn: HTMLButtonElement): Promise<void> {
+    if (!this.cb.onFocusNativeChat) return;
+    const origText = btn.textContent || "Jump to Native Chat";
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "Opening Chat…";
+    try {
+      const res = await this.cb.onFocusNativeChat(this.sessionId);
+      if (document.contains(btn)) {
+        btn.textContent = res.ok ? "Opened Chat ✓" : "Open Chat Manually";
+        window.setTimeout(() => {
+          if (document.contains(btn)) {
+            btn.disabled = false;
+            btn.removeAttribute("aria-busy");
+            btn.textContent = origText;
+          }
+        }, 1800);
+      }
+    } catch {
+      if (document.contains(btn)) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        btn.textContent = origText;
+      }
     }
   }
 
@@ -2475,6 +2534,7 @@ export class ActivityFeed {
           showHeader: true,
           getCapabilities: getCaps,
           onReply,
+          onFocusNativeChat: this.cb.onFocusNativeChat,
           onCancel: this.cb.onCancelPrompt,
         });
       } else {
@@ -2492,6 +2552,7 @@ export class ActivityFeed {
           showHeader: true,
           getCapabilities: getCaps,
           onReply,
+          onFocusNativeChat: this.cb.onFocusNativeChat,
           onCancel: this.cb.onCancelPrompt,
         });
         this.inlineQuestionCards.set(prompt.id, { wrap, card });

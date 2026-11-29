@@ -16,6 +16,7 @@ import type {
   DiscoveredSessionSummary,
   EmbedScope,
   FeedbackDiagnostics,
+  FocusNativeChatResult,
   HostIde,
   IdeFilter,
   PrimaryView,
@@ -104,6 +105,14 @@ export class AgentStudioApp {
     string,
     (res: { ok?: boolean; mode?: string; message?: string } | null) => void
   >();
+  private pendingFocusChatResolvers = new Map<
+    string,
+    (res: FocusNativeChatResult | null) => void
+  >();
+  private baseDocumentTitle =
+    typeof document !== "undefined" && document.title
+      ? document.title
+      : "Agent Studio";
   private mcpReplyCapabilitiesGetter?: () => ReplyCapabilities;
   private mcpReplyHandler?: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
 
@@ -237,6 +246,7 @@ export class AgentStudioApp {
       },
       getReplyCapabilities: () => this.getReplyCapabilities(),
       onReplyToHost: (req) => this.sendReplyToHost(req),
+      onFocusNativeChat: (sessionId) => this.focusNativeChat(sessionId),
       onCancelPrompt: (promptId, reason) =>
         this.cancelPendingPromptFromUi(promptId, reason),
     });
@@ -622,8 +632,27 @@ export class AgentStudioApp {
 
     this.studioView.setSnapshot(snap);
     this.doctorView.notifyLiveSnapshot(snap);
+    this.updateDocumentTitleAlert(snap);
     this.refreshContextBar();
     this.processPendingOpenActions(snap);
+  }
+
+  private updateDocumentTitleAlert(snap: SessionSnapshot): void {
+    if (typeof document === "undefined") return;
+    const prompts = snap.pendingPrompts ?? [];
+    const hasApproval =
+      prompts.some((p) => p.kind === "approval") ||
+      snap.waitingOn === "tool_approval";
+    const hasQuestion =
+      prompts.some((p) => p.kind === "question") ||
+      snap.waitingOn === "user";
+    if (hasApproval) {
+      document.title = `(!) Approval Needed — ${this.baseDocumentTitle}`;
+    } else if (hasQuestion) {
+      document.title = `(?) Needs Input — ${this.baseDocumentTitle}`;
+    } else {
+      document.title = this.baseDocumentTitle;
+    }
   }
 
   private bindHostFocusMessages(): void {
@@ -645,6 +674,35 @@ export class AgentStudioApp {
             ok: Boolean(rec.ok),
             mode: typeof rec.mode === "string" ? rec.mode : undefined,
             message: typeof rec.message === "string" ? rec.message : undefined,
+          });
+        }
+        return;
+      }
+
+      if (rec.type === "agentStudio:focusNativeChatResult") {
+        const reqId = typeof rec.requestId === "string" ? rec.requestId : "";
+        const resolver = reqId
+          ? this.pendingFocusChatResolvers.get(reqId)
+          : undefined;
+        if (resolver) {
+          this.pendingFocusChatResolvers.delete(reqId);
+          const mode: FocusNativeChatResult["mode"] =
+            rec.mode === "focused" ||
+            rec.mode === "unavailable" ||
+            rec.mode === "error"
+              ? rec.mode
+              : Boolean(rec.ok)
+                ? "focused"
+                : "error";
+          resolver({
+            ok: Boolean(rec.ok),
+            mode,
+            message:
+              typeof rec.message === "string" && rec.message
+                ? rec.message
+                : Boolean(rec.ok)
+                  ? "Focused native IDE Chat."
+                  : "Unable to focus native IDE Chat.",
           });
         }
         return;
@@ -891,6 +949,61 @@ export class AgentStudioApp {
       message: copied
         ? "Copied answer — paste into your IDE prompt to respond."
         : "Copy failed — please select and copy your answer manually.",
+    };
+  }
+
+  private async focusNativeChat(
+    sessionId?: string
+  ): Promise<FocusNativeChatResult> {
+    if (
+      this.embedMode &&
+      typeof window !== "undefined" &&
+      window.parent &&
+      window.parent !== window
+    ) {
+      const requestId = `focus-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const bridgeRes = await new Promise<FocusNativeChatResult | null>(
+        (resolve) => {
+          let settled = false;
+          const settle = (res: FocusNativeChatResult | null) => {
+            if (settled) return;
+            settled = true;
+            this.pendingFocusChatResolvers.delete(requestId);
+            window.clearTimeout(timer);
+            resolve(res);
+          };
+          const timer = window.setTimeout(() => {
+            settle(null);
+          }, 3000);
+
+          this.pendingFocusChatResolvers.set(requestId, settle);
+          window.parent.postMessage(
+            {
+              type: "agentStudio:focusNativeChat",
+              requestId,
+              sessionId: sessionId || this.selectedSessionId || "",
+            },
+            "*"
+          );
+        }
+      );
+
+      if (bridgeRes) {
+        return bridgeRes;
+      }
+      return {
+        ok: false,
+        mode: "error",
+        message:
+          "Timed out focusing VS Code Chat — switch to the native Chat panel manually.",
+      };
+    }
+
+    return {
+      ok: false,
+      mode: "unavailable",
+      message:
+        "Switch to your IDE's native Chat panel to review and confirm the pending prompt.",
     };
   }
 
