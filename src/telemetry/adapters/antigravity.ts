@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  MAX_EXECUTION_FOCUS_CHARS,
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -13,6 +14,7 @@ import {
   parseEpochSeconds,
   prettifyAgentLabel,
   prettifyModelName,
+  sanitizeExecutionSteps,
   summarizeToolCall,
   toIsoUtc,
   unquoteArg,
@@ -35,6 +37,24 @@ import {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const THINKING_INLINE_MAX = 800;
+
+function sanitizeAntigravityToolArgs(
+  toolName: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  const low = toolName.trim().toLowerCase();
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (low === "update_steps" && k.toLowerCase() === "steps") {
+      out.steps = sanitizeExecutionSteps(v);
+    } else if (low === "update_focus" && k.toLowerCase() === "focus") {
+      out.focus = unquoteArg(v).slice(0, MAX_EXECUTION_FOCUS_CHARS);
+    } else {
+      out[k] = unquoteArg(v).slice(0, 200);
+    }
+  }
+  return out;
+}
 
 function formatAnswerValue(val: unknown): string {
   if (val === null || val === undefined) return "";
@@ -1702,12 +1722,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   summary: actionText,
                   isSelfDaemon: selfDaemon,
                   payload: {
-                    args: Object.fromEntries(
-                      Object.entries(args).map(([k, v]) => [
-                        k,
-                        unquoteArg(v).slice(0, 200),
-                      ]),
-                    ),
+                    args: sanitizeAntigravityToolArgs(tname, args),
                     conv: cid,
                   },
                 }),

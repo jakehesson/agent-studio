@@ -36,8 +36,19 @@ import {
 import { renderMarkdown } from "../utils/markdown.js";
 import { QuestionCard } from "./QuestionCard.js";
 import { UsageDashboard } from "./UsageDashboard.js";
-import { extractExecutionSteps } from "../state/executionSteps.js";
-import { renderExecutionStepsCardHtml } from "./ExecutionStepsCard.js";
+import {
+  extractChecklistMilestones,
+  extractExecutionStepsByAgent,
+  type ChecklistMilestone,
+  type ExecutionStepsState,
+} from "../state/executionSteps.js";
+import {
+  formatStepTransitionAnnouncement,
+  renderChecklistMilestoneHtml,
+  renderExecutionStepsCardHtml,
+  renderStepGlyphHtml,
+  type AgentChecklistTab,
+} from "./ExecutionStepsCard.js";
 
 export type FeedFilter = "all" | "messages" | "board" | "errors" | "usage";
 export type FeedMode = "summary" | "detailed";
@@ -64,6 +75,7 @@ export interface ActivityFeedCallbacks {
   onSelectEvent: (event: NormalizedEvent) => void;
   onSelectAgent?: (agentId: string) => void;
   onHighlightAgent?: (agentId: string | null) => void;
+  onHoverStepAgent?: (agentId: string | null) => void;
   onOpenReader?: (event: NormalizedEvent) => void;
   onOpenBehind?: (
     entry: SmsMessageItem,
@@ -337,6 +349,14 @@ export class ActivityFeed {
   private lastPendingHtml = "";
   private lastExecStepsHtml = "";
   private execStepsCollapsed = false;
+  private execStepsUserToggled = false;
+  private effectiveDockCollapsed = false;
+  private dockSelectedAgentId: string | null = null;
+  private latestStepsByAgent = new Map<string, ExecutionStepsState>();
+  private lastAnnouncedStepsState: ExecutionStepsState | null = null;
+  private expandedMilestones = new Set<string>();
+  private dockSheetDialog: HTMLDialogElement | null = null;
+  private jumpFlashTimerId: number | null = null;
   private lastListHtml = "";
   private lastListContextKey = "";
   private smsPromptDockCollapsed = false;
@@ -391,7 +411,6 @@ export class ActivityFeed {
         </div>
       </div>
       <div class="pending-bar" data-pending-bar role="status" aria-live="polite" hidden></div>
-      <div class="exec-steps-pin" data-exec-steps-pin hidden></div>
       <div class="feed-filters" role="tablist" aria-label="Activity stream filters">
         ${FILTER_TABS.map(
           (f) => `
@@ -422,6 +441,8 @@ export class ActivityFeed {
         </div>
       </div>
       <div class="run-filter-bar" data-run-filter-bar role="group" aria-label="Filter messages by agent run" hidden></div>
+      <div class="exec-steps-pin exec-dock-wrap" data-exec-steps-pin data-exec-steps-dock hidden></div>
+      <div class="sr-only" aria-live="polite" aria-atomic="true" data-exec-steps-announcer></div>
       <div class="feed-list" data-feed-list></div>
       <div class="sms-body-wrap" data-sms-body-wrap hidden>
         <div class="sms-body" data-sms-body>
@@ -484,12 +505,100 @@ export class ActivityFeed {
       this.openMessagesForAgent(aid, pid);
     });
 
-    this.container.querySelector("[data-exec-steps-pin]")?.addEventListener("click", (e) => {
-      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-exec-steps-toggle]");
-      if (!btn) return;
-      this.execStepsCollapsed = !this.execStepsCollapsed;
-      this.renderExecutionSteps();
+    const dockEl = this.container.querySelector("[data-exec-steps-pin]");
+    dockEl?.addEventListener("click", (e) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+
+      const toggleBtn = target.closest<HTMLButtonElement>("[data-exec-steps-toggle]");
+      if (toggleBtn) {
+        this.execStepsUserToggled = true;
+        this.execStepsCollapsed = !this.effectiveDockCollapsed;
+        this.renderExecutionSteps();
+        if (this.filter === "messages") {
+          this.renderSmsStream(false, true);
+        }
+        return;
+      }
+
+      const agentBtn = target.closest<HTMLButtonElement>("[data-dock-agent]");
+      if (agentBtn) {
+        const aid = agentBtn.dataset.dockAgent;
+        if (aid) {
+          this.dockSelectedAgentId = aid;
+          this.renderExecutionSteps();
+        }
+        return;
+      }
+
+      const jumpStepBtn = target.closest<HTMLButtonElement>("[data-jump-step-ev]");
+      if (jumpStepBtn) {
+        const evId = jumpStepBtn.dataset.jumpStepEv;
+        const aid = jumpStepBtn.dataset.jumpStepAgent;
+        if (evId) {
+          this.jumpToEvent(evId, aid);
+        }
+        return;
+      }
+
+      const expandSheetBtn = target.closest<HTMLButtonElement>("[data-exec-expand-sheet]");
+      if (expandSheetBtn) {
+        const aid = expandSheetBtn.dataset.execExpandSheet;
+        if (aid) {
+          const st = this.latestStepsByAgent.get(aid);
+          if (st) this.openDockSheet(st);
+        }
+      }
     });
+
+    dockEl?.addEventListener("pointerover", (e) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-dock-agent]");
+      if (btn?.dataset.dockAgent) {
+        this.cb.onHoverStepAgent?.(btn.dataset.dockAgent);
+      }
+    });
+    dockEl?.addEventListener("pointerout", (e) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-dock-agent]");
+      if (btn) {
+        const related = (e as PointerEvent).relatedTarget as Element | null;
+        if (!related?.closest("[data-dock-agent]")) {
+          this.cb.onHoverStepAgent?.(null);
+        }
+      }
+    });
+    dockEl?.addEventListener("focusin", (e) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-dock-agent]");
+      if (btn?.dataset.dockAgent) {
+        this.cb.onHoverStepAgent?.(btn.dataset.dockAgent);
+      }
+    });
+    dockEl?.addEventListener("focusout", (e) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-dock-agent]");
+      if (btn) {
+        const related = (e as FocusEvent).relatedTarget as Element | null;
+        if (!related?.closest("[data-dock-agent]")) {
+          this.cb.onHoverStepAgent?.(null);
+        }
+      }
+    });
+
+    this.smsStreamItemsEl.addEventListener(
+      "toggle",
+      (e) => {
+        const details = e.target as HTMLDetailsElement | null;
+        if (!details || !details.classList.contains("milestone-diff")) return;
+        const evId = details.dataset.milestoneEvId;
+        if (!evId) return;
+        if (details.open) {
+          this.expandedMilestones.add(evId);
+          this.expandedMilestones.delete(`closed:${evId}`);
+        } else {
+          this.expandedMilestones.delete(evId);
+          this.expandedMilestones.add(`closed:${evId}`);
+        }
+      },
+      true
+    );
 
     this.feedListEl.addEventListener("click", (e) => {
       const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-usage-open-messages]");
@@ -680,6 +789,16 @@ export class ActivityFeed {
           this.selectedEventId = ev.id;
           this.syncSelectedHighlight();
           this.cb.onSelectEvent(ev);
+        }
+        return;
+      }
+
+      const jumpStepBtn = target.closest<HTMLButtonElement>("[data-jump-step-ev]");
+      if (jumpStepBtn) {
+        const evId = jumpStepBtn.dataset.jumpStepEv;
+        const aid = jumpStepBtn.dataset.jumpStepAgent;
+        if (evId) {
+          this.jumpToEvent(evId, aid);
         }
         return;
       }
@@ -975,6 +1094,9 @@ export class ActivityFeed {
     this.agentFilter = null;
     this.activeThread = ALL_THREAD;
     this.selectedRunId = "all";
+    if (agentId) {
+      this.dockSelectedAgentId = agentId;
+    }
     this.isNearBottom = true;
     this.unseenCount = 0;
     this.lastSmsCount = 0;
@@ -1076,6 +1198,12 @@ export class ActivityFeed {
     this.expandedBursts.clear();
     this.expandedBubbleTools.clear();
     this.expandedMessageIds.clear();
+    this.expandedMilestones.clear();
+    this.execStepsUserToggled = false;
+    this.execStepsCollapsed = false;
+    this.dockSelectedAgentId = null;
+    this.lastAnnouncedStepsState = null;
+    this.latestStepsByAgent.clear();
     this.fetchedBodiesByEventId.clear();
     this.loadingBodyEventIds.clear();
     this.latestSmsMessages = [];
@@ -1121,6 +1249,15 @@ export class ActivityFeed {
       window.clearInterval(this.draftTickIntervalId);
       this.draftTickIntervalId = null;
     }
+    if (this.jumpFlashTimerId !== null) {
+      window.clearTimeout(this.jumpFlashTimerId);
+      this.jumpFlashTimerId = null;
+    }
+    if (this.dockSheetDialog) {
+      if (this.dockSheetDialog.open) this.dockSheetDialog.close();
+      this.dockSheetDialog.remove();
+      this.dockSheetDialog = null;
+    }
     for (const timerId of this.morphClearTimers) {
       window.clearTimeout(timerId);
     }
@@ -1164,14 +1301,62 @@ export class ActivityFeed {
     }
     this.sessionUsage = sessionUsage;
     this.renderPending();
-    this.renderExecutionSteps();
     this.renderList();
+  }
+
+  private getThreadAllowedAgentIds(thread: ThreadSelection): Set<string> | null {
+    if (this.filter === "messages" && thread.kind !== "all") {
+      if (thread.kind === "cluster") {
+        if (this.selectedRunId !== "all") {
+          return new Set([this.selectedRunId]);
+        }
+        return new Set(thread.agentIds);
+      }
+      if (thread.kind === "agent") {
+        return new Set([thread.agentId]);
+      }
+      if (thread.kind === "pair") {
+        const ids = new Set<string>();
+        if (thread.a && thread.a !== "ext:human") ids.add(thread.a);
+        if (thread.b && thread.b !== "ext:human") ids.add(thread.b);
+        for (const id of thread.aIds ?? []) if (id !== "ext:human") ids.add(id);
+        for (const id of thread.bIds ?? []) if (id !== "ext:human") ids.add(id);
+        return ids.size > 0 ? ids : null;
+      }
+    }
+    if (this.agentFilter) {
+      return new Set([this.agentFilter]);
+    }
+    return null;
+  }
+
+  private isAgentInThread(agentId: string, thread: ThreadSelection): boolean {
+    if (thread.kind === "all") return true;
+    if (thread.kind === "cluster") {
+      return this.selectedRunId !== "all"
+        ? agentId === this.selectedRunId
+        : thread.agentIds.includes(agentId);
+    }
+    if (thread.kind === "agent") {
+      return agentId === thread.agentId;
+    }
+    if (thread.kind === "pair") {
+      return (
+        agentId === thread.a ||
+        agentId === thread.b ||
+        Boolean(thread.aIds?.includes(agentId)) ||
+        Boolean(thread.bIds?.includes(agentId))
+      );
+    }
+    return true;
   }
 
   private renderExecutionSteps(): void {
     const slot = this.container.querySelector<HTMLElement>("[data-exec-steps-pin]");
     if (!slot) return;
-    if (this.filter === "usage") {
+    this.latestStepsByAgent = extractExecutionStepsByAgent(this.events, this.agents);
+
+    if (this.filter === "usage" || this.filter === "board" || this.filter === "errors") {
       if (!slot.hidden || this.lastExecStepsHtml !== "") {
         slot.hidden = true;
         slot.innerHTML = "";
@@ -1179,8 +1364,16 @@ export class ActivityFeed {
       }
       return;
     }
-    const state = extractExecutionSteps(this.events, this.agentFilter);
-    if (!state || state.steps.length === 0) {
+
+    const allowedIds = this.getThreadAllowedAgentIds(this.activeThread);
+    const matchingStates: ExecutionStepsState[] = [];
+    for (const st of this.latestStepsByAgent.values()) {
+      if (st.steps.length === 0) continue;
+      if (allowedIds && !allowedIds.has(st.agentId)) continue;
+      matchingStates.push(st);
+    }
+
+    if (matchingStates.length === 0) {
       if (!slot.hidden || this.lastExecStepsHtml !== "") {
         slot.hidden = true;
         slot.innerHTML = "";
@@ -1188,16 +1381,238 @@ export class ActivityFeed {
       }
       return;
     }
-    const nextHtml = renderExecutionStepsCardHtml(state, {
-      variant: "pinned",
-      collapsed: this.execStepsCollapsed,
-      isLive: this.isAtTail && !this.sessionCompleted,
+
+    matchingStates.sort((a, b) => {
+      const aActive = a.steps.some((s) => s.status === "in_progress") ? 1 : 0;
+      const bActive = b.steps.some((s) => s.status === "in_progress") ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      return b.updatedAtEpoch - a.updatedAtEpoch;
     });
+
+    const selected =
+      (this.dockSelectedAgentId
+        ? matchingStates.find((s) => s.agentId === this.dockSelectedAgentId)
+        : undefined) ?? matchingStates[0]!;
+    this.dockSelectedAgentId = selected.agentId;
+
+    const isNarrow =
+      typeof window !== "undefined" &&
+      (window.innerWidth < 640 || (this.container.clientWidth > 0 && this.container.clientWidth < 430));
+    const isCover = typeof window !== "undefined" && window.innerWidth < 640;
+    const allDone =
+      selected.doneCount === selected.totalCount &&
+      selected.totalCount > 0 &&
+      selected.failedCount === 0;
+    const hasInProgress = selected.steps.some((s) => s.status === "in_progress");
+
+    const effectiveCollapsed = this.execStepsUserToggled
+      ? this.execStepsCollapsed
+      : isNarrow || (allDone && !hasInProgress);
+    this.effectiveDockCollapsed = effectiveCollapsed;
+
+    const agentTabs: AgentChecklistTab[] | undefined =
+      matchingStates.length > 1
+        ? matchingStates.map((st) => ({
+            agentId: st.agentId,
+            label: formatActorName(st.agentId, this.labelMap),
+            doneCount: st.doneCount,
+            totalCount: st.totalCount,
+            failedCount: st.failedCount,
+            hasInProgress: st.steps.some((s) => s.status === "in_progress"),
+            selected: st.agentId === selected.agentId,
+          }))
+        : undefined;
+
+    const lastEv = this.events[this.events.length - 1];
+    const replayClock = lastEv ? fmtClock(lastEv.ts || lastEv.epoch) : "";
+    const replayLabel =
+      !this.isAtTail && replayClock
+        ? `Replaying @ ${replayClock} · ${selected.doneCount}/${selected.totalCount}`
+        : undefined;
+
+    const nextHtml = renderExecutionStepsCardHtml(selected, {
+      variant: "dock",
+      collapsed: effectiveCollapsed,
+      isLive: this.isAtTail && !this.sessionCompleted,
+      replayLabel,
+      enableJump: true,
+      agentLabel: formatActorName(selected.agentId, this.labelMap),
+      agentTabs,
+      showExpandSheetBtn: isCover,
+    });
+
     if (nextHtml !== this.lastExecStepsHtml) {
+      const prevStep = this.lastAnnouncedStepsState;
+      const announcement = formatStepTransitionAnnouncement(
+        prevStep,
+        selected,
+        formatActorName(selected.agentId, this.labelMap)
+      );
       slot.innerHTML = nextHtml;
       this.lastExecStepsHtml = nextHtml;
+
+      if (!effectiveCollapsed && !this.execStepsUserToggled) {
+        const activeRow = slot.querySelector<HTMLElement>('.exec-step-row[aria-current="step"]');
+        activeRow?.scrollIntoView({ block: "nearest" });
+      }
+      if (announcement) {
+        const announcer = this.container.querySelector<HTMLElement>("[data-exec-steps-announcer]");
+        if (announcer) announcer.textContent = announcement;
+      }
+      this.lastAnnouncedStepsState = selected;
+    }
+    if (this.dockSheetDialog?.open) {
+      this.openDockSheet(selected);
     }
     slot.hidden = false;
+  }
+
+  private openDockSheet(state: ExecutionStepsState): void {
+    if (!this.dockSheetDialog) {
+      const dlg = document.createElement("dialog");
+      dlg.className = "checklist-sheet";
+      dlg.setAttribute("closedby", "any");
+      dlg.setAttribute("aria-labelledby", "dockChecklistSheetTitle");
+      dlg.innerHTML = `
+        <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+        <div class="sheet-header">
+          <h1 id="dockChecklistSheetTitle" data-sheet-title>Execution Steps</h1>
+          <button type="button" class="sheet-close-btn" data-sheet-close>Close</button>
+        </div>
+        <div data-sheet-body></div>
+      `;
+      dlg.addEventListener("click", (e) => {
+        const target = e.target as Element | null;
+        if (target?.closest("[data-sheet-close]")) {
+          dlg.close();
+          return;
+        }
+        const jumpBtn = target?.closest<HTMLButtonElement>("[data-jump-step-ev]");
+        if (jumpBtn?.dataset.jumpStepEv) {
+          dlg.close();
+          this.jumpToEvent(jumpBtn.dataset.jumpStepEv, jumpBtn.dataset.jumpStepAgent);
+          return;
+        }
+        const openThreadBtn = target?.closest<HTMLButtonElement>("[data-open-thread]");
+        if (openThreadBtn?.dataset.openThread) {
+          dlg.close();
+          this.openMessagesForAgent(openThreadBtn.dataset.openThread);
+        }
+      });
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        let pressedOutside = false;
+        const outside = (e: PointerEvent) => {
+          const r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        dlg.addEventListener("pointerdown", (e) => {
+          pressedOutside = outside(e);
+        });
+        dlg.addEventListener("pointerup", (e) => {
+          if (pressedOutside && outside(e)) dlg.close();
+        });
+      }
+      dlg.addEventListener("close", () => {
+        dlg.returnValue = "";
+      });
+      this.container.appendChild(dlg);
+      this.dockSheetDialog = dlg;
+    }
+
+    const label = formatActorName(state.agentId, this.labelMap);
+    const titleEl = this.dockSheetDialog.querySelector<HTMLElement>("[data-sheet-title]");
+    const bodyEl = this.dockSheetDialog.querySelector<HTMLElement>("[data-sheet-body]");
+    if (titleEl) {
+      titleEl.innerHTML = `${escHtml(label)} <span class="exec-steps-count tabular-nums">${state.doneCount}/${state.totalCount}</span>`;
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = renderExecutionStepsCardHtml(state, {
+        variant: "sheet",
+        isLive: this.isAtTail && !this.sessionCompleted,
+        enableJump: true,
+        includeHeader: false,
+        agentLabel: label,
+      });
+    }
+    if (!this.dockSheetDialog.open) {
+      this.dockSheetDialog.showModal();
+    }
+  }
+
+  public jumpToEvent(eventId: string, agentId?: string): void {
+    if (!eventId) return;
+    if (this.filter !== "messages") {
+      this.filter = "messages";
+      saveFilter("messages");
+      this.agentFilter = null;
+      this.syncFilterTabs();
+      this.cb.onFilterChange?.("messages");
+    }
+
+    const findTargetEl = () =>
+      this.smsStreamItemsEl.querySelector<HTMLElement>(
+        `[data-sms-ev-id="${CSS.escape(eventId)}"], [data-milestone-ev-id="${CSS.escape(eventId)}"]`
+      );
+
+    this.renderPending();
+    this.renderList(false);
+
+    let targetEl = findTargetEl();
+    if (!targetEl && this.activeThread.kind !== "all") {
+      // Event might belong to another thread; widen to All Session Messages cleanly
+      this.activeThread = ALL_THREAD;
+      this.selectedRunId = "all";
+      this.cb.onThreadChange?.("all");
+      this.renderList(false);
+      targetEl = findTargetEl();
+    }
+
+    if (!targetEl) {
+      // Check if eventId lives inside a bubble's BehindResponseDrawer steps
+      const behindMatch = this.latestSmsMessages.find((m) =>
+        m.behindSteps.some(
+          (s) => s.event.id === eventId || (s.kind === "tool" && s.endEvent?.id === eventId)
+        )
+      );
+      if (behindMatch) {
+        targetEl = this.smsStreamItemsEl.querySelector<HTMLElement>(
+          `[data-sms-ev-id="${CSS.escape(behindMatch.event.id)}"]`
+        );
+        const triggerBtn =
+          targetEl?.querySelector<HTMLButtonElement>("[data-open-behind]") ?? targetEl;
+        if (triggerBtn) {
+          const allWithBehind = this.latestSmsMessages.filter((m) => m.behindSteps.length > 0);
+          this.cb.onOpenBehind?.(behindMatch, allWithBehind, triggerBtn);
+        }
+      } else if (agentId) {
+        const draftEl = this.smsDraftsEl.querySelector<HTMLElement>(
+          `.working-draft-card[data-draft-agent="${CSS.escape(agentId)}"]`
+        );
+        if (draftEl) targetEl = draftEl;
+      }
+    }
+
+    if (!targetEl) return;
+    window.requestAnimationFrame(() => {
+      if (!document.contains(targetEl!)) return;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      targetEl!.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "center",
+      });
+      targetEl!.setAttribute("tabindex", "-1");
+      targetEl!.focus({ preventScroll: true });
+      targetEl!.classList.remove("is-jump-flash");
+      void targetEl!.offsetWidth;
+      targetEl!.classList.add("is-jump-flash");
+      if (this.jumpFlashTimerId !== null) {
+        window.clearTimeout(this.jumpFlashTimerId);
+      }
+      this.jumpFlashTimerId = window.setTimeout(() => {
+        this.jumpFlashTimerId = null;
+        targetEl?.classList.remove("is-jump-flash");
+      }, 1600);
+    });
   }
 
   private renderPending(): void {
@@ -1739,6 +2154,8 @@ export class ActivityFeed {
       this.runFilterBarEl.innerHTML = "";
     }
 
+    this.renderExecutionSteps();
+
     const streamResult = extractSmsStreamWithMeta(
       {
         events: this.events,
@@ -1753,6 +2170,38 @@ export class ActivityFeed {
     this.latestSmsMessages = streamEntries.filter(
       (e): e is SmsMessageItem => e.kind === "message"
     );
+
+    const allMilestones = extractChecklistMilestones(this.events);
+    const scopedMilestones = allMilestones.filter((m) =>
+      this.isAgentInThread(m.agentId, effectiveThread)
+    );
+    const eventIdxMap = new Map<string, number>();
+    for (let idx = 0; idx < this.events.length; idx++) {
+      eventIdxMap.set(this.events[idx]!.id, idx);
+    }
+    const lastMilestoneId = scopedMilestones[scopedMilestones.length - 1]?.eventId;
+
+    type ChronologicalStreamItem =
+      | { kind: "entry"; order: number; entry: SmsStreamEntry }
+      | { kind: "milestone"; order: number; milestone: ChecklistMilestone };
+
+    const chronologicalItems: ChronologicalStreamItem[] = [
+      ...streamEntries.map((entry) => {
+        const refId =
+          entry.kind === "message" ? entry.event.id : entry.events[0]?.id ?? "";
+        return {
+          kind: "entry" as const,
+          order: eventIdxMap.get(refId) ?? Number.MAX_SAFE_INTEGER,
+          entry,
+        };
+      }),
+      ...scopedMilestones.map((milestone) => ({
+        kind: "milestone" as const,
+        order: eventIdxMap.get(milestone.eventId) ?? Number.MAX_SAFE_INTEGER,
+        milestone,
+      })),
+    ];
+    chronologicalItems.sort((a, b) => a.order - b.order);
 
     const nowMs = this.getEffectiveDraftNowMs();
     const nextDrafts = extractWorkingDrafts({
@@ -1869,12 +2318,29 @@ export class ActivityFeed {
     const html = `
       <div class="sms-day-divider">${escHtml(dividerLabel)}</div>
       ${
-        streamEntries.length === 0 && draftCount === 0
+        chronologicalItems.length === 0 && draftCount === 0
           ? `<div class="sms-day-divider">${escHtml(emptyNotice)}</div>`
-          : streamEntries
-              .map((entry) =>
-                this.renderSmsStreamEntryHtml(entry, effectiveThread.kind === "all")
-              )
+          : chronologicalItems
+              .map((item) => {
+                if (item.kind === "milestone") {
+                  const m = item.milestone;
+                  const isOpen =
+                    this.expandedMilestones.has(m.eventId) ||
+                    (this.effectiveDockCollapsed &&
+                      m.eventId === lastMilestoneId &&
+                      !this.expandedMilestones.has(`closed:${m.eventId}`));
+                  return renderChecklistMilestoneHtml(m, {
+                    agentLabel: formatActorName(m.agentId, this.labelMap),
+                    timeLabel: fmtClock(m.ts || m.epoch),
+                    open: isOpen,
+                    enableJump: true,
+                  });
+                }
+                return this.renderSmsStreamEntryHtml(
+                  item.entry,
+                  effectiveThread.kind === "all"
+                );
+              })
               .join("")
       }
     `;
@@ -1987,6 +2453,7 @@ export class ActivityFeed {
   private renderDraftCardContent(d: WorkingDraftItem, nowMs: number): {
     attrState: string;
     isInspected: boolean;
+    stepSig: string;
     innerHtml: string;
   } {
     const elapsedSec = Math.max(0, Math.floor((nowMs - d.startedEpochMs) / 1000));
@@ -2008,6 +2475,21 @@ export class ActivityFeed {
             ? "BLOCKED"
             : "THINKING";
 
+    const agentSteps = this.latestStepsByAgent.get(d.agentId);
+    const activeStep = agentSteps?.steps.find((s) => s.status === "in_progress");
+    const stepChipHtml =
+      agentSteps && agentSteps.totalCount > 0
+        ? `<span class="draft-step-chip tabular-nums">${agentSteps.doneCount}/${agentSteps.totalCount}</span>`
+        : "";
+    const stepLineTitle = activeStep?.title || agentSteps?.focus || "";
+    const stepLineHtml =
+      agentSteps && agentSteps.totalCount > 0 && stepLineTitle
+        ? `<span class="draft-step-line">${renderStepGlyphHtml(activeStep ? "in_progress" : "pending", !this.isAtTail)}<span>${escHtml(stepLineTitle)}</span></span>`
+        : "";
+    const stepSig = agentSteps
+      ? `${agentSteps.doneCount}/${agentSteps.totalCount}|${stepLineTitle}|${this.isAtTail}`
+      : "";
+
     const innerHtml = `
       <span class="scan-track" aria-hidden="true"></span>
       <span class="draft-top-row">
@@ -2015,6 +2497,7 @@ export class ActivityFeed {
           <span class="status-dot ${escHtml(visualState)}" aria-hidden="true"></span>
           <span class="draft-agent-name">${escHtml(d.agentLabel)}</span>
           <span class="bubble-role">${escHtml(d.roleBadge)}</span>
+          ${stepChipHtml}
         </span>
         <span class="draft-status-group">
           <span class="draft-state-pill" data-calm-amber="${isLongSilentThink ? "true" : "false"}">${escHtml(pillText)}</span>
@@ -2022,13 +2505,14 @@ export class ActivityFeed {
           <span class="draft-tool-count tabular-nums">${d.toolCount}t</span>
         </span>
       </span>
+      ${stepLineHtml}
       <span class="draft-active-line">${escHtml(d.activeLine)}</span>
       <span class="draft-foot-row">
         <span class="draft-inspect-cta">${isInspected ? "▾ Inspecting live trace" : "▸ Inspect recent actions"}</span>
         <span class="draft-live-hint">Live draft</span>
       </span>
     `;
-    return { attrState: visualState, isInspected, innerHtml };
+    return { attrState: visualState, isInspected, stepSig, innerHtml };
   }
 
   private renderWorkingDrafts(
@@ -2097,7 +2581,7 @@ export class ActivityFeed {
     });
 
     for (const d of drafts) {
-      const { attrState, isInspected, innerHtml } = this.renderDraftCardContent(d, nowMs);
+      const { attrState, isInspected, stepSig, innerHtml } = this.renderDraftCardContent(d, nowMs);
       let card = existingById.get(d.agentId);
       if (!card) {
         card = document.createElement("button");
@@ -2111,9 +2595,10 @@ export class ActivityFeed {
       card.style.setProperty("--agent-accent", d.accentColor);
       card.classList.toggle("is-inspected", isInspected);
       card.setAttribute("aria-expanded", isInspected ? "true" : "false");
-      if (card.dataset.renderSig !== `${attrState}|${isInspected}|${d.toolCount}|${d.activeLine}|${d.agentLabel}|${d.roleBadge}`) {
+      const nextSig = `${attrState}|${isInspected}|${d.toolCount}|${d.activeLine}|${d.agentLabel}|${d.roleBadge}|${stepSig}`;
+      if (card.dataset.renderSig !== nextSig) {
         card.innerHTML = innerHtml;
-        card.dataset.renderSig = `${attrState}|${isInspected}|${d.toolCount}|${d.activeLine}|${d.agentLabel}|${d.roleBadge}`;
+        card.dataset.renderSig = nextSig;
       }
     }
 
@@ -2213,6 +2698,7 @@ export class ActivityFeed {
       return;
     }
 
+    this.renderExecutionSteps();
     this.smsPillBarEl.hidden = true;
     this.runFilterBarEl.hidden = true;
     this.smsBodyWrapEl.hidden = true;

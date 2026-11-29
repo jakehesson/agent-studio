@@ -5,6 +5,16 @@ import {
   type ThreadSelection,
   type TopologyModel,
 } from "../state/topologyGrouping.js";
+import {
+  extractExecutionStepsByAgent,
+  type ExecutionStepItem,
+  type ExecutionStepsState,
+} from "../state/executionSteps.js";
+import {
+  renderExecutionStepsCardHtml,
+  renderProgressSegmentsHtml,
+  renderStepGlyphHtml,
+} from "./ExecutionStepsCard.js";
 import type {
   AgentEdgeSnapshot,
   AgentNodeSnapshot,
@@ -17,6 +27,7 @@ import {
   colorForEventKind,
   escHtml,
   fmtDuration,
+  formatActorName,
   getIdeMeta,
   trunc,
 } from "../utils.js";
@@ -54,6 +65,7 @@ export interface TopologyRenderMeta {
   definitions?: TeamDefinitionEntry[];
   teamRoster?: TeamRosterRef[];
   labelMap?: Map<string, string>;
+  isLive?: boolean;
 }
 
 export interface TopologyCallbacks {
@@ -62,6 +74,7 @@ export interface TopologyCallbacks {
     selection: ThreadSelection,
     opts?: { forceOpen?: boolean; promptAgentId?: string }
   ) => void;
+  onJumpToEvent?: (eventId: string, agentId?: string) => void;
 }
 
 interface MeshPositionedNode {
@@ -134,6 +147,12 @@ export class TopologySvg {
   private isPanning = false;
   private panStart = { x: 0, y: 0, vx: 0, vy: 0 };
   private tickTimer: number | null = null;
+  private stepsByAgent = new Map<string, ExecutionStepsState>();
+  private isLive = true;
+  private activeOverlayAgentId: string | null = null;
+  private highlightedAgentId: string | null = null;
+  private checklistPopover: HTMLElement;
+  private checklistSheet: HTMLDialogElement;
 
   constructor(container: HTMLElement, cb: TopologyCallbacks) {
     this.container = container;
@@ -258,6 +277,25 @@ export class TopologySvg {
     this.meshSvg = this.container.querySelector("[data-topo-svg]") as SVGSVGElement;
     this.filterStripEl = this.container.querySelector("[data-topo-filter-strip]") as HTMLElement;
 
+    this.checklistPopover = document.createElement("div");
+    this.checklistPopover.className = "topo-checklist-popover";
+    this.checklistPopover.setAttribute("popover", "auto");
+    this.container.appendChild(this.checklistPopover);
+
+    this.checklistSheet = document.createElement("dialog");
+    this.checklistSheet.className = "checklist-sheet";
+    this.checklistSheet.setAttribute("closedby", "any");
+    this.checklistSheet.setAttribute("aria-labelledby", "topoChecklistSheetTitle");
+    this.checklistSheet.innerHTML = `
+      <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+      <div class="sheet-header">
+        <h1 id="topoChecklistSheetTitle" data-sheet-title>Execution Steps</h1>
+        <button type="button" class="sheet-close-btn" data-sheet-close>Close</button>
+      </div>
+      <div data-sheet-body></div>
+    `;
+    this.container.appendChild(this.checklistSheet);
+
     this.bindInteractions();
 
     if ("ResizeObserver" in window) {
@@ -287,6 +325,27 @@ export class TopologySvg {
     }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.closeChecklistOverlays();
+    this.checklistPopover.remove();
+    this.checklistSheet.remove();
+  }
+
+  public setHighlightedAgent(agentId: string | null): void {
+    this.highlightedAgentId = agentId;
+    this.applyHighlightedAgentPulse();
+  }
+
+  private applyHighlightedAgentPulse(): void {
+    const id = this.highlightedAgentId;
+    this.container.querySelectorAll<HTMLElement>(".is-linked-pulse").forEach((el) => {
+      el.classList.remove("is-linked-pulse");
+    });
+    if (!id) return;
+    const escId = CSS.escape(id);
+    const targets = this.container.querySelectorAll<HTMLElement>(
+      `[data-agent-id="${escId}"], [data-run-agent-id="${escId}"]`
+    );
+    targets.forEach((el) => el.classList.add("is-linked-pulse"));
   }
 
   public setSelectedAgent(agentId: string | null): void {
@@ -311,6 +370,10 @@ export class TopologySvg {
     this.activeThreadKey = null;
     this.statusFilter = "all";
     this.extFilter = null;
+    this.highlightedAgentId = null;
+    this.activeOverlayAgentId = null;
+    this.stepsByAgent.clear();
+    this.closeChecklistOverlays();
     this.expandedDone.clear();
     this.lastFilterHtml = "";
     this.lastRootHtml = "";
@@ -343,6 +406,8 @@ export class TopologySvg {
     this.lastEdges = edges;
     this.lastCounters = counters;
     if (meta) this.lastMeta = meta;
+    this.isLive = this.lastMeta.isLive ?? true;
+    this.stepsByAgent = extractExecutionStepsByAgent(this.lastMeta.events ?? [], agents);
 
     const prevScrollTop = this.stageEl.scrollTop;
     const prevScrollLeft = this.stageEl.scrollLeft;
@@ -417,6 +482,8 @@ export class TopologySvg {
     }
 
     this.syncActiveThreadHighlights();
+    this.applyHighlightedAgentPulse();
+    this.syncOpenChecklistOverlay();
 
     if (prevScrollTop > 0) this.stageEl.scrollTop = prevScrollTop;
     if (prevScrollLeft > 0) this.stageEl.scrollLeft = prevScrollLeft;
@@ -758,6 +825,7 @@ export class TopologySvg {
             </div>
           </div>
           <div class="basic-summary-line">${escHtml(rSummary)}</div>
+          ${this.renderTopoStepPillHtml(root.id, root.label || "Coordinator")}
           <div class="cluster-foot-row">
             ${teleHtml}
             <span class="ide-chip" style="color:${ideMeta.color};border-color:${ideMeta.border};background:${ideMeta.bg}">${escHtml(ideMeta.short)}</span>
@@ -955,6 +1023,7 @@ export class TopologySvg {
                           </div>
                         </div>
                         <div class="run-task" title="${escHtml(r.task)}">${escHtml(r.task)}</div>
+                        ${this.renderTopoStepPillHtml(r.id, r.displayId)}
                       </div>
                     `;
                   })
@@ -962,6 +1031,8 @@ export class TopologySvg {
               </div>`
             : ""
         }
+
+        ${this.renderClusterStepPillHtml(c, visibleRuns.length > 0)}
 
         <div class="cluster-foot-row">
           ${
@@ -980,6 +1051,101 @@ export class TopologySvg {
         ${c.state === "working" ? `<div class="scan-track" aria-hidden="true"></div>` : ""}
       </article>
     `;
+  }
+
+  private renderClusterStepPillHtml(c: TeamAgentCluster, hasVisibleRuns: boolean): string {
+    const candidateId = this.stepsByAgent.has(c.leadAgentId)
+      ? c.leadAgentId
+      : c.runs.find((r) => this.stepsByAgent.has(r.id))?.id;
+    if (!candidateId) return "";
+    return this.renderTopoStepPillHtml(candidateId, c.teamRole, hasVisibleRuns);
+  }
+
+  private renderTopoStepPillHtml(
+    agentId: string,
+    agentLabel: string,
+    basicOnly = false
+  ): string {
+    const st = this.stepsByAgent.get(agentId);
+    if (!st || st.steps.length === 0) return "";
+    const activeStep = st.steps.find((s) => s.status === "in_progress");
+    const failedStep = st.steps.find((s) => s.status === "failed");
+    const failedCount = st.failedCount ?? st.steps.filter((s) => s.status === "failed").length;
+    const allDone = st.doneCount === st.totalCount && st.totalCount > 0 && failedCount === 0;
+    const frozen = !this.isLive || Boolean(st.sessionEnded) || Boolean(st.isStaleEnded);
+
+    const glyphStatus = failedStep
+      ? "failed"
+      : activeStep
+        ? "in_progress"
+        : allDone
+          ? "done"
+          : "pending";
+    const labelText = failedStep
+      ? failedStep.title
+      : activeStep
+        ? activeStep.title
+        : st.isStaleEnded
+          ? `${st.doneCount}/${st.totalCount} marked done`
+          : allDone
+            ? "All steps complete"
+            : `${st.doneCount}/${st.totalCount} marked done`;
+
+    const cls = [
+      "topo-step-pill",
+      basicOnly ? "basic-only" : "",
+      allDone ? "is-all-done" : "",
+      failedCount > 0 ? "is-has-failed" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return `
+      <button
+        type="button"
+        class="${cls}"
+        data-step-trigger="${escHtml(agentId)}"
+        title="${escHtml(labelText)}"
+        aria-label="Inspect execution steps for ${escHtml(agentLabel)}: ${st.doneCount} of ${st.totalCount} done"
+      >
+        <span class="topo-step-pill-top">
+          <span class="exec-step-glyph">${renderStepGlyphHtml(glyphStatus, frozen)}</span>
+          <span class="topo-step-fraction tabular-nums">${st.doneCount}/${st.totalCount}</span>
+          <span class="topo-step-title">${escHtml(labelText)}</span>
+          <span class="topo-step-caret" aria-hidden="true">▾</span>
+        </span>
+        ${renderProgressSegmentsHtml(st.steps)}
+      </button>
+    `;
+  }
+
+  private renderMeshArcSegmentsHtml(
+    cx: number,
+    cy: number,
+    radius: number,
+    steps: ReadonlyArray<ExecutionStepItem>
+  ): string {
+    const n = steps.length;
+    if (!n) return "";
+    const circ = 2 * Math.PI * radius;
+    const gap = Math.min(3.5, (circ / n) * 0.25);
+    const segLen = Math.max(3, circ / n - gap);
+    return steps
+      .map((step, i) => {
+        const offset = -(i * (circ / n)) + circ * 0.25;
+        const stroke =
+          step.status === "done"
+            ? "#10b981"
+            : step.status === "in_progress"
+              ? "#38bdf8"
+              : step.status === "failed"
+                ? "#f43f5e"
+                : step.status === "skipped"
+                  ? "#64748b"
+                  : "#334155";
+        return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(2)} ${(circ - segLen).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />`;
+      })
+      .join("");
   }
 
   private scheduleBusDraw(): void {
@@ -1446,14 +1612,45 @@ export class TopologySvg {
           </g>
         `
         : "";
+      const meshSteps = !n.isHuman ? this.stepsByAgent.get(n.agentId) : undefined;
+      const meshArcHtml =
+        meshSteps && meshSteps.steps.length > 0
+          ? this.renderMeshArcSegmentsHtml(n.x, n.y, r + 4.5, meshSteps.steps)
+          : "";
+      const meshChipY = n.y >= CY || n.isCore ? lblY + 5 : n.y + r + 7;
+      const meshChipColor =
+        meshSteps && meshSteps.failedCount > 0
+          ? "#f43f5e"
+          : meshSteps && meshSteps.doneCount === meshSteps.totalCount && meshSteps.totalCount > 0
+            ? "#10b981"
+            : "#38bdf8";
+      const meshChipHtml =
+        meshSteps && meshSteps.steps.length > 0
+          ? `
+            <g
+              class="mesh-step-chip"
+              style="cursor:pointer"
+              data-step-trigger="${escHtml(n.agentId)}"
+              role="button"
+              tabindex="0"
+              aria-label="${escHtml(n.label)} execution steps ${meshSteps.doneCount} of ${meshSteps.totalCount}"
+            >
+              <rect x="${(n.x - 21).toFixed(1)}" y="${meshChipY.toFixed(1)}" width="42" height="15.5" rx="7.75" fill="#0d1424" stroke="${meshChipColor}" stroke-width="1.2" />
+              <text x="${n.x.toFixed(1)}" y="${(meshChipY + 10.5).toFixed(1)}" fill="#f8fafc" font-size="8.4" font-weight="750" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">${meshSteps.doneCount}/${meshSteps.totalCount}${meshSteps.failedCount > 0 ? " !" : ""}</text>
+            </g>
+          `
+          : "";
+
       return `
-        <g class="agent-card mesh-node">
+        <g class="agent-card mesh-node" data-agent-id="${escHtml(n.agentId)}">
           <g class="mesh-node-hit" style="cursor:pointer" data-agent-id="${escHtml(n.agentId)}" role="button" tabindex="0" aria-label="Inspect ${escHtml(n.label)}">
             ${n.hasPendingPrompt ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r + 7}" fill="none" stroke="#f59e0b" stroke-width="2" class="needs-input-ring" />` : ""}
             ${n.isCore || n.isBusy ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r + 4}" fill="none" stroke="${n.color}" stroke-opacity="0.34" stroke-width="2" class="work-halo" />` : ""}
+            ${meshArcHtml}
             <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r}" fill="#141c2e" stroke="${sel ? "#ffffff" : n.hasPendingPrompt ? "#f59e0b" : n.color}" stroke-width="${sel ? 2.8 : 2}" />
             <text x="${n.x.toFixed(1)}" y="${lblY.toFixed(1)}" fill="${sel ? "#f8fafc" : n.isCore ? "#e2e8f0" : "#94a3b8"}" font-size="${n.isCore ? "10.5" : "8.8"}" font-weight="${n.isCore ? "700" : "600"}" text-anchor="middle">${escHtml(n.label)}</text>
           </g>
+          ${meshChipHtml}
           ${waitingPillHtml}
         </g>
       `;
@@ -1689,7 +1886,18 @@ export class TopologySvg {
         return;
       }
 
-      // 9. Clickable [N msg] pills, card message badges & Needs Input badges
+      // 9. Clickable step checklist pills (.topo-step-pill / .mesh-step-chip)
+      const stepTrigger = target.closest<Element>("[data-step-trigger]");
+      if (stepTrigger) {
+        e.stopPropagation();
+        const aid = stepTrigger.getAttribute("data-step-trigger");
+        if (aid) {
+          this.openChecklistOverlay(aid, stepTrigger);
+        }
+        return;
+      }
+
+      // 9.5 Clickable [N msg] pills, card message badges & Needs Input badges
       const threadEl = target.closest<Element>("[data-thread-key]");
       if (threadEl) {
         e.stopPropagation();
@@ -1734,6 +1942,15 @@ export class TopologySvg {
     });
 
     const activateKeyTarget = (target: Element) => {
+      const stepEl = target.closest<Element>("[data-step-trigger]");
+      if (stepEl && stepEl.tagName !== "BUTTON") {
+        const aid = stepEl.getAttribute("data-step-trigger");
+        if (aid) {
+          this.openChecklistOverlay(aid, stepEl);
+        }
+        return;
+      }
+
       const threadEl = target.closest<Element>("[data-thread-key]");
       if (threadEl && threadEl.tagName !== "BUTTON") {
         const tkey = threadEl.getAttribute("data-thread-key");
@@ -1801,7 +2018,7 @@ export class TopologySvg {
 
     this.meshWrapEl.addEventListener("pointerdown", (e) => {
       if (this.viewMode !== "mesh") return;
-      if ((e.target as Element)?.closest(".agent-card, .mesh-edge-pill, .mesh-ext-node")) return;
+      if ((e.target as Element)?.closest(".agent-card, .mesh-edge-pill, .mesh-ext-node, .mesh-step-chip")) return;
       this.isPanning = true;
       this.meshWrapEl.classList.add("panning");
       this.panStart = {
@@ -1830,5 +2047,284 @@ export class TopologySvg {
     };
     this.meshWrapEl.addEventListener("pointerup", endPan);
     this.meshWrapEl.addEventListener("pointercancel", endPan);
+
+    const handleOverlayClick = (e: Event) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (target.closest("[data-sheet-close]")) {
+        this.closeChecklistOverlays();
+        return;
+      }
+      const jumpBtn = target.closest<HTMLButtonElement>("[data-jump-step-ev]");
+      if (jumpBtn?.dataset.jumpStepEv) {
+        const evId = jumpBtn.dataset.jumpStepEv;
+        const aid = jumpBtn.dataset.jumpStepAgent;
+        this.closeChecklistOverlays();
+        this.cb.onJumpToEvent?.(evId, aid);
+        return;
+      }
+      const openThreadBtn = target.closest<HTMLButtonElement>("[data-open-thread]");
+      if (openThreadBtn?.dataset.openThread) {
+        const aid = openThreadBtn.dataset.openThread;
+        this.closeChecklistOverlays();
+        this.openThreadForAgentId(aid);
+      }
+    };
+
+    this.checklistPopover.addEventListener("click", handleOverlayClick);
+    this.checklistSheet.addEventListener("click", handleOverlayClick);
+
+    this.checklistPopover.addEventListener("toggle", (e) => {
+      const ev = e as ToggleEvent;
+      if (ev.newState === "closed") {
+        this.activeOverlayAgentId = null;
+        this.clearAnchorTrigger();
+      }
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const r = this.checklistSheet.getBoundingClientRect();
+        return (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        );
+      };
+      this.checklistSheet.addEventListener("pointerdown", (e) => {
+        pressedOutside = isOutside(e);
+      });
+      this.checklistSheet.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutside(e)) {
+          this.checklistSheet.close();
+        }
+      });
+    }
+
+    this.checklistSheet.addEventListener("close", () => {
+      this.checklistSheet.returnValue = "";
+      this.activeOverlayAgentId = null;
+    });
+  }
+
+  private clearAnchorTrigger(): void {
+    this.container.querySelectorAll<HTMLElement>("[data-anchor-active]").forEach((el) => {
+      el.style.removeProperty("anchor-name");
+      el.removeAttribute("data-anchor-active");
+    });
+  }
+
+  private closeChecklistOverlays(): void {
+    try {
+      if (
+        typeof this.checklistPopover.matches === "function" &&
+        this.checklistPopover.matches(":popover-open")
+      ) {
+        this.checklistPopover.hidePopover?.();
+      }
+    } catch {
+      // Ignore environments without :popover-open selector support
+    }
+    this.checklistPopover.classList.remove(":popover-open");
+    if (this.checklistSheet.open) {
+      this.checklistSheet.close();
+    }
+    this.clearAnchorTrigger();
+    this.activeOverlayAgentId = null;
+  }
+
+  private positionPopoverSafely(triggerEl: Element): void {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = triggerEl.getBoundingClientRect();
+    const isFoldOpen = vw >= 640 && vw <= 1020;
+
+    // Strictly clamp inside Segment 0 on Fold Open so popover NEVER crosses center hinge crease
+    const maxAllowedRight = isFoldOpen ? Math.floor(vw * 0.5) - 12 : vw - 12;
+    const popW = Math.max(240, Math.min(350, maxAllowedRight - 12));
+    this.checklistPopover.style.width = `${popW}px`;
+
+    const estH = 300;
+    const left = Math.max(12, Math.min(rect.left, maxAllowedRight - popW));
+    let top = rect.bottom + 8;
+    if (top + estH > vh - 12 && rect.top - estH - 8 > 12) {
+      top = Math.max(12, rect.top - estH - 8);
+    } else if (top + estH > vh - 12) {
+      top = Math.max(12, vh - estH - 12);
+    }
+
+    this.checklistPopover.classList.remove("use-css-anchor");
+    this.checklistPopover.classList.add("is-js-placed");
+    this.checklistPopover.style.left = `${left}px`;
+    this.checklistPopover.style.top = `${top}px`;
+  }
+
+  private openChecklistOverlay(agentId: string, triggerEl: Element): void {
+    const state = this.stepsByAgent.get(agentId);
+    if (!state || state.steps.length === 0) return;
+
+    this.activeOverlayAgentId = agentId;
+    const agentLabel = formatActorName(agentId, this.lastMeta.labelMap);
+    const hasNativePopover = typeof this.checklistPopover.showPopover === "function";
+    const useSheet =
+      window.innerWidth < 640 || window.innerHeight < 460 || !hasNativePopover;
+
+    if (useSheet) {
+      try {
+        if (
+          typeof this.checklistPopover.matches === "function" &&
+          this.checklistPopover.matches(":popover-open")
+        ) {
+          this.checklistPopover.hidePopover?.();
+        }
+      } catch {
+        // Ignore
+      }
+      this.renderSheetBody(state, agentLabel);
+      if (!this.checklistSheet.open) {
+        this.checklistSheet.showModal();
+      }
+      return;
+    }
+
+    this.checklistPopover.innerHTML = renderExecutionStepsCardHtml(state, {
+      variant: "popover",
+      isLive: this.isLive,
+      enableJump: true,
+      agentLabel,
+      includeHeader: true,
+    });
+
+    const canCssAnchor =
+      typeof window.CSS?.supports === "function" &&
+      window.CSS.supports("position-area: block-end") &&
+      triggerEl instanceof HTMLElement &&
+      !(triggerEl instanceof SVGElement) &&
+      window.innerWidth >= 1021;
+
+    this.clearAnchorTrigger();
+    if (canCssAnchor) {
+      triggerEl.style.setProperty("anchor-name", "--active-topo-pill");
+      triggerEl.setAttribute("data-anchor-active", "true");
+      this.checklistPopover.classList.add("use-css-anchor");
+      this.checklistPopover.classList.remove("is-js-placed");
+      this.checklistPopover.style.removeProperty("left");
+      this.checklistPopover.style.removeProperty("top");
+      this.checklistPopover.style.removeProperty("width");
+    } else {
+      this.positionPopoverSafely(triggerEl);
+    }
+
+    try {
+      if (!this.checklistPopover.matches(":popover-open")) {
+        this.checklistPopover.showPopover();
+      }
+    } catch {
+      this.checklistPopover.classList.add(":popover-open");
+    }
+  }
+
+  private renderSheetBody(state: ExecutionStepsState, agentLabel: string): void {
+    const titleEl = this.checklistSheet.querySelector<HTMLElement>("[data-sheet-title]");
+    const bodyEl = this.checklistSheet.querySelector<HTMLElement>("[data-sheet-body]");
+    if (titleEl) {
+      titleEl.innerHTML = `${escHtml(agentLabel)} <span class="exec-steps-count tabular-nums">${state.doneCount}/${state.totalCount}</span>`;
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = renderExecutionStepsCardHtml(state, {
+        variant: "sheet",
+        isLive: this.isLive,
+        enableJump: true,
+        agentLabel,
+        includeHeader: false,
+      });
+    }
+  }
+
+  private syncOpenChecklistOverlay(): void {
+    if (!this.activeOverlayAgentId) return;
+    const state = this.stepsByAgent.get(this.activeOverlayAgentId);
+    if (!state || state.steps.length === 0) {
+      this.closeChecklistOverlays();
+      return;
+    }
+    const agentLabel = formatActorName(this.activeOverlayAgentId, this.lastMeta.labelMap);
+    let popOpen = false;
+    try {
+      popOpen =
+        typeof this.checklistPopover.matches === "function" &&
+        this.checklistPopover.matches(":popover-open");
+    } catch {
+      popOpen = this.checklistPopover.classList.contains(":popover-open");
+    }
+    if (popOpen) {
+      this.checklistPopover.innerHTML = renderExecutionStepsCardHtml(state, {
+        variant: "popover",
+        isLive: this.isLive,
+        enableJump: true,
+        agentLabel,
+        includeHeader: true,
+      });
+      if (this.checklistPopover.classList.contains("use-css-anchor")) {
+        const safeId =
+          typeof window.CSS?.escape === "function"
+            ? window.CSS.escape(this.activeOverlayAgentId)
+            : this.activeOverlayAgentId.replace(/["\\]/g, "\\$&");
+        const candidates = this.container.querySelectorAll<HTMLElement>(
+          `button[data-step-trigger="${safeId}"]`
+        );
+        const nextTrigger =
+          Array.from(candidates).find((el) => el.offsetParent !== null) ??
+          candidates[0] ??
+          null;
+        this.clearAnchorTrigger();
+        if (nextTrigger) {
+          nextTrigger.style.setProperty("anchor-name", "--active-topo-pill");
+          nextTrigger.setAttribute("data-anchor-active", "true");
+        }
+      }
+    }
+    if (this.checklistSheet.open) {
+      this.renderSheetBody(state, agentLabel);
+    }
+  }
+
+  private openThreadForAgentId(agentId: string): void {
+    const rootAgent = this.lastAgents.find(
+      (a) => (a.nodeType ?? "agent") === "agent" && (a.id === "root" || !a.parentAgentId)
+    );
+    if (rootAgent && rootAgent.id === agentId) {
+      const allSel = this.threadLookup.get("all") ?? {
+        key: "all",
+        kind: "all" as const,
+        label: "All Session Messages",
+        route: "All Session Messages",
+      };
+      this.cb.onSelectThread?.(allSel, { forceOpen: true });
+      return;
+    }
+
+    for (const sel of this.threadLookup.values()) {
+      if (sel.kind === "cluster" && sel.agentIds.includes(agentId)) {
+        const nextSel: ThreadSelection =
+          (sel.runs?.length ?? 0) > 1 ? { ...sel, runId: agentId } : sel;
+        this.cb.onSelectThread?.(nextSel, { forceOpen: true });
+        return;
+      }
+    }
+
+    const label = formatActorName(agentId, this.lastMeta.labelMap);
+    this.cb.onSelectThread?.(
+      {
+        key: `agent:${agentId}`,
+        kind: "agent",
+        agentId,
+        label,
+        route: `${rootAgent?.label || "Coordinator"} ↔ ${label}`,
+      },
+      { forceOpen: true }
+    );
   }
 }

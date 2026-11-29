@@ -108,6 +108,17 @@ export class LiveStudioView {
           this.cb.onCoverSubPaneChange?.("feed");
         }
       },
+      onJumpToEvent: (eventId, agentId) => {
+        if (this.behindDrawer.isOpen()) {
+          this.behindDrawer.close(false);
+        }
+        this.feed.jumpToEvent(eventId, agentId);
+        if (this.isCoverScreen()) {
+          this.setCoverSubPane("feed");
+          this.cb.onCoverSubPaneChange?.("feed");
+        }
+        this.syncInspectorVisibility();
+      },
     });
 
     const embedMode = (() => {
@@ -209,6 +220,9 @@ export class LiveStudioView {
         this.inspector.closeModal();
         this.inspector.renderEmpty();
         this.syncInspectorVisibility();
+      },
+      onHoverStepAgent: (agentId) => {
+        this.topology.setHighlightedAgent(agentId);
       },
       onSelectAgent: (agentId) => {
         if (this.behindDrawer.isOpen()) {
@@ -515,6 +529,7 @@ export class LiveStudioView {
         definitions: effectiveDefinitions,
         teamRoster: effectiveTeamRoster,
         labelMap: this.agentLabelMap,
+        isLive: !isHistory && !snap.isCompleted,
       };
       const model = buildTopologyModel({
         agents: mergedAgents,
@@ -543,6 +558,7 @@ export class LiveStudioView {
         definitions: effectiveDefinitions,
         teamRoster: effectiveTeamRoster,
         labelMap: this.agentLabelMap,
+        isLive: !isHistory && !snap.isCompleted,
       };
       const model = buildTopologyModel({
         agents: reconstructed.agents,
@@ -680,7 +696,7 @@ export class LiveStudioView {
       const visibleEvents = isHistory
         ? snap.events.slice(0, Math.max(0, Math.min(cursor, snap.events.length - 1)) + 1)
         : snap.events;
-      const executionSteps = extractExecutionSteps(visibleEvents, found.id);
+      const executionSteps = extractExecutionSteps(visibleEvents, found.id, [found]);
       this.inspector.renderAgent(found, {
         openSheet,
         definition,

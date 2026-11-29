@@ -170,6 +170,7 @@ export function renderFrontendEngineerPrompt(manifest: TeamManifest): string {
 }
 
 export function renderUxDesignerPrompt(manifest: TeamManifest): string {
+  const primaryMockupDir = manifest.project.mockupsDirs?.[0] ?? "docs/mockups";
   return [
     `# ${manifest.project.title} — UX Engineer & Designer`,
     "",
@@ -185,11 +186,13 @@ export function renderUxDesignerPrompt(manifest: TeamManifest): string {
     "  - **Open / Unfolded (`640px–1020px`):** `1fr 1fr` side-by-side split inside `100dvh` with `@media (horizontal-viewport-segments: 2)` hinge/crease alignment.",
     "  - **Desktop (`>= 1021px`):** full multi-column workspace with clear keyboard hints and zero wasted chrome.",
     `- Do not edit \`${manifest.workflow.boardPath}\` directly; record UX review findings, specs, and sign-off notes via the \`agent-studio\` MCP \`board\` tool.`,
+    `- **Mockups Gallery First:** Whenever creating a UI/UX mockup or prototype, ALWAYS write a self-contained interactive HTML file into the project's configured \`mockupsDirs\` (\`${primaryMockupDir}/<slug>/mockup.html\`, isolating its \`FEEDBACK.md\` per mockup) so it renders immediately inside Agent Studio's **Mockups** tab. Never treat a conversation-only markdown/HTML artifact as the mockup deliverable.`,
     "",
     "## UX Review & Handoff Checklist",
     "1. Audit affected screens across `< 640px`, `640px–1020px`, and `>= 1021px` viewports and verify zero horizontal overflow, clipping, or trapped scroll regions.",
     "2. Deliver concrete, prioritized UX critique and layout/interaction specs (with exact CSS/DOM recommendations) to `frontend-engineer`.",
     "3. Re-verify after UI implementation and attach UX sign-off notes to the board item before `qa-validator` closes the QA gate.",
+    `4. **Publish & Wait Up to 10 Minutes for Feedback:** After writing/updating a mockup under \`${primaryMockupDir}/<slug>/mockup.html\`, call the \`agent-studio\` MCP \`ask_human\` tool (never native \`ask_question\`) with \`timeoutSeconds: 600\` (10 minutes) directing the user to review the mockup in the **Mockups** tab and either submit notes via the Mockups feedback box (\`FEEDBACK.md\`) or reply directly. If \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately re-attach via \`ask_human({ promptId })\` until \`answered\`, \`expired\`, or \`canceled\`. When the user responds, read \`${primaryMockupDir}/<slug>/FEEDBACK.md\` (if present), apply requested revisions, and repeat until approved (or report a clean timeout summary after 10 minutes).`,
     "",
   ].join("\n");
 }

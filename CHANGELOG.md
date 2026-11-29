@@ -5,6 +5,27 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-11-28
+
+### Added
+- **Live Execution Step Checklist Across Messages & Visual Topology (`S1-93`):**
+  - Integrated live execution step checklists into the Messages stream (`web/src/components/ActivityFeed.ts`, `web/src/components/ExecutionStepsCard.ts`, `web/src/state/executionSteps.ts`, `web/src/views/LiveStudio.ts`) with a collapsible Live Dock below filters, multi-agent switcher pills, auto-collapsed inline diff milestones (surfaced even when raw tool steps are hidden), Working Draft live step badges, and one-click jump-to-turn navigation.
+  - Integrated live step progress into Visual Topology (`web/src/components/TopologySvg.ts`) with Grouped `.topo-step-pill` strips, Radial Mesh segmented outer progress arcs and `.mesh-step-chip` badges, hinge-safe `[popover="auto"]` step popovers and Cover `<dialog>` bottom sheets, Timeline Scrubber replay, and dark/light/forced-colors/reduced-motion plus Galaxy Z Fold 7 three-tier responsive ergonomics (`web/src/styles/studio.css`, `web/src/styles/mcp-app-theme.css`, `web/src/styles/responsive.css`, `web/src/styles/tokens.css`).
+  - Added Antigravity `update_steps` / `update_focus`, VS Code Copilot `manage_todo_list`, and Claude Code `TaskCreate` / `TaskUpdate` `payload.preview` telemetry normalization (`src/telemetry/adapters/antigravity.ts`, `src/telemetry/adapters/copilot-vscode.ts`, `src/telemetry/types.ts`), backed by `docs/mockups/live-execution-checklist/mockup.html`, `tests/unit/execution-steps-telemetry.test.ts`, and `tests/unit/web-execution-steps.test.ts`.
+- **`ask_human` 150s Chunked Wait & `promptId` Re-Attach (`S1-92`):**
+  - Added 150-second chunked wait checkpoints returning `status: "pending"` with a `promptId` (`src/mcp/server.ts`, `tests/unit/mcp-stdio.test.ts`), enabling `ask_human` to span full 10-minute human review loops without exceeding 3-minute MCP transport caps.
+- **Mockups Gallery & 10-Minute Designer Feedback Wait Workflow:**
+  - Added workspace Rule #8 in `AGENTS.md` and updated `ux-designer`, `ux-review`, and core templates/compiler shared rules (`src/templates/manifest.ts`, `src/templates/prompts.ts`, `src/templates/skills.ts`, `src/compiler/shared.ts`, `.agent-team/`, `.agents/`, `.claude/`, `.github/`, `CLAUDE.md`) so UI mockups publish to `docs/mockups/<slug>/mockup.html` and wait via chunked `ask_human` (`timeoutSeconds: 600` + `promptId` re-attach).
+
+### Changed
+- **Release & Policy Lockstep:**
+  - Updated `SECURITY.md` supported versions table to include `0.21.x` and synced `0.21.0` version references across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, and `README.md`.
+
+### Fixed
+- **Prompt Expiry Clamping, HTTP Shutdown & Stale Spinner Guards (`S1-92`, `S1-93`):**
+  - Clamped `PromptBridge.waitForResolution` (`src/telemetry/prompt-bridge.ts`) to prompt expiration boundaries and added `server.closeIdleConnections?.()` in `src/server/http-server.ts` so idle keep-alive sockets close cleanly on shutdown.
+  - Froze active step spinners on stale or ended runs in Visual Topology and Execution Steps views so completed or disconnected agents no longer animate indefinitely.
+
 ## [0.20.0] - 2026-11-28
 
 ### Added

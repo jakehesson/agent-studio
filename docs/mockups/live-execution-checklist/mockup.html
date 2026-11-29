@@ -1,0 +1,4229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Agent Studio — Live Execution Step Checklist Interactive Mockup</title>
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem("agent-studio-mockup:theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = savedTheme;
+          document.documentElement.dataset.theme = savedTheme;
+        } else {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.dataset.systemReducedMotion = "true";
+      }
+    })();
+  </script>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens + Live Checklist Tokens (Dark & Light)
+       ========================================================================= */
+    :root {
+      color-scheme: dark;
+
+      --bg: #070b14;
+      --bg-grad-top: #0b101b;
+      --bg-grad-bot: #070a12;
+      --panel: #0e131f;
+      --panel-2: #141c2e;
+      --panel-3: #1b253d;
+      --panel-elevated: #0a101d;
+      --border: #1e2942;
+      --border-strong: #31446b;
+
+      --text: #e8effa;
+      --text-strong: #f8fafc;
+      --muted: #8b9bb8;
+
+      --violet: #a855f7;
+      --thinking: #c084fc;
+      --thinking-bg: rgba(168, 85, 247, 0.11);
+      --thinking-border: rgba(192, 132, 252, 0.36);
+
+      --cyan: #06b6d4;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #818cf8;
+      --slate: #64748b;
+
+      --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+      /* Live Execution Checklist Tokens */
+      --step-card-bg: color-mix(in srgb, var(--panel) 84%, var(--bg));
+      --step-head-bg: rgba(255, 255, 255, 0.025);
+      --step-row-hover: rgba(56, 189, 248, 0.09);
+      --step-active-bg: color-mix(in srgb, var(--sky) 10%, transparent);
+      --step-active-dot: var(--text-strong);
+      --step-done-icon: var(--muted);
+      --step-done-accent: var(--emerald);
+      --step-pending-icon: var(--slate);
+      --step-failed: var(--rose);
+      --step-failed-text: #fda4af;
+      --step-pill-bg: rgba(11, 16, 27, 0.78);
+      --step-track-bg: rgba(148, 163, 184, 0.18);
+
+      --target-size: 32px;
+      --scrollbar-thumb: #2b3c5e;
+      --scrollbar-track: #0a0f1a;
+      --shadow-elevated: 0 18px 44px rgba(0, 0, 0, 0.6);
+      --hinge-gutter: 0px;
+
+      accent-color: var(--cyan);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+
+      --bg: #eef2f8;
+      --bg-grad-top: #f4f7fc;
+      --bg-grad-bot: #e8eef7;
+      --panel: #ffffff;
+      --panel-2: #f4f7fc;
+      --panel-3: #e7eef9;
+      --panel-elevated: #f8fafd;
+      --border: #d4deee;
+      --border-strong: #9fb2d1;
+
+      --text: #0f172a;
+      --text-strong: #020617;
+      --muted: #475569;
+
+      --violet: #7e22ce;
+      --thinking: #7e22ce;
+      --thinking-bg: rgba(126, 34, 206, 0.08);
+      --thinking-border: rgba(126, 34, 206, 0.30);
+
+      --cyan: #0e7490;
+      --sky: #0284c7;
+      --emerald: #047857;
+      --amber: #b45309;
+      --rose: #be123c;
+      --indigo: #4338ca;
+      --slate: #64748b;
+
+      --step-card-bg: var(--panel);
+      --step-head-bg: var(--panel-2);
+      --step-row-hover: rgba(2, 132, 199, 0.08);
+      --step-active-bg: rgba(2, 132, 199, 0.09);
+      --step-active-dot: #0369a1;
+      --step-done-icon: #475569;
+      --step-done-accent: #047857;
+      --step-pending-icon: #64748b;
+      --step-failed: #be123c;
+      --step-failed-text: #9f1239;
+      --step-pill-bg: rgba(244, 247, 252, 0.94);
+      --step-track-bg: rgba(100, 116, 139, 0.22);
+
+      --scrollbar-thumb: #b4c3db;
+      --scrollbar-track: #edf2f8;
+      --shadow-elevated: 0 14px 34px rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      background: var(--bg);
+      color: var(--text);
+      scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body {
+      margin: 0;
+      height: 100dvh;
+      min-height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      display: flex;
+      flex-direction: column;
+      overflow-wrap: break-word;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    :where(button, input, summary, [role="tab"], [tabindex="0"]) {
+      touch-action: manipulation;
+      font-family: inherit;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.92em;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    @media (pointer: coarse) {
+      :root {
+        --target-size: 44px;
+      }
+    }
+
+    /* =========================================================================
+       Top Studio Header & Mockup Controls
+       ========================================================================= */
+    .studio-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: max(8px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+      background: var(--panel);
+      border-bottom: 1px solid var(--border-strong);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      background: linear-gradient(135deg, var(--violet) 0%, var(--cyan) 100%);
+      flex-shrink: 0;
+    }
+
+    .brand-titles {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-titles h1 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .header-actions::-webkit-scrollbar { display: none; }
+
+    .ctrl-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: var(--panel-3);
+      border-color: var(--border-strong);
+    }
+
+    .ctrl-btn[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--sky) 65%, var(--border));
+      background: color-mix(in srgb, var(--sky) 14%, var(--panel-2));
+      color: var(--text-strong);
+    }
+
+    .kbd-hint {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
+    /* Mobile Cover Pane Switcher (< 640px only) */
+    .mobile-pane-bar {
+      display: none;
+      padding: 6px 10px;
+      background: var(--panel-elevated);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      position: relative;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-strong);
+    }
+
+    .seg-btn[aria-pressed="true"],
+    .seg-btn[aria-selected="true"] {
+      background: color-mix(in srgb, var(--cyan) 16%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--cyan) 50%, var(--border));
+      color: var(--text-strong);
+    }
+
+    /* =========================================================================
+       Three-Tier Responsive Main Workspace (Fold Cover / Fold Open / Desktop)
+       ========================================================================= */
+    .studio-workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.42fr 1fr;
+      gap: 1px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .studio-pane {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      overflow: hidden;
+    }
+
+    .pane-visual {
+      container-type: inline-size;
+      container-name: topo;
+    }
+
+    .pane-messages {
+      container-type: inline-size;
+      container-name: pane;
+    }
+
+    /* Fold Open (640px – 1020px): strict 1fr 1fr side-by-side split inside 100dvh */
+    @media (min-width: 640px) and (max-width: 1020px) {
+      .studio-workspace {
+        grid-template-columns: 1fr 1fr;
+      }
+      .kbd-hint {
+        display: none;
+      }
+    }
+
+    /* Foldable dual-pane hinge/crease alignment */
+    @media (horizontal-viewport-segments: 2) {
+      .studio-workspace {
+        grid-template-columns: env(viewport-segment-width 0 0, 1fr) env(viewport-segment-width 1 0, 1fr);
+        column-gap: max(12px, calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw)));
+      }
+    }
+
+    /* Fold Cover (< 640px): single-screen 100dvh segmented switching */
+    @media (max-width: 639px) {
+      .mobile-pane-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .mobile-pane-bar .seg-group {
+        width: 100%;
+      }
+      .mobile-pane-bar .seg-btn {
+        flex: 1;
+      }
+      .studio-workspace {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+      .studio-workspace[data-mobile-pane="visual"] .pane-messages {
+        display: none;
+      }
+      .studio-workspace[data-mobile-pane="messages"] .pane-visual {
+        display: none;
+      }
+      .kbd-hint,
+      .brand-sub {
+        display: none;
+      }
+    }
+
+    /* =========================================================================
+       Pane Headers
+       ========================================================================= */
+    .pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-elevated);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .pane-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .pane-heading {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      letter-spacing: 0.01em;
+    }
+
+    .pane-pill {
+      font-size: 10.5px;
+      font-weight: 650;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 7px;
+      white-space: nowrap;
+    }
+
+    .pane-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .pane-toolbar::-webkit-scrollbar { display: none; }
+
+    /* =========================================================================
+       Visual Topology Area (Grouped View + Radial Mesh View)
+       ========================================================================= */
+    .topo-stage {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      position: relative;
+      background: radial-gradient(circle at 50% 22%, color-mix(in srgb, var(--panel-3) 45%, var(--bg)) 0%, var(--bg) 78%);
+      padding: 14px;
+      overscroll-behavior: contain;
+    }
+
+    :root[data-theme="light"] .topo-stage {
+      background: radial-gradient(circle at 50% 22%, #ffffff 0%, #e9eff8 82%);
+    }
+
+    .grouped-tree {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-width: 780px;
+      margin: 0 auto;
+      min-width: 0;
+    }
+
+    .swimlane {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .swimlane-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .swimlane-head::after {
+      content: "";
+      flex: 1;
+      border-top: 1px dashed var(--border-strong);
+      opacity: 0.75;
+    }
+
+    .center-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .connector-v {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .connector-line {
+      width: 2px;
+      height: 14px;
+      border-left: 2px dashed var(--amber);
+      opacity: 0.75;
+    }
+
+    .msg-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1.5px solid var(--amber);
+      background: var(--panel);
+      color: var(--amber);
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      min-block-size: 26px;
+    }
+
+    .msg-pill:hover {
+      background: color-mix(in srgb, var(--amber) 14%, var(--panel));
+      color: var(--text-strong);
+    }
+
+    /* Topology Cards (faithful to studio.css) */
+    .node-card,
+    .cluster-card {
+      position: relative;
+      padding: 10px 12px 11px 16px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .node-card::before,
+    .cluster-card::before {
+      content: "";
+      position: absolute;
+      inset: 3px auto 3px 3px;
+      width: 4.5px;
+      border-radius: 4px;
+      background: var(--rail-color, var(--cyan));
+    }
+
+    .node-card.user-node {
+      min-width: 196px;
+      max-width: 240px;
+      border-color: color-mix(in srgb, var(--amber) 72%, var(--border));
+      background: color-mix(in srgb, var(--amber) 10%, var(--panel));
+      --rail-color: var(--amber);
+      cursor: default;
+    }
+
+    .node-card.root-agent {
+      width: min(100%, 400px);
+      border-color: color-mix(in srgb, var(--thinking) 72%, var(--border));
+      background: color-mix(in srgb, var(--thinking) 9%, var(--panel));
+      --rail-color: var(--thinking);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--thinking) 22%, transparent), 0 8px 22px rgba(0, 0, 0, 0.25);
+    }
+
+    .cluster-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+
+    .cluster-card[data-state="working"] {
+      border-color: color-mix(in srgb, var(--amber) 78%, var(--border));
+      background: color-mix(in srgb, var(--amber) 8%, var(--panel));
+      --rail-color: var(--amber);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 22%, transparent), 0 8px 22px rgba(0, 0, 0, 0.24);
+    }
+
+    .cluster-card[data-state="blocked"] {
+      border-color: color-mix(in srgb, var(--rose) 78%, var(--border));
+      background: color-mix(in srgb, var(--rose) 9%, var(--panel));
+      --rail-color: var(--rose);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--rose) 22%, transparent);
+    }
+
+    .cluster-card[data-state="done"] {
+      border-color: color-mix(in srgb, var(--emerald) 65%, var(--border));
+      background: color-mix(in srgb, var(--emerald) 6%, var(--panel));
+      --rail-color: var(--emerald);
+    }
+
+    .node-card.is-selected,
+    .cluster-card.is-selected {
+      box-shadow: 0 0 0 2px var(--sky), 0 0 0 4px color-mix(in srgb, var(--sky) 24%, transparent) !important;
+    }
+
+    .node-card.is-linked-pulse,
+    .cluster-card.is-linked-pulse {
+      box-shadow: 0 0 0 2.5px var(--cyan), 0 0 18px color-mix(in srgb, var(--cyan) 36%, transparent) !important;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .card-title-wrap {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      min-width: 0;
+    }
+
+    .card-title-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .card-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      width: 8.5px;
+      height: 8.5px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status-dot.working {
+      background: var(--amber);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 24%, transparent);
+      animation: pulseDot 1.3s ease-in-out infinite;
+    }
+
+    .status-dot.blocked {
+      background: var(--rose);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose) 24%, transparent);
+    }
+
+    .status-dot.done {
+      background: var(--emerald);
+    }
+
+    .status-dot.user {
+      background: var(--amber);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22); }
+      50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.45); }
+    }
+
+    .state-tag {
+      font-size: 9.5px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .state-tag.working {
+      color: var(--amber);
+      border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+      background: color-mix(in srgb, var(--amber) 14%, var(--panel));
+    }
+
+    .state-tag.done {
+      color: var(--emerald);
+      border-color: color-mix(in srgb, var(--emerald) 55%, transparent);
+      background: color-mix(in srgb, var(--emerald) 14%, var(--panel));
+    }
+
+    .state-tag.blocked {
+      color: var(--step-failed-text);
+      border-color: color-mix(in srgb, var(--rose) 60%, transparent);
+      background: color-mix(in srgb, var(--rose) 15%, var(--panel));
+    }
+
+    .chat-count-chip {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--sky) 45%, var(--border));
+      background: color-mix(in srgb, var(--sky) 12%, var(--panel));
+      color: var(--sky);
+    }
+
+    .scan-track {
+      display: none;
+      position: absolute;
+      inset: auto 8px 2px 12px;
+      height: 3px;
+      border-radius: 99px;
+      background: color-mix(in srgb, var(--amber) 22%, transparent);
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .cluster-card[data-state="working"] .scan-track,
+    .node-card.root-agent[data-state="working"] .scan-track {
+      display: block;
+    }
+
+    .scan-track::after {
+      content: "";
+      display: block;
+      width: 38%;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, transparent, var(--amber), transparent);
+      animation: scanTrackSlide 1.4s linear infinite;
+    }
+
+    .node-card.root-agent .scan-track {
+      background: color-mix(in srgb, var(--thinking) 22%, transparent);
+    }
+    .node-card.root-agent .scan-track::after {
+      background: linear-gradient(90deg, transparent, var(--thinking), transparent);
+    }
+
+    @keyframes scanTrackSlide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(320%); }
+    }
+
+    .cluster-foot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .tele-mono {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .ide-badge {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--text);
+    }
+
+    /* Detailed Run Item inside Cluster Card */
+    .run-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .run-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .run-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .run-name {
+      font-weight: 650;
+      color: var(--text-strong);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .run-action {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* =========================================================================
+       Topology Step Progress Pill (.topo-step-pill) — New Component
+       ========================================================================= */
+    .topo-step-pill {
+      appearance: none;
+      width: 100%;
+      border: 1px solid var(--border-strong);
+      background: var(--step-pill-bg);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 5px 8px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+      text-align: left;
+      min-block-size: var(--target-size);
+      justify-content: center;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .topo-step-pill:hover {
+      background: var(--step-row-hover);
+      border-color: color-mix(in srgb, var(--sky) 60%, var(--border-strong));
+    }
+
+    .topo-step-pill.is-has-failed {
+      border-color: color-mix(in srgb, var(--step-failed) 65%, var(--border));
+    }
+
+    .topo-step-pill-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .topo-step-fraction {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      flex-shrink: 0;
+    }
+
+    .topo-step-pill.is-all-done .topo-step-fraction {
+      color: var(--step-done-accent);
+    }
+
+    .topo-step-pill.is-has-failed .topo-step-fraction {
+      color: var(--step-failed-text);
+    }
+
+    .topo-step-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topo-step-caret {
+      font-size: 10px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .step-progress-segments {
+      display: flex;
+      gap: 2px;
+      width: 100%;
+      height: 2.5px;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .step-seg {
+      flex: 1;
+      height: 100%;
+      border-radius: 99px;
+      background: var(--step-track-bg);
+    }
+
+    .step-seg.is-done {
+      background: var(--step-done-accent);
+    }
+
+    .step-seg.is-in_progress {
+      background: var(--sky);
+    }
+
+    .step-seg.is-failed {
+      background: var(--step-failed);
+    }
+
+    .step-seg.is-skipped {
+      background: color-mix(in srgb, var(--muted) 45%, transparent);
+    }
+
+    /* External Systems & MCP Tools Swimlane */
+    .ext-lane-cards {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .ext-lane-card {
+      flex: 1 1 190px;
+      max-width: 260px;
+      background: var(--panel);
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+
+    .ext-lane-name {
+      font-weight: 650;
+      color: var(--text-strong);
+    }
+
+    .ext-lane-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* Radial Mesh View */
+    .mesh-canvas-wrap {
+      width: 100%;
+      min-height: 360px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      position: relative;
+    }
+
+    .mesh-svg {
+      width: 100%;
+      min-width: 340px;
+      max-width: 680px;
+      height: auto;
+      display: block;
+    }
+
+    .mesh-chip-btn {
+      cursor: pointer;
+    }
+
+    .mesh-chip-btn:focus-visible rect {
+      stroke: var(--sky);
+      stroke-width: 2.2;
+    }
+
+    .mesh-legend {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--panel) 86%, transparent);
+      border: 1px solid var(--border);
+    }
+
+    .mesh-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .mesh-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    /* =========================================================================
+       Shared Step Icons & 2x2 Pulsing Dot Grid Spinner
+       ========================================================================= */
+    .exec-step-glyph {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .exec-step-icon {
+      display: block;
+    }
+
+    .exec-step-spinner {
+      display: grid;
+      grid-template-columns: repeat(2, 4px);
+      grid-template-rows: repeat(2, 4px);
+      gap: 2px;
+      width: 10px;
+      height: 10px;
+      flex-shrink: 0;
+    }
+
+    .exec-step-spinner i {
+      display: block;
+      width: 4px;
+      height: 4px;
+      border-radius: 1.2px;
+      background: var(--step-active-dot);
+      animation: execDotPulse 1.2s ease-in-out infinite;
+    }
+
+    .exec-step-spinner i:nth-child(2) { animation-delay: 0.2s; }
+    .exec-step-spinner i:nth-child(4) { animation-delay: 0.4s; }
+    .exec-step-spinner i:nth-child(3) { animation-delay: 0.6s; }
+
+    /* Frozen stale / replay spinner state */
+    .exec-step-spinner.is-frozen i {
+      animation: none !important;
+      opacity: 0.55;
+    }
+
+    @keyframes execDotPulse {
+      0%, 100% { opacity: 0.28; }
+      50% { opacity: 1; }
+    }
+
+    /* =========================================================================
+       Messages Area: Filter Bar, Thread Bar, Live Checklist Dock, Stream
+       ========================================================================= */
+    .feed-filters {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-elevated);
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+    .feed-filters::-webkit-scrollbar { display: none; }
+
+    .feed-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .feed-tab:hover {
+      color: var(--text-strong);
+      background: var(--panel-2);
+    }
+
+    .feed-tab[aria-selected="true"] {
+      background: color-mix(in srgb, var(--cyan) 16%, var(--panel-2));
+      border-color: color-mix(in srgb, var(--cyan) 48%, var(--border));
+      color: var(--text-strong);
+    }
+
+    .tab-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--rose) 20%, transparent);
+      color: var(--step-failed-text);
+    }
+
+    .sms-thread-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      font-size: 11.5px;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .thread-crumbs {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .thread-title {
+      font-weight: 650;
+      color: var(--text-strong);
+    }
+
+    .thread-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .raw-toggle-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .raw-toggle-btn[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--sky) 55%, var(--border));
+      color: var(--text-strong);
+      background: color-mix(in srgb, var(--sky) 12%, var(--panel-2));
+    }
+
+    /* Live Execution Checklist Dock inside Messages */
+    .exec-dock-wrap {
+      padding: 8px 12px 0;
+      flex-shrink: 0;
+      background: var(--panel);
+    }
+
+    .exec-steps-card {
+      background: var(--step-card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .exec-steps-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--step-head-bg);
+      border-bottom: 1px solid var(--border);
+      min-width: 0;
+    }
+
+    .exec-steps-card.is-collapsed .exec-steps-head {
+      border-bottom: none;
+    }
+
+    .exec-steps-toggle {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-strong);
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 650;
+      min-width: 0;
+      min-block-size: var(--target-size);
+      text-align: left;
+    }
+
+    .exec-steps-toggle:hover .exec-steps-label {
+      color: var(--sky);
+    }
+
+    .exec-steps-chevron {
+      color: var(--muted);
+      font-size: 11px;
+      width: 12px;
+      flex-shrink: 0;
+    }
+
+    .exec-steps-label {
+      white-space: nowrap;
+    }
+
+    .exec-steps-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--slate) 16%, transparent);
+      padding: 1px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .exec-steps-card.is-all-done .exec-steps-count {
+      color: var(--step-done-accent);
+      background: color-mix(in srgb, var(--step-done-accent) 14%, transparent);
+    }
+
+    .exec-steps-failed-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--step-failed) 16%, transparent);
+      color: var(--step-failed-text);
+      border: 1px solid color-mix(in srgb, var(--step-failed) 45%, transparent);
+      flex-shrink: 0;
+    }
+
+    .exec-steps-collapsed-preview {
+      flex: 1;
+      min-width: 0;
+      font-size: 11.5px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .exec-steps-head-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .exec-steps-source {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Multi-Agent Switcher Strip */
+    .exec-agent-switcher {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+      background: color-mix(in srgb, var(--panel-2) 55%, var(--step-card-bg));
+    }
+    .exec-agent-switcher::-webkit-scrollbar { display: none; }
+
+    .exec-agent-pill {
+      flex: 0 0 auto;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-block-size: calc(var(--target-size) - 4px);
+    }
+
+    @media (pointer: coarse) {
+      .exec-agent-pill {
+        min-block-size: 44px;
+      }
+    }
+
+    .exec-agent-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text-strong);
+    }
+
+    .exec-agent-pill[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--sky) 65%, var(--border));
+      background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+      color: var(--text-strong);
+    }
+
+    .exec-agent-pill .pill-frac {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      opacity: 0.9;
+    }
+
+    /* Ordered Checklist Rows */
+    .exec-steps-list {
+      list-style: none;
+      margin: 0;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 220px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .exec-step-row {
+      border-radius: 6px;
+      transition: background 0.14s ease;
+    }
+
+    .exec-step-row.is-in_progress {
+      background: var(--step-active-bg);
+    }
+
+    .exec-step-row.is-failed {
+      background: color-mix(in srgb, var(--step-failed) 10%, transparent);
+    }
+
+    .exec-step-row-inner,
+    .exec-step-btn {
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.38;
+      text-align: left;
+    }
+
+    .exec-step-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      min-block-size: calc(var(--target-size) - 2px);
+    }
+
+    @media (pointer: coarse) {
+      .exec-step-btn {
+        min-block-size: 44px;
+        align-items: center;
+      }
+    }
+
+    .exec-step-btn:hover {
+      background: var(--step-row-hover);
+    }
+
+    .exec-step-row.is-done {
+      color: var(--muted);
+    }
+    .exec-step-row.is-done .exec-step-icon {
+      color: var(--step-done-icon);
+    }
+
+    .exec-step-row.is-in_progress {
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+
+    .exec-step-row.is-pending {
+      color: var(--text);
+    }
+    .exec-step-row.is-pending .exec-step-icon {
+      color: var(--step-pending-icon);
+    }
+
+    .exec-step-row.is-failed {
+      color: var(--step-failed-text);
+      font-weight: 550;
+    }
+    .exec-step-row.is-failed .exec-step-icon {
+      color: var(--step-failed);
+    }
+
+    .exec-step-row.is-skipped {
+      color: var(--muted);
+      opacity: 0.82;
+    }
+    .exec-step-row.is-skipped .exec-step-title {
+      text-decoration: line-through;
+    }
+    .exec-step-row.is-skipped .exec-step-icon {
+      color: var(--step-pending-icon);
+    }
+
+    .exec-step-title {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .exec-step-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .exec-step-jump {
+      color: var(--sky);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .exec-steps-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--step-head-bg);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .exec-steps-focus-text {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .exec-steps-elapsed {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    /* Container-aware adaptation for narrow IDE sidebars / Fold Cover */
+    @container pane (inline-size < 430px) {
+      .exec-steps-source {
+        display: none;
+      }
+      .exec-steps-list {
+        max-height: 158px;
+      }
+      .exec-dock-wrap {
+        padding: 6px 8px 0;
+      }
+    }
+
+    /* =========================================================================
+       Messages Chronological Stream + Inline Milestones + Working Draft
+       ========================================================================= */
+    .sms-stream {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overscroll-behavior: contain;
+    }
+
+    .stream-divider {
+      align-self: center;
+      font-size: 10.5px;
+      font-weight: 650;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 10px;
+    }
+
+    /* Inline Checklist Diff Milestone (<details>) */
+    .milestone-diff {
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--panel-2) 72%, var(--bg));
+      border-radius: 9px;
+      overflow: hidden;
+    }
+
+    .milestone-diff summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text);
+      min-block-size: var(--target-size);
+    }
+
+    .milestone-diff summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .milestone-diff summary:hover {
+      background: var(--step-row-hover);
+    }
+
+    .milestone-summary-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .milestone-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+      color: var(--sky);
+      border: 1px solid color-mix(in srgb, var(--sky) 40%, transparent);
+      flex-shrink: 0;
+    }
+
+    .milestone-badge.is-failed {
+      background: color-mix(in srgb, var(--step-failed) 15%, var(--panel));
+      color: var(--step-failed-text);
+      border-color: color-mix(in srgb, var(--step-failed) 45%, transparent);
+    }
+
+    .milestone-delta {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--muted);
+    }
+
+    .milestone-delta strong {
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+
+    .milestone-summary-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+      font-size: 11px;
+      color: var(--sky);
+      font-weight: 600;
+    }
+
+    .milestone-diff .lbl-hide { display: none; }
+    .milestone-diff[open] .lbl-show { display: none; }
+    .milestone-diff[open] .lbl-hide { display: inline; }
+
+    .milestone-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .milestone-body {
+      border-top: 1px solid var(--border);
+      background: var(--step-card-bg);
+    }
+
+    /* Smooth disclosure expand/collapse where supported & motion allowed */
+    @media (prefers-reduced-motion: no-preference) {
+      @supports (interpolate-size: allow-keywords) {
+        :root:not([data-reduced-motion="true"]) .milestone-diff {
+          interpolate-size: allow-keywords;
+        }
+        :root:not([data-reduced-motion="true"]) .milestone-diff::details-content {
+          transition-property: block-size, opacity, content-visibility;
+          transition-duration: 0.22s;
+          transition-timing-function: ease;
+          transition-behavior: allow-discrete;
+          overflow: hidden;
+        }
+        :root:not([data-reduced-motion="true"]) .milestone-diff:not([open])::details-content {
+          block-size: 0;
+          opacity: 0;
+        }
+        :root:not([data-reduced-motion="true"]) .milestone-diff[open]::details-content {
+          block-size: auto;
+          opacity: 1;
+        }
+      }
+    }
+
+    /* Message Bubbles */
+    .msg-bubble {
+      max-width: min(94%, 640px);
+      border-radius: 12px;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      position: relative;
+      scroll-margin-top: 12px;
+    }
+
+    .msg-bubble.is-user {
+      align-self: flex-end;
+      border-bottom-right-radius: 4px;
+      border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+      background: color-mix(in srgb, var(--amber) 9%, var(--panel-2));
+    }
+
+    .msg-bubble.is-agent {
+      align-self: flex-start;
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg-bubble.is-board {
+      align-self: stretch;
+      max-width: 100%;
+      border-style: solid;
+      border-color: color-mix(in srgb, var(--emerald) 45%, var(--border));
+      background: color-mix(in srgb, var(--emerald) 7%, var(--panel));
+    }
+
+    .msg-bubble.is-error {
+      align-self: flex-start;
+      border-color: color-mix(in srgb, var(--rose) 58%, var(--border));
+      background: color-mix(in srgb, var(--rose) 9%, var(--panel));
+    }
+
+    .msg-bubble.is-raw-tool {
+      align-self: flex-start;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+      border-style: dashed;
+      background: var(--panel);
+    }
+
+    .msg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .msg-sender {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--text-strong);
+    }
+
+    .sender-tag {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .msg-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .msg-text {
+      font-size: 12.5px;
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    /* Jump Flash Highlight */
+    .msg-bubble.is-jump-flash,
+    .working-draft-card.is-jump-flash {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--sky) 25%, transparent);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-reduced-motion="true"]) .msg-bubble.is-jump-flash,
+      :root:not([data-reduced-motion="true"]) .working-draft-card.is-jump-flash {
+        animation: jumpFlash 1.4s ease-out;
+      }
+    }
+
+    @keyframes jumpFlash {
+      0% { background-color: color-mix(in srgb, var(--sky) 24%, var(--panel-2)); }
+      100% { background-color: var(--panel-2); }
+    }
+
+    /* Live Working Draft Card (with Live Step Badge) */
+    .working-draft-card {
+      --draft-accent: var(--amber);
+      --draft-border: color-mix(in srgb, var(--amber) 58%, transparent);
+      --draft-pill-bg: color-mix(in srgb, var(--amber) 14%, transparent);
+      --draft-pill-text: var(--amber);
+
+      width: 100%;
+      max-width: min(94%, 640px);
+      align-self: flex-start;
+      position: relative;
+      overflow: hidden;
+      padding: 11px 12px 10px;
+      border-radius: 13px;
+      border-bottom-left-radius: 4px;
+      border: 1.5px dashed var(--draft-border);
+      background: color-mix(in srgb, var(--panel-2) 92%, transparent);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      scroll-margin-top: 12px;
+    }
+
+    .working-draft-card .scan-track {
+      display: block;
+      position: absolute;
+      inset: 0 10px auto 10px;
+      height: 2px;
+    }
+
+    .draft-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .draft-who {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-strong);
+      flex-wrap: wrap;
+    }
+
+    .draft-state-pill {
+      font-size: 9.5px;
+      font-weight: 750;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--draft-pill-bg);
+      color: var(--draft-pill-text);
+      border: 1px solid var(--draft-border);
+    }
+
+    .draft-step-chip {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+      color: var(--sky);
+      border: 1px solid color-mix(in srgb, var(--sky) 42%, transparent);
+    }
+
+    .draft-step-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--step-active-bg);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    .draft-tool-line {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .draft-details summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--sky);
+      font-weight: 600;
+      list-style: none;
+    }
+    .draft-details summary::-webkit-details-marker { display: none; }
+
+    .draft-actions-list {
+      margin: 6px 0 0;
+      padding-left: 16px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    /* =========================================================================
+       Bottom Timeline Scrubber Dock (5 Synchronized States)
+       ========================================================================= */
+    .scrubber-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+      background: var(--panel);
+      border-top: 1px solid var(--border-strong);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .scrubber-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+
+    .scrubber-range {
+      flex: 1;
+      min-width: 90px;
+      cursor: pointer;
+      accent-color: var(--sky);
+    }
+
+    .scrubber-presets {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .scrubber-presets::-webkit-scrollbar { display: none; }
+
+    .scrubber-step-btn {
+      flex: 0 0 auto;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      min-block-size: var(--target-size);
+    }
+
+    .scrubber-step-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-strong);
+    }
+
+    .scrubber-step-btn[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--sky) 16%, var(--panel-2));
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    .scrubber-status {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       Top-Layer Popover (Desktop & Fold Open Segment 0) & Modal Bottom Sheet
+       ========================================================================= */
+    .topo-checklist-popover {
+      width: min(350px, calc(100vw - 24px));
+      max-height: min(410px, 72dvh);
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      background: var(--step-card-bg);
+      color: var(--text);
+      box-shadow: var(--shadow-elevated);
+      overflow: hidden;
+      opacity: 0;
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 0.18s;
+      transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-reduced-motion="true"]) .topo-checklist-popover {
+        transform: translateY(-4px) scale(0.98);
+      }
+    }
+
+    /* Fold Open hinge constraint: keep popover inside Segment 0 (< 50vw crease) */
+    @media (min-width: 640px) and (max-width: 1020px) {
+      .topo-checklist-popover {
+        max-width: min(340px, calc(env(viewport-segment-width 0 0, 48vw) - 24px));
+      }
+    }
+
+    /* Progressive enhancement CSS Anchor Positioning (only gate inset: auto inside @supports!) */
+    @supports (position-area: block-end) {
+      .topo-checklist-popover.use-css-anchor {
+        inset: auto;
+        margin: 0;
+        position-anchor: --active-topo-pill;
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+    }
+
+    /* When native anchor positioning is missing or SVG node used, JS applies left/top fallback cleanly */
+    .topo-checklist-popover.is-js-placed {
+      inset: auto;
+      margin: 0;
+    }
+
+    .topo-checklist-popover:is(:popover-open, .\:popover-open) {
+      display: flex;
+      flex-direction: column;
+      opacity: 1;
+      transform: none;
+    }
+
+    @starting-style {
+      .topo-checklist-popover:is(:popover-open, .\:popover-open) {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      @starting-style {
+        :root:not([data-reduced-motion="true"]) .topo-checklist-popover:is(:popover-open, .\:popover-open) {
+          transform: translateY(-4px) scale(0.98);
+        }
+      }
+    }
+
+    .popover-actions-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--step-head-bg);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .open-thread-btn {
+      border: 1px solid color-mix(in srgb, var(--sky) 55%, var(--border));
+      background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+      color: var(--text-strong);
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .open-thread-btn:hover {
+      background: color-mix(in srgb, var(--sky) 24%, var(--panel));
+    }
+
+    /* Native Modal Bottom Sheet (< 640px Fold Cover & short iframes) */
+    dialog.checklist-sheet {
+      margin: auto 0 0 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 78dvh;
+      border: none;
+      border-top: 1px solid var(--border-strong);
+      border-radius: 16px 16px 0 0;
+      padding: 0 0 env(safe-area-inset-bottom, 0px);
+      background: var(--step-card-bg);
+      color: var(--text);
+      box-shadow: var(--shadow-elevated);
+      overflow: hidden;
+
+      opacity: 0;
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 0.22s;
+      transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-reduced-motion="true"]) dialog.checklist-sheet {
+        transform: translateY(20px);
+      }
+    }
+
+    dialog.checklist-sheet[open]:where(:not([data-closing])) {
+      display: flex;
+      flex-direction: column;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @starting-style {
+      dialog.checklist-sheet[open]:where(:not([data-closing])) {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      @starting-style {
+        :root:not([data-reduced-motion="true"]) dialog.checklist-sheet[open]:where(:not([data-closing])) {
+          transform: translateY(20px);
+        }
+      }
+    }
+
+    dialog.checklist-sheet:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.checklist-sheet::backdrop {
+      background: rgba(2, 6, 23, 0);
+      overflow: hidden;
+      overscroll-behavior: contain;
+      transition-property: background-color, display, overlay;
+      transition-duration: 0.22s;
+      transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+
+    dialog.checklist-sheet[open]:where(:not([data-closing]))::backdrop {
+      background: rgba(2, 6, 23, 0.62);
+    }
+
+    @starting-style {
+      dialog.checklist-sheet[open]:where(:not([data-closing]))::backdrop {
+        background: rgba(2, 6, 23, 0);
+      }
+    }
+
+    .sheet-handle-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 0 4px;
+      flex-shrink: 0;
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border-strong);
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 12px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sheet-header h1 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-strong);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .sheet-close-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    /* =========================================================================
+       Reduced Motion (OS Preference & Mockup Toggle)
+       ========================================================================= */
+    @media (prefers-reduced-motion: reduce) {
+      .scan-track::after,
+      .status-dot.working,
+      .exec-step-spinner i {
+        animation: none !important;
+      }
+      .exec-step-spinner:not(.is-frozen) i {
+        opacity: 0.95;
+      }
+      .exec-step-row.is-in_progress {
+        border-inline-start: 2.5px solid var(--sky);
+      }
+      .topo-checklist-popover,
+      dialog.checklist-sheet,
+      dialog.checklist-sheet::backdrop {
+        transition-duration: 0.08s;
+      }
+    }
+
+    :root[data-reduced-motion="true"] .scan-track::after,
+    :root[data-reduced-motion="true"] .status-dot.working,
+    :root[data-reduced-motion="true"] .exec-step-spinner i {
+      animation: none !important;
+    }
+    :root[data-reduced-motion="true"] .exec-step-spinner:not(.is-frozen) i {
+      opacity: 0.95;
+    }
+    :root[data-reduced-motion="true"] .exec-step-row.is-in_progress {
+      border-inline-start: 2.5px solid var(--sky);
+    }
+    :root[data-reduced-motion="true"] .topo-checklist-popover,
+    :root[data-reduced-motion="true"] dialog.checklist-sheet,
+    :root[data-reduced-motion="true"] dialog.checklist-sheet::backdrop {
+      transition-duration: 0.08s;
+    }
+
+    /* =========================================================================
+       Forced Colors / High Contrast Mode Support
+       ========================================================================= */
+    @media (forced-colors: active) {
+      .node-card,
+      .cluster-card,
+      .run-item,
+      .topo-step-pill,
+      .exec-steps-card,
+      .milestone-diff,
+      .msg-bubble,
+      .working-draft-card,
+      .topo-checklist-popover,
+      dialog.checklist-sheet,
+      .ctrl-btn,
+      .seg-btn,
+      .exec-agent-pill,
+      .feed-tab,
+      .raw-toggle-btn,
+      .scrubber-step-btn,
+      .open-thread-btn,
+      .sheet-close-btn {
+        border: 1px solid CanvasText !important;
+      }
+
+      .step-seg.is-done,
+      .step-seg.is-in_progress,
+      .step-seg.is-failed,
+      .exec-step-spinner i {
+        background: Highlight !important;
+      }
+
+      .exec-step-row.is-in_progress,
+      .exec-agent-pill[aria-pressed="true"],
+      .seg-btn[aria-pressed="true"],
+      .feed-tab[aria-selected="true"],
+      .scrubber-step-btn[aria-pressed="true"],
+      :focus-visible {
+        outline: 2px solid Highlight !important;
+        outline-offset: 2px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Mockup Toolbar -->
+  <header class="studio-header">
+    <div class="brand-block">
+      <div class="brand-mark" aria-hidden="true">AS</div>
+      <div class="brand-titles">
+        <h1>Live Execution Step Checklist</h1>
+        <span class="brand-sub">Visual Topology + Messages Synchronized Dual-Lens UX Mockup</span>
+      </div>
+    </div>
+
+    <div class="header-actions" role="toolbar" aria-label="Mockup sandbox controls">
+      <button type="button" class="ctrl-btn" id="btn-theme" aria-pressed="false">
+        <span id="theme-label">Theme: Dark</span>
+      </button>
+      <button type="button" class="ctrl-btn" id="btn-motion" aria-pressed="false">
+        <span id="motion-label">Motion: Live</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Cover / Compact (< 640px) Single-Screen Pane Switcher -->
+  <div class="mobile-pane-bar">
+    <div class="seg-group" role="tablist" aria-label="Studio surface">
+      <button type="button" role="tab" class="seg-btn" id="mob-tab-visual" aria-selected="true" data-mob-pane="visual">
+        Visual Topology
+      </button>
+      <button type="button" role="tab" class="seg-btn" id="mob-tab-messages" aria-selected="false" data-mob-pane="messages">
+        Messages <span class="tab-badge" id="mob-msg-count">2/5</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Two-Pane Studio Workspace -->
+  <main class="studio-workspace" id="workspace" data-mobile-pane="visual">
+    <!-- ===================================================================
+         LEFT PANE: Visual Topology Area
+         =================================================================== -->
+    <section class="studio-pane pane-visual" aria-labelledby="visual-heading">
+      <div class="pane-header">
+        <div class="pane-title-group">
+          <h2 class="pane-heading" id="visual-heading">Visual Topology</h2>
+          <span class="pane-pill" id="topo-summary-pill">1 active · 3 agents</span>
+        </div>
+
+        <div class="pane-toolbar">
+          <div class="seg-group" role="group" aria-label="Topology view mode">
+            <button type="button" class="seg-btn" id="view-grouped" aria-pressed="true" data-topo-view="grouped">Grouped</button>
+            <button type="button" class="seg-btn" id="view-mesh" aria-pressed="false" data-topo-view="mesh">Radial Mesh</button>
+          </div>
+          <div class="seg-group" id="density-group" role="group" aria-label="Card density">
+            <button type="button" class="seg-btn" id="density-basic" aria-pressed="false" data-topo-density="basic">Basic</button>
+            <button type="button" class="seg-btn" id="density-detailed" aria-pressed="true" data-topo-density="detailed">Detailed</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="topo-stage" id="topo-stage">
+        <!-- Grouped View / Radial Mesh View injected dynamically -->
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         RIGHT PANE: Messages Area
+         =================================================================== -->
+    <section class="studio-pane pane-messages" aria-labelledby="messages-heading">
+      <div class="pane-header">
+        <div class="pane-title-group">
+          <h2 class="pane-heading" id="messages-heading">Messages</h2>
+          <span class="pane-pill" id="msg-mode-pill">Live</span>
+        </div>
+      </div>
+
+      <!-- Horizontal Scrollable Filter Tabs -->
+      <div class="feed-filters" role="tablist" aria-label="Message stream filters">
+        <button type="button" role="tab" class="feed-tab" aria-selected="false" data-feed-filter="all">All</button>
+        <button type="button" role="tab" class="feed-tab" aria-selected="true" data-feed-filter="messages">Messages</button>
+        <button type="button" role="tab" class="feed-tab" aria-selected="false" data-feed-filter="board">Board</button>
+        <button type="button" role="tab" class="feed-tab" aria-selected="false" data-feed-filter="errors">
+          Errors <span class="tab-badge" id="errors-tab-badge" hidden>1</span>
+        </button>
+      </div>
+
+      <!-- Thread Breadcrumb & Raw Tool Steps Toggle -->
+      <div class="sms-thread-bar">
+        <div class="thread-crumbs" id="thread-crumbs">
+          <!-- Populated dynamically -->
+        </div>
+        <button type="button" class="raw-toggle-btn" id="btn-raw-steps" aria-pressed="false">
+          Raw tool steps: Hidden
+        </button>
+      </div>
+
+      <!-- Live Execution Checklist Dock (Thread-Scoped + Multi-Agent Switcher) -->
+      <div class="exec-dock-wrap" id="exec-dock-wrap">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Chronological Message Stream -->
+      <div class="sms-stream" id="sms-stream" role="log" aria-label="Session message timeline">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+  </main>
+
+  <!-- Interactive Timeline Scrubber Bar -->
+  <footer class="scrubber-bar" aria-label="Timeline scrubber">
+    <div class="scrubber-controls">
+      <button type="button" class="ctrl-btn" id="btn-play" aria-pressed="false" aria-label="Play timeline simulation">
+        ▶ Play
+      </button>
+      <label class="visually-hidden" for="timeline-slider">Execution timeline frame</label>
+      <input
+        id="timeline-slider"
+        class="scrubber-range"
+        type="range"
+        min="0"
+        max="4"
+        step="1"
+        value="2"
+      />
+      <span class="scrubber-status tabular-nums" id="scrubber-time">14:21:19 · Frame 3/5</span>
+    </div>
+
+    <div class="scrubber-presets" role="group" aria-label="Timeline state presets">
+      <button type="button" class="scrubber-step-btn" data-frame="0" aria-pressed="false">0/5 Init</button>
+      <button type="button" class="scrubber-step-btn" data-frame="1" aria-pressed="false">1/5 Early</button>
+      <button type="button" class="scrubber-step-btn" data-frame="2" aria-pressed="true">2/5 Live</button>
+      <button type="button" class="scrubber-step-btn" data-frame="3" aria-pressed="false">3/5 Failed+Skipped</button>
+      <button type="button" class="scrubber-step-btn" data-frame="4" aria-pressed="false">4/5 Ended Stale</button>
+    </div>
+  </footer>
+
+  <!-- Screen-Reader Polite Live Announcer -->
+  <div class="visually-hidden" id="sr-live-announcer" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Desktop / Fold Open Anchored Checklist Popover (No role=menu / no aria-haspopup) -->
+  <div id="topo-checklist-popover" class="topo-checklist-popover" popover="auto">
+    <!-- Populated dynamically when a topology pill or Mesh chip opens it -->
+  </div>
+
+  <!-- Fold Cover (< 640px) Modal Bottom Sheet (<dialog closedby="any">) -->
+  <dialog id="checklist-sheet" class="checklist-sheet" closedby="any" aria-labelledby="sheet-title">
+    <div class="sheet-handle-bar" aria-hidden="true">
+      <span class="sheet-handle"></span>
+    </div>
+    <div class="sheet-header">
+      <h1 id="sheet-title">Execution Steps</h1>
+      <button type="button" class="sheet-close-btn" id="sheet-close-btn">Close</button>
+    </div>
+    <div id="sheet-content"></div>
+  </dialog>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =======================================================================
+         1. Timeline Frames Dataset (5 Synchronized States Across Visual + Msgs)
+         ======================================================================= */
+      const FRAMES = [
+        {
+          id: 0,
+          label: "Plan init (0/5)",
+          timestamp: "14:19:42",
+          isLive: true,
+          isEnded: false,
+          coordinatorState: "working",
+          coordinatorMeta: "Orchestrator · 1 subagent · 3 tools",
+          coordinatorTools: "3t · 1↑ 0↓",
+          frontendState: "working",
+          frontendMeta: "Team Agent · 1 working · 8 tools",
+          frontendAction: "Initializing checklist and inspecting extension/src/studioPanel.ts",
+          frontendTools: "8t · 0↑ 1↓",
+          architectState: "working",
+          architectMeta: "Team Agent · 1 working · 6 tools",
+          architectAction: "Drafting cross-IDE jump link contract",
+          architectTools: "6t · 1↑ 1↓",
+          msgLinks: { userToCoord: 1, coordToFe: 1, coordToArch: 1 },
+          agents: {
+            coordinator: {
+              id: "coordinator",
+              name: "Coordinator",
+              shortName: "Coordinator",
+              role: "Orchestrator",
+              sourceTool: "update_steps",
+              focus: "Coordinating architecture spec before frontend dispatch…",
+              elapsed: "0:14",
+              endedStale: false,
+              steps: [
+                { id: "c1", title: "Create Agile Board task & inspect telemetry", status: "done", duration: "0:11", eventId: "msg-coord-init" },
+                { id: "c2", title: "Dispatch Architect for jump bridge spec", status: "in_progress", duration: "0:14", eventId: "msg-coord-init" },
+                { id: "c3", title: "Dispatch Frontend Engineer for UI + alerts", status: "pending" },
+                { id: "c4", title: "Run verification suite & UX audit", status: "pending" }
+              ]
+            },
+            frontend: {
+              id: "frontend",
+              name: "Frontend Engineer",
+              shortName: "Frontend",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Reading existing board & studioPanel bridge hooks…",
+              elapsed: "0:06",
+              endedStale: false,
+              steps: [
+                { id: "f1", title: "Track item on Agile Board", status: "in_progress", duration: "0:06", eventId: "msg-fe-start" },
+                { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "pending" },
+                { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+              ]
+            },
+            architect: {
+              id: "architect",
+              name: "Architect",
+              shortName: "Architect",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Reviewing panel postMessage schema…",
+              elapsed: "0:09",
+              endedStale: false,
+              steps: [
+                { id: "a1", title: "Inspect extension message types", status: "done", duration: "0:08", eventId: "msg-arch-spec" },
+                { id: "a2", title: "Define thread-jump URI contract", status: "in_progress", duration: "0:09", eventId: "msg-arch-spec" },
+                { id: "a3", title: "Specify error fallback telemetry", status: "pending" }
+              ]
+            }
+          },
+          messages: [
+            { id: "msg-user-1", kind: "user", agentId: "user", sender: "User", tag: "Prompt", time: "14:19:12", text: "Wire live execution step checklists into Messages and Visual Topology with click-to-jump navigation." },
+            { id: "msg-board-1", kind: "board", agentId: "coordinator", sender: "Agile Board", tag: "ready → design", time: "14:19:20", text: "Created item S2-41 · Live Execution Step Checklists (Messages + Topology) and assigned Architect + Frontend Engineer." },
+            { id: "msg-coord-init", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:19:28", text: "Kicked off design & implementation. Architect is drafting the jump URI contract while Frontend sets up the plan." },
+            { id: "raw-1", kind: "raw", agentId: "frontend", sender: "Frontend Engineer", tag: "read_file", time: "14:19:35", text: "⚙ read_file(extension/src/studioPanel.ts, 1–120)" },
+            {
+              id: "mile-0", kind: "milestone", agentId: "frontend", time: "14:19:38",
+              badge: "0/5", deltaHtml: "<strong>Plan initialized</strong> · ▸ Track item on Agile Board",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "in_progress" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "pending" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+                ]
+              }
+            },
+            { id: "msg-arch-spec", kind: "agent", agentId: "architect", sender: "Architect", tag: "Team Agent", time: "14:19:40", text: "Inspecting extension message bus so Topology popovers can deep-link directly into Messages bubbles." },
+            { id: "msg-fe-start", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:19:41", text: "Plan initialized on board item S2-41. Starting inspection of VS Code approval hooks." }
+          ],
+          draft: {
+            agentId: "frontend",
+            sender: "Frontend Engineer",
+            stepLabel: "Step 1/5: Track item on Agile Board",
+            fraction: "0/5",
+            toolLine: "⚙ Inspecting board state & extension/src/studioPanel.ts",
+            elapsed: "0:06",
+            actions: ["board { op: 'show', itemId: 'S2-41' }", "read_file('extension/src/studioPanel.ts')"]
+          }
+        },
+
+        {
+          id: 1,
+          label: "Early (1/5)",
+          timestamp: "14:20:28",
+          isLive: true,
+          isEnded: false,
+          coordinatorState: "working",
+          coordinatorMeta: "Orchestrator · 2 subagents · 5 tools",
+          coordinatorTools: "5t · 2↑ 1↓",
+          frontendState: "working",
+          frontendMeta: "Team Agent · 1 working · 19 tools",
+          frontendAction: "Upgrading pending-approval watcher in extensionHost.ts",
+          frontendTools: "19t · 1↑ 1↓",
+          architectState: "done",
+          architectMeta: "Team Agent · completed · 11 tools",
+          architectAction: "Published jump URI contract to board notes",
+          architectTools: "11t · 1↑ 2↓",
+          msgLinks: { userToCoord: 1, coordToFe: 2, coordToArch: 2 },
+          agents: {
+            coordinator: {
+              id: "coordinator",
+              name: "Coordinator",
+              shortName: "Coordinator",
+              role: "Orchestrator",
+              sourceTool: "update_steps",
+              focus: "Monitoring Frontend Engineer approval detection patch…",
+              elapsed: "0:22",
+              endedStale: false,
+              steps: [
+                { id: "c1", title: "Create Agile Board task & inspect telemetry", status: "done", duration: "0:11", eventId: "msg-coord-init" },
+                { id: "c2", title: "Dispatch Architect for jump bridge spec", status: "done", duration: "0:29", eventId: "msg-arch-done" },
+                { id: "c3", title: "Dispatch Frontend Engineer for UI + alerts", status: "in_progress", duration: "0:22", eventId: "msg-fe-start" },
+                { id: "c4", title: "Run verification suite & UX audit", status: "pending" }
+              ]
+            },
+            frontend: {
+              id: "frontend",
+              name: "Frontend Engineer",
+              shortName: "Frontend",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Wiring VS Code pending-approval event correlation…",
+              elapsed: "0:28",
+              endedStale: false,
+              steps: [
+                { id: "f1", title: "Track item on Agile Board", status: "done", duration: "0:12", eventId: "msg-fe-start" },
+                { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "in_progress", duration: "0:28", eventId: "msg-fe-approval" },
+                { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+              ]
+            },
+            architect: {
+              id: "architect",
+              name: "Architect",
+              shortName: "Architect",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Completed jump link specification.",
+              elapsed: "",
+              endedStale: false,
+              steps: [
+                { id: "a1", title: "Inspect extension message types", status: "done", duration: "0:08", eventId: "msg-arch-spec" },
+                { id: "a2", title: "Define thread-jump URI contract", status: "done", duration: "0:15", eventId: "msg-arch-done" },
+                { id: "a3", title: "Specify error fallback telemetry", status: "done", duration: "0:06", eventId: "msg-arch-done" }
+              ]
+            }
+          },
+          messages: [
+            { id: "msg-user-1", kind: "user", agentId: "user", sender: "User", tag: "Prompt", time: "14:19:12", text: "Wire live execution step checklists into Messages and Visual Topology with click-to-jump navigation." },
+            { id: "msg-board-1", kind: "board", agentId: "coordinator", sender: "Agile Board", tag: "ready → design", time: "14:19:20", text: "Created item S2-41 · Live Execution Step Checklists (Messages + Topology)." },
+            { id: "msg-coord-init", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:19:28", text: "Architect is finalizing the deep-link contract; Frontend Engineer is picking up the implementation." },
+            { id: "msg-arch-spec", kind: "agent", agentId: "architect", sender: "Architect", tag: "Team Agent", time: "14:19:40", text: "Inspecting extension message bus so Topology popovers can deep-link into Messages." },
+            { id: "msg-arch-done", kind: "agent", agentId: "architect", sender: "Architect", tag: "Done · 3/3", time: "14:20:03", text: "Published deep-link & error fallback contract (`studio:jumpToEvent`). Handing over to Frontend Engineer." },
+            {
+              id: "mile-0", kind: "milestone", agentId: "frontend", time: "14:19:38",
+              badge: "0/5", deltaHtml: "<strong>Plan initialized</strong> · ▸ Track item on Agile Board",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "in_progress" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "pending" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+                ]
+              }
+            },
+            { id: "msg-fe-start", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:19:50", text: "Tracked S2-41 in dev state. Moving on to VS Code pending-approval detection." },
+            { id: "raw-2", kind: "raw", agentId: "frontend", sender: "Frontend Engineer", tag: "edit_file", time: "14:20:14", text: "⚙ edit_file(extension/src/approvalWatcher.ts)" },
+            {
+              id: "mile-1", kind: "milestone", agentId: "frontend", time: "14:20:16",
+              badge: "1/5", deltaHtml: "✓ +1 done · <strong>▸ Upgrade VS Code pending-approval detection</strong>",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "done" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "in_progress" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+                ]
+              }
+            },
+            { id: "msg-fe-approval", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:20:22", text: "Added deterministic `pendingApproval` correlation across Antigravity and VS Code Copilot channels." }
+          ],
+          draft: {
+            agentId: "frontend",
+            sender: "Frontend Engineer",
+            stepLabel: "Step 2/5: Upgrade VS Code pending-approval detection",
+            fraction: "1/5",
+            toolLine: "⚙ Editing extension/src/approvalWatcher.ts",
+            elapsed: "0:28",
+            actions: ["edit_file('extension/src/approvalWatcher.ts')", "npm --prefix extension run check"]
+          }
+        },
+
+        {
+          id: 2,
+          label: "Live active (2/5)",
+          timestamp: "14:21:19",
+          isLive: true,
+          isEnded: false,
+          coordinatorState: "working",
+          coordinatorMeta: "Orchestrator · 2 subagents · 8 tools",
+          coordinatorTools: "8t · 2↑ 2↓",
+          frontendState: "working",
+          frontendMeta: "Team Agent · 1 working · 38 tools",
+          frontendAction: "Edited extension/src/studioPanel.ts",
+          frontendTools: "38t · 1↑ 2↓",
+          architectState: "done",
+          architectMeta: "Team Agent · completed · 11 tools",
+          architectAction: "Published jump URI contract to board notes",
+          architectTools: "11t · 1↑ 2↓",
+          msgLinks: { userToCoord: 1, coordToFe: 3, coordToArch: 2 },
+          agents: {
+            coordinator: {
+              id: "coordinator",
+              name: "Coordinator",
+              shortName: "Coordinator",
+              role: "Orchestrator",
+              sourceTool: "update_steps",
+              focus: "Reviewing jump-to-thread telemetry across panes…",
+              elapsed: "0:41",
+              endedStale: false,
+              steps: [
+                { id: "c1", title: "Create Agile Board task & inspect telemetry", status: "done", duration: "0:11", eventId: "msg-coord-init" },
+                { id: "c2", title: "Dispatch Architect for jump bridge spec", status: "done", duration: "0:29", eventId: "msg-arch-done" },
+                { id: "c3", title: "Verify VS Code jump bridge integration", status: "in_progress", duration: "0:41", eventId: "msg-coord-check" },
+                { id: "c4", title: "Run verification suite & UX audit", status: "pending" }
+              ]
+            },
+            frontend: {
+              id: "frontend",
+              name: "Frontend Engineer",
+              shortName: "Frontend",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Implementing jump-to-chat command bridge & toast alerts…",
+              elapsed: "0:19",
+              endedStale: false,
+              steps: [
+                { id: "f1", title: "Track item on Agile Board", status: "done", duration: "0:12", eventId: "msg-fe-start" },
+                { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done", duration: "0:28", eventId: "msg-fe-approval" },
+                { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "in_progress", duration: "0:19", eventId: "msg-fe-bridge" },
+                { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+              ]
+            },
+            architect: {
+              id: "architect",
+              name: "Architect",
+              shortName: "Architect",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Completed jump link specification.",
+              elapsed: "",
+              endedStale: false,
+              steps: [
+                { id: "a1", title: "Inspect extension message types", status: "done", duration: "0:08", eventId: "msg-arch-spec" },
+                { id: "a2", title: "Define thread-jump URI contract", status: "done", duration: "0:15", eventId: "msg-arch-done" },
+                { id: "a3", title: "Specify error fallback telemetry", status: "done", duration: "0:06", eventId: "msg-arch-done" }
+              ]
+            }
+          },
+          messages: [
+            { id: "msg-user-1", kind: "user", agentId: "user", sender: "User", tag: "Prompt", time: "14:19:12", text: "Wire live execution step checklists into Messages and Visual Topology with click-to-jump navigation." },
+            { id: "msg-board-1", kind: "board", agentId: "coordinator", sender: "Agile Board", tag: "design → dev", time: "14:19:20", text: "Transitioned S2-41 · Live Execution Step Checklists to dev after Architect published `studio:jumpToEvent` spec." },
+            { id: "msg-coord-init", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:19:28", text: "Spawned `architect` and `frontend-engineer` to wire live execution step checklists end-to-end." },
+            { id: "msg-arch-spec", kind: "agent", agentId: "architect", sender: "Architect", tag: "Team Agent", time: "14:19:40", text: "Audited `extension/src/studioPanel.ts` and `web/src/components/ActivityFeed.ts` event IDs." },
+            { id: "msg-arch-done", kind: "agent", agentId: "architect", sender: "Architect", tag: "Done · 3/3", time: "14:20:03", text: "Spec complete (`studio:jumpToEvent`). Ready for Frontend Engineer." },
+            {
+              id: "mile-0", kind: "milestone", agentId: "frontend", time: "14:19:38",
+              badge: "0/5", deltaHtml: "<strong>Plan initialized</strong> · ▸ Track item on Agile Board",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "in_progress" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "pending" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "pending" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+                ]
+              }
+            },
+            { id: "msg-fe-start", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:19:50", text: "Tracked S2-41 on Agile Board and loaded existing `ExecutionStepsCard` styles." },
+            { id: "msg-fe-approval", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:20:22", text: "Upgraded VS Code pending-approval detection so active runs emit deterministic step IDs." },
+            { id: "raw-3", kind: "raw", agentId: "frontend", sender: "Frontend Engineer", tag: "edit_file", time: "14:20:54", text: "⚙ edit_file(extension/src/studioPanel.ts, lines 142–218)" },
+            {
+              id: "mile-2", kind: "milestone", agentId: "frontend", time: "14:21:00",
+              badge: "2/5", deltaHtml: "✓ +2 done · <strong>▸ Add VS Code jump bridge and toast notifications</strong>",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "done" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "in_progress" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "pending" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "pending" }
+                ]
+              }
+            },
+            { id: "msg-coord-check", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:21:04", text: "Confirmed `2/5` milestone sync across Visual Topology and Messages Dock." },
+            { id: "msg-fe-bridge", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:21:11", text: "Wiring `studio:jumpToEvent` bridge in `extension/src/studioPanel.ts` with toast fallback when a thread is archived." }
+          ],
+          draft: {
+            agentId: "frontend",
+            sender: "Frontend Engineer",
+            stepLabel: "Step 3/5: Add VS Code jump bridge and toast notifications",
+            fraction: "2/5",
+            toolLine: "⚙ Editing extension/src/studioPanel.ts",
+            elapsed: "0:19",
+            actions: [
+              "edit_file('extension/src/studioPanel.ts')",
+              "edit_file('web/src/components/ActivityFeed.ts')",
+              "read_file('web/src/components/TopologySvg.ts')"
+            ]
+          }
+        },
+
+        {
+          id: 3,
+          label: "Failed + Skipped (3/5)",
+          timestamp: "14:22:08",
+          isLive: true,
+          isEnded: false,
+          coordinatorState: "working",
+          coordinatorMeta: "Orchestrator · triaging step failure · 11 tools",
+          coordinatorTools: "11t · 3↑ 3↓",
+          frontendState: "blocked",
+          frontendMeta: "Team Agent · 1 failed step · 49 tools",
+          frontendAction: "Tab alert handler threw CSP violation in embedded webview",
+          frontendTools: "49t · 1↑ 3↓",
+          architectState: "done",
+          architectMeta: "Team Agent · completed · 11 tools",
+          architectAction: "Published jump URI contract to board notes",
+          architectTools: "11t · 1↑ 2↓",
+          msgLinks: { userToCoord: 1, coordToFe: 4, coordToArch: 2 },
+          agents: {
+            coordinator: {
+              id: "coordinator",
+              name: "Coordinator",
+              shortName: "Coordinator",
+              role: "Orchestrator",
+              sourceTool: "update_steps",
+              focus: "Triaging Webview CSP error on step 4 before verification…",
+              elapsed: "0:18",
+              endedStale: false,
+              steps: [
+                { id: "c1", title: "Create Agile Board task & inspect telemetry", status: "done", duration: "0:11", eventId: "msg-coord-init" },
+                { id: "c2", title: "Dispatch Architect for jump bridge spec", status: "done", duration: "0:29", eventId: "msg-arch-done" },
+                { id: "c3", title: "Verify VS Code jump bridge integration", status: "done", duration: "0:48", eventId: "msg-coord-check" },
+                { id: "c4", title: "Triage step 4 error & run verification suite", status: "in_progress", duration: "0:18", eventId: "msg-fe-err" }
+              ]
+            },
+            frontend: {
+              id: "frontend",
+              name: "Frontend Engineer",
+              shortName: "Frontend",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Blocked on embedded webview notification permission; skipped optional legacy alert.",
+              elapsed: "0:12",
+              endedStale: false,
+              steps: [
+                { id: "f1", title: "Track item on Agile Board", status: "done", duration: "0:12", eventId: "msg-fe-start" },
+                { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done", duration: "0:28", eventId: "msg-fe-approval" },
+                { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "done", duration: "0:34", eventId: "msg-fe-bridge" },
+                { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "failed", duration: "0:15", eventId: "msg-fe-err" },
+                { id: "f5", title: "Write unit tests and run verification suite", status: "skipped" }
+              ]
+            },
+            architect: {
+              id: "architect",
+              name: "Architect",
+              shortName: "Architect",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Completed jump link specification.",
+              elapsed: "",
+              endedStale: false,
+              steps: [
+                { id: "a1", title: "Inspect extension message types", status: "done", duration: "0:08", eventId: "msg-arch-spec" },
+                { id: "a2", title: "Define thread-jump URI contract", status: "done", duration: "0:15", eventId: "msg-arch-done" },
+                { id: "a3", title: "Specify error fallback telemetry", status: "done", duration: "0:06", eventId: "msg-arch-done" }
+              ]
+            }
+          },
+          messages: [
+            { id: "msg-user-1", kind: "user", agentId: "user", sender: "User", tag: "Prompt", time: "14:19:12", text: "Wire live execution step checklists into Messages and Visual Topology with click-to-jump navigation." },
+            { id: "msg-coord-init", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:19:28", text: "Spawned `architect` and `frontend-engineer`." },
+            { id: "msg-arch-spec", kind: "agent", agentId: "architect", sender: "Architect", tag: "Team Agent", time: "14:19:40", text: "Audited message IDs across `ActivityFeed.ts`." },
+            { id: "msg-arch-done", kind: "agent", agentId: "architect", sender: "Architect", tag: "Done · 3/3", time: "14:20:03", text: "Spec complete (`studio:jumpToEvent`)." },
+            { id: "msg-fe-start", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:19:50", text: "Tracked S2-41 on Agile Board." },
+            { id: "msg-fe-approval", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:20:22", text: "Upgraded VS Code pending-approval detection." },
+            { id: "msg-coord-check", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:21:04", text: "Confirmed jump bridge working cleanly." },
+            { id: "msg-fe-bridge", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:21:30", text: "VS Code jump bridge & toast alerts wired (`extension/src/studioPanel.ts`)." },
+            {
+              id: "mile-3", kind: "milestone", agentId: "frontend", time: "14:21:58", isFailed: true,
+              badge: "3/5 · 1 failed", deltaHtml: "✓ +1 done · <strong>✕ Step 4 failed</strong> · ⊘ 1 skipped",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "done" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "done" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "failed" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "skipped" }
+                ]
+              }
+            },
+            { id: "msg-fe-err", kind: "error", agentId: "frontend", sender: "Frontend Engineer", tag: "Error · Step 4", time: "14:22:02", text: "Error in Web Studio tab alert hook: `Notification.requestPermission()` blocked inside VS Code webview sandbox. Switching to inline document title badge fallback." }
+          ],
+          draft: {
+            agentId: "coordinator",
+            sender: "Coordinator",
+            stepLabel: "Step 4/4: Triage step 4 error & run verification suite",
+            fraction: "3/4",
+            toolLine: "⚙ Reviewing title-badge fallback patch",
+            elapsed: "0:18",
+            actions: ["board { op: 'note', itemId: 'S2-41' }"]
+          }
+        },
+
+        {
+          id: 4,
+          label: "Session ended · Stale (4/5)",
+          timestamp: "14:23:14",
+          isLive: false,
+          isEnded: true,
+          coordinatorState: "done",
+          coordinatorMeta: "Orchestrator · session ended · 14 tools",
+          coordinatorTools: "14t · 3↑ 4↓",
+          frontendState: "done",
+          frontendMeta: "Team Agent · ended · 56 tools",
+          frontendAction: "Patched title-badge fallback & finished turn",
+          frontendTools: "56t · 1↑ 4↓",
+          architectState: "done",
+          architectMeta: "Team Agent · completed · 11 tools",
+          architectAction: "Published jump URI contract to board notes",
+          architectTools: "11t · 1↑ 2↓",
+          msgLinks: { userToCoord: 1, coordToFe: 5, coordToArch: 2 },
+          agents: {
+            coordinator: {
+              id: "coordinator",
+              name: "Coordinator",
+              shortName: "Coordinator",
+              role: "Orchestrator",
+              sourceTool: "update_steps",
+              focus: "Session ended · 4/4 marked done",
+              elapsed: "",
+              endedStale: false,
+              steps: [
+                { id: "c1", title: "Create Agile Board task & inspect telemetry", status: "done", duration: "0:11", eventId: "msg-coord-init" },
+                { id: "c2", title: "Dispatch Architect for jump bridge spec", status: "done", duration: "0:29", eventId: "msg-arch-done" },
+                { id: "c3", title: "Verify VS Code jump bridge integration", status: "done", duration: "0:48", eventId: "msg-coord-check" },
+                { id: "c4", title: "Triage step 4 error & run verification suite", status: "done", duration: "0:44", eventId: "msg-coord-done" }
+              ]
+            },
+            frontend: {
+              id: "frontend",
+              name: "Frontend Engineer",
+              shortName: "Frontend",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Session ended · 4/5 marked done",
+              elapsed: "",
+              endedStale: true,
+              steps: [
+                { id: "f1", title: "Track item on Agile Board", status: "done", duration: "0:12", eventId: "msg-fe-start" },
+                { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done", duration: "0:28", eventId: "msg-fe-approval" },
+                { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "done", duration: "0:34", eventId: "msg-fe-bridge" },
+                { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "done", duration: "0:26", eventId: "msg-fe-recovered" },
+                { id: "f5", title: "Write unit tests and run verification suite", status: "in_progress", duration: "0:32", eventId: "msg-fe-final" }
+              ]
+            },
+            architect: {
+              id: "architect",
+              name: "Architect",
+              shortName: "Architect",
+              role: "Team Agent",
+              sourceTool: "update_steps",
+              focus: "Completed jump link specification.",
+              elapsed: "",
+              endedStale: false,
+              steps: [
+                { id: "a1", title: "Inspect extension message types", status: "done", duration: "0:08", eventId: "msg-arch-spec" },
+                { id: "a2", title: "Define thread-jump URI contract", status: "done", duration: "0:15", eventId: "msg-arch-done" },
+                { id: "a3", title: "Specify error fallback telemetry", status: "done", duration: "0:06", eventId: "msg-arch-done" }
+              ]
+            }
+          },
+          messages: [
+            { id: "msg-user-1", kind: "user", agentId: "user", sender: "User", tag: "Prompt", time: "14:19:12", text: "Wire live execution step checklists into Messages and Visual Topology with click-to-jump navigation." },
+            { id: "msg-coord-init", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:19:28", text: "Spawned `architect` and `frontend-engineer`." },
+            { id: "msg-arch-spec", kind: "agent", agentId: "architect", sender: "Architect", tag: "Team Agent", time: "14:19:40", text: "Audited message IDs across `ActivityFeed.ts`." },
+            { id: "msg-arch-done", kind: "agent", agentId: "architect", sender: "Architect", tag: "Done · 3/3", time: "14:20:03", text: "Spec complete (`studio:jumpToEvent`)." },
+            { id: "msg-fe-start", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:19:50", text: "Tracked S2-41 on Agile Board." },
+            { id: "msg-fe-approval", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:20:22", text: "Upgraded VS Code pending-approval detection." },
+            { id: "msg-coord-check", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Orchestrator", time: "14:21:04", text: "Confirmed jump bridge working cleanly." },
+            { id: "msg-fe-bridge", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:21:30", text: "VS Code jump bridge & toast alerts wired." },
+            { id: "msg-fe-err", kind: "error", agentId: "frontend", sender: "Frontend Engineer", tag: "Error · Recovered", time: "14:22:02", text: "Notification permission blocked in webview; switched to inline tab title badge fallback." },
+            { id: "msg-fe-recovered", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Team Agent", time: "14:22:36", text: "Replaced Notification call with safe title-badge alert; jump links now work in both Web Studio and Extension." },
+            {
+              id: "mile-4", kind: "milestone", agentId: "frontend", time: "14:22:42",
+              badge: "4/5", deltaHtml: "✓ +1 done · <strong>▸ Write unit tests and run verification suite</strong>",
+              snapshot: {
+                sourceTool: "update_steps",
+                steps: [
+                  { id: "f1", title: "Track item on Agile Board", status: "done" },
+                  { id: "f2", title: "Upgrade VS Code pending-approval detection", status: "done" },
+                  { id: "f3", title: "Add VS Code jump bridge and toast notifications", status: "done" },
+                  { id: "f4", title: "Add Web Studio jump links and tab alerts", status: "done" },
+                  { id: "f5", title: "Write unit tests and run verification suite", status: "in_progress" }
+                ]
+              }
+            },
+            { id: "msg-fe-final", kind: "agent", agentId: "frontend", sender: "Frontend Engineer", tag: "Session Ended", time: "14:23:06", text: "All unit checks passed (`npm test`). Agent exited before emitting the final `update_steps` closeout — notice spinner froze calmly without fake completion." },
+            { id: "msg-board-2", kind: "board", agentId: "coordinator", sender: "Agile Board", tag: "dev → test", time: "14:23:10", text: "Moved S2-41 to test after CP0 + CP1 verification checks passed." },
+            { id: "msg-coord-done", kind: "agent", agentId: "coordinator", sender: "Coordinator", tag: "Done · 4/4", time: "14:23:14", text: "Session complete. Note how stale step 5 shows frozen spinner + `Session ended · 4/5 marked done`." }
+          ],
+          draft: null
+        }
+      ];
+
+      /* =======================================================================
+         2. Application State
+         ======================================================================= */
+      const state = {
+        frameIdx: 2,
+        topoView: "grouped",         // "grouped" | "mesh"
+        topoDensity: "detailed",     // "basic" | "detailed"
+        selectedAgent: "frontend",   // Active agent in Dock / Visual selection
+        threadFilter: null,          // null = All Session Messages, or agentId
+        feedFilter: "messages",      // "all" | "messages" | "board" | "errors"
+        showRawTools: false,
+        dockCollapsed: window.innerWidth < 640 || (window.innerWidth <= 1020 && (window.innerWidth * 0.5) < 430),
+        userToggledDock: false,
+        mobilePane: "visual",
+        activeOverlayAgentId: null,
+        playing: false,
+        playTimer: null
+      };
+
+      const elWorkspace = document.getElementById("workspace");
+      const elTopoStage = document.getElementById("topo-stage");
+      const elTopoSummary = document.getElementById("topo-summary-pill");
+      const elDensityGroup = document.getElementById("density-group");
+      const elThreadCrumbs = document.getElementById("thread-crumbs");
+      const elDockWrap = document.getElementById("exec-dock-wrap");
+      const elSmsStream = document.getElementById("sms-stream");
+      const elMsgModePill = document.getElementById("msg-mode-pill");
+      const elErrorsBadge = document.getElementById("errors-tab-badge");
+      const elMobMsgCount = document.getElementById("mob-msg-count");
+      const elSlider = document.getElementById("timeline-slider");
+      const elScrubberTime = document.getElementById("scrubber-time");
+      const elAnnouncer = document.getElementById("sr-live-announcer");
+      const elPopover = document.getElementById("topo-checklist-popover");
+      const elSheet = document.getElementById("checklist-sheet");
+      const elSheetTitle = document.getElementById("sheet-title");
+      const elSheetContent = document.getElementById("sheet-content");
+
+      /* =======================================================================
+         3. Helpers: HTML Escaping, Step Stats, Icons, Top-Layer Exit Helpers
+         ======================================================================= */
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function computeStepStats(agent) {
+        const steps = agent.steps || [];
+        const totalCount = steps.length;
+        const doneCount = steps.filter((s) => s.status === "done").length;
+        const failedCount = steps.filter((s) => s.status === "failed").length;
+        const activeStep = steps.find((s) => s.status === "in_progress") || null;
+        const failedStep = steps.find((s) => s.status === "failed") || null;
+        const allDone = totalCount > 0 && doneCount === totalCount;
+        const fraction = `${doneCount}/${totalCount}`;
+        return { steps, totalCount, doneCount, failedCount, activeStep, failedStep, allDone, fraction };
+      }
+
+      function statusSrLabel(status) {
+        switch (status) {
+          case "done": return "Completed: ";
+          case "in_progress": return "In progress: ";
+          case "failed": return "Failed: ";
+          case "skipped": return "Skipped: ";
+          default: return "Pending: ";
+        }
+      }
+
+      function renderStepGlyphHtml(status, frozenSpinner) {
+        if (status === "done") {
+          return `<svg class="exec-step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M5.2 8.2l1.9 1.9 3.7-3.9" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        }
+        if (status === "in_progress") {
+          return `<span class="exec-step-spinner${frozenSpinner ? " is-frozen" : ""}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+        }
+        if (status === "failed") {
+          return `<svg class="exec-step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+        }
+        if (status === "skipped") {
+          return `<svg class="exec-step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2.5 2"/><path d="M5.4 8h5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+        }
+        return `<svg class="exec-step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.35"/></svg>`;
+      }
+
+      function renderProgressSegmentsHtml(steps) {
+        return `
+          <div class="step-progress-segments" aria-hidden="true">
+            ${steps.map((s) => `<span class="step-seg is-${esc(s.status)}"></span>`).join("")}
+          </div>
+        `;
+      }
+
+      function renderStepsListHtml(steps, frozenSpinner, agentId) {
+        return `
+          <ol class="exec-steps-list">
+            ${steps.map((step) => {
+              const ariaCurrent = step.status === "in_progress" ? ` aria-current="step"` : "";
+              const jumpable = Boolean(step.eventId);
+              const metaHtml = (step.duration || jumpable)
+                ? `<span class="exec-step-meta">
+                    ${step.duration ? `<span>${esc(step.duration)}</span>` : ""}
+                    ${jumpable ? `<span class="exec-step-jump" aria-hidden="true">↗</span>` : ""}
+                  </span>`
+                : "";
+              const inner = `
+                <span class="exec-step-glyph">${renderStepGlyphHtml(step.status, frozenSpinner)}</span>
+                <span class="exec-step-title"><span class="visually-hidden">${statusSrLabel(step.status)}</span>${esc(step.title)}</span>
+                ${metaHtml}
+              `;
+              return `
+                <li class="exec-step-row is-${esc(step.status)}"${ariaCurrent}>
+                  ${jumpable
+                    ? `<button type="button" class="exec-step-btn" data-jump-event="${esc(step.eventId)}" data-jump-agent="${esc(agentId)}" aria-label="Jump to message for ${esc(step.title)}">${inner}</button>`
+                    : `<div class="exec-step-row-inner">${inner}</div>`
+                  }
+                </li>
+              `;
+            }).join("")}
+          </ol>
+        `;
+      }
+
+      function renderTopoStepPillHtml(agent, frame, triggerKey) {
+        const stats = computeStepStats(agent);
+        if (!stats.totalCount) return "";
+        const frozenSpinner = !frame.isLive || frame.isEnded || agent.endedStale;
+        const activeTitle = stats.failedStep
+          ? `${stats.failedStep.title} (failed)`
+          : stats.activeStep
+            ? stats.activeStep.title
+            : stats.allDone
+              ? "All steps complete"
+              : `${stats.doneCount}/${stats.totalCount} marked done`;
+        const iconStatus = stats.failedStep
+          ? "failed"
+          : stats.activeStep
+            ? "in_progress"
+            : stats.allDone
+              ? "done"
+              : "pending";
+        const cls = [
+          "topo-step-pill",
+          stats.allDone ? "is-all-done" : "",
+          stats.failedCount > 0 ? "is-has-failed" : ""
+        ].filter(Boolean).join(" ");
+
+        return `
+          <button
+            type="button"
+            class="${cls}"
+            data-step-trigger="${esc(agent.id)}"
+            data-trigger-key="${esc(triggerKey)}"
+            aria-label="${esc(agent.name)} execution steps: ${esc(stats.fraction)}, ${esc(activeTitle)}"
+            title="${esc(activeTitle)}"
+          >
+            <div class="topo-step-pill-top">
+              <span class="exec-step-glyph">${renderStepGlyphHtml(iconStatus, frozenSpinner)}</span>
+              <span class="topo-step-fraction tabular-nums">${esc(stats.fraction)}</span>
+              <span class="topo-step-title">${esc(activeTitle)}</span>
+              <span class="topo-step-caret" aria-hidden="true">▾</span>
+            </div>
+            ${renderProgressSegmentsHtml(stats.steps)}
+          </button>
+        `;
+      }
+
+      /* =======================================================================
+         4. Top-Layer Exit Fallback + Dialog closedby Fallback (per MWG)
+         ======================================================================= */
+      let supportsDisplayTransition;
+      function canTransitionDisplay() {
+        if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+        if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+          return false;
+        }
+        const probe = document.createElement("div");
+        probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+        document.body.appendChild(probe);
+        getComputedStyle(probe).display;
+        probe.style.display = "none";
+        supportsDisplayTransition = getComputedStyle(probe).display === "block";
+        probe.remove();
+        return supportsDisplayTransition;
+      }
+
+      function supportsTopLayerExit() {
+        return Boolean(window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay());
+      }
+
+      async function closeBottomSheet() {
+        if (!elSheet.open) return;
+        if (!supportsTopLayerExit()) {
+          elSheet.setAttribute("data-closing", "");
+          const anims = elSheet.getAnimations({ subtree: true });
+          if (anims.length > 0) {
+            await Promise.race([
+              Promise.allSettled(anims.map((a) => a.finished)),
+              new Promise((r) => setTimeout(r, 400))
+            ]);
+          }
+          if (!elSheet.hasAttribute("data-closing")) return;
+          elSheet.removeAttribute("data-closing");
+        }
+        elSheet.close();
+      }
+
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        let pressedOutside = false;
+        const isOutside = (e) => {
+          const r = elSheet.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        elSheet.addEventListener("pointerdown", (e) => {
+          pressedOutside = isOutside(e);
+        });
+        elSheet.addEventListener("pointerup", (e) => {
+          if (pressedOutside && isOutside(e)) closeBottomSheet();
+        });
+      }
+
+      elSheet.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        closeBottomSheet();
+      });
+
+      elSheet.addEventListener("close", () => {
+        elSheet.returnValue = "";
+        state.activeOverlayAgentId = null;
+      });
+
+      document.getElementById("sheet-close-btn").addEventListener("click", () => {
+        closeBottomSheet();
+      });
+
+      /* =======================================================================
+         5. Visual Topology Rendering (Grouped + Radial Mesh)
+         ======================================================================= */
+      function renderGroupedTopology(frame) {
+        const { coordinator, frontend, architect } = frame.agents;
+        const isDetailed = state.topoDensity === "detailed";
+        const activeCount = [coordinator, frontend, architect].filter((_, idx) => {
+          const st = [frame.coordinatorState, frame.frontendState, frame.architectState][idx];
+          return st === "working" || st === "blocked";
+        }).length;
+
+        const feStatusTag = frame.frontendState === "blocked"
+          ? `<span class="state-tag blocked">Blocked · 1 failed</span>`
+          : frame.frontendState === "working"
+            ? `<span class="state-tag working">Working</span>`
+            : `<span class="state-tag done">✓ Done</span>`;
+
+        const coordTag = frame.coordinatorState === "working"
+          ? `<span class="state-tag working">Working</span>`
+          : `<span class="state-tag done">✓ Done</span>`;
+
+        const archTag = frame.architectState === "working"
+          ? `<span class="state-tag working">Working</span>`
+          : `<span class="state-tag done">✓ Done</span>`;
+
+        const feBodyHtml = isDetailed
+          ? `
+            <div class="run-list">
+              <div class="run-item">
+                <div class="run-top">
+                  <span class="run-name">Frontend Run #1</span>
+                  <div class="card-badges">
+                    <span class="chat-count-chip">💬 ${frame.msgLinks.coordToFe}</span>
+                    ${feStatusTag}
+                  </div>
+                </div>
+                <div class="run-action">${esc(frame.frontendAction)}</div>
+                ${renderTopoStepPillHtml(frontend, frame, "run-fe-1")}
+              </div>
+            </div>
+          `
+          : renderTopoStepPillHtml(frontend, frame, "cluster-fe");
+
+        const archBodyHtml = isDetailed
+          ? `
+            <div class="run-list">
+              <div class="run-item">
+                <div class="run-top">
+                  <span class="run-name">Architect Run #1</span>
+                  <div class="card-badges">
+                    <span class="chat-count-chip">💬 ${frame.msgLinks.coordToArch}</span>
+                    ${archTag}
+                  </div>
+                </div>
+                <div class="run-action">${esc(frame.architectAction)}</div>
+                ${renderTopoStepPillHtml(architect, frame, "run-arch-1")}
+              </div>
+            </div>
+          `
+          : renderTopoStepPillHtml(architect, frame, "cluster-arch");
+
+        return `
+          <div class="grouped-tree">
+            <!-- User + Coordinator Column -->
+            <div class="center-column">
+              <div class="node-card user-node">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="card-title">
+                      <span class="status-dot user" aria-hidden="true"></span>
+                      <span class="card-title-text">User</span>
+                    </div>
+                    <div class="card-sub">Prompt · Studio Session</div>
+                  </div>
+                  <span class="ide-badge">AGY</span>
+                </div>
+              </div>
+
+              <div class="connector-v" aria-hidden="true">
+                <span class="connector-line"></span>
+                <span class="msg-pill">${frame.msgLinks.userToCoord} msg</span>
+                <span class="connector-line"></span>
+              </div>
+
+              <div class="node-card root-agent ${state.selectedAgent === "coordinator" ? "is-selected" : ""}" data-agent-select="coordinator" data-state="${esc(frame.coordinatorState)}">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="card-title">
+                      <span class="status-dot ${esc(frame.coordinatorState)}" aria-hidden="true"></span>
+                      <span class="card-title-text">${esc(coordinator.name)}</span>
+                    </div>
+                    <div class="card-sub">${esc(frame.coordinatorMeta)}</div>
+                  </div>
+                  <div class="card-badges">
+                    <span class="chat-count-chip">💬 2</span>
+                    ${coordTag}
+                  </div>
+                </div>
+                ${renderTopoStepPillHtml(coordinator, frame, "root-coord")}
+                <div class="cluster-foot-row">
+                  <span class="tele-mono">${esc(frame.coordinatorTools)}</span>
+                  <span class="ide-badge">AGY</span>
+                </div>
+                <div class="scan-track" aria-hidden="true"></div>
+              </div>
+            </div>
+
+            <!-- Active / Subagent Swimlane -->
+            <div class="swimlane">
+              <div class="swimlane-head">
+                ${activeCount > 0 ? `Active / Working (${activeCount})` : "Completed Subagents (2)"}
+              </div>
+              <div class="cluster-grid">
+                <div class="cluster-card ${state.selectedAgent === "frontend" ? "is-selected" : ""}" data-agent-select="frontend" data-state="${esc(frame.frontendState)}">
+                  <div class="card-head">
+                    <div class="card-title-wrap">
+                      <div class="card-title">
+                        <span class="status-dot ${esc(frame.frontendState)}" aria-hidden="true"></span>
+                        <span class="card-title-text">frontend-engineer</span>
+                      </div>
+                      <div class="card-sub">${esc(frame.frontendMeta)}</div>
+                    </div>
+                    <div class="card-badges">
+                      <span class="chat-count-chip">💬 ${frame.msgLinks.coordToFe}</span>
+                      ${!isDetailed ? feStatusTag : ""}
+                    </div>
+                  </div>
+                  ${feBodyHtml}
+                  <div class="cluster-foot-row">
+                    <span class="tele-mono">${esc(frame.frontendTools)}</span>
+                    <span class="ide-badge">AGY</span>
+                  </div>
+                  <div class="scan-track" aria-hidden="true"></div>
+                </div>
+
+                <div class="cluster-card ${state.selectedAgent === "architect" ? "is-selected" : ""}" data-agent-select="architect" data-state="${esc(frame.architectState)}">
+                  <div class="card-head">
+                    <div class="card-title-wrap">
+                      <div class="card-title">
+                        <span class="status-dot ${esc(frame.architectState)}" aria-hidden="true"></span>
+                        <span class="card-title-text">architect</span>
+                      </div>
+                      <div class="card-sub">${esc(frame.architectMeta)}</div>
+                    </div>
+                    <div class="card-badges">
+                      <span class="chat-count-chip">💬 ${frame.msgLinks.coordToArch}</span>
+                      ${!isDetailed ? archTag : ""}
+                    </div>
+                  </div>
+                  ${archBodyHtml}
+                  <div class="cluster-foot-row">
+                    <span class="tele-mono">${esc(frame.architectTools)}</span>
+                    <span class="ide-badge">AGY</span>
+                  </div>
+                  <div class="scan-track" aria-hidden="true"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- External Systems & MCP Tools Swimlane -->
+            <div class="swimlane">
+              <div class="swimlane-head">External Systems &amp; MCP Tools</div>
+              <div class="ext-lane-cards">
+                <div class="ext-lane-card">
+                  <div>
+                    <div class="ext-lane-name">agent-studio MCP</div>
+                    <div class="ext-lane-meta">board · testrun · ask_human</div>
+                  </div>
+                  <span class="ide-badge">MCP</span>
+                </div>
+                <div class="ext-lane-card">
+                  <div>
+                    <div class="ext-lane-name">VS Code Extension Host</div>
+                    <div class="ext-lane-meta">studioPanel · toast bridge</div>
+                  </div>
+                  <span class="ide-badge">HOST</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function svgSegmentColor(status) {
+        switch (status) {
+          case "done": return "var(--step-done-accent)";
+          case "in_progress": return "var(--sky)";
+          case "failed": return "var(--step-failed)";
+          case "skipped": return "var(--muted)";
+          default: return "var(--border-strong)";
+        }
+      }
+
+      function renderMeshArcSegments(cx, cy, radius, steps) {
+        const n = steps.length;
+        if (!n) return "";
+        const circ = 2 * Math.PI * radius;
+        const gap = 4;
+        const segLen = Math.max(4, circ / n - gap);
+        return steps.map((step, i) => {
+          const offset = -(i * (circ / n)) + circ * 0.25;
+          return `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${svgSegmentColor(step.status)}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(2)} ${(circ - segLen).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />`;
+        }).join("");
+      }
+
+      function renderMeshTopology(frame) {
+        const nodes = [
+          { id: "coordinator", label: "Coordinator", x: 320, y: 120, r: 28, fill: "var(--thinking)", state: frame.coordinatorState },
+          { id: "frontend", label: "Frontend Engineer", x: 185, y: 265, r: 26, fill: frame.frontendState === "blocked" ? "var(--rose)" : "var(--amber)", state: frame.frontendState },
+          { id: "architect", label: "Architect", x: 455, y: 265, r: 24, fill: "var(--emerald)", state: frame.architectState }
+        ];
+
+        const nodeSvg = nodes.map((n) => {
+          const agent = frame.agents[n.id];
+          const stats = computeStepStats(agent);
+          const isSelected = state.selectedAgent === n.id;
+          const chipColor = stats.failedCount > 0
+            ? "var(--step-failed)"
+            : stats.allDone
+              ? "var(--step-done-accent)"
+              : "var(--sky)";
+
+          return `
+            <g class="mesh-node" data-agent-select="${esc(n.id)}">
+              ${isSelected ? `<circle cx="${n.x}" cy="${n.y}" r="${n.r + 13}" fill="none" stroke="var(--sky)" stroke-width="1.5" stroke-dasharray="4 3" />` : ""}
+              ${renderMeshArcSegments(n.x, n.y, n.r + 7, stats.steps)}
+              <circle cx="${n.x}" cy="${n.y}" r="${n.r}" fill="var(--panel-2)" stroke="${n.fill}" stroke-width="2.4" />
+              <circle cx="${n.x}" cy="${n.y}" r="6" fill="${n.fill}" />
+              <text x="${n.x}" y="${n.y + n.r + 22}" text-anchor="middle" fill="var(--text-strong)" font-size="12" font-weight="700" font-family="var(--font-sans)">${esc(n.label)}</text>
+              <g
+                class="mesh-chip-btn"
+                role="button"
+                tabindex="0"
+                data-step-trigger="${esc(n.id)}"
+                data-trigger-key="mesh-${esc(n.id)}"
+                aria-label="${esc(n.label)} checklist ${esc(stats.fraction)}"
+              >
+                <rect x="${n.x - 28}" y="${n.y + n.r + 29}" width="56" height="22" rx="11" fill="var(--panel)" stroke="${chipColor}" stroke-width="1.3" />
+                <text x="${n.x}" y="${n.y + n.r + 43.5}" text-anchor="middle" fill="var(--text-strong)" font-size="11" font-weight="700" font-family="var(--font-mono)">${esc(stats.fraction)}${stats.failedCount > 0 ? " !" : ""}</text>
+              </g>
+            </g>
+          `;
+        }).join("");
+
+        return `
+          <div class="mesh-canvas-wrap" role="region" tabindex="0" aria-label="Radial mesh topology with segmented progress rings">
+            <svg class="mesh-svg" viewBox="0 0 640 390" role="img" aria-label="Agent radial progress mesh">
+              <defs>
+                <marker id="mesh-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+                </marker>
+              </defs>
+
+              <!-- Concentric Orbit Guides -->
+              <circle cx="320" cy="185" r="95" fill="none" stroke="var(--border)" stroke-dasharray="4 5" />
+              <circle cx="320" cy="185" r="175" fill="none" stroke="var(--border)" stroke-dasharray="4 6" />
+
+              <!-- User Anchor -->
+              <g>
+                <circle cx="320" cy="34" r="14" fill="var(--panel-2)" stroke="var(--amber)" stroke-width="2" />
+                <text x="344" y="38" fill="var(--muted)" font-size="11" font-weight="600" font-family="var(--font-sans)">User Prompt</text>
+              </g>
+
+              <!-- Communication Edges -->
+              <line x1="320" y1="48" x2="320" y2="85" stroke="var(--amber)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#mesh-arrow)" />
+              <path d="M 300 144 Q 230 190 202 234" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#mesh-arrow)" />
+              <path d="M 340 144 Q 410 190 438 234" fill="none" stroke="var(--emerald)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#mesh-arrow)" />
+
+              <!-- Edge Message Badges -->
+              <g>
+                <rect x="218" y="176" width="44" height="19" rx="9.5" fill="var(--panel)" stroke="var(--amber)" />
+                <text x="240" y="189" text-anchor="middle" fill="var(--amber)" font-size="10.5" font-weight="700" font-family="var(--font-sans)">${frame.msgLinks.coordToFe} msg</text>
+              </g>
+              <g>
+                <rect x="380" y="176" width="44" height="19" rx="9.5" fill="var(--panel)" stroke="var(--emerald)" />
+                <text x="402" y="189" text-anchor="middle" fill="var(--emerald)" font-size="10.5" font-weight="700" font-family="var(--font-sans)">${frame.msgLinks.coordToArch} msg</text>
+              </g>
+
+              <!-- External MCP Satellite -->
+              <g>
+                <rect x="260" y="344" width="120" height="28" rx="8" fill="var(--panel)" stroke="var(--border-strong)" stroke-dasharray="3 3" />
+                <text x="320" y="362" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="600" font-family="var(--font-sans)">agent-studio MCP</text>
+              </g>
+
+              ${nodeSvg}
+            </svg>
+
+            <div class="mesh-legend" aria-label="Progress ring legend">
+              <span class="mesh-legend-item"><span class="mesh-dot" style="background: var(--step-done-accent)"></span>Done</span>
+              <span class="mesh-legend-item"><span class="mesh-dot" style="background: var(--sky)"></span>In progress</span>
+              <span class="mesh-legend-item"><span class="mesh-dot" style="background: var(--step-failed)"></span>Failed</span>
+              <span class="mesh-legend-item"><span class="mesh-dot" style="background: var(--border-strong)"></span>Pending</span>
+            </div>
+          </div>
+        `;
+      }
+
+      /* =======================================================================
+         6. Messages Dock + Chronological Stream Rendering
+         ======================================================================= */
+      function renderMessagesDock(frame) {
+        const agentOrder = ["coordinator", "frontend", "architect"];
+        const scopedId = state.threadFilter || state.selectedAgent;
+        const activeAgent = frame.agents[scopedId] || frame.agents.frontend;
+        const stats = computeStepStats(activeAgent);
+        const frozenSpinner = !frame.isLive || frame.isEnded || activeAgent.endedStale;
+
+        const collapsedPreviewText = stats.failedStep
+          ? `✕ ${stats.failedStep.title}`
+          : stats.activeStep
+            ? stats.activeStep.title
+            : stats.allDone
+              ? "All steps complete"
+              : `${stats.doneCount}/${stats.totalCount} marked done`;
+
+        const switcherHtml = !state.threadFilter
+          ? `
+            <div class="exec-agent-switcher" role="group" aria-label="Active agent checklists">
+              ${agentOrder.map((aid) => {
+                const ag = frame.agents[aid];
+                const st = computeStepStats(ag);
+                const pressed = ag.id === activeAgent.id;
+                return `
+                  <button
+                    type="button"
+                    class="exec-agent-pill"
+                    data-dock-agent="${esc(ag.id)}"
+                    aria-pressed="${pressed ? "true" : "false"}"
+                  >
+                    <span>${esc(ag.shortName)}</span>
+                    <span class="pill-frac">${esc(st.fraction)}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          `
+          : "";
+
+        const footerText = activeAgent.endedStale
+          ? `Session ended · ${stats.fraction} marked done`
+          : frame.isEnded
+            ? `Session complete · ${stats.fraction} done`
+            : activeAgent.focus;
+
+        const rightMeta = frame.isEnded
+          ? "Ended"
+          : activeAgent.elapsed || "";
+
+        const cardCls = [
+          "exec-steps-card",
+          state.dockCollapsed ? "is-collapsed" : "",
+          stats.allDone ? "is-all-done" : ""
+        ].filter(Boolean).join(" ");
+
+        return `
+          <section class="${cardCls}" aria-label="Live execution steps">
+            <div class="exec-steps-head">
+              <button
+                type="button"
+                class="exec-steps-toggle"
+                id="btn-dock-toggle"
+                aria-expanded="${state.dockCollapsed ? "false" : "true"}"
+              >
+                <span class="exec-steps-chevron" aria-hidden="true">${state.dockCollapsed ? "▸" : "▾"}</span>
+                <span class="exec-steps-label">Live Steps</span>
+                <span class="exec-steps-count tabular-nums">${esc(stats.fraction)}</span>
+              </button>
+
+              ${stats.failedCount > 0 ? `<span class="exec-steps-failed-pill">${stats.failedCount} failed</span>` : ""}
+
+              ${state.dockCollapsed
+                ? `<span class="exec-steps-collapsed-preview">${esc(collapsedPreviewText)}</span>`
+                : `<div class="exec-steps-head-right"><span class="exec-steps-source">${esc(activeAgent.sourceTool)}</span></div>`
+              }
+            </div>
+            ${renderProgressSegmentsHtml(stats.steps)}
+            ${state.dockCollapsed ? "" : `
+              ${switcherHtml}
+              ${renderStepsListHtml(stats.steps, frozenSpinner, activeAgent.id)}
+              <div class="exec-steps-footer">
+                <span class="exec-steps-focus-text">${esc(footerText)}</span>
+                ${rightMeta ? `<span class="exec-steps-elapsed tabular-nums">${esc(rightMeta)}</span>` : ""}
+              </div>
+            `}
+          </section>
+        `;
+      }
+
+      function renderMessagesStream(frame) {
+        const filtered = frame.messages.filter((m) => {
+          if (state.threadFilter && m.agentId !== state.threadFilter && m.kind !== "user") {
+            return false;
+          }
+          if (m.kind === "raw" && !state.showRawTools) {
+            return false;
+          }
+          if (state.feedFilter === "board") {
+            return m.kind === "board";
+          }
+          if (state.feedFilter === "errors") {
+            return m.kind === "error" || (m.kind === "milestone" && m.isFailed);
+          }
+          if (state.feedFilter === "messages") {
+            return m.kind !== "board";
+          }
+          return true;
+        });
+
+        const itemsHtml = filtered.map((item) => {
+          if (item.kind === "milestone") {
+            const snap = item.snapshot;
+            const autoOpen = state.dockCollapsed && item === filtered.filter((x) => x.kind === "milestone").at(-1);
+            return `
+              <details class="milestone-diff" id="${esc(item.id)}"${autoOpen ? " open" : ""}>
+                <summary>
+                  <span class="milestone-summary-left">
+                    <span class="milestone-badge${item.isFailed ? " is-failed" : ""}">${esc(item.badge)}</span>
+                    <span class="milestone-delta">${item.deltaHtml}</span>
+                  </span>
+                  <span class="milestone-summary-right">
+                    <span class="milestone-time">${esc(item.time)}</span>
+                    <span class="lbl-show">Show ▾</span>
+                    <span class="lbl-hide">Hide ▴</span>
+                  </span>
+                </summary>
+                <div class="milestone-body">
+                  ${renderStepsListHtml(snap.steps, true, item.agentId)}
+                </div>
+              </details>
+            `;
+          }
+
+          if (item.kind === "raw") {
+            return `
+              <div class="msg-bubble is-raw-tool" id="${esc(item.id)}">
+                <div class="msg-head">
+                  <span class="msg-sender">${esc(item.sender)} <span class="sender-tag">${esc(item.tag)}</span></span>
+                  <span class="msg-time">${esc(item.time)}</span>
+                </div>
+                <div class="msg-text"><code>${esc(item.text)}</code></div>
+              </div>
+            `;
+          }
+
+          const cls = item.kind === "user"
+            ? "is-user"
+            : item.kind === "board"
+              ? "is-board"
+              : item.kind === "error"
+                ? "is-error"
+                : "is-agent";
+
+          return `
+            <article class="msg-bubble ${cls}" id="${esc(item.id)}">
+              <div class="msg-head">
+                <span class="msg-sender">${esc(item.sender)} <span class="sender-tag">${esc(item.tag)}</span></span>
+                <span class="msg-time">${esc(item.time)}</span>
+              </div>
+              <div class="msg-text">${esc(item.text)}</div>
+            </article>
+          `;
+        }).join("");
+
+        const showDraft = frame.draft && (!state.threadFilter || state.threadFilter === frame.draft.agentId) && state.feedFilter !== "board" && state.feedFilter !== "errors";
+        const draftHtml = showDraft
+          ? `
+            <div class="working-draft-card" id="live-working-draft">
+              <div class="scan-track" aria-hidden="true"></div>
+              <div class="draft-top">
+                <span class="draft-who">
+                  <span>● ${esc(frame.draft.sender)}</span>
+                  <span class="draft-state-pill">WORKING</span>
+                  <span class="draft-step-chip tabular-nums">${esc(frame.draft.fraction)}</span>
+                </span>
+                <span class="msg-time tabular-nums">${esc(frame.draft.elapsed)} · Live draft</span>
+              </div>
+              <div class="draft-step-line">
+                ${renderStepGlyphHtml("in_progress", false)}
+                <span>${esc(frame.draft.stepLabel)}</span>
+              </div>
+              <div class="draft-tool-line">${esc(frame.draft.toolLine)}</div>
+              <details class="draft-details">
+                <summary>▸ Inspect recent actions (${frame.draft.actions.length})</summary>
+                <ul class="draft-actions-list">
+                  ${frame.draft.actions.map((a) => `<li>${esc(a)}</li>`).join("")}
+                </ul>
+              </details>
+            </div>
+          `
+          : "";
+
+        return `
+          <div class="stream-divider">${state.threadFilter ? `Thread · ${esc(frame.agents[state.threadFilter]?.name || state.threadFilter)}` : "All Session Messages · Chronological"}</div>
+          ${itemsHtml || `<div class="stream-divider">No events match current filter.</div>`}
+          ${draftHtml}
+        `;
+      }
+
+      /* =======================================================================
+         7. Topology Checklist Popover (Desktop / Fold Open) & Bottom Sheet (Cover)
+         ======================================================================= */
+      function buildOverlayBodyHtml(agent, frame, includeHeader) {
+        const stats = computeStepStats(agent);
+        const frozenSpinner = !frame.isLive || frame.isEnded || agent.endedStale;
+        const headerHtml = includeHeader
+          ? `
+            <div class="exec-steps-head">
+              <div class="exec-steps-head-left" style="display:flex;align-items:center;gap:6px;min-width:0;">
+                <span class="exec-steps-label">${esc(agent.name)}</span>
+                <span class="exec-steps-count tabular-nums">${esc(stats.fraction)}</span>
+                ${stats.failedCount > 0 ? `<span class="exec-steps-failed-pill">${stats.failedCount} failed</span>` : ""}
+              </div>
+              <span class="exec-steps-source">${esc(agent.sourceTool)}</span>
+            </div>
+            ${renderProgressSegmentsHtml(stats.steps)}
+          `
+          : renderProgressSegmentsHtml(stats.steps);
+
+        const footerNote = agent.endedStale
+          ? `Session ended · ${stats.fraction} marked done`
+          : frame.isEnded
+            ? `Completed · ${stats.fraction}`
+            : agent.elapsed
+              ? `${agent.elapsed} elapsed · Active turn`
+              : "Active checklist";
+
+        return `
+          ${headerHtml}
+          ${renderStepsListHtml(stats.steps, frozenSpinner, agent.id)}
+          <div class="popover-actions-bar">
+            <span>${esc(footerNote)} <span class="kbd-hint">Esc</span></span>
+            <button type="button" class="open-thread-btn" data-open-thread="${esc(agent.id)}">Open Thread ↗</button>
+          </div>
+        `;
+      }
+
+      function positionPopoverSafely(triggerEl) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const rect = triggerEl.getBoundingClientRect();
+        const isFoldOpen = vw >= 640 && vw <= 1020;
+
+        // Enforce Segment 0 safety on Fold Open so popover NEVER crosses center hinge
+        const maxAllowedRight = isFoldOpen ? Math.floor(vw * 0.5) - 12 : vw - 12;
+        const popW = Math.min(350, maxAllowedRight - 12);
+        elPopover.style.width = `${Math.max(240, popW)}px`;
+
+        const estH = 290;
+        let left = Math.max(12, Math.min(rect.left, maxAllowedRight - popW));
+        let top = rect.bottom + 8;
+        if (top + estH > vh - 12 && rect.top - estH - 8 > 12) {
+          top = Math.max(12, rect.top - estH - 8);
+        }
+
+        elPopover.classList.remove("use-css-anchor");
+        elPopover.classList.add("is-js-placed");
+        elPopover.style.left = `${left}px`;
+        elPopover.style.top = `${top}px`;
+      }
+
+      function openTopologyChecklist(agentId, triggerEl) {
+        const frame = FRAMES[state.frameIdx];
+        const agent = frame.agents[agentId];
+        if (!agent) return;
+
+        state.activeOverlayAgentId = agentId;
+
+        // Fold Cover (< 640px) or very short viewport (< 430px height) or no native popover: Modal Bottom Sheet
+        if (window.innerWidth < 640 || window.innerHeight < 430 || typeof elPopover.showPopover !== "function") {
+          if (typeof elPopover.matches === "function" && elPopover.matches(":popover-open")) {
+            elPopover.hidePopover();
+          }
+          const stats = computeStepStats(agent);
+          elSheetTitle.innerHTML = `${esc(agent.name)} <span class="exec-steps-count tabular-nums">${esc(stats.fraction)}</span>`;
+          elSheetContent.innerHTML = buildOverlayBodyHtml(agent, frame, false);
+          elSheet.showModal();
+          return;
+        }
+
+        // Desktop & Fold Open: Top-layer [popover="auto"]
+        elPopover.innerHTML = buildOverlayBodyHtml(agent, frame, true);
+
+        const canCssAnchor = window.CSS?.supports?.("position-area: block-end") && triggerEl instanceof HTMLElement && !(triggerEl instanceof SVGElement) && window.innerWidth >= 1021;
+        if (canCssAnchor) {
+          document.querySelectorAll("[data-anchor-active]").forEach((el) => {
+            el.style.anchorName = "";
+            el.removeAttribute("data-anchor-active");
+          });
+          triggerEl.style.anchorName = "--active-topo-pill";
+          triggerEl.setAttribute("data-anchor-active", "true");
+          elPopover.classList.add("use-css-anchor");
+          elPopover.classList.remove("is-js-placed");
+          elPopover.style.left = "";
+          elPopover.style.top = "";
+          elPopover.style.width = "";
+        } else {
+          positionPopoverSafely(triggerEl);
+        }
+
+        if (typeof elPopover.showPopover === "function") {
+          elPopover.showPopover();
+        }
+      }
+
+      /* =======================================================================
+         8. Cross-Pane Jump-to-Event & Thread Actions
+         ======================================================================= */
+      function jumpToEvent(eventId, agentId) {
+        if (elPopover.matches(":popover-open")) {
+          elPopover.hidePopover();
+        }
+        if (elSheet.open) {
+          closeBottomSheet();
+        }
+
+        if (window.innerWidth < 640) {
+          setMobilePane("messages");
+        }
+
+        // Ensure message is visible under active filter
+        const frame = FRAMES[state.frameIdx];
+        const msg = frame.messages.find((m) => m.id === eventId);
+        if (msg) {
+          if (msg.kind === "board" && state.feedFilter !== "all" && state.feedFilter !== "board") {
+            state.feedFilter = "all";
+          } else if (msg.kind === "error" && state.feedFilter === "board") {
+            state.feedFilter = "messages";
+          }
+          if (state.threadFilter && msg.agentId !== state.threadFilter) {
+            state.threadFilter = agentId || null;
+          }
+        }
+        renderAll();
+
+        requestAnimationFrame(() => {
+          const target = document.getElementById(eventId);
+          if (!target) return;
+          target.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "center" });
+          target.classList.remove("is-jump-flash");
+          void target.offsetWidth;
+          target.classList.add("is-jump-flash");
+          setTimeout(() => target.classList.remove("is-jump-flash"), 1600);
+        });
+      }
+
+      function openThreadForAgent(agentId) {
+        if (elPopover.matches(":popover-open")) {
+          elPopover.hidePopover();
+        }
+        if (elSheet.open) {
+          closeBottomSheet();
+        }
+        state.selectedAgent = agentId;
+        state.threadFilter = agentId;
+        if (window.innerWidth < 640) {
+          setMobilePane("messages");
+        }
+        renderAll();
+      }
+
+      /* =======================================================================
+         9. Master Render Pipeline (Updates Visual + Messages + Scrubber)
+         ======================================================================= */
+      function isReducedMotion() {
+        return (
+          document.documentElement.dataset.reducedMotion === "true" ||
+          (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        );
+      }
+
+      function setMobilePane(pane) {
+        state.mobilePane = pane;
+        elWorkspace.dataset.mobilePane = pane;
+        document.querySelectorAll("[data-mob-pane]").forEach((btn) => {
+          btn.setAttribute("aria-selected", btn.dataset.mobPane === pane ? "true" : "false");
+        });
+      }
+
+      function renderAll() {
+        const frame = FRAMES[state.frameIdx];
+        const feStats = computeStepStats(frame.agents.frontend);
+
+        // Mobile badge & header summary
+        elMobMsgCount.textContent = feStats.fraction;
+        elMsgModePill.textContent = frame.isEnded ? "Ended · Stale" : "Live";
+        elTopoSummary.textContent = frame.isEnded
+          ? "0 active · 3 ended"
+          : `${frame.frontendState === "blocked" ? "1 blocked" : "2 active"} · 3 agents`;
+
+        // Errors tab count
+        const errCount = frame.messages.filter((m) => m.kind === "error").length;
+        elErrorsBadge.hidden = errCount === 0;
+        elErrorsBadge.textContent = String(errCount);
+
+        // Density controls visibility (Grouped only)
+        elDensityGroup.hidden = state.topoView !== "grouped";
+
+        // Visual Topology
+        elTopoStage.innerHTML = state.topoView === "grouped"
+          ? renderGroupedTopology(frame)
+          : renderMeshTopology(frame);
+
+        // Feed filter tab states
+        document.querySelectorAll("[data-feed-filter]").forEach((tab) => {
+          tab.setAttribute("aria-selected", tab.dataset.feedFilter === state.feedFilter ? "true" : "false");
+        });
+
+        // Thread breadcrumb bar
+        const activeAgentCount = frame.isEnded ? 0 : 1;
+        const msgCount = frame.messages.filter((m) => m.kind !== "raw").length;
+        if (state.threadFilter) {
+          const ag = frame.agents[state.threadFilter];
+          elThreadCrumbs.innerHTML = `
+            <button type="button" class="ctrl-btn" id="btn-all-threads">← All threads</button>
+            <span class="thread-title">@${esc(ag ? ag.name : state.threadFilter)}</span>
+            <span class="thread-meta">${msgCount} events · scoped checklist</span>
+          `;
+        } else {
+          elThreadCrumbs.innerHTML = `
+            <span class="thread-title">(All Session Messages)</span>
+            <span class="thread-meta">${msgCount} msgs · ${activeAgentCount} working</span>
+          `;
+        }
+
+        // Messages Dock + Stream
+        elDockWrap.innerHTML = renderMessagesDock(frame);
+        elSmsStream.innerHTML = renderMessagesStream(frame);
+
+        // Scrubber controls
+        elSlider.value = String(state.frameIdx);
+        elScrubberTime.textContent = `${frame.timestamp} · Frame ${state.frameIdx + 1}/5`;
+        document.querySelectorAll("[data-frame]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", Number(btn.dataset.frame) === state.frameIdx ? "true" : "false");
+        });
+
+        // Keep open popover/sheet synchronized when scrubbing timeline!
+        if (state.activeOverlayAgentId) {
+          const ag = frame.agents[state.activeOverlayAgentId];
+          if (ag) {
+            if (elPopover.matches(":popover-open")) {
+              elPopover.innerHTML = buildOverlayBodyHtml(ag, frame, true);
+            }
+            if (elSheet.open) {
+              const st = computeStepStats(ag);
+              elSheetTitle.innerHTML = `${esc(ag.name)} <span class="exec-steps-count tabular-nums">${esc(st.fraction)}</span>`;
+              elSheetContent.innerHTML = buildOverlayBodyHtml(ag, frame, false);
+            }
+          }
+        }
+      }
+
+      function announceFrame(frame) {
+        const fe = computeStepStats(frame.agents.frontend);
+        const text = frame.isEnded
+          ? `Timeline frame ${frame.id + 1}: Session ended. Frontend steps ${fe.fraction} marked done.`
+          : `Timeline frame ${frame.id + 1}: Frontend steps ${fe.fraction}. ${fe.activeStep ? "In progress: " + fe.activeStep.title : fe.failedStep ? "Failed: " + fe.failedStep.title : ""}`;
+        elAnnouncer.textContent = text;
+      }
+
+      /* =======================================================================
+         10. Event Delegation & Interactive Controls
+         ======================================================================= */
+      // Theme Toggle
+      const btnTheme = document.getElementById("btn-theme");
+      const themeLabel = document.getElementById("theme-label");
+      function syncThemeBtn() {
+        const isLight = document.documentElement.dataset.theme === "light";
+        themeLabel.textContent = isLight ? "Theme: Light" : "Theme: Dark";
+        btnTheme.setAttribute("aria-pressed", isLight ? "true" : "false");
+      }
+      syncThemeBtn();
+      btnTheme.addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+        document.documentElement.dataset.theme = next;
+        document.querySelector('meta[name="color-scheme"]').content = next;
+        try { localStorage.setItem("agent-studio-mockup:theme", next); } catch (e) {}
+        syncThemeBtn();
+      });
+
+      // Reduced Motion Toggle
+      const btnMotion = document.getElementById("btn-motion");
+      const motionLabel = document.getElementById("motion-label");
+      btnMotion.addEventListener("click", () => {
+        const next = document.documentElement.dataset.reducedMotion === "true" ? "false" : "true";
+        document.documentElement.dataset.reducedMotion = next;
+        btnMotion.setAttribute("aria-pressed", next);
+        motionLabel.textContent = next === "true" ? "Motion: Reduced" : "Motion: Live";
+      });
+
+      // Mobile Cover Pane Tabs
+      document.querySelectorAll("[data-mob-pane]").forEach((btn) => {
+        btn.addEventListener("click", () => setMobilePane(btn.dataset.mobPane));
+      });
+
+      // Topology View Mode (Grouped | Radial Mesh)
+      document.querySelectorAll("[data-topo-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.topoView = btn.dataset.topoView;
+          document.querySelectorAll("[data-topo-view]").forEach((b) => {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          renderAll();
+        });
+      });
+
+      // Topology Density (Basic | Detailed)
+      document.querySelectorAll("[data-topo-density]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.topoDensity = btn.dataset.topoDensity;
+          document.querySelectorAll("[data-topo-density]").forEach((b) => {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          renderAll();
+        });
+      });
+
+      // Feed Filter Tabs
+      document.querySelectorAll("[data-feed-filter]").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          state.feedFilter = tab.dataset.feedFilter;
+          renderAll();
+        });
+      });
+
+      // Raw Tool Steps Toggle
+      const btnRaw = document.getElementById("btn-raw-steps");
+      btnRaw.addEventListener("click", () => {
+        state.showRawTools = !state.showRawTools;
+        btnRaw.setAttribute("aria-pressed", state.showRawTools ? "true" : "false");
+        btnRaw.textContent = `Raw tool steps: ${state.showRawTools ? "Shown" : "Hidden"}`;
+        renderAll();
+      });
+
+      // Topology Clicks (Pill triggers stop propagation so card selection doesn't fight them)
+      elTopoStage.addEventListener("click", (e) => {
+        const pillTrigger = e.target.closest("[data-step-trigger]");
+        if (pillTrigger) {
+          e.stopPropagation();
+          openTopologyChecklist(pillTrigger.dataset.stepTrigger, pillTrigger);
+          return;
+        }
+        const card = e.target.closest("[data-agent-select]");
+        if (card) {
+          state.selectedAgent = card.dataset.agentSelect;
+          renderAll();
+        }
+      });
+
+      // Keyboard Enter / Space on SVG Mesh Chips
+      elTopoStage.addEventListener("keydown", (e) => {
+        const chip = e.target.closest(".mesh-chip-btn[data-step-trigger]");
+        if (!chip) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          openTopologyChecklist(chip.dataset.stepTrigger, chip);
+        } else if (e.key === " ") {
+          e.preventDefault();
+        }
+      });
+      elTopoStage.addEventListener("keyup", (e) => {
+        const chip = e.target.closest(".mesh-chip-btn[data-step-trigger]");
+        if (!chip) return;
+        if (e.key === " ") {
+          e.preventDefault();
+          openTopologyChecklist(chip.dataset.stepTrigger, chip);
+        }
+      });
+
+      // Messages Pane Delegated Interactions
+      document.querySelector(".pane-messages").addEventListener("click", (e) => {
+        if (e.target.closest("#btn-dock-toggle")) {
+          state.dockCollapsed = !state.dockCollapsed;
+          state.userToggledDock = true;
+          renderAll();
+          return;
+        }
+        const dockAgentBtn = e.target.closest("[data-dock-agent]");
+        if (dockAgentBtn) {
+          state.selectedAgent = dockAgentBtn.dataset.dockAgent;
+          renderAll();
+          return;
+        }
+        if (e.target.closest("#btn-all-threads")) {
+          state.threadFilter = null;
+          renderAll();
+          return;
+        }
+        const jumpBtn = e.target.closest("[data-jump-event]");
+        if (jumpBtn) {
+          jumpToEvent(jumpBtn.dataset.jumpEvent, jumpBtn.dataset.jumpAgent);
+        }
+      });
+
+      // Hover / Focus on Dock Agent Pill pulses matching Visual Topology node
+      function setLinkedNodePulse(agentId) {
+        elTopoStage.querySelectorAll("[data-agent-select]").forEach((node) => {
+          node.classList.toggle("is-linked-pulse", Boolean(agentId) && node.dataset.agentSelect === agentId);
+        });
+      }
+      elDockWrap.addEventListener("pointerover", (e) => {
+        const pill = e.target.closest("[data-dock-agent]");
+        if (pill) setLinkedNodePulse(pill.dataset.dockAgent);
+      });
+      elDockWrap.addEventListener("pointerout", (e) => {
+        if (e.target.closest("[data-dock-agent]")) setLinkedNodePulse(null);
+      });
+      elDockWrap.addEventListener("focusin", (e) => {
+        const pill = e.target.closest("[data-dock-agent]");
+        if (pill) setLinkedNodePulse(pill.dataset.dockAgent);
+      });
+      elDockWrap.addEventListener("focusout", (e) => {
+        if (e.target.closest("[data-dock-agent]")) setLinkedNodePulse(null);
+      });
+
+      // Popover & Sheet Delegated Clicks (Open Thread + Jump to Event)
+      [elPopover, elSheet].forEach((overlay) => {
+        overlay.addEventListener("click", (e) => {
+          const threadBtn = e.target.closest("[data-open-thread]");
+          if (threadBtn) {
+            openThreadForAgent(threadBtn.dataset.openThread);
+            return;
+          }
+          const jumpBtn = e.target.closest("[data-jump-event]");
+          if (jumpBtn) {
+            jumpToEvent(jumpBtn.dataset.jumpEvent, jumpBtn.dataset.jumpAgent);
+          }
+        });
+      });
+
+      elPopover.addEventListener("toggle", (e) => {
+        if (e.newState === "closed") {
+          state.activeOverlayAgentId = null;
+        }
+      });
+
+      // Timeline Scrubber Controls
+      function setFrame(idx) {
+        state.frameIdx = Math.max(0, Math.min(FRAMES.length - 1, idx));
+        renderAll();
+        announceFrame(FRAMES[state.frameIdx]);
+      }
+
+      elSlider.addEventListener("input", () => {
+        setFrame(Number(elSlider.value));
+      });
+
+      document.querySelectorAll("[data-frame]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setFrame(Number(btn.dataset.frame));
+        });
+      });
+
+      const btnPlay = document.getElementById("btn-play");
+      btnPlay.addEventListener("click", () => {
+        state.playing = !state.playing;
+        btnPlay.setAttribute("aria-pressed", state.playing ? "true" : "false");
+        btnPlay.textContent = state.playing ? "⏸ Pause" : "▶ Play";
+        if (state.playing) {
+          state.playTimer = setInterval(() => {
+            const next = (state.frameIdx + 1) % FRAMES.length;
+            setFrame(next);
+          }, 2200);
+        } else {
+          clearInterval(state.playTimer);
+          state.playTimer = null;
+        }
+      });
+
+      // Responsive Resize Handling (auto-collapse dock on narrow widths unless user explicitly toggled)
+      const elPaneMessages = document.querySelector(".pane-messages");
+      window.addEventListener("resize", () => {
+        if (!state.userToggledDock) {
+          const paneW = elPaneMessages.clientWidth || window.innerWidth;
+          const shouldCollapse = window.innerWidth < 640 || paneW < 430;
+          if (state.dockCollapsed !== shouldCollapse) {
+            state.dockCollapsed = shouldCollapse;
+            renderAll();
+          }
+        }
+        if (typeof elPopover.matches === "function" && elPopover.matches(":popover-open") && elPopover.classList.contains("is-js-placed")) {
+          const activeTrigger = document.querySelector(`[data-step-trigger="${state.activeOverlayAgentId}"]`);
+          if (activeTrigger) positionPopoverSafely(activeTrigger);
+        }
+      });
+
+      // Initial Paint
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

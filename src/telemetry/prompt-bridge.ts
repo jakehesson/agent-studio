@@ -800,12 +800,19 @@ export class PromptBridge extends EventEmitter {
       return toPendingHumanPrompt(initial);
     }
 
+    const remainingBeforeExpiry = Math.max(0, initial.expiresAtMs - Date.now());
     const clampedWait = Math.max(
       0,
-      Math.min(MAX_PROMPT_WAIT_MS, Number.isFinite(waitMs) ? waitMs : 0),
+      Math.min(
+        MAX_PROMPT_WAIT_MS,
+        remainingBeforeExpiry,
+        Number.isFinite(waitMs) ? waitMs : 0,
+      ),
     );
     if (clampedWait <= 0 || signal?.aborted || this.disposed) {
-      return toPendingHumanPrompt(initial);
+      if (remainingBeforeExpiry <= 0) this.sweep();
+      const refreshed = this.getRecord(id);
+      return refreshed ? toPendingHumanPrompt(refreshed) : null;
     }
 
     await new Promise<void>((resolve) => {
@@ -855,7 +862,6 @@ export class PromptBridge extends EventEmitter {
         this.getRecord(id);
         cleanup();
       }, clampedWait);
-      timer.unref();
     });
 
     return this.getPrompt(id);

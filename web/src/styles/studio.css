@@ -4991,7 +4991,7 @@
 
 .pending-focus-chat-btn:focus-visible,
 .qc-focus-chat-btn:focus-visible {
-  outline: 2px solid var(--accent, #60a5fa);
+  outline: 2px solid var(--sky);
   outline-offset: 2px;
 }
 
@@ -6658,18 +6658,21 @@
   }
 }
 
-/* Live Execution Steps Checklist Card (Pinned above Activity Feed & in Agent Inspector) */
-.exec-steps-pin {
+/* Live Execution Steps Checklist (Messages Dock, Inline Milestones, Topology Pill, Popover & Sheet) */
+.exec-steps-pin,
+.exec-dock-wrap {
   padding: 8px 12px 2px;
   flex-shrink: 0;
 }
 
 .exec-steps-card {
-  background: #0b101b;
+  background: var(--step-card-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
 }
 
 .exec-steps-card.is-inspector {
@@ -6682,14 +6685,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 11px;
-  background: rgba(255, 255, 255, 0.02);
-  border: none;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  padding: 6px 10px;
+  background: var(--step-head-bg);
+  border-bottom: 1px solid var(--border);
   color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  min-width: 0;
 }
 
 .exec-steps-card.is-collapsed .exec-steps-head {
@@ -6700,8 +6700,26 @@
   cursor: default;
 }
 
-.exec-steps-head:not(.is-static):hover {
-  background: rgba(255, 255, 255, 0.045);
+.exec-steps-toggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-strong);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  min-width: 0;
+  min-block-size: var(--target-size);
+  text-align: left;
+}
+
+.exec-steps-toggle:hover .exec-steps-label {
+  color: var(--sky);
 }
 
 .exec-steps-head-left {
@@ -6711,11 +6729,20 @@
   min-width: 0;
 }
 
+.exec-steps-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
 .exec-steps-chevron {
   color: var(--muted);
   font-size: 11px;
   width: 12px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .exec-steps-label {
@@ -6723,15 +6750,46 @@
   font-weight: 650;
   color: var(--text-strong);
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .exec-steps-count {
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
-  background: rgba(148, 163, 184, 0.12);
-  padding: 1px 6px;
+  background: color-mix(in srgb, var(--slate) 16%, transparent);
+  padding: 1px 7px;
   border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.exec-steps-card.is-all-done .exec-steps-count {
+  color: var(--step-done-accent);
+  background: color-mix(in srgb, var(--step-done-accent) 14%, transparent);
+}
+
+.exec-steps-failed-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--step-failed) 16%, transparent);
+  color: var(--step-failed-text);
+  border: 1px solid color-mix(in srgb, var(--step-failed) 45%, transparent);
+  flex-shrink: 0;
+}
+
+.exec-expand-sheet-btn {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--sky);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .exec-steps-source {
@@ -6740,9 +6798,11 @@
   color: var(--muted);
   opacity: 0.85;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .exec-steps-collapsed-preview {
+  flex: 1;
   font-size: 11.5px;
   color: var(--text);
   white-space: nowrap;
@@ -6751,22 +6811,135 @@
   min-width: 0;
 }
 
+/* Multi-Agent Switcher Strip */
+.exec-agent-switcher {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--panel-2) 55%, var(--step-card-bg));
+}
+
+.exec-agent-switcher::-webkit-scrollbar {
+  display: none;
+}
+
+.exec-agent-pill {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: var(--target-size);
+}
+
+.exec-agent-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+.exec-agent-pill[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--sky) 65%, var(--border));
+  background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+  color: var(--text-strong);
+}
+
+.exec-agent-pill.has-failed {
+  border-color: color-mix(in srgb, var(--step-failed) 55%, var(--border));
+}
+
+.exec-agent-pill .pill-frac {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.9;
+}
+
+/* Segmented Hairline Progress Bar */
+.step-progress-segments {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 2.5px;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.step-seg {
+  flex: 1;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--step-track-bg);
+}
+
+.step-seg.is-done {
+  background: var(--step-done-accent);
+}
+
+.step-seg.is-in_progress {
+  background: var(--sky);
+}
+
+.step-seg.is-failed {
+  background: var(--step-failed);
+}
+
+.step-seg.is-skipped {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+/* Ordered Checklist Rows */
 .exec-steps-list {
   list-style: none;
   margin: 0;
-  padding: 8px 11px;
+  padding: 7px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 210px;
+  gap: 3px;
+  max-height: 220px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .exec-step-row {
+  border-radius: 6px;
+  line-height: 1.38;
+  transition: background 0.14s ease;
+}
+
+.exec-step-row-inner,
+.exec-step-btn {
+  width: 100%;
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
   line-height: 1.38;
+  text-align: left;
+}
+
+.exec-step-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.exec-step-btn:hover {
+  background: var(--step-row-hover);
 }
 
 .exec-step-glyph {
@@ -6787,10 +6960,11 @@
 }
 
 .exec-step-row.is-done .exec-step-icon {
-  color: #64748b;
+  color: var(--step-done-icon);
 }
 
 .exec-step-row.is-in_progress {
+  background: var(--step-active-bg);
   color: var(--text-strong);
   font-weight: 600;
 }
@@ -6800,25 +6974,53 @@
 }
 
 .exec-step-row.is-pending .exec-step-icon {
-  color: #64748b;
+  color: var(--step-pending-icon);
 }
 
 .exec-step-row.is-failed {
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--step-failed) 10%, transparent);
+  color: var(--step-failed-text);
+  font-weight: 550;
 }
 
 .exec-step-row.is-failed .exec-step-icon {
-  color: #ef4444;
+  color: var(--step-failed);
 }
 
 .exec-step-row.is-skipped {
   color: var(--muted);
+  opacity: 0.82;
+}
+
+.exec-step-row.is-skipped .exec-step-title {
   text-decoration: line-through;
 }
 
+.exec-step-row.is-skipped .exec-step-icon {
+  color: var(--step-pending-icon);
+}
+
 .exec-step-title {
+  flex: 1;
   min-width: 0;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.exec-step-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.exec-step-jump {
+  color: var(--sky);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 /* 2x2 pulsing dot grid for in_progress step */
@@ -6829,14 +7031,15 @@
   gap: 2px;
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
 }
 
 .exec-step-spinner i {
   display: block;
   width: 4px;
   height: 4px;
-  border-radius: 1px;
-  background: var(--accent, #60a5fa);
+  border-radius: 1.2px;
+  background: var(--step-active-dot);
   animation: exec-dot-pulse 1.2s ease-in-out infinite;
 }
 
@@ -6850,6 +7053,11 @@
 
 .exec-step-spinner i:nth-child(3) {
   animation-delay: 0.6s;
+}
+
+.exec-step-spinner.is-frozen i {
+  animation: none !important;
+  opacity: 0.55;
 }
 
 @keyframes exec-dot-pulse {
@@ -6867,9 +7075,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 11px;
-  border-top: 1px solid rgba(148, 163, 184, 0.12);
-  background: rgba(15, 23, 42, 0.55);
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--step-head-bg);
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -6888,15 +7096,415 @@
   flex-shrink: 0;
 }
 
-@media (pointer: coarse) {
-  .exec-steps-head:not(.is-static) {
-    min-block-size: 40px;
+/* Inline Checklist Diff Milestones inside Messages Stream */
+.milestone-diff {
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel-2) 72%, var(--bg));
+  border-radius: 9px;
+  overflow: hidden;
+  scroll-margin-top: 12px;
+}
+
+.milestone-diff.is-jump-flash {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sky) 25%, transparent);
+}
+
+.milestone-diff summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text);
+  min-block-size: var(--target-size);
+}
+
+.milestone-diff summary::-webkit-details-marker {
+  display: none;
+}
+
+.milestone-diff summary:hover {
+  background: var(--step-row-hover);
+}
+
+.milestone-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.milestone-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+  color: var(--sky);
+  border: 1px solid color-mix(in srgb, var(--sky) 40%, transparent);
+  flex-shrink: 0;
+}
+
+.milestone-badge.is-completed {
+  background: color-mix(in srgb, var(--step-done-accent) 14%, var(--panel));
+  color: var(--step-done-accent);
+  border-color: color-mix(in srgb, var(--step-done-accent) 42%, transparent);
+}
+
+.milestone-badge.is-failed {
+  background: color-mix(in srgb, var(--step-failed) 15%, var(--panel));
+  color: var(--step-failed-text);
+  border-color: color-mix(in srgb, var(--step-failed) 45%, transparent);
+}
+
+.milestone-delta {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.milestone-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--sky);
+  font-weight: 600;
+}
+
+.milestone-diff .lbl-hide {
+  display: none;
+}
+.milestone-diff[open] .lbl-show {
+  display: none;
+}
+.milestone-diff[open] .lbl-hide {
+  display: inline;
+}
+
+.milestone-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.milestone-body {
+  border-top: 1px solid var(--border);
+  background: var(--step-card-bg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    .milestone-diff {
+      interpolate-size: allow-keywords;
+    }
+    .milestone-diff::details-content {
+      transition-property: block-size, opacity, content-visibility;
+      transition-duration: 0.2s;
+      transition-timing-function: ease;
+      transition-behavior: allow-discrete;
+      overflow: hidden;
+    }
+    .milestone-diff:not([open])::details-content {
+      block-size: 0;
+      opacity: 0;
+    }
+    .milestone-diff[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
   }
+}
+
+/* Working Draft Card Live Step Badge */
+.draft-step-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+  color: var(--sky);
+  border: 1px solid color-mix(in srgb, var(--sky) 42%, transparent);
+}
+
+.draft-step-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--step-active-bg);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+  min-width: 0;
+}
+
+.draft-step-line > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Visual Topology Compact Step Progress Strip (.topo-step-pill) */
+.topo-step-pill {
+  appearance: none;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  background: var(--step-pill-bg);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  min-block-size: var(--target-size);
+  justify-content: center;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.topo-step-pill:hover {
+  background: var(--step-row-hover);
+  border-color: color-mix(in srgb, var(--sky) 60%, var(--border-strong));
+}
+
+.grouped-tree.is-detailed .topo-step-pill.basic-only {
+  display: none;
+}
+
+.topo-step-pill.is-has-failed {
+  border-color: color-mix(in srgb, var(--step-failed) 65%, var(--border));
+}
+
+.topo-step-pill-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.topo-step-fraction {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  flex-shrink: 0;
+}
+
+.topo-step-pill.is-all-done .topo-step-fraction {
+  color: var(--step-done-accent);
+}
+
+.topo-step-pill.is-has-failed .topo-step-fraction {
+  color: var(--step-failed-text);
+}
+
+.topo-step-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topo-step-caret {
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.node-card.is-linked-pulse,
+.cluster-card.is-linked-pulse,
+.run-item.is-linked-pulse {
+  box-shadow: 0 0 0 2.5px var(--cyan), 0 0 18px color-mix(in srgb, var(--cyan) 36%, transparent) !important;
+}
+
+.mesh-step-chip:focus-visible rect {
+  stroke: var(--sky);
+  stroke-width: 2;
+}
+
+/* Top-Layer Checklist Popover & Modal Bottom Sheet */
+@supports not selector(:popover-open) {
+  .topo-checklist-popover:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+.topo-checklist-popover {
+  width: min(350px, calc(100vw - 24px));
+  max-height: min(410px, 72dvh);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--step-card-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+}
+
+@supports (position-area: block-end) {
+  .topo-checklist-popover.use-css-anchor {
+    inset: auto;
+    margin: 0;
+    position-anchor: --active-topo-pill;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.topo-checklist-popover.is-js-placed {
+  inset: auto;
+  margin: 0;
+}
+
+.topo-checklist-popover:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+}
+
+.popover-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--step-head-bg);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.open-thread-btn {
+  border: 1px solid color-mix(in srgb, var(--sky) 55%, var(--border));
+  background: color-mix(in srgb, var(--sky) 14%, var(--panel));
+  color: var(--text-strong);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+}
+
+.open-thread-btn:hover {
+  background: color-mix(in srgb, var(--sky) 24%, var(--panel));
+}
+
+.kbd-hint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+dialog.checklist-sheet {
+  margin: auto 0 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 78dvh;
+  border: none;
+  border-top: 1px solid var(--border-strong);
+  border-radius: 16px 16px 0 0;
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  background: var(--step-card-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+}
+
+dialog.checklist-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.checklist-sheet:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.checklist-sheet::backdrop {
+  background: rgba(2, 6, 23, 0.62);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.sheet-handle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 4px;
+  flex-shrink: 0;
+}
+
+.sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-header h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sheet-close-btn {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-block-size: var(--target-size);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .exec-step-spinner i {
-    animation: none;
-    opacity: 0.9;
+    animation: none !important;
+  }
+  .exec-step-spinner:not(.is-frozen) i {
+    opacity: 0.95;
+  }
+  .exec-step-row.is-in_progress {
+    border-inline-start: 2.5px solid var(--sky);
   }
 }

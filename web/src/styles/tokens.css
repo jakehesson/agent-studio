@@ -23,6 +23,23 @@
   --indigo: #818cf8;
   --slate: #64748b;
 
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+  /* Live Execution Checklist Tokens */
+  --step-card-bg: color-mix(in srgb, var(--panel) 84%, var(--bg));
+  --step-head-bg: rgba(255, 255, 255, 0.025);
+  --step-row-hover: rgba(56, 189, 248, 0.09);
+  --step-active-bg: color-mix(in srgb, var(--sky) 10%, transparent);
+  --step-active-dot: var(--text-strong);
+  --step-done-icon: var(--muted);
+  --step-done-accent: var(--emerald);
+  --step-pending-icon: var(--slate);
+  --step-failed: var(--rose);
+  --step-failed-text: #fda4af;
+  --step-pill-bg: rgba(11, 16, 27, 0.78);
+  --step-track-bg: rgba(148, 163, 184, 0.18);
+
   --target-size: 28px;
   --scrollbar-thumb: #2b3c5e;
   --scrollbar-track: #0a0f1a;

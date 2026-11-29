@@ -58,6 +58,15 @@
     flex: 1 1 100%;
     width: 100%;
   }
+  .exec-steps-source {
+    display: none;
+  }
+  .exec-steps-list {
+    max-height: 158px;
+  }
+  .exec-dock-wrap {
+    padding: 6px 8px 0;
+  }
 }
 
 /* Container query for narrow QuestionCard panes (< 380px): full-width Send Answer above separated Cancel/Retry row */
@@ -243,7 +252,8 @@
       max(12px, env(safe-area-inset-left, 0px));
   }
 
-  .tl-hint {
+  .tl-hint,
+  .kbd-hint {
     display: none;
   }
 
@@ -292,6 +302,9 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  .exec-dock-wrap .exec-steps-list {
+    max-height: 168px;
+  }
 
   .sms-prompt-dock,
   .sms-prompt-tabs,
@@ -299,6 +312,12 @@
   .qc-card {
     min-width: 0;
     max-width: 100%;
+  }
+  .kbd-hint {
+    display: none;
+  }
+  .topo-checklist-popover {
+    max-width: min(340px, calc(env(viewport-segment-width 0 0, 48vw) - 24px));
   }
 }
 
@@ -621,6 +640,12 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  .kbd-hint {
+    display: none;
+  }
+  .exec-dock-wrap .exec-steps-list {
+    max-height: min(28dvh, 148px);
+  }
 
   /* Compact timeline docked right above the fixed bottom nav */
   .timeline-bar {
@@ -873,7 +898,8 @@
     width: 20px;
     height: 20px;
   }
-  .tl-hint {
+  .tl-hint,
+  .kbd-hint {
     display: none;
   }
   .panel-resizer::after {
@@ -972,7 +998,15 @@
   .usage-report-toggle,
   .usage-report-copy-btn,
   .usage-report-chip,
-  .usage-filter-empty-btn {
+  .usage-filter-empty-btn,
+  .topo-step-pill,
+  .exec-steps-toggle,
+  .exec-agent-pill,
+  .exec-step-btn,
+  .exec-expand-sheet-btn,
+  .milestone-diff summary,
+  .open-thread-btn,
+  .sheet-close-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
   }
@@ -1148,5 +1182,35 @@
   .panel-resizer[data-dragging="true"] {
     outline: 2px solid Highlight;
     outline-offset: -1px;
+  }
+  .topo-step-pill,
+  .exec-steps-card,
+  .milestone-diff,
+  .topo-checklist-popover,
+  dialog.checklist-sheet,
+  .exec-agent-pill,
+  .open-thread-btn,
+  .sheet-close-btn,
+  .exec-expand-sheet-btn,
+  .draft-step-chip,
+  .draft-step-line {
+    border: 1px solid CanvasText;
+  }
+  .step-seg.is-done,
+  .step-seg.is-in_progress,
+  .step-seg.is-failed,
+  .exec-step-spinner i {
+    background: Highlight;
+  }
+  .exec-step-row.is-in_progress,
+  .exec-agent-pill[aria-pressed="true"],
+  .topo-step-pill:focus-visible,
+  .exec-steps-toggle:focus-visible,
+  .exec-step-btn:focus-visible,
+  .milestone-diff summary:focus-visible,
+  .open-thread-btn:focus-visible,
+  .sheet-close-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

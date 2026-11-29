@@ -123,7 +123,7 @@ export function buildDefaultTeamManifest(
         modelTier: "reasoning",
         description:
           "Usability engineering, interaction design, layout/overflow audits, WCAG AA accessibility, and Galaxy Z Fold 7 three-tier responsive ergonomics partnering with frontend-engineer.",
-        capabilities: ["read", "search", "write_docs", "mcp_board"],
+        capabilities: ["read", "search", "write_docs", "ask_user", "mcp_board"],
       },
       {
         id: "backend-engineer",

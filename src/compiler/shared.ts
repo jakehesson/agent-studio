@@ -251,6 +251,10 @@ export function renderSharedTeamRules(
       `- **Format \`ask_human\` for Human Consumption:** Never cram multiple questions, lists, or A/B/C options into one giant \`question\` string. Always pass a short \`title\` (\`<= 140\` chars), a concise \`summary\` (\`<= 500\` chars), and separate structured items in \`questions[]\` (1–10), each with \`header\`, concise \`question\`, explicit \`type\` (\`single_select\`, \`multi_select\`, or \`text\`), \`options[]\` (\`{ label, description, recommended }\`), and \`allowCustomInput: true\` whenever choices exist.`,
     );
   }
+  const primaryMockupDir = manifest.project.mockupsDirs?.[0] ?? "docs/mockups";
+  guardrails.push(
+    `- **Mockups Gallery & 10-Minute Feedback Wait:** All UI/UX mockups and interactive HTML prototypes MUST be written into \`${primaryMockupDir}/<slug>/mockup.html\` (isolating each mockup's \`FEEDBACK.md\`) so they appear automatically in Agent Studio's **Mockups** tab — never solely in conversation artifacts. Designers must call \`ask_human\` with \`timeoutSeconds: 600\` (wait up to 10 minutes) after publishing a mockup; if \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately call \`ask_human({ promptId })\` to keep waiting without duplicating the prompt, and incorporate feedback from \`ask_human\` or \`FEEDBACK.md\` before finishing.`,
+  );
 
   return [
     `# ${manifest.project.title} — Agent Studio Team Rules`,

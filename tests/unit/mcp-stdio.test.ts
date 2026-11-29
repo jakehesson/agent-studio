@@ -1300,4 +1300,284 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       agg.dispose();
     }
   });
+
+  it("S1-92: ask_human chunks long waits into non-error pending checkpoints and re-attaches via promptId (HTTP + in-process)", async () => {
+    const projDir = path.join(tmpDir, "s1-92-reattach");
+    await initBoardFile(path.join(projDir, "pipeline", "board.json"), {
+      projectId: "s1-92-reattach",
+      suites: { smoke: ["CP0"] },
+    });
+
+    // 1. Live HTTP server + StdioMcpClient with fast 180ms wait slice
+    const srv = createStudioServer({
+      extraWorkspaces: [projDir],
+      includeGlobalTelemetryFile: false,
+      brainDir: path.join(tmpDir, "s1-92-brain"),
+      claudeDir: path.join(tmpDir, "s1-92-claude"),
+      vscodeDir: path.join(tmpDir, "s1-92-vscode"),
+      copilotHomeDir: path.join(tmpDir, "s1-92-cop"),
+    });
+    const started = await srv.listen(0, "127.0.0.1");
+    const httpBase = `http://127.0.0.1:${started.port}`;
+
+    const client = new StdioMcpClient(["mcp", "--project", projDir], {
+      ...process.env,
+      AGENT_STUDIO_HOME: studioHome,
+      AGENT_STUDIO_PORT: String(started.port),
+      AGENT_STUDIO_HOST: "127.0.0.1",
+      AGENT_STUDIO_MCP_NO_HTTP: "0",
+      AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS: "180",
+    });
+
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "antigravity", version: "2.0" },
+      });
+
+      // 1a. Initial 600s ask_human returns non-error pending checkpoint after ~180ms without canceling
+      const firstResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: {
+          title: "Mockup Review",
+          questions: [{ question: "Approve live-execution-checklist?" }],
+          workspace: projDir,
+          timeoutSeconds: 600,
+        },
+      });
+      const firstRes = firstResp.result as {
+        isError?: boolean;
+        content: Array<{ text: string }>;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.notEqual(firstRes.isError, true, "checkpoint must not be an error");
+      assert.equal(firstRes.structuredContent?.status, "pending");
+      assert.equal(firstRes.structuredContent?.awaitingReply, true);
+      const promptId = String(firstRes.structuredContent?.promptId ?? "");
+      assert.ok(promptId.startsWith("pb_"), "checkpoint must include promptId");
+      assert.ok(
+        Number(firstRes.structuredContent?.remainingSeconds ?? 0) > 500,
+        "remainingSeconds must reflect 10m TTL",
+      );
+      const nextCall = firstRes.structuredContent?.nextCall as
+        | { promptId?: string }
+        | undefined;
+      assert.equal(nextCall?.promptId, promptId);
+
+      // Prompt must still be open & single on HTTP server
+      const listRes = await fetch(`${httpBase}/api/prompts`);
+      const listJson = (await listRes.json()) as {
+        prompts?: Array<{ id: string; status: string }>;
+      };
+      const openList = (listJson.prompts ?? []).filter((p) => p.status === "pending");
+      assert.equal(openList.length, 1);
+      assert.equal(openList[0]?.id, promptId);
+
+      // 1b. Re-attach via promptId (omitting questions) and answer mid-wait
+      const reattachCall = client.requestWithId("tools/call", {
+        name: "ask_human",
+        arguments: { promptId, waitSeconds: 5 },
+      });
+      await new Promise((r) => setTimeout(r, 60));
+
+      // Still only 1 prompt (no duplicate created on re-attach)
+      const listAfterReattach = (await (
+        await fetch(`${httpBase}/api/prompts`)
+      ).json()) as { prompts?: Array<{ id: string; status: string }> };
+      assert.equal(
+        (listAfterReattach.prompts ?? []).filter((p) => p.status === "pending").length,
+        1,
+      );
+
+      const ansRes = await fetch(
+        `${httpBase}/api/prompts/${encodeURIComponent(promptId)}/answer`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answerText: "Approved mockup!" }),
+        },
+      );
+      assert.equal(ansRes.status, 200);
+
+      const reattachResp = await reattachCall.promise;
+      const reattachRes = reattachResp.result as {
+        isError?: boolean;
+        content: Array<{ text: string }>;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.notEqual(reattachRes.isError, true);
+      assert.equal(reattachRes.structuredContent?.status, "answered");
+      assert.equal(reattachRes.content[0]?.text, "Approved mockup!");
+
+      // 1c. Answered between chunks: re-attach resolves immediately
+      const secondResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: {
+          title: "Between chunks",
+          questions: [{ question: "Ready?" }],
+          workspace: projDir,
+          timeoutSeconds: 600,
+        },
+      });
+      const secondId = String(
+        (secondResp.result as { structuredContent?: Record<string, unknown> })
+          ?.structuredContent?.promptId ?? "",
+      );
+      assert.ok(secondId.startsWith("pb_"));
+      await fetch(`${httpBase}/api/prompts/${encodeURIComponent(secondId)}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answerText: "Answered while detached" }),
+      });
+      const instantResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: { promptId: secondId },
+      });
+      const instantRes = instantResp.result as {
+        isError?: boolean;
+        content: Array<{ text: string }>;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.notEqual(instantRes.isError, true);
+      assert.equal(instantRes.structuredContent?.status, "answered");
+      assert.equal(instantRes.content[0]?.text, "Answered while detached");
+
+      // 1d. Unknown promptId, invalid promptId, and out-of-range waitSeconds fail cleanly
+      const missingResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: { promptId: "pb_nonexistent_123" },
+      });
+      const missingRes = missingResp.result as {
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.equal(missingRes.isError, true);
+      assert.equal(missingRes.structuredContent?.status, "not_found");
+
+      const badIdResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: { promptId: "../escape" },
+      });
+      assert.equal((badIdResp.result as { isError?: boolean }).isError, true);
+
+      const emptyIdResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: { promptId: "   " },
+      });
+      assert.equal((emptyIdResp.result as { isError?: boolean }).isError, true);
+
+      const badWaitResp = await client.request("tools/call", {
+        name: "ask_human",
+        arguments: { promptId: "pb_ok", waitSeconds: 0 },
+      });
+      assert.equal((badWaitResp.result as { isError?: boolean }).isError, true);
+    } finally {
+      await client.close();
+      await srv.close();
+    }
+
+    // 2. In-process / MCP App mode: chunked checkpoint, detached answer, and full-TTL expiry
+    const prevSlice = process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS;
+    process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS = "120";
+    const agg = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "s1-92-local-brain"),
+      claudeDir: path.join(tmpDir, "s1-92-local-claude"),
+      vscodeDir: path.join(tmpDir, "s1-92-local-vscode"),
+      copilotHomeDir: path.join(tmpDir, "s1-92-local-cop"),
+      includeGlobalTelemetryFile: false,
+      extraWorkspaces: [projDir],
+    });
+    const opts: Parameters<typeof handleJsonRpcMessage>[1] = {
+      aggregator: agg,
+      cwd: projDir,
+    };
+    try {
+      agg.touchMcpAppClient();
+      const firstLocal = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 101,
+          method: "tools/call",
+          params: {
+            name: "ask_human",
+            arguments: {
+              questions: [{ question: "Local chunk?" }],
+              timeoutSeconds: 600,
+            },
+          },
+        },
+        opts,
+      );
+      const firstLocalRes = firstLocal?.result as {
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.notEqual(firstLocalRes.isError, true);
+      assert.equal(firstLocalRes.structuredContent?.status, "pending");
+      const localId = String(firstLocalRes.structuredContent?.promptId ?? "");
+      assert.ok(localId.startsWith("pb_"));
+      assert.equal(agg.promptBridge.getActiveCount(), 1);
+
+      // Answer while detached, then re-attach -> immediate answer
+      agg.promptBridge.answerPrompt(localId, { answerText: "Local reply" });
+      const localResolved = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 102,
+          method: "tools/call",
+          params: {
+            name: "ask_human",
+            arguments: { promptId: localId },
+          },
+        },
+        opts,
+      );
+      const localResolvedRes = localResolved?.result as {
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.notEqual(localResolvedRes.isError, true);
+      assert.equal(localResolvedRes.structuredContent?.status, "answered");
+      assert.equal(localResolvedRes.structuredContent?.answerText, "Local reply");
+
+      // Full-TTL expiry on re-attach returns status='expired' (isError: true)
+      const createdExp = await agg.promptBridge.createPrompt({
+        questions: [{ question: "Short expiry?" }],
+        timeoutMs: 5000,
+      });
+      assert.equal(createdExp.ok, true);
+      if (!createdExp.ok) return;
+      const expRec = agg.promptBridge.getRecord(createdExp.prompt.id)!;
+      expRec.expiresAtMs = Date.now() + 150;
+      expRec.expiresAt = new Date(expRec.expiresAtMs).toISOString();
+
+      process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS = "1000";
+      const expResp = await handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id: 103,
+          method: "tools/call",
+          params: {
+            name: "ask_human",
+            arguments: { promptId: createdExp.prompt.id },
+          },
+        },
+        opts,
+      );
+      const expRes = expResp?.result as {
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+      };
+      assert.equal(expRes.isError, true);
+      assert.equal(expRes.structuredContent?.status, "expired");
+    } finally {
+      if (prevSlice === undefined) {
+        delete process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS;
+      } else {
+        process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS = prevSlice;
+      }
+      agg.dispose();
+    }
+  });
 });

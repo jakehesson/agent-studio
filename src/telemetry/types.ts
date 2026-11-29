@@ -534,6 +534,55 @@ export function prettifyAgentLabel(rawId: string): string {
   return label.length > 24 ? label.slice(0, 24) : label;
 }
 
+export const MAX_EXECUTION_STEPS = 50;
+export const MAX_EXECUTION_STEP_TITLE_CHARS = 240;
+export const MAX_EXECUTION_STEP_STATUS_CHARS = 32;
+export const MAX_EXECUTION_FOCUS_CHARS = 500;
+
+export interface SanitizedExecutionStep {
+  title: string;
+  status: string;
+}
+
+/**
+ * Parses and bounds an execution step / todo array (or JSON-encoded array string)
+ * into sanitized `{ title, status }` entries for telemetry payloads and summaries.
+ */
+export function sanitizeExecutionSteps(raw: unknown): SanitizedExecutionStep[] {
+  let list: unknown[] | null = Array.isArray(raw) ? raw : null;
+  if (!list && typeof raw === "string") {
+    const unquoted = unquoteArg(raw).trim();
+    if (unquoted.startsWith("[")) {
+      try {
+        const parsed: unknown = JSON.parse(unquoted);
+        if (Array.isArray(parsed)) {
+          list = parsed;
+        }
+      } catch {
+        // Ignore malformed JSON step arrays.
+      }
+    }
+  }
+  if (!list) return [];
+  const out: SanitizedExecutionStep[] = [];
+  for (const item of list) {
+    if (out.length >= MAX_EXECUTION_STEPS) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const rawTitle = unquoteArg(
+      rec.title ?? rec.content ?? rec.description ?? rec.label,
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!rawTitle) continue;
+    const title = rawTitle.slice(0, MAX_EXECUTION_STEP_TITLE_CHARS);
+    const rawStatus = unquoteArg(rec.status).trim();
+    const status = (rawStatus || "pending").slice(0, MAX_EXECUTION_STEP_STATUS_CHARS);
+    out.push({ title, status });
+  }
+  return out;
+}
+
 export function unquoteArg(val: unknown): string {
   if (val === null || val === undefined) return "";
   if (typeof val === "string") {
@@ -1357,17 +1406,34 @@ export function summarizeToolCall(
     return title ? `Renamed chat: ${title}` : "Renamed chat";
   }
   if (low === "manage_todo_list" || low === "todowrite") {
+    const rawList = sanitizeExecutionSteps(args.todoList ?? args.todos);
+    if (rawList.length > 0) {
+      const doneCount = rawList.filter((s) => {
+        const st = s.status.toLowerCase();
+        return st === "done" || st === "completed" || st === "complete";
+      }).length;
+      return `Updated todo list (${doneCount}/${rawList.length} done)`;
+    }
     return "Updated todo list";
   }
+  if (low === "taskcreate") {
+    const subj = cleanHumanSummary(unquoteArg(args.subject ?? args.title), 80);
+    return subj ? `Created task: ${subj}` : "Created task";
+  }
+  if (low === "taskupdate") {
+    const tid = unquoteArg(args.taskId ?? args.id).trim();
+    const st = unquoteArg(args.status).trim();
+    if (tid && st) return cleanHumanSummary(`Updated task #${tid} (${st})`, 100);
+    if (tid) return cleanHumanSummary(`Updated task #${tid}`, 100);
+    return "Updated task";
+  }
   if (low === "update_steps") {
-    const rawSteps = Array.isArray(args.steps) ? args.steps : [];
+    const rawSteps = sanitizeExecutionSteps(args.steps);
     if (rawSteps.length > 0) {
-      const doneCount = rawSteps.filter(
-        (s) =>
-          s &&
-          typeof s === "object" &&
-          String((s as Record<string, unknown>).status ?? "").toLowerCase() === "done",
-      ).length;
+      const doneCount = rawSteps.filter((s) => {
+        const st = s.status.toLowerCase();
+        return st === "done" || st === "completed" || st === "complete";
+      }).length;
       return `Updated steps (${doneCount}/${rawSteps.length} done)`;
     }
     return "Updated steps";

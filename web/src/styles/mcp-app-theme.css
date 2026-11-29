@@ -48,6 +48,19 @@ body {
 
   --scrollbar-thumb: #94a3b8;
   --scrollbar-track: #e2e8f0;
+
+  --step-card-bg: var(--panel);
+  --step-head-bg: var(--panel-2);
+  --step-row-hover: rgba(2, 132, 199, 0.08);
+  --step-active-bg: rgba(2, 132, 199, 0.09);
+  --step-active-dot: #0369a1;
+  --step-done-icon: #475569;
+  --step-done-accent: #047857;
+  --step-pending-icon: #64748b;
+  --step-failed: #be123c;
+  --step-failed-text: #9f1239;
+  --step-pill-bg: rgba(244, 247, 252, 0.94);
+  --step-track-bg: rgba(100, 116, 139, 0.22);
 }
 
 :root[data-theme="light"] .primary-tabs,
@@ -1536,6 +1549,74 @@ body {
 
 :root[data-theme="light"] .usage-collapse-head {
   color: var(--text);
+}
+
+:root[data-theme="light"] .milestone-diff {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .milestone-badge {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.36);
+}
+
+:root[data-theme="light"] .milestone-badge.is-completed {
+  background: rgba(4, 120, 87, 0.12);
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.36);
+}
+
+:root[data-theme="light"] .milestone-badge.is-failed,
+:root[data-theme="light"] .exec-steps-failed-pill {
+  background: rgba(190, 18, 60, 0.12);
+  color: #9f1239;
+  border-color: rgba(190, 18, 60, 0.38);
+}
+
+:root[data-theme="light"] .topo-step-pill {
+  background: var(--step-pill-bg);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .topo-checklist-popover,
+:root[data-theme="light"] dialog.checklist-sheet {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .exec-agent-pill {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .exec-agent-pill[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .open-thread-btn {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.42);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .sheet-close-btn,
+:root[data-theme="light"] .exec-expand-sheet-btn {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .draft-step-chip {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.4);
+  color: #0369a1;
 }
 
 @media (hover: hover) {

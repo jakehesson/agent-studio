@@ -2152,6 +2152,7 @@ export function createStudioServer(
     }
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
+      server.closeIdleConnections?.();
     });
   };
 

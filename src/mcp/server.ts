@@ -104,7 +104,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.20.0";
+  return "0.21.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -594,10 +594,15 @@ export const MCP_TOOLS = [
   {
     name: "ask_human",
     description:
-      "Ask the human user one or more structured or free-text questions directly in the Agent Studio Messages UI and wait for their reply. Falls back cleanly with fallbackRequired: true if Agent Studio UI is offline.",
+      "Ask the human user one or more structured or free-text questions directly in the Agent Studio Messages UI and wait for their reply. Long prompts (e.g. 600s / 10m) automatically checkpoint with status='pending' and promptId after waitSeconds (default 150s) to stay safely under 3-minute MCP transport caps; call ask_human again with { promptId } to keep waiting without duplicating the prompt. Falls back cleanly with fallbackRequired: true if Agent Studio UI is offline.",
     inputSchema: {
       type: "object",
       properties: {
+        promptId: {
+          type: "string",
+          description:
+            "Existing pending promptId to re-attach and keep waiting for without creating a duplicate prompt. Omit questions when re-attaching.",
+        },
         title: {
           type: "string",
           description: "Short prompt title (<=140 chars).",
@@ -615,7 +620,8 @@ export const MCP_TOOLS = [
           type: "array",
           minItems: 1,
           maxItems: 10,
-          description: "1 to 10 structured or free-text questions.",
+          description:
+            "1 to 10 structured or free-text questions (required when creating a new prompt; omit when re-attaching via promptId).",
           items: {
             type: "object",
             properties: {
@@ -655,10 +661,17 @@ export const MCP_TOOLS = [
           type: "number",
           minimum: 5,
           maximum: 1800,
-          description: "Seconds to wait before timing out (default 600).",
+          description:
+            "Total prompt lifetime in seconds before expiry (default 600 = 10 minutes).",
+        },
+        waitSeconds: {
+          type: "number",
+          minimum: 1,
+          maximum: 1800,
+          description:
+            "Max seconds this single call blocks before returning status='pending' with promptId for re-attach (default 150s to stay safely under 3-minute MCP transport caps).",
         },
       },
-      required: ["questions"],
     },
   },
   {
@@ -2295,10 +2308,390 @@ function inferLocalProjectId(workspace: string): string | undefined {
   return undefined;
 }
 
+const DEFAULT_ASK_HUMAN_WAIT_SLICE_SECONDS = 150;
+const MIN_ASK_HUMAN_WAIT_SLICE_MS = 50;
+const MAX_ASK_HUMAN_WAIT_SLICE_MS = 1_800_000;
+const PENDING_CHECKPOINT_EXPIRY_BUFFER_MS = 500;
+const ASK_HUMAN_PROMPT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function resolveAskHumanWaitSliceMs(waitSecondsArg: number | undefined): number {
+  if (waitSecondsArg !== undefined && Number.isFinite(waitSecondsArg)) {
+    const ms = Math.round(waitSecondsArg * 1000);
+    return Math.max(
+      MIN_ASK_HUMAN_WAIT_SLICE_MS,
+      Math.min(MAX_ASK_HUMAN_WAIT_SLICE_MS, ms),
+    );
+  }
+  const envMsRaw = Number(process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS);
+  if (Number.isFinite(envMsRaw) && envMsRaw > 0) {
+    return Math.max(
+      MIN_ASK_HUMAN_WAIT_SLICE_MS,
+      Math.min(MAX_ASK_HUMAN_WAIT_SLICE_MS, Math.round(envMsRaw)),
+    );
+  }
+  return DEFAULT_ASK_HUMAN_WAIT_SLICE_SECONDS * 1000;
+}
+
+function resolvePromptDeadlineMs(
+  prompt: PendingHumanPrompt,
+  fallbackMs: number,
+): number {
+  const parsed = prompt.expiresAt ? Date.parse(prompt.expiresAt) : NaN;
+  return Number.isFinite(parsed) ? parsed : fallbackMs;
+}
+
+function formatPendingAskHumanCheckpoint(
+  prompt: PendingHumanPrompt,
+  waitSliceMs: number,
+): McpToolCallResult {
+  const expiresAtMs = prompt.expiresAt ? Date.parse(prompt.expiresAt) : NaN;
+  const remainingSeconds = Number.isFinite(expiresAtMs)
+    ? Math.max(1, Math.ceil((expiresAtMs - Date.now()) / 1000))
+    : undefined;
+  const sliceSec = Math.max(1, Math.round(waitSliceMs / 1000));
+  const nextWaitSeconds =
+    remainingSeconds !== undefined
+      ? Math.max(1, Math.min(sliceSec, remainingSeconds))
+      : sliceSec;
+  const remText =
+    remainingSeconds !== undefined ? `, ~${remainingSeconds}s remaining` : "";
+  const text =
+    `Still waiting for human reply (promptId=${prompt.id}${remText}). ` +
+    `The prompt remains open in Agent Studio Messages. ` +
+    `Call ask_human again with {"promptId":"${prompt.id}"} to re-attach and keep waiting until answered or expired.`;
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: {
+      ok: true,
+      status: "pending",
+      awaitingReply: true,
+      promptId: prompt.id,
+      ...(prompt.expiresAt ? { expiresAt: prompt.expiresAt } : {}),
+      ...(remainingSeconds !== undefined ? { remainingSeconds } : {}),
+      nextCall: {
+        promptId: prompt.id,
+        waitSeconds: nextWaitSeconds,
+      },
+    },
+  };
+}
+
+async function waitForHttpPromptLoop(opts: {
+  baseUrl: string;
+  promptId: string;
+  initialPrompt: PendingHumanPrompt;
+  promptDeadlineMs: number;
+  callDeadlineMs: number;
+  waitSliceMs: number;
+  signal?: AbortSignal;
+}): Promise<McpToolCallResult> {
+  const { baseUrl, promptId, promptDeadlineMs, callDeadlineMs, waitSliceMs, signal } =
+    opts;
+  let latestPrompt = opts.initialPrompt;
+
+  while (latestPrompt.status === "pending") {
+    if (signal?.aborted) {
+      await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
+        structuredContent: { ok: false, status: "canceled", promptId },
+      };
+    }
+    const now = Date.now();
+    const remainingPromptMs = promptDeadlineMs - now;
+    if (remainingPromptMs <= 0) {
+      await cancelHttpPromptBestEffort(baseUrl, promptId, "timeout");
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Prompt expired (promptId=${promptId}).` }],
+        structuredContent: { ok: false, status: "expired", promptId },
+      };
+    }
+    const remainingCallMs = callDeadlineMs - now;
+    if (remainingCallMs <= 0 && remainingPromptMs > PENDING_CHECKPOINT_EXPIRY_BUFFER_MS) {
+      return formatPendingAskHumanCheckpoint(latestPrompt, waitSliceMs);
+    }
+
+    const effectiveRemaining =
+      remainingCallMs > 0 ? remainingCallMs : remainingPromptMs;
+    const waitSlice = Math.min(20_000, Math.max(50, effectiveRemaining));
+    const pollSig = createCombinedSignal(signal, waitSlice + 5_000);
+    try {
+      const pollRes = await fetch(
+        `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}?waitMs=${waitSlice}`,
+        { signal: pollSig.signal },
+      );
+      if (pollRes.status === 404) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Prompt ${promptId} not found.` }],
+          structuredContent: { ok: false, status: "not_found", promptId },
+        };
+      }
+      if (pollRes.ok) {
+        const pollJson = (await pollRes.json()) as {
+          prompt?: PendingHumanPrompt;
+        };
+        if (pollJson.prompt) {
+          latestPrompt = pollJson.prompt;
+        }
+      }
+    } catch {
+      if (signal?.aborted) {
+        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
+          structuredContent: { ok: false, status: "canceled", promptId },
+        };
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    } finally {
+      pollSig.cleanup();
+    }
+  }
+
+  return formatResolvedAskHumanResult(latestPrompt);
+}
+
+async function waitForLocalPromptLoop(opts: {
+  aggregator: TelemetryAggregator;
+  promptId: string;
+  initialPrompt: PendingHumanPrompt;
+  promptDeadlineMs: number;
+  callDeadlineMs: number;
+  waitSliceMs: number;
+  signal?: AbortSignal;
+}): Promise<McpToolCallResult> {
+  const {
+    aggregator,
+    promptId,
+    promptDeadlineMs,
+    callDeadlineMs,
+    waitSliceMs,
+    signal,
+  } = opts;
+  let latestPrompt: PendingHumanPrompt | null = opts.initialPrompt;
+
+  while (latestPrompt && latestPrompt.status === "pending") {
+    if (signal?.aborted) {
+      aggregator.promptBridge.cancelPrompt(promptId, "cancelled");
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
+        structuredContent: { ok: false, status: "canceled", promptId },
+      };
+    }
+    const now = Date.now();
+    const remainingPromptMs = promptDeadlineMs - now;
+    if (remainingPromptMs <= 0) {
+      aggregator.promptBridge.cancelPrompt(promptId, "timeout");
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Prompt expired (promptId=${promptId}).` }],
+        structuredContent: { ok: false, status: "expired", promptId },
+      };
+    }
+    const remainingCallMs = callDeadlineMs - now;
+    if (remainingCallMs <= 0 && remainingPromptMs > PENDING_CHECKPOINT_EXPIRY_BUFFER_MS) {
+      return formatPendingAskHumanCheckpoint(latestPrompt, waitSliceMs);
+    }
+
+    const effectiveRemaining =
+      remainingCallMs > 0 ? remainingCallMs : remainingPromptMs;
+    const waitSlice = Math.min(20_000, Math.max(50, effectiveRemaining));
+    latestPrompt = await aggregator.promptBridge.waitForResolution(
+      promptId,
+      waitSlice,
+      signal,
+    );
+  }
+
+  if (!latestPrompt) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Prompt ${promptId} not found.` }],
+      structuredContent: { ok: false, status: "not_found", promptId },
+    };
+  }
+  return formatResolvedAskHumanResult(latestPrompt);
+}
+
+async function executeAskHumanReattach(
+  promptId: string,
+  waitSliceMs: number,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  if (!ASK_HUMAN_PROMPT_ID_RE.test(promptId) || promptId.includes("..")) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Invalid promptId: ${promptId}` }],
+      structuredContent: { ok: false, error: "Invalid promptId" },
+    };
+  }
+
+  const callStartedAt = Date.now();
+  const useHttp =
+    process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1" && !options.aggregator;
+
+  if (useHttp) {
+    const baseUrl = getStudioHttpBaseUrl();
+    const probeSig = createCombinedSignal(options.signal, 500);
+    let firstRes: Response | null = null;
+    let httpOffline = false;
+    try {
+      firstRes = await fetch(
+        `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}`,
+        { signal: probeSig.signal },
+      );
+    } catch {
+      if (options.signal?.aborted) {
+        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
+          structuredContent: { ok: false, status: "canceled", promptId },
+        };
+      }
+      httpOffline = true;
+    } finally {
+      probeSig.cleanup();
+    }
+
+    if (!httpOffline && firstRes) {
+      if (firstRes.status === 404) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Prompt ${promptId} not found (it may have expired or been canceled).`,
+            },
+          ],
+          structuredContent: { ok: false, status: "not_found", promptId },
+        };
+      }
+      let firstJson: { ok?: boolean; error?: string; prompt?: PendingHumanPrompt } = {};
+      try {
+        firstJson = (await firstRes.json()) as typeof firstJson;
+      } catch {
+        firstJson = {};
+      }
+      if (!firstRes.ok || !firstJson.prompt) {
+        const errMsg =
+          firstJson.error || `HTTP ${firstRes.status} loading prompt ${promptId}`;
+        return {
+          isError: true,
+          content: [{ type: "text", text: errMsg }],
+          structuredContent: {
+            ok: false,
+            statusCode: firstRes.status,
+            error: errMsg,
+            promptId,
+          },
+        };
+      }
+
+      const prompt = firstJson.prompt;
+      if (prompt.status !== "pending") {
+        return formatResolvedAskHumanResult(prompt);
+      }
+
+      const promptDeadlineMs = resolvePromptDeadlineMs(
+        prompt,
+        callStartedAt + waitSliceMs,
+      );
+      const callDeadlineMs = Math.min(
+        promptDeadlineMs,
+        callStartedAt + waitSliceMs,
+      );
+      return await waitForHttpPromptLoop({
+        baseUrl,
+        promptId,
+        initialPrompt: prompt,
+        promptDeadlineMs,
+        callDeadlineMs,
+        waitSliceMs,
+        signal: options.signal,
+      });
+    }
+  }
+
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  const existing = aggregator.promptBridge.getPrompt(promptId);
+  if (!existing) {
+    if (!aggregator.hasRecentMcpAppClient(15_000)) {
+      const reason =
+        "Agent Studio server is offline and no active MCP App client is attached; fall back to your native ask-user tool.";
+      return {
+        isError: true,
+        content: [{ type: "text", text: reason }],
+        structuredContent: {
+          ok: false,
+          status: "unavailable",
+          fallbackRequired: true,
+          reason,
+          promptId,
+        },
+      };
+    }
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: `Prompt ${promptId} not found (it may have expired or been canceled).`,
+        },
+      ],
+      structuredContent: { ok: false, status: "not_found", promptId },
+    };
+  }
+
+  if (existing.status !== "pending") {
+    return formatResolvedAskHumanResult(existing);
+  }
+
+  const promptDeadlineMs = resolvePromptDeadlineMs(
+    existing,
+    callStartedAt + waitSliceMs,
+  );
+  const callDeadlineMs = Math.min(promptDeadlineMs, callStartedAt + waitSliceMs);
+  return await waitForLocalPromptLoop({
+    aggregator,
+    promptId,
+    initialPrompt: existing,
+    promptDeadlineMs,
+    callDeadlineMs,
+    waitSliceMs,
+    signal: options.signal,
+  });
+}
+
 async function executeAskHumanTool(
   args: Record<string, unknown>,
   options: McpServerOptions,
 ): Promise<McpToolCallResult> {
+  let waitSecondsArg: number | undefined;
+  if (args.waitSeconds !== undefined) {
+    const parsedWait = num(args.waitSeconds);
+    if (parsedWait === undefined || parsedWait < 1 || parsedWait > 1800) {
+      const errText = "waitSeconds: must be a number between 1 and 1800";
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Invalid ask_human arguments: ${errText}` }],
+        structuredContent: { ok: false, error: errText },
+      };
+    }
+    waitSecondsArg = parsedWait;
+  }
+  const waitSliceMs = resolveAskHumanWaitSliceMs(waitSecondsArg);
+  if (args.promptId !== undefined) {
+    const reattachPromptId =
+      typeof args.promptId === "string" ? args.promptId.trim() : "";
+    return await executeAskHumanReattach(reattachPromptId, waitSliceMs, options);
+  }
+
   const timeoutSeconds = num(args.timeoutSeconds);
   const rawTimeoutMs =
     timeoutSeconds !== undefined
@@ -2349,7 +2742,8 @@ async function executeAskHumanTool(
   }
 
   const input = parsedInput.data;
-  const deadlineMs = Date.now() + input.timeoutMs;
+  const callStartedAt = Date.now();
+  const fallbackDeadlineMs = callStartedAt + input.timeoutMs;
   const useHttp =
     process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1" && !options.aggregator;
 
@@ -2415,65 +2809,23 @@ async function executeAskHumanTool(
         };
       }
 
-      const promptId = createJson.prompt.id;
-      let latestPrompt: PendingHumanPrompt = createJson.prompt;
-
-      while (latestPrompt.status === "pending") {
-        if (options.signal?.aborted) {
-          await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
-          return {
-            isError: true,
-            content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
-            structuredContent: { ok: false, status: "canceled", promptId },
-          };
-        }
-        const remainingMs = deadlineMs - Date.now();
-        if (remainingMs <= 0) {
-          await cancelHttpPromptBestEffort(baseUrl, promptId, "timeout");
-          return {
-            isError: true,
-            content: [{ type: "text", text: `Prompt expired (promptId=${promptId}).` }],
-            structuredContent: { ok: false, status: "expired", promptId },
-          };
-        }
-
-        const waitSlice = Math.min(20_000, Math.max(100, remainingMs));
-        const pollSig = createCombinedSignal(options.signal, waitSlice + 5_000);
-        try {
-          const pollRes = await fetch(
-            `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}?waitMs=${waitSlice}`,
-            { signal: pollSig.signal },
-          );
-          if (pollRes.status === 404) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Prompt ${promptId} not found.` }],
-              structuredContent: { ok: false, status: "canceled", promptId },
-            };
-          }
-          if (pollRes.ok) {
-            const pollJson = (await pollRes.json()) as {
-              prompt?: PendingHumanPrompt;
-            };
-            if (pollJson.prompt) {
-              latestPrompt = pollJson.prompt;
-            }
-          }
-        } catch {
-          if (options.signal?.aborted) {
-            await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
-              structuredContent: { ok: false, status: "canceled", promptId },
-            };
-          }
-        } finally {
-          pollSig.cleanup();
-        }
-      }
-
-      return formatResolvedAskHumanResult(latestPrompt);
+      const promptDeadlineMs = resolvePromptDeadlineMs(
+        createJson.prompt,
+        fallbackDeadlineMs,
+      );
+      const callDeadlineMs = Math.min(
+        promptDeadlineMs,
+        Date.now() + waitSliceMs,
+      );
+      return await waitForHttpPromptLoop({
+        baseUrl,
+        promptId: createJson.prompt.id,
+        initialPrompt: createJson.prompt,
+        promptDeadlineMs,
+        callDeadlineMs,
+        waitSliceMs,
+        signal: options.signal,
+      });
     }
   }
 
@@ -2507,43 +2859,20 @@ async function executeAskHumanTool(
     };
   }
 
-  const promptId = created.prompt.id;
-  let latestPrompt: PendingHumanPrompt | null = created.prompt;
-
-  while (latestPrompt && latestPrompt.status === "pending") {
-    if (options.signal?.aborted) {
-      aggregator.promptBridge.cancelPrompt(promptId, "cancelled");
-      return {
-        isError: true,
-        content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
-        structuredContent: { ok: false, status: "canceled", promptId },
-      };
-    }
-    const remainingMs = deadlineMs - Date.now();
-    if (remainingMs <= 0) {
-      aggregator.promptBridge.cancelPrompt(promptId, "timeout");
-      return {
-        isError: true,
-        content: [{ type: "text", text: `Prompt expired (promptId=${promptId}).` }],
-        structuredContent: { ok: false, status: "expired", promptId },
-      };
-    }
-    const waitSlice = Math.min(20_000, remainingMs);
-    latestPrompt = await aggregator.promptBridge.waitForResolution(
-      promptId,
-      waitSlice,
-      options.signal,
-    );
-  }
-
-  if (!latestPrompt) {
-    return {
-      isError: true,
-      content: [{ type: "text", text: `Prompt ${promptId} not found.` }],
-      structuredContent: { ok: false, status: "canceled", promptId },
-    };
-  }
-  return formatResolvedAskHumanResult(latestPrompt);
+  const promptDeadlineMs = resolvePromptDeadlineMs(
+    created.prompt,
+    fallbackDeadlineMs,
+  );
+  const callDeadlineMs = Math.min(promptDeadlineMs, Date.now() + waitSliceMs);
+  return await waitForLocalPromptLoop({
+    aggregator,
+    promptId: created.prompt.id,
+    initialPrompt: created.prompt,
+    promptDeadlineMs,
+    callDeadlineMs,
+    waitSliceMs,
+    signal: options.signal,
+  });
 }
 
 async function executeAppAnswerPromptTool(

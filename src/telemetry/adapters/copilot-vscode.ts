@@ -17,6 +17,7 @@ import {
   normalizePendingQuestions,
   normalizeWsPath,
   parseEpochSeconds,
+  parseMcpArguments,
   prettifyAgentLabel,
   prettifyModelName,
   summarizeToolCall,
@@ -2474,12 +2475,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             const callId =
               (typeof tr.toolCallId === "string" && tr.toolCallId) ||
               `${idx}:${ti}:${tname}`;
-            const args =
-              tr.arguments &&
-              typeof tr.arguments === "object" &&
-              !Array.isArray(tr.arguments)
-                ? (tr.arguments as Record<string, unknown>)
-                : {};
+            const args = parseMcpArguments(tr.arguments);
             const lowTool = tname.toLowerCase();
             const isBoardMut = isBoardMutationToolCall(tname, args);
             const isMsgTool = isMessageToolName(lowTool);
@@ -2607,12 +2603,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         const callId =
           (typeof d.toolCallId === "string" && d.toolCallId) ||
           `${idx}:${tname}`;
-        const args =
-          d.arguments &&
-          typeof d.arguments === "object" &&
-          !Array.isArray(d.arguments)
-            ? (d.arguments as Record<string, unknown>)
-            : {};
+        const args = parseMcpArguments(d.arguments);
         const lowTool = tname.toLowerCase();
         const isBoardMut = isBoardMutationToolCall(tname, args);
         const isMsgTool = isMessageToolName(lowTool);
