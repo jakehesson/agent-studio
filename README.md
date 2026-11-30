@@ -226,3 +226,19 @@ For zero-dependency Python 3 fallback monitoring:
 python agent_visualizer.py --port 8767 --open
 python tests/smoke_test.py
 ```
+
+---
+
+## Packaged Skills & Third-Party Attributions
+
+Agent Studio ships a set of canonical cross-IDE skills (compiled into **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** via `agent-studio init` / `sync`) and includes workspace-level skills tracked in [`skills-lock.json`](skills-lock.json). Several of these skills incorporate or adapt ideas and work from the broader AI engineering community:
+
+| Skill | Location / Distribution | Upstream Source & Attribution | Notes / Adaptation |
+| :--- | :--- | :--- | :--- |
+| **`grill-me`** | Packaged stock skill (`src/templates/skills.ts`, `.agent-team/skills/grill-me/`, global install & Antigravity plugin) | Inspired by & adapted from **[Matt Pocock — `mattpocock/skills`](https://github.com/mattpocock/skills)** (MIT License) and Antigravity's `/grill-me` workflow | Adapted for cross-IDE compilation and integrated with Agent Studio's `ask_human` MCP override, structured option recommendations, and `PreToolUse` native-question redirect contract. |
+| **`retro`** | Workspace skill (`.agents/skills/retro/SKILL.md`, locked in [`skills-lock.json`](skills-lock.json)) | **[Matt Pocock — `mattpocock/skills`](https://github.com/mattpocock/skills)** (`skills/engineering/retro/SKILL.md`, commit `6f7f783`, MIT License) | Used verbatim via `npx skills@latest add mattpocock/skills` for post-session engineering retrospectives and agent-environment improvements. |
+| **`writing-for-agents`** | Workspace skill (`.agents/skills/writing-for-agents/SKILL.md`, locked in [`skills-lock.json`](skills-lock.json)) | **[Matt Pocock — `mattpocock/skills`](https://github.com/mattpocock/skills)** (`skills/productivity/writing-for-agents/SKILL.md`, commit `6f7f783`, MIT License) | Used verbatim via `npx skills@latest add mattpocock/skills` as the authoring reference for Agent Studio's context pointers, prompts, and skill definitions. |
+| **`learn`** | Packaged stock skill (`src/templates/skills.ts`, `.agent-team/skills/learn/`, global install & Antigravity plugin) | Adapted from **Google Antigravity's `/learn`** workflow pattern | Generalized into an IDE-agnostic canonical skill that routes durable session learnings to `AGENTS.md`, `.agent-team/`, and workspace quickref skills with `agent-studio sync --check` drift verification. |
+
+> [!NOTE]
+> All other bundled skills (`agile-board-workflow`, `architecture-spec`, `architecture-review`, `code-review`, `ux-review`, `qa-validation`, `token-efficiency`, `model-routing`, and `team-setup`) are maintained as part of Agent Studio under the [MIT License](LICENSE). Third-party skills remain subject to their respective upstream licenses.
