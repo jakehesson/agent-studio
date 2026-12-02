@@ -5,10 +5,18 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.23.0] - 2026-12-01
 
-### Added / Changed
-- **Agile Board UX Polish & Studio Lore (`S1-102`, `S1-103`):** Added Agile Board search/filtering, story-point velocity & QA Gate badges, Done-column compaction, focus preservation, WCAG AA light-mode/forced-colors contrast, Galaxy Z Fold 7 hinge-aligned dual-pane + Cover bottom-sheet ergonomics, and a classic controller-era secret somewhere in Web Studio (text inputs safely ignored; zero QA gates bypassed).
+### Added
+- **Agile Board UX/UI Polish (`S1-102`):**
+  - Added search/filtering toolbar with Reset & `aria-live` match counter, Sprint `<select>` & clickable QA Gate pill, story-point velocity bar, interactive KPI strip with `@container kpis` responsive grids, conditional `Blocked` column, Done-column compaction (>8 items), keyboard focus preservation + `Esc` inspector dismissal, Prev/Next & clickable dependency links, collapsible `<details>` handoff brief, and sticky desktop side rail (`web/src/views/AgileBoard.ts`, `docs/mockups/agile-board-ux/mockup.html`).
+  - Refined WCAG AA light-mode & `forced-colors` contrast, `44px` `pointer: coarse` tap targets, and Galaxy Z Fold 7 three-tier ergonomics (`1fr 1fr` hinge-aligned `horizontal-viewport-segments: 2` + Focus Lane / All Cols + Cover `<640px` sub-tabs and native `<dialog closedby="any">` bottom sheet in `web/src/styles/base.css`, `web/src/styles/views.css`, `web/src/styles/responsive.css`, `web/src/styles/mcp-app-theme.css`).
+- **Studio Lore (`S1-103`):**
+  - Added a classic controller-era secret somewhere in Web Studio (text inputs and modifier chords safely ignored; `prefers-reduced-motion` respected; zero QA gates bypassed), backed by unit tests (`tests/unit/konami.test.ts`).
+
+### Changed
+- **Documentation & SemVer Lockstep:**
+  - Added a cheeky non-spoilery nod in `README.md` and bumped `0.23.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.23.x`).
 
 ## [0.22.0] - 2026-12-01
 
