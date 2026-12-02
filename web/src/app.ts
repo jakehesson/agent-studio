@@ -11,6 +11,7 @@ import {
 } from "./api.js";
 import { ContextBar } from "./components/ContextBar.js";
 import { FeedbackDialog } from "./components/FeedbackDialog.js";
+import { KonamiEasterEgg } from "./components/KonamiEasterEgg.js";
 import { normalizeServerSnapshot } from "./state/snapshot.js";
 import type {
   ConnectionState,
@@ -89,6 +90,7 @@ export class AgentStudioApp {
 
   private contextBar: ContextBar;
   private feedbackDialog: FeedbackDialog;
+  private konamiEgg: KonamiEasterEgg;
   private lastSnapshot: SessionSnapshot | null = null;
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private cachedTeamFallback = new Map<
@@ -241,6 +243,7 @@ export class AgentStudioApp {
       embedMode: this.embedMode,
       mcpAppMode: this.mcpAppMode,
     });
+    this.konamiEgg = new KonamiEasterEgg(this.shellEl);
 
     this.studioView = new LiveStudioView(this.panels.studio, {
       onCoverSubPaneChange: (pane) => {
@@ -332,6 +335,12 @@ export class AgentStudioApp {
       }
     }
     void this.bootstrap();
+  }
+
+  public dispose(): void {
+    this.konamiEgg.dispose();
+    this.contextBar.dispose();
+    this.boardView.dispose();
   }
 
   private propagateEmbedScope(): void {

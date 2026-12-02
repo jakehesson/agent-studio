@@ -1,0 +1,3408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Agile Board UX Polish &amp; Konami Easter Egg | Agent Studio Mockup</title>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens (Dark Obsidian Default + Light MCP Host Bridge)
+       ========================================================================= */
+    :root {
+      color-scheme: dark;
+
+      --bg: #07090f;
+      --panel: #0e131f;
+      --panel-2: #141c2e;
+      --panel-3: #1b253d;
+      --panel-elevated: #0a101d;
+      --border: #1e2942;
+      --border-strong: #31446b;
+
+      --text: #e8effa;
+      --text-strong: #f8fafc;
+      --muted: #8b9bb8;
+
+      --violet: #a855f7;
+      --thinking: #c084fc;
+      --cyan: #06b6d4;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #818cf8;
+      --slate: #64748b;
+
+      --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+      --target-size: 30px;
+      --cover-nav-h: 60px;
+      --scrollbar-thumb: #2b3c5e;
+      --scrollbar-track: #0a0f1a;
+      --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.62);
+
+      accent-color: var(--cyan);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+
+      --bg: #f8fafc;
+      --panel: #ffffff;
+      --panel-2: #f1f5f9;
+      --panel-3: #e2e8f0;
+      --panel-elevated: #f8fafd;
+      --border: #dbe3ef;
+      --border-strong: #94a3b8;
+
+      --text: #0f172a;
+      --text-strong: #020617;
+      --muted: #475569;
+
+      --sky: #0369a1;
+      --cyan: #0e7490;
+      --violet: #7e22ce;
+      --thinking: #6b21a8;
+      --emerald: #047857;
+      --amber: #b45309;
+      --rose: #be123c;
+      --indigo: #4338ca;
+
+      --scrollbar-thumb: #94a3b8;
+      --scrollbar-track: #e2e8f0;
+      --shadow-elevated: 0 14px 36px rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      background: #04060b;
+      color: var(--text);
+      scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #04060b;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      overflow-wrap: break-word;
+      display: flex;
+      flex-direction: column;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      text-wrap: balance;
+    }
+
+    p {
+      margin: 0;
+      text-wrap: pretty;
+    }
+
+    :where(a, code, pre) {
+      overflow-wrap: anywhere;
+    }
+
+    code, pre {
+      font-family: var(--font-mono);
+    }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    :where(button, select, a, [role="button"], summary) {
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       Mockup Simulator Bar (Stakeholder Review Controls)
+       ========================================================================= */
+    .sim-bar {
+      background: #090d16;
+      border-bottom: 1px solid #2b3c5e;
+      padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+      z-index: 60;
+      color: #e8effa;
+    }
+
+    .sim-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(168, 85, 247, 0.18);
+      border: 1px solid rgba(192, 132, 252, 0.45);
+      color: #e9d5ff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    .sim-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sim-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: #0d1424;
+      border: 1px solid #1e2942;
+      border-radius: 9px;
+      padding: 2px;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .sim-group::-webkit-scrollbar { display: none; }
+
+    .sim-label {
+      font-size: 10px;
+      font-weight: 750;
+      color: #8b9bb8;
+      padding: 0 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .sim-btn {
+      flex: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #9fb0cd;
+      padding: 4px 8px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 28px;
+      white-space: nowrap;
+    }
+
+    .sim-btn:hover {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .sim-btn[aria-pressed="true"] {
+      background: #1a2744;
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #f8fafc;
+    }
+
+    .sim-btn.konami-trigger {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(6, 182, 212, 0.22));
+      border-color: rgba(192, 132, 252, 0.55);
+      color: #f3e8ff;
+    }
+
+    .sim-btn.konami-trigger[aria-pressed="true"] {
+      background: linear-gradient(135deg, #7e22ce, #0891b2);
+      border-color: #67e8f9;
+      color: #ffffff;
+    }
+
+    .sim-guard-status {
+      font-size: 10.5px;
+      color: #93c5fd;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 99px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+
+    .sim-guard-status.is-paused {
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    /* =========================================================================
+       Viewport Simulator Stage
+       ========================================================================= */
+    .stage-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: stretch;
+      overflow: auto;
+    }
+
+    .stage-wrap[data-preview="fold-open"],
+    .stage-wrap[data-preview="fold-closed"] {
+      padding: 14px 12px 24px;
+      align-items: center;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.08), transparent 45%),
+        radial-gradient(circle at 80% 85%, rgba(168, 85, 247, 0.08), transparent 45%),
+        #04060b;
+    }
+
+    .device-frame {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      container: studio / inline-size;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .stage-wrap[data-preview="fold-open"] .device-frame {
+      flex: none;
+      width: 780px;
+      max-width: 100%;
+      height: min(820px, calc(100dvh - 88px));
+      border: 2px solid #2b3c5e;
+      border-radius: 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+    }
+
+    .stage-wrap[data-preview="fold-closed"] .device-frame {
+      flex: none;
+      width: 384px;
+      max-width: 100%;
+      height: min(760px, calc(100dvh - 88px));
+      border: 2px solid #2b3c5e;
+      border-radius: 26px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+      --target-size: 44px;
+    }
+
+    /* Simulated Physical Hinge Overlay for Z Fold 7 Open (780px) */
+    .hinge-guide {
+      display: none;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 16px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 45;
+      background: linear-gradient(
+        to right,
+        transparent,
+        rgba(56, 189, 248, 0.09) 35%,
+        rgba(148, 163, 184, 0.25) 50%,
+        rgba(56, 189, 248, 0.09) 65%,
+        transparent
+      );
+      border-inline: 1px dashed rgba(56, 189, 248, 0.3);
+    }
+
+    .hinge-badge {
+      position: absolute;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: rgba(9, 14, 25, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .stage-wrap[data-preview="fold-open"] .hinge-guide {
+      display: block;
+    }
+
+    /* =========================================================================
+       App Shell & Context Bar
+       ========================================================================= */
+    .app-shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .context-bar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: max(8px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .ctx-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      background: linear-gradient(135deg, #a855f7 0%, #06b6d4 100%);
+      box-shadow: 0 2px 10px rgba(168, 85, 247, 0.3);
+      flex-shrink: 0;
+    }
+
+    .brand-copy {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 750;
+      color: var(--text-strong);
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .primary-tabs {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: var(--panel-elevated);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .primary-tabs::-webkit-scrollbar { display: none; }
+
+    .primary-tab {
+      position: relative;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .primary-tab[aria-current="page"] {
+      background: var(--panel-3);
+      color: var(--text-strong);
+    }
+
+    .primary-tab[aria-current="page"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 0;
+      border-block-end: 2.5px solid var(--cyan);
+    }
+
+    .ctx-status-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .retro-chip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      background: rgba(168, 85, 247, 0.18);
+      border: 1px solid rgba(192, 132, 252, 0.58);
+      color: #f3e8ff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    :root[data-theme="light"] .retro-chip-btn {
+      background: rgba(126, 34, 206, 0.12);
+      border-color: rgba(126, 34, 206, 0.45);
+      color: #6b21a8;
+    }
+
+    .sse-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.12);
+      color: #6ee7b7;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    :root[data-theme="light"] .sse-pill {
+      color: #065f46;
+      border-color: rgba(4, 120, 87, 0.42);
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    .sse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+    }
+
+    /* =========================================================================
+       Shared Buttons, Cards, Pills & Badges
+       ========================================================================= */
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+      container: pane / inline-size;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      font-weight: 750;
+      font-size: 12.5px;
+      color: var(--text-strong);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+      color: #ffffff;
+      border: 1px solid rgba(96, 165, 250, 0.55);
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover { filter: brightness(1.08); }
+
+    .btn-secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    .btn-sm {
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .pill.dispatch {
+      color: #a5b4fc;
+      border-color: rgba(129, 140, 248, 0.45);
+      background: rgba(129, 140, 248, 0.14);
+    }
+
+    .pill.ok {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.48);
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    .pill.warn {
+      color: #fde68a;
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    .pill.err {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.52);
+      background: rgba(244, 63, 94, 0.16);
+    }
+
+    .pill.info {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
+    }
+
+    .pill.tool {
+      color: #cbd5e1;
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(148, 163, 184, 0.1);
+    }
+
+    :root[data-theme="light"] .pill.dispatch {
+      color: #3730a3;
+      border-color: rgba(67, 56, 202, 0.4);
+      background: rgba(67, 56, 202, 0.1);
+    }
+
+    :root[data-theme="light"] .pill.ok {
+      color: #065f46;
+      border-color: rgba(4, 120, 87, 0.42);
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    :root[data-theme="light"] .pill.warn {
+      color: #92400e;
+      border-color: rgba(180, 83, 9, 0.45);
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    :root[data-theme="light"] .pill.err {
+      color: #9f1239;
+      border-color: rgba(190, 18, 60, 0.45);
+      background: rgba(244, 63, 94, 0.12);
+    }
+
+    :root[data-theme="light"] .pill.info {
+      color: #0369a1;
+      border-color: rgba(2, 132, 199, 0.42);
+      background: rgba(2, 132, 199, 0.11);
+    }
+
+    :root[data-theme="light"] .pill.tool {
+      color: #334155;
+      border-color: #cbd5e1;
+      background: #e2e8f0;
+    }
+
+    .sw {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       Polished Agile Board View (S1-102)
+       ========================================================================= */
+    .view-host {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .board-view {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px max(14px, env(safe-area-inset-right, 0px)) 24px max(14px, env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .board-view > * {
+      flex-shrink: 0;
+    }
+
+    /* Board Header + Sprint Progress + KPI Strip + Filter Toolbar */
+    .board-header {
+      padding: 11px 13px;
+      gap: 10px;
+    }
+
+    .board-head-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .board-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+
+    .board-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .board-title-row h1 {
+      font-size: clamp(0.98rem, 0.9rem + 0.35vw, 1.18rem);
+      font-weight: 750;
+      color: var(--text-strong);
+      line-height: 1.2;
+    }
+
+    .board-goal {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .board-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .board-sprint-select {
+      background: var(--panel-2);
+      color: var(--text-strong);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      font-weight: 650;
+      min-block-size: var(--target-size);
+      cursor: pointer;
+    }
+
+    .qa-gate-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+    }
+
+    .qa-gate-pill.has-blocked {
+      border-color: rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
+    }
+
+    .qa-gate-pill[aria-pressed="true"] {
+      outline: 2px solid var(--sky);
+      outline-offset: 1px;
+    }
+
+    :root[data-theme="light"] .qa-gate-pill {
+      color: #065f46;
+      border-color: rgba(4, 120, 87, 0.42);
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    :root[data-theme="light"] .qa-gate-pill.has-blocked {
+      color: #92400e;
+      border-color: rgba(180, 83, 9, 0.45);
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    /* Sprint Points & Velocity Progress Bar */
+    .sprint-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .sprint-progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .sprint-progress-meta strong {
+      color: var(--text-strong);
+      font-weight: 700;
+    }
+
+    .sprint-progress-track {
+      height: 7px;
+      border-radius: 99px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      display: flex;
+      overflow: hidden;
+    }
+
+    .sp-seg {
+      height: 100%;
+      transition: width 220ms ease;
+    }
+
+    .sp-seg-done { background: var(--emerald); }
+    .sp-seg-test { background: var(--amber); }
+    .sp-seg-dev { background: var(--sky); }
+    .sp-seg-design { background: var(--violet); }
+    .sp-seg-ready { background: var(--slate); }
+    .sp-seg-blocked { background: var(--rose); }
+
+    /* Interactive KPI Strip (Container-Responsive) */
+    .kpi-container {
+      container: kpis / inline-size;
+    }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .kpi-strip.has-handoff-kpi {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    @container kpis (inline-size < 680px) {
+      .kpi-strip.has-handoff-kpi {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @container kpis (inline-size < 430px) {
+      .kpi-strip,
+      .kpi-strip.has-handoff-kpi {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .kpi-strip.has-handoff-kpi .kpi-card-handoff {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .kpi-card {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 2px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text);
+      min-block-size: var(--target-size);
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .kpi-card:hover {
+      border-color: var(--border-strong);
+      background: var(--panel-2);
+    }
+
+    .kpi-card[aria-pressed="true"] {
+      border-color: var(--cyan);
+      background: var(--panel-3);
+      box-shadow: inset 0 -2px 0 var(--cyan);
+    }
+
+    .kpi-card-handoff {
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    .kpi-lbl {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .kpi-val-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .kpi-val-row b {
+      font-size: 16px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-strong);
+      line-height: 1.15;
+    }
+
+    .kpi-pts {
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+
+    .kpi-ok { color: #34d399 !important; }
+    .kpi-warn { color: #fbbf24 !important; }
+    .kpi-err { color: #fb7185 !important; }
+
+    :root[data-theme="light"] .kpi-ok { color: #047857 !important; }
+    :root[data-theme="light"] .kpi-warn { color: #b45309 !important; }
+    :root[data-theme="light"] .kpi-err { color: #be123c !important; }
+
+    /* Search & Filter Toolbar */
+    .board-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      min-width: 0;
+    }
+
+    .board-search-wrap {
+      position: relative;
+      flex: 1 1 200px;
+      min-width: 150px;
+      display: flex;
+      align-items: center;
+    }
+
+    .board-search-ico {
+      position: absolute;
+      left: 9px;
+      color: var(--muted);
+      pointer-events: none;
+      font-size: 12px;
+    }
+
+    .board-search-input {
+      width: 100%;
+      background: var(--panel);
+      color: var(--text-strong);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 5px 28px 5px 26px;
+      min-block-size: var(--target-size);
+      font-size: 12px;
+    }
+
+    .board-search-input::placeholder {
+      color: var(--muted);
+    }
+
+    .board-search-clear {
+      position: absolute;
+      right: 4px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      min-width: 24px;
+      min-height: 24px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .board-search-clear:hover {
+      color: var(--text-strong);
+      background: var(--panel-3);
+    }
+
+    .board-filter-chips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      scroll-snap-type: x proximity;
+      max-width: 100%;
+      padding-bottom: 1px;
+    }
+
+    .board-filter-chips::-webkit-scrollbar { display: none; }
+
+    .board-filter-chip {
+      flex: none;
+      scroll-snap-align: start;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .board-filter-chip:hover {
+      color: var(--text-strong);
+      border-color: var(--sky);
+    }
+
+    .board-filter-chip[aria-pressed="true"] {
+      background: var(--panel-3);
+      border-color: var(--sky);
+      color: var(--text-strong);
+      box-shadow: inset 0 -2px 0 var(--cyan);
+    }
+
+    .board-role-select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 4px 8px;
+      min-block-size: var(--target-size);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .board-toolbar-meta {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       Board Split Workspace (Kanban Main + Sticky Side Inspector/Bugs/QA)
+       ========================================================================= */
+    .board-split {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.65fr) minmax(290px, 1fr);
+      gap: 12px;
+      align-items: start;
+      min-width: 0;
+    }
+
+    .board-main-col {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      container: board-main / inline-size;
+    }
+
+    .board-side-col {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      position: sticky;
+      top: 8px;
+      max-height: calc(100dvh - 90px);
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .board-lane-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kanban-stage-jumps {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex: 1;
+      min-width: 0;
+      padding-bottom: 2px;
+    }
+
+    .kanban-stage-jumps::-webkit-scrollbar { display: none; }
+
+    .stage-jump-btn {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .stage-jump-btn:hover {
+      border-color: var(--sky);
+      color: var(--text-strong);
+    }
+
+    .stage-jump-btn[aria-pressed="true"] {
+      background: var(--panel-3);
+      border-color: var(--cyan);
+      color: var(--text-strong);
+    }
+
+    .lane-mode-toggle {
+      display: none;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .lane-mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: calc(var(--target-size) - 4px);
+    }
+
+    .lane-mode-btn[aria-pressed="true"] {
+      background: var(--panel-3);
+      color: var(--text-strong);
+    }
+
+    .kanban-scroll {
+      overflow-x: auto;
+      padding-bottom: 6px;
+      border-radius: 10px;
+    }
+
+    .kanban-grid {
+      display: grid;
+      grid-template-columns: repeat(var(--kanban-cols, 5), minmax(194px, 1fr));
+      gap: 9px;
+    }
+
+    .kanban-col {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      min-height: 200px;
+      min-width: 0;
+    }
+
+    .kanban-col.is-blocked-col {
+      border-color: rgba(244, 63, 94, 0.42);
+    }
+
+    .kanban-col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .kanban-col-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 750;
+      font-size: 12px;
+      color: var(--text-strong);
+    }
+
+    .kanban-col-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .kanban-col-cnt,
+    .kanban-col-pts {
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+
+    .kanban-col-pts {
+      color: var(--sky);
+    }
+
+    .kanban-col-body {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: clamp(280px, 56dvh, 660px);
+      overflow-y: auto;
+    }
+
+    .kanban-empty {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      padding: 16px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .done-expand-btn {
+      border: 1px dashed var(--border-strong);
+      background: var(--panel-elevated);
+      color: var(--sky);
+      border-radius: 7px;
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .done-expand-btn:hover {
+      border-color: var(--sky);
+      background: var(--panel-2);
+    }
+
+    /* Kanban Card (k-card) */
+    .k-card {
+      width: 100%;
+      text-align: left;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--slate);
+      border-radius: 8px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+    }
+
+    .k-card.type-bug { border-left-color: var(--rose); }
+    .k-card.type-story { border-left-color: var(--sky); }
+    .k-card.type-spike { border-left-color: var(--violet); }
+    .k-card.type-task { border-left-color: var(--cyan); }
+
+    .k-card:hover {
+      border-color: var(--border-strong);
+      background: var(--panel-3);
+    }
+
+    .k-card.selected,
+    .k-card[aria-pressed="true"] {
+      border-color: var(--cyan);
+      background: var(--panel-3);
+      box-shadow: 0 0 0 1px var(--cyan);
+    }
+
+    .k-card.has-handoff {
+      border-top-color: rgba(245, 158, 11, 0.55);
+      border-right-color: rgba(245, 158, 11, 0.55);
+      border-bottom-color: rgba(245, 158, 11, 0.55);
+    }
+
+    .k-card-top {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .k-id {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 750;
+      color: var(--sky);
+    }
+
+    .k-type-tag {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+    }
+
+    .k-pts {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .k-role {
+      font-size: 10px;
+      font-weight: 650;
+      color: var(--muted);
+    }
+
+    .k-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-strong);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .k-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .k-owner {
+      font-size: 10px;
+      color: #c4b5fd;
+      background: rgba(168, 85, 247, 0.16);
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+
+    :root[data-theme="light"] .k-owner {
+      color: #6b21a8;
+      background: rgba(126, 34, 206, 0.12);
+    }
+
+    .k-ac-chip {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+
+    .dep-tag {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: #93c5fd;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+
+    :root[data-theme="light"] .dep-tag {
+      color: #0369a1;
+      background: rgba(2, 132, 199, 0.1);
+      border-color: rgba(2, 132, 199, 0.36);
+    }
+
+    .sev-badge,
+    .handoff-badge,
+    .qa-chip {
+      display: inline-flex;
+      align-items: center;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      padding: 1px 6px;
+      border-radius: 99px;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .sev-s1 { background: rgba(244, 63, 94, 0.24); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }
+    .sev-s2 { background: rgba(245, 158, 11, 0.24); color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
+    .sev-s3 { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); }
+    .sev-s4 { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.4); }
+
+    :root[data-theme="light"] .sev-s1 { background: rgba(244, 63, 94, 0.14); color: #9f1239; border-color: rgba(190, 18, 60, 0.42); }
+    :root[data-theme="light"] .sev-s2 { background: rgba(245, 158, 11, 0.16); color: #92400e; border-color: rgba(180, 83, 9, 0.42); }
+    :root[data-theme="light"] .sev-s3 { background: rgba(2, 132, 199, 0.12); color: #0369a1; border-color: rgba(2, 132, 199, 0.4); }
+    :root[data-theme="light"] .sev-s4 { background: #e2e8f0; color: #334155; border-color: #94a3b8; }
+
+    .handoff-pending { background: rgba(245, 158, 11, 0.22); border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
+    .handoff-split { background: rgba(168, 85, 247, 0.22); border-color: rgba(192, 132, 252, 0.5); color: #e9d5ff; }
+    .qa-chip.blocked { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
+    .qa-chip.clear { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+
+    :root[data-theme="light"] .handoff-pending,
+    :root[data-theme="light"] .qa-chip.blocked { background: rgba(245, 158, 11, 0.16); border-color: rgba(180, 83, 9, 0.45); color: #92400e; }
+    :root[data-theme="light"] .handoff-split { background: rgba(126, 34, 206, 0.12); border-color: rgba(107, 33, 168, 0.42); color: #6b21a8; }
+    :root[data-theme="light"] .qa-chip.clear { background: rgba(16, 185, 129, 0.14); border-color: rgba(4, 120, 87, 0.42); color: #065f46; }
+
+    /* Right Side Rail (Inspector + Open Bugs + QA Testruns) */
+    .side-sub-tabs {
+      display: none;
+      gap: 4px;
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+    }
+
+    .side-sub-btn {
+      flex: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .side-sub-btn[aria-selected="true"] {
+      background: var(--panel-3);
+      border-color: var(--cyan);
+      color: var(--text-strong);
+    }
+
+    .board-panel-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inspector-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .item-detail-title {
+      font-size: 13.5px;
+      font-weight: 750;
+      color: var(--text-strong);
+      line-height: 1.35;
+    }
+
+    .item-detail-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .item-detail-meta b {
+      color: var(--text-strong);
+    }
+
+    .dep-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .dep-link-btn {
+      cursor: pointer;
+      min-block-size: calc(var(--target-size) - 4px);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .dep-link-btn:hover {
+      border-color: var(--sky);
+      background: rgba(56, 189, 248, 0.22);
+    }
+
+    .item-sub-hdr {
+      font-size: 10.5px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .item-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12px;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .handoff-details {
+      background: var(--panel-elevated);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .handoff-details summary {
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 750;
+      color: #fde68a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      list-style: none;
+    }
+
+    :root[data-theme="light"] .handoff-details summary {
+      color: #92400e;
+    }
+
+    .handoff-details-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text);
+    }
+
+    .bug-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      text-align: left;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .bug-row:hover {
+      border-color: var(--rose);
+      background: var(--panel-3);
+    }
+
+    .bug-row[aria-pressed="true"] {
+      border-color: var(--cyan);
+      background: var(--panel-3);
+    }
+
+    .bug-id {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: #fda4af;
+      flex-shrink: 0;
+    }
+
+    :root[data-theme="light"] .bug-id {
+      color: #9f1239;
+    }
+
+    .bug-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+
+    .issue-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 11.5px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(245, 158, 11, 0.36);
+      background: rgba(245, 158, 11, 0.1);
+      color: #fde68a;
+    }
+
+    .issue-row.ok {
+      border-color: rgba(16, 185, 129, 0.36);
+      background: rgba(16, 185, 129, 0.1);
+      color: #a7f3d0;
+    }
+
+    :root[data-theme="light"] .issue-row {
+      color: #92400e;
+    }
+    :root[data-theme="light"] .issue-row.ok {
+      color: #065f46;
+    }
+
+    /* Checkpoint Matrix Table */
+    .table-scroll {
+      overflow-x: auto;
+      border-radius: 6px;
+    }
+
+    .cp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    .cp-table th,
+    .cp-table td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .cp-table th {
+      color: var(--muted);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .cp-empty { color: var(--muted); }
+
+    .cp-badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 750;
+    }
+
+    .cp-passed { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    .cp-failed { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+    .cp-running { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+
+    :root[data-theme="light"] .cp-passed { background: rgba(16, 185, 129, 0.16); color: #065f46; }
+    :root[data-theme="light"] .cp-failed { background: rgba(244, 63, 94, 0.14); color: #9f1239; }
+    :root[data-theme="light"] .cp-running { background: rgba(245, 158, 11, 0.18); color: #92400e; }
+
+    /* Error / Empty Full-View States */
+    .view-empty-card {
+      max-width: 520px;
+      width: 100%;
+      margin: 18px auto;
+      padding: 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    /* =========================================================================
+       Bottom Navigation Bar (Tier 1 & Tier 2 <= 1020px)
+       ========================================================================= */
+    .cover-bottom-nav {
+      display: none;
+    }
+
+    .cover-board-subtabs {
+      display: none;
+    }
+
+    /* =========================================================================
+       Native Bottom Sheet Dialog (<dialog closedby="any">) for Cover Inspector
+       ========================================================================= */
+    dialog.board-sheet-dialog {
+      margin: auto 0 0 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 88dvh;
+      border: none;
+      border-top: 1px solid var(--border-strong);
+      border-radius: 16px 16px 0 0;
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-elevated);
+      display: none;
+      flex-direction: column;
+    }
+
+    dialog.board-sheet-dialog[open] {
+      display: flex;
+    }
+
+    dialog.board-sheet-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.board-sheet-dialog::backdrop {
+      background: rgba(2, 6, 16, 0.74);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .stage-wrap[data-preview="fold-closed"] dialog.board-sheet-dialog {
+      width: min(384px, 100vw);
+      margin-inline: auto;
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border-strong);
+      margin: 8px auto 2px;
+      flex-shrink: 0;
+    }
+
+    .sheet-head {
+      padding: 8px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .sheet-head h1 {
+      font-size: 14px;
+      font-weight: 750;
+      color: var(--text-strong);
+    }
+
+    .sheet-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px max(18px, env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    /* =========================================================================
+       THREE-TIER RESPONSIVE RULES (Container Queries + Real Media Queries)
+       ========================================================================= */
+
+    /* Shared Tier 1 & Tier 2 (<= 1020px): Bottom Nav + Safe-Area Padding */
+    @container studio (inline-size <= 1020px) {
+      .primary-tabs,
+      .brand-sub {
+        display: none;
+      }
+
+      .cover-bottom-nav {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 50;
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px max(5px, env(safe-area-inset-right, 0px)) max(7px, env(safe-area-inset-bottom, 0px)) max(5px, env(safe-area-inset-left, 0px));
+        background: rgba(9, 13, 22, 0.97);
+        border-top: 1px solid var(--border-strong);
+        backdrop-filter: blur(8px);
+      }
+
+      :root[data-theme="light"] .cover-bottom-nav {
+        background: rgba(248, 250, 252, 0.97);
+      }
+
+      .cover-nav-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        min-block-size: 44px;
+        min-width: 0;
+        padding: 4px 2px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 650;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+
+      .cover-nav-btn[aria-current="page"] {
+        background: var(--panel-3);
+        border-color: rgba(6, 182, 212, 0.55);
+        color: var(--text-strong);
+      }
+
+      .cover-nav-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--cyan);
+      }
+
+      .board-view {
+        padding-bottom: calc(var(--cover-nav-h) + 14px + env(safe-area-inset-bottom, 0px));
+      }
+    }
+
+    /* Tier 2: Galaxy Z Fold 7 Open (640px - 1020px) -> Strict 1fr 1fr Dual-Pane Across Hinge */
+    @container studio (640px <= inline-size <= 1020px) {
+      .board-split {
+        /* Aligned cleanly across simulated/physical hinge gap (16px) */
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+        align-items: stretch;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .board-main-col {
+        min-height: 0;
+      }
+
+      .board-side-col {
+        position: static;
+        max-height: none;
+        min-height: 0;
+        overflow-y: auto;
+      }
+
+      .side-sub-tabs {
+        display: flex;
+      }
+
+      .board-side-col[data-active-side-tab="inspector"] .side-pane-section:not([data-side-panel="inspector"]),
+      .board-side-col[data-active-side-tab="bugs"] .side-pane-section:not([data-side-panel="bugs"]),
+      .board-side-col[data-active-side-tab="qa"] .side-pane-section:not([data-side-panel="qa"]) {
+        display: none;
+      }
+
+      .lane-mode-toggle {
+        display: inline-flex;
+      }
+
+      /* Default in Fold Open left pane: clean single-lane focus without microscopic 186px cols */
+      .board-main-col[data-lane-mode="focus"] .kanban-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+        display: none;
+      }
+
+      .kanban-col-body {
+        max-height: 390px;
+      }
+    }
+
+    /* Tier 1: Galaxy Z Fold 7 Closed / Cover (< 640px) -> Single-Screen 100dvh */
+    @container studio (inline-size < 640px) {
+      .board-view {
+        padding: 8px 10px calc(var(--cover-nav-h) + 14px + env(safe-area-inset-bottom, 0px));
+        gap: 8px;
+      }
+
+      .board-header {
+        padding: 9px 10px;
+        gap: 8px;
+      }
+
+      .cover-board-subtabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 3px;
+      }
+
+      .cover-subtab-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        border-radius: 7px;
+        padding: 6px 4px;
+        font-size: 11px;
+        font-weight: 700;
+        min-block-size: 44px;
+        cursor: pointer;
+      }
+
+      .cover-subtab-btn[aria-selected="true"] {
+        background: var(--panel-3);
+        border-color: var(--cyan);
+        color: var(--text-strong);
+      }
+
+      .board-split {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+
+      /* In Cover mode, Inspector uses the native Bottom Sheet dialog, not inline below the fold! */
+      [data-side-panel="inspector"] {
+        display: none !important;
+      }
+
+      .board-view[data-cover-sub="board"] .board-side-col {
+        display: none;
+      }
+
+      .board-view[data-cover-sub="bugs"] .board-main-col,
+      .board-view[data-cover-sub="bugs"] [data-side-panel="qa"] {
+        display: none;
+      }
+
+      .board-view[data-cover-sub="qa"] .board-main-col,
+      .board-view[data-cover-sub="qa"] [data-side-panel="bugs"] {
+        display: none;
+      }
+
+      .board-side-col {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
+
+      /* Single-column focused Kanban lane on Cover screen (zero horizontal scroll trap) */
+      .kanban-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .kanban-col:not(.is-focused-col) {
+        display: none;
+      }
+
+      .kanban-col-body {
+        max-height: none;
+      }
+
+      /* 44px touch targets across all cover controls */
+      .k-card,
+      .bug-row,
+      .stage-jump-btn,
+      .board-filter-chip,
+      .board-search-input,
+      .board-role-select,
+      .board-sprint-select,
+      .qa-gate-pill,
+      .btn-primary,
+      .btn-secondary,
+      .kpi-card {
+        min-block-size: 44px;
+      }
+    }
+
+    /* Real Viewport Fallback for @media (horizontal-viewport-segments: 2) */
+    @media (horizontal-viewport-segments: 2) {
+      .board-view {
+        padding-inline: 0;
+      }
+      .board-header,
+      .cover-board-subtabs {
+        margin-inline: 12px;
+      }
+      .board-split {
+        grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+        gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+      }
+    }
+
+    @media (pointer: coarse) {
+      :root { --target-size: 44px; }
+      .k-card,
+      .bug-row,
+      .stage-jump-btn,
+      .board-filter-chip,
+      .board-search-input,
+      .board-role-select,
+      .board-sprint-select,
+      .qa-gate-pill,
+      .done-expand-btn,
+      .side-sub-btn {
+        min-block-size: 44px;
+      }
+    }
+
+    /* =========================================================================
+       KONAMI CODE EASTER EGG (S1-103) — "Retro Swarm Overclock"
+       Non-blocking HUD, CRT sheen, phosphor cards, reduced-motion safe!
+       ========================================================================= */
+    .app-shell[data-konami="on"] {
+      --cyan: #22d3ee;
+      --sky: #38bdf8;
+      --violet: #c084fc;
+      box-shadow: inset 0 0 42px rgba(6, 182, 212, 0.16);
+    }
+
+    .app-shell[data-konami="on"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 44;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(34, 211, 238, 0.03) 0px,
+        rgba(34, 211, 238, 0.03) 1px,
+        transparent 1px,
+        transparent 4px
+      );
+      opacity: 0.7;
+    }
+
+    .app-shell[data-konami="on"] .k-card,
+    .app-shell[data-konami="on"] .board-header,
+    .app-shell[data-konami="on"] .kanban-col {
+      border-color: rgba(34, 211, 238, 0.42);
+      box-shadow: 0 0 12px rgba(168, 85, 247, 0.12);
+    }
+
+    .app-shell[data-konami="on"] .brand-mark {
+      background: linear-gradient(135deg, #f43f5e 0%, #a855f7 50%, #22d3ee 100%);
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.55);
+    }
+
+    /* Floating Non-Blocking Konami Arcade Toast */
+    .konami-hud {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      z-index: 55;
+      width: min(360px, calc(100% - 28px));
+      background: rgba(9, 13, 24, 0.96);
+      border: 1.5px solid #22d3ee;
+      border-radius: 12px;
+      padding: 11px 13px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.7), 0 0 22px rgba(168, 85, 247, 0.28);
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    :root[data-theme="light"] .konami-hud {
+      background: rgba(255, 255, 255, 0.98);
+      color: #0f172a;
+      border-color: #0284c7;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
+    }
+
+    @container studio (inline-size <= 1020px) {
+      .konami-hud {
+        bottom: calc(var(--cover-nav-h) + 10px + env(safe-area-inset-bottom, 0px));
+      }
+    }
+
+    .konami-hud-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .konami-hud-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #67e8f9;
+    }
+
+    :root[data-theme="light"] .konami-hud-badge {
+      color: #0369a1;
+    }
+
+    .konami-quip {
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .konami-hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .konami-confetti-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 54;
+    }
+
+    .konami-px {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 7px;
+      height: 7px;
+      border-radius: 2px;
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .device-frame[data-reduced-motion="0"] .konami-hud {
+        animation: konamiPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .device-frame[data-reduced-motion="0"] .konami-px {
+        animation: konamiBurst 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+    }
+
+    @keyframes konamiPop {
+      from { opacity: 0; transform: translateY(10px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes konamiBurst {
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--tx, 80px), var(--ty, -120px)) rotate(180deg) scale(0.4); }
+    }
+
+    /* Release Copy Modal Preview (Simulator Only) */
+    dialog.copy-preview-dialog {
+      max-width: min(620px, 94vw);
+      width: 100%;
+      border: 1px solid #31446b;
+      border-radius: 12px;
+      background: #0e131f;
+      color: #e8effa;
+      padding: 0;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    dialog.copy-preview-dialog::backdrop {
+      background: rgba(2, 6, 16, 0.78);
+      backdrop-filter: blur(2px);
+    }
+
+    .copy-dialog-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .copy-opt {
+      background: #0a0f1a;
+      border: 1px solid #1e2942;
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .copy-opt strong {
+      display: block;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #7dd3fc;
+      margin-bottom: 4px;
+    }
+
+    @media (forced-colors: active) {
+      .k-card,
+      .kanban-col,
+      .board-header,
+      .board-toolbar,
+      .kpi-card,
+      .bug-row,
+      .stage-jump-btn,
+      .board-filter-chip,
+      .konami-hud,
+      dialog.board-sheet-dialog {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+      }
+
+      .k-card[aria-pressed="true"],
+      .bug-row[aria-pressed="true"],
+      .kpi-card[aria-pressed="true"],
+      .board-filter-chip[aria-pressed="true"],
+      .stage-jump-btn[aria-pressed="true"],
+      .cover-subtab-btn[aria-selected="true"],
+      .side-sub-btn[aria-selected="true"],
+      .cover-nav-btn[aria-current="page"],
+      .primary-tab[aria-current="page"] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Stakeholder Simulator Toolbar -->
+  <div class="sim-bar" role="region" aria-label="Mockup preview controls">
+    <span class="sim-badge">UX Mockup · S1-102 + S1-103</span>
+    <div class="sim-controls">
+      <div class="sim-group" role="group" aria-label="Viewport preset">
+        <span class="sim-label">Viewport</span>
+        <button type="button" class="sim-btn" data-sim-viewport="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" class="sim-btn" data-sim-viewport="fold-open" aria-pressed="false">Fold Open (780px)</button>
+        <button type="button" class="sim-btn" data-sim-viewport="fold-closed" aria-pressed="false">Fold Closed (384px)</button>
+      </div>
+
+      <div class="sim-group" role="group" aria-label="Theme">
+        <span class="sim-label">Theme</span>
+        <button type="button" class="sim-btn" data-sim-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" class="sim-btn" data-sim-theme="light" aria-pressed="false">Light (MCP)</button>
+      </div>
+
+      <div class="sim-group" role="group" aria-label="Board state">
+        <span class="sim-label">State</span>
+        <button type="button" class="sim-btn" data-sim-state="normal" aria-pressed="true">Live Sprint</button>
+        <button type="button" class="sim-btn" data-sim-state="error" aria-pressed="false">Error</button>
+      </div>
+
+      <button type="button" class="sim-btn" data-sim-motion aria-pressed="false">Motion: Full</button>
+      <button type="button" class="sim-btn konami-trigger" data-sim-konami aria-pressed="false">🕹 Test Secret Sequence</button>
+      <button type="button" class="sim-btn" data-sim-copy>📝 Release Copy</button>
+      <span class="sim-guard-status" data-konami-guard-status>Key Listener: Ready (↑↑↓↓←→←→BA)</span>
+    </div>
+  </div>
+
+  <!-- Viewport Stage -->
+  <div class="stage-wrap" id="stageWrap" data-preview="desktop">
+    <div class="device-frame" id="deviceFrame" data-reduced-motion="0">
+      <div class="hinge-guide" aria-hidden="true">
+        <span class="hinge-badge">Physical Hinge</span>
+      </div>
+
+      <div class="app-shell" id="appShell" data-konami="off">
+        <!-- Context Header -->
+        <header class="context-bar">
+          <div class="ctx-brand">
+            <span class="brand-mark" aria-hidden="true">AS</span>
+            <div class="brand-copy">
+              <span class="brand-title">Agent Studio</span>
+              <span class="brand-sub">IDE-Agnostic Multi-Agent Monitor &amp; Board</span>
+            </div>
+          </div>
+
+          <nav class="primary-tabs" aria-label="Primary studio views">
+            <button type="button" class="primary-tab">Live Studio</button>
+            <button type="button" class="primary-tab">Usage</button>
+            <button type="button" class="primary-tab">Team</button>
+            <button type="button" class="primary-tab" aria-current="page">Agile Board</button>
+            <button type="button" class="primary-tab">Mockups</button>
+            <button type="button" class="primary-tab">Doctor</button>
+          </nav>
+
+          <div class="ctx-status-wrap">
+            <button
+              type="button"
+              class="retro-chip-btn"
+              id="retroChipBtn"
+              hidden
+              title="Konami Retro Swarm Overclock active — click to turn off"
+            >🕹 Retro ON ×</button>
+            <span class="sse-pill"><span class="sse-dot" aria-hidden="true"></span> LIVE</span>
+          </div>
+        </header>
+
+        <main class="view-host" id="boardHost"></main>
+
+        <!-- Z Fold 7 Open & Cover Bottom Navigation -->
+        <nav class="cover-bottom-nav" aria-label="Mobile navigation">
+          <button type="button" class="cover-nav-btn"><span>◈</span><span>Studio</span></button>
+          <button type="button" class="cover-nav-btn"><span>☰</span><span>Feed</span></button>
+          <button type="button" class="cover-nav-btn"><span>▤</span><span>Usage</span></button>
+          <button type="button" class="cover-nav-btn"><span>◎</span><span>Team</span></button>
+          <button type="button" class="cover-nav-btn" aria-current="page"><span>▦</span><span>Board</span></button>
+          <button type="button" class="cover-nav-btn"><span>◫</span><span>Mockups</span></button>
+          <button type="button" class="cover-nav-btn"><span>✚</span><span>Doctor</span></button>
+        </nav>
+
+        <!-- Non-blocking Konami Easter Egg Layer -->
+        <div class="konami-confetti-layer" id="konamiConfetti" aria-hidden="true"></div>
+        <aside class="konami-hud" id="konamiHud" hidden role="status" aria-live="polite" aria-label="Secret arcade mode status">
+          <div class="konami-hud-top">
+            <span class="konami-hud-badge">▲▲▼▼◀▶◀▶ B A · +30 CONTEXT LIVES</span>
+            <button type="button" class="btn-secondary btn-sm" id="konamiDismissBtn" aria-label="Dismiss secret mode banner">Dismiss</button>
+          </div>
+          <p class="konami-quip" id="konamiQuip">
+            Cheat code accepted: +30k context window lives! (Nice try — the server-side QA Gate still checks CP0 &amp; CP1 before <code>test → done</code> 😉)
+          </p>
+          <div class="konami-hud-actions">
+            <button type="button" class="btn-secondary btn-sm" id="konamiNextQuipBtn">🎲 Next Quip</button>
+            <button type="button" class="btn-secondary btn-sm" id="konamiSoundBtn" aria-pressed="true">🔊 Chime: On</button>
+            <button type="button" class="btn-primary btn-sm" id="konamiOffBtn">Turn Off Retro Mode</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native Bottom Sheet Item Inspector for Cover Screen (< 640px) -->
+  <dialog class="board-sheet-dialog" id="boardSheetDialog" closedby="any" aria-labelledby="sheetItemHeading">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h1 id="sheetItemHeading">Item Details</h1>
+      <button type="button" class="btn-secondary btn-sm" id="sheetCloseBtn" aria-label="Close item inspector">✕ Close</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </dialog>
+
+  <!-- Release Copy Preview Dialog (Simulator Only) -->
+  <dialog class="copy-preview-dialog" id="copyPreviewDialog" closedby="any" aria-labelledby="copyPreviewTitle">
+    <div class="sheet-head">
+      <h1 id="copyPreviewTitle" style="font-size:14px;">Proposed Cheeky, Non-Spoilery README &amp; Changelog Copy</h1>
+      <button type="button" class="btn-secondary btn-sm" id="copyCloseBtn" autofocus>✕ Close</button>
+    </div>
+    <div class="copy-dialog-body">
+      <div class="copy-opt">
+        <strong>README.md — Recommended (Arcade-Wink, Zero Spoilers)</strong>
+        <em>P.S. Old-school gamers who remember how to earn 30 extra lives might uncover something waiting inside Web Studio — no, it still won't let you bypass the QA Gate.</em>
+      </div>
+      <div class="copy-opt">
+        <strong>README.md — Alt (Deadpan Docs)</strong>
+        <em>Built for modern multi-agent orchestration, though certain 1986 directional muscle memories still work when your cursor isn't busy typing.</em>
+      </div>
+      <div class="copy-opt">
+        <strong>CHANGELOG.md — Recommended (Non-Spoilery)</strong>
+        <code>- **Undocumented Studio Lore (`S1-103`):** Added a classic controller-era secret somewhere in Web Studio (text inputs safely ignored; zero QA gates harmed).</code>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const KANBAN_COLUMNS = [
+        { state: "ready", label: "Ready", accent: "#64748b" },
+        { state: "design", label: "Design", accent: "#a855f7" },
+        { state: "dev", label: "In Dev", accent: "#38bdf8" },
+        { state: "test", label: "In QA / Test", accent: "#f59e0b" },
+        { state: "blocked", label: "Blocked", accent: "#f43f5e" },
+        { state: "done", label: "Done", accent: "#10b981" },
+      ];
+
+      const KONAMI_SEQUENCE = [
+        "arrowup", "arrowup", "arrowdown", "arrowdown",
+        "arrowleft", "arrowright", "arrowleft", "arrowright",
+        "b", "a"
+      ];
+
+      const KONAMI_QUIPS = [
+        "Cheat code accepted: +30k context window lives! (Nice try — the server-side QA Gate still checks CP0 & CP1 before test → done 😉)",
+        "Retro Swarm Overclock active! All subagents boosted to 100% morale. Zero tokens were harmed in this celebration.",
+        "1986 called: your orchestrator is still read-only, PreToolUse hooks are still armed, and the board lock is still atomic.",
+        "Achievement Unlocked: 'Muscle Memory From Another Era'. Press Esc or click Dismiss anytime to keep shipping."
+      ];
+
+      const MOCK_BOARD = {
+        milestone: "M1 Agent Visualizer — Team Onboarding & DevOps Board Integration",
+        active_sprint: "S1",
+        sprints: {
+          S1: { goal: "Establish agent-visualizer-team, wire DevOps board, and polish multi-device UX" },
+          S0: { goal: "Initial telemetry & CLI foundation" }
+        },
+        qaGate: {
+          required: true,
+          blockedItems: ["S1-104"]
+        },
+        testruns: [
+          { id: "TR-042", suite: "full", status: "passed", results: { CP0: "passed", CP1: "passed", CP2: "passed" } },
+          { id: "TR-041", suite: "smoke", status: "failed", results: { CP0: "passed", CP1: "failed" } },
+          { id: "TR-040", suite: "full", status: "passed", results: { CP0: "passed", CP1: "passed", CP2: "passed" } }
+        ],
+        items: [
+          {
+            id: "BUG-36", type: "bug", severity: "S3", role: "backend", sprint: "S1", state: "ready", points: 2, owner: "backend-engineer",
+            title: "Telemetry classifies Gemini 4 Hydrogen Tiered High and Xhigh models as [fast] in roleComparison",
+            ac: ["Update model tier classifier regex for hydrogen high/xhigh", "Add regression unit test in usage-insights.test.ts"],
+            deps: [],
+            notes: ["2026-12-02T01:40Z qa-validator: reproduced in Usage Role Leaderboard"]
+          },
+          {
+            id: "S1-102", type: "story", role: "ux", sprint: "S1", state: "design", points: 5, owner: "ux-designer",
+            title: "Agile Board UX/UI polish pass across desktop and Z Fold 7 responsive tiers",
+            ac: [
+              "Audit Desktop, Z Fold 7 Open (640-1020px), and Z Fold 7 Closed (<640px)",
+              "Add search/filter toolbar, point rollups, QA gate badges, and Done compaction",
+              "Preserve focus across selections & use Bottom Sheet dialog on Cover screen"
+            ],
+            deps: ["S1-100"],
+            notes: ["2026-12-02T03:25Z orchestrator: ready->design | Interactive mockup in progress"],
+            handoff: {
+              status: "pending_handoff", kind: "fresh_context", actor: "ux-designer", context_percent: 42.3,
+              summary: "Publishing interactive HTML mockup to docs/mockups/agile-board-ux/mockup.html for human review before frontend implementation.",
+              decisions: ["Collapse Done column >6 items by default to prevent vertical sprawl", "Fix 32px hinge overflow under horizontal-viewport-segments: 2"]
+            }
+          },
+          {
+            id: "S1-103", type: "story", role: "frontend", sprint: "S1", state: "design", points: 3, owner: "ux-designer",
+            title: "Add Konami Code easter egg with cheeky non-spoilery README and release reference",
+            ac: [
+              "Detect ↑↑↓↓←→←→BA globally while ignoring focused inputs/textareas/contenteditable",
+              "Respect prefers-reduced-motion and provide non-blocking dismiss/toggle",
+              "Include unit tests for sequence detection & input-focus guard"
+            ],
+            deps: ["S1-102"],
+            notes: ["2026-12-02T03:25Z orchestrator: Co-designing Retro Swarm Overclock easter egg"]
+          },
+          {
+            id: "S1-105", type: "task", role: "frontend", sprint: "S1", state: "dev", points: 3, owner: "frontend-engineer",
+            title: "Add WCAG AA light-theme overrides for Kanban cards, badges, and checkpoint matrix",
+            ac: ["Ensure >= 4.5:1 text contrast on :root[data-theme='light']", "Add forced-colors active outlines"],
+            deps: ["S1-102"],
+            notes: ["2026-12-02T02:15Z frontend-engineer: auditing mcp-app-theme.css gaps"]
+          },
+          {
+            id: "S1-104", type: "story", role: "qa", sprint: "S1", state: "test", points: 5, owner: "qa-validator",
+            title: "Verify CP1 Vite bundle & mobile touch target parity for Board controls",
+            ac: ["Confirm >= 44px tap targets under pointer: coarse", "Record passing TR-043 run covering CP0 + CP1"],
+            deps: ["S1-105"],
+            suite: "full",
+            notes: ["2026-12-02T01:10Z qa-validator: TR-041 failed CP1 due to CSS syntax typo; re-running"]
+          },
+          {
+            id: "S1-106", type: "task", role: "architect", sprint: "S1", state: "test", points: 2, owner: "architect",
+            title: "Confirm embed=1 IDE & workspace scoping invariants for Agile Board actions",
+            ac: ["Hide cross-project pickers when embed=1", "Pass contract-parity.test.ts"],
+            deps: [],
+            suite: "smoke",
+            notes: ["2026-12-01T23:50Z qa-validator: covered by TR-042 passed"]
+          },
+          {
+            id: "S1-107", type: "task", role: "ops", sprint: "S1", state: "blocked", points: 2, owner: "release-engineer",
+            title: "Await stakeholder choice on v0.23.0 vs Unreleased Changelog bump",
+            ac: ["Confirm SemVer preference via ask_human before tagging release"],
+            deps: ["S1-102", "S1-103"],
+            notes: ["2026-12-02T03:18Z release-engineer: waiting on UX approval"]
+          },
+          { id: "S1-101", type: "story", role: "backend", sprint: "S1", state: "done", points: 8, owner: "backend-engineer", title: "Safe Uninstall Pathway with Pre-Existing AI Artifact Preservation", ac: ["Two-phase planHash confirmation", "Surgical CLAUDE.md/.mcp.json unmerge"], deps: [], notes: ["Shipped in v0.22.0"] },
+          { id: "S1-100", type: "story", role: "architect", sprint: "S1", state: "done", points: 5, owner: "architect", title: "Friendly Unconfigured-Workspace Guard & Onboarding Flow", ac: ["Unified inspectWorkspaceSetup guard", "Onboarding cards across all views"], deps: [], notes: ["Shipped in v0.22.0"] },
+          { id: "S1-99", type: "story", role: "backend", sprint: "S1", state: "done", points: 5, owner: "backend-engineer", title: "Session Retrospective Engine & Anomaly Rules", ac: ["9 deterministic efficiency rules"], deps: [], notes: ["Shipped in v0.22.0"] },
+          { id: "S1-98", type: "story", role: "frontend", sprint: "S1", state: "done", points: 8, owner: "frontend-engineer", title: "Top-Level Usage Insights Tab & Retrospective Drawer", ac: ["Galaxy Z Fold 7 3-tier layout"], deps: ["S1-99"], notes: ["Shipped in v0.22.0"] },
+          { id: "S1-97", type: "task", role: "ux", sprint: "S1", state: "done", points: 3, owner: "ux-designer", title: "Usage Insights Dashboard Interactive HTML Mockup", ac: ["Approved via ask_human"], deps: [], notes: ["Approved"] },
+          { id: "S1-96", type: "task", role: "qa", sprint: "S1", state: "done", points: 2, owner: "qa-validator", title: "Regression verify Usage Insights MCP App light theme", ac: ["Zero contrast defects"], deps: ["S1-98"], notes: ["Passed"] },
+          { id: "S1-95", type: "story", role: "frontend", sprint: "S1", state: "done", points: 5, owner: "frontend-engineer", title: "Live Execution Steps Checklist across Messages & Topology", ac: ["Popover & cover bottom sheet"], deps: [], notes: ["Shipped in v0.21.0"] },
+          { id: "S1-94", type: "task", role: "backend", sprint: "S1", state: "done", points: 3, owner: "backend-engineer", title: "Normalize Antigravity update_steps & Copilot manage_todo_list", ac: ["Unit test coverage"], deps: [], notes: ["Shipped in v0.21.0"] },
+          { id: "S1-93", type: "story", role: "ux", sprint: "S1", state: "done", points: 3, owner: "ux-designer", title: "Live Execution Steps Checklist Mockup & Review", ac: ["Approved"], deps: [], notes: ["Shipped in v0.21.0"] },
+          { id: "S0-12", type: "task", role: "backend", sprint: "S0", state: "done", points: 3, owner: "backend-engineer", title: "Atomic pipeline/board.json file locking & QA gate validator", ac: ["Zero race conditions"], deps: [], notes: ["Historical S0 item"] }
+        ]
+      };
+
+      const state = {
+        viewport: "desktop",
+        theme: "dark",
+        simState: "normal",
+        reducedMotion: false,
+        sprintFilter: "S1",
+        searchQuery: "",
+        quickFilter: "all", // all | bugs | handoffs | qa_blocked | blocked
+        roleFilter: "all",
+        showDone: true,
+        doneExpanded: false,
+        focusedLane: "design",
+        laneMode: "focus", // focus | scroll (used on Fold Open)
+        coverSub: "board", // board | bugs | qa (used on Fold Closed)
+        sideTab: "inspector", // inspector | bugs | qa (used on Fold Open)
+        selectedItemId: "S1-102",
+        konamiActive: false,
+        konamiIdx: 0,
+        konamiQuipIdx: 0,
+        konamiSound: true,
+        lastTriggerEl: null,
+      };
+
+      const stageWrap = document.getElementById("stageWrap");
+      const deviceFrame = document.getElementById("deviceFrame");
+      const appShell = document.getElementById("appShell");
+      const boardHost = document.getElementById("boardHost");
+      const sheetDialog = document.getElementById("boardSheetDialog");
+      const sheetBody = document.getElementById("sheetBody");
+      const sheetHeading = document.getElementById("sheetItemHeading");
+      const sheetCloseBtn = document.getElementById("sheetCloseBtn");
+      const konamiHud = document.getElementById("konamiHud");
+      const konamiQuip = document.getElementById("konamiQuip");
+      const konamiConfetti = document.getElementById("konamiConfetti");
+      const retroChipBtn = document.getElementById("retroChipBtn");
+      const guardStatus = document.getElementById("konamiGuardStatus");
+      const copyDialog = document.getElementById("copyPreviewDialog");
+
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+      function isEditableTarget(el) {
+        if (!el || !(el instanceof Element)) return false;
+        const tag = el.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+        if (el.isContentEditable) return true;
+        return Boolean(el.closest("[contenteditable='true'], [role='textbox']"));
+      }
+
+      function isCoverTier() {
+        if (state.viewport === "fold-closed") return true;
+        if (state.viewport === "desktop") return window.innerWidth < 640;
+        return false;
+      }
+
+      function isFoldOpenTier() {
+        if (state.viewport === "fold-open") return true;
+        if (state.viewport === "desktop") return window.innerWidth >= 640 && window.innerWidth <= 1020;
+        return false;
+      }
+
+      function playRetroChime() {
+        if (!state.konamiSound || state.reducedMotion) return;
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          const ctx = new Ctx();
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          const now = ctx.currentTime;
+          notes.forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "square";
+            osc.frequency.setValueAtTime(freq, now + i * 0.065);
+            gain.gain.setValueAtTime(0.035, now + i * 0.065);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.14);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + i * 0.065);
+            osc.stop(now + i * 0.065 + 0.15);
+          });
+        } catch {
+          // Audio blocked or unsupported — degrade silently
+        }
+      }
+
+      function spawnKonamiConfetti() {
+        konamiConfetti.innerHTML = "";
+        if (state.reducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const colors = ["#22d3ee", "#a855f7", "#38bdf8", "#10b981", "#f59e0b", "#f43f5e"];
+        for (let i = 0; i < 24; i++) {
+          const p = document.createElement("span");
+          p.className = "konami-px";
+          const angle = (Math.PI * 2 * i) / 24 + (Math.random() * 0.25);
+          const dist = 70 + Math.random() * 140;
+          p.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
+          p.style.setProperty("--ty", `${Math.sin(angle) * dist - 40}px`);
+          p.style.background = colors[i % colors.length];
+          konamiConfetti.appendChild(p);
+        }
+      }
+
+      function setKonami(active) {
+        state.konamiActive = active;
+        appShell.dataset.konami = active ? "on" : "off";
+        retroChipBtn.hidden = !active;
+        konamiHud.hidden = !active;
+        document.querySelector("[data-sim-konami]").setAttribute("aria-pressed", active ? "true" : "false");
+        if (active) {
+          konamiQuip.textContent = KONAMI_QUIPS[state.konamiQuipIdx % KONAMI_QUIPS.length];
+          spawnKonamiConfetti();
+          playRetroChime();
+        } else {
+          konamiConfetti.innerHTML = "";
+        }
+      }
+
+      function renderItemDetailHtml(item, inSheet = false) {
+        if (!item) {
+          return `
+            <section class="card">
+              <div class="card-head"><h2 class="card-title">Item Inspector</h2></div>
+              <div class="board-panel-body muted">Click any Kanban card or bug to inspect acceptance criteria, dependencies, QA gate status, and handoff brief.</div>
+            </section>
+          `;
+        }
+        const scoped = getSprintScopedItems();
+        const idx = scoped.findIndex((i) => i.id === item.id);
+        const prevItem = idx > 0 ? scoped[idx - 1] : null;
+        const nextItem = idx >= 0 && idx < scoped.length - 1 ? scoped[idx + 1] : null;
+        const qaBlocked = item.state === "test" && MOCK_BOARD.qaGate.blockedItems.includes(item.id);
+
+        return `
+          <section class="${inSheet ? "" : "card"}" aria-label="Selected item details">
+            ${inSheet ? "" : `
+              <div class="card-head">
+                <h2 class="card-title">${esc(item.id)} · ${esc(item.type.toUpperCase())}</h2>
+                <div class="inspector-head-actions">
+                  <button type="button" class="btn-secondary btn-sm" data-nav-item="${esc(prevItem?.id || "")}" ${prevItem ? "" : "disabled"} aria-label="Previous item">←</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nav-item="${esc(nextItem?.id || "")}" ${nextItem ? "" : "disabled"} aria-label="Next item">→</button>
+                  <button type="button" class="btn-secondary btn-sm" data-close-inspector aria-label="Close inspector">✕</button>
+                </div>
+              </div>
+            `}
+            <div class="${inSheet ? "" : "board-panel-body"}" style="display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="pill dispatch">${esc(item.state)}</span>
+                ${item.points != null ? `<span class="pill info">${item.points} pts</span>` : ""}
+                ${item.severity ? `<span class="sev-badge sev-${esc(item.severity.toLowerCase())}">${esc(item.severity)}</span>` : ""}
+                ${item.state === "test" ? `<span class="qa-chip ${qaBlocked ? "blocked" : "clear"}">${qaBlocked ? "QA Gate: Blocked (CP1)" : "QA Gate: Ready"}</span>` : ""}
+              </div>
+              <div class="item-detail-title">${esc(item.title)}</div>
+              <div class="item-detail-meta">
+                <span>Role: <b>${esc(item.role)}</b></span>
+                ${item.owner ? `<span>Owner: <b>@${esc(item.owner)}</b></span>` : ""}
+                ${item.sprint ? `<span>Sprint: <b>${esc(item.sprint)}</b></span>` : ""}
+                ${item.suite ? `<span>Suite: <b>${esc(item.suite)}</b></span>` : ""}
+              </div>
+              ${item.deps && item.deps.length ? `
+                <div class="dep-row">
+                  ${item.deps.map((d) => `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${esc(d)}">Depends on ${esc(d)} ↗</button>`).join("")}
+                </div>
+              ` : ""}
+              ${item.handoff ? `
+                <details class="handoff-details" open>
+                  <summary>
+                    <span>Context Handoff Brief · ${item.handoff.context_percent}% window</span>
+                    <span class="handoff-badge handoff-pending">HANDOFF</span>
+                  </summary>
+                  <div class="handoff-details-body">
+                    <p>${esc(item.handoff.summary)}</p>
+                    ${item.handoff.decisions?.length ? `
+                      <div class="item-sub-hdr">Decisions (${item.handoff.decisions.length})</div>
+                      <ul class="item-list">${item.handoff.decisions.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>
+                    ` : ""}
+                  </div>
+                </details>
+              ` : ""}
+              ${item.ac?.length ? `
+                <div class="item-sub-hdr">Acceptance Criteria (${item.ac.length})</div>
+                <ul class="item-list">${item.ac.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
+              ` : ""}
+              ${item.notes?.length ? `
+                <div class="item-sub-hdr">Notes (${item.notes.length})</div>
+                <ul class="item-list">${item.notes.slice(-4).map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
+              ` : ""}
+              ${inSheet ? `
+                <div style="display:flex;justify-content:space-between;gap:8px;padding-top:6px;">
+                  <button type="button" class="btn-secondary" data-nav-item="${esc(prevItem?.id || "")}" ${prevItem ? "" : "disabled"}>← Previous</button>
+                  <button type="button" class="btn-secondary" data-nav-item="${esc(nextItem?.id || "")}" ${nextItem ? "" : "disabled"}>Next →</button>
+                </div>
+              ` : ""}
+            </div>
+          </section>
+        `;
+      }
+
+      function getSprintScopedItems() {
+        return state.sprintFilter === "all"
+          ? MOCK_BOARD.items
+          : MOCK_BOARD.items.filter((it) => it.sprint === state.sprintFilter);
+      }
+
+      function getFilteredItems(sprintItems) {
+        const q = state.searchQuery.trim().toLowerCase();
+        return sprintItems.filter((it) => {
+          if (!state.showDone && it.state === "done" && !q) return false;
+          if (state.roleFilter !== "all" && it.role !== state.roleFilter) return false;
+          if (state.quickFilter === "bugs" && it.type !== "bug") return false;
+          if (state.quickFilter === "handoffs" && !it.handoff) return false;
+          if (state.quickFilter === "blocked" && it.state !== "blocked") return false;
+          if (state.quickFilter === "qa_blocked" && !(it.state === "test" && MOCK_BOARD.qaGate.blockedItems.includes(it.id))) return false;
+          if (q) {
+            const hay = `${it.id} ${it.title} ${it.role} ${it.owner || ""} ${(it.deps || []).join(" ")}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderCard(it) {
+        const selected = it.id === state.selectedItemId;
+        const qaBlocked = it.state === "test" && MOCK_BOARD.qaGate.blockedItems.includes(it.id);
+        const qaClear = it.state === "test" && !qaBlocked;
+        return `
+          <button
+            type="button"
+            class="k-card type-${esc(it.type)} ${selected ? "selected" : ""} ${it.handoff ? "has-handoff" : ""}"
+            data-item-id="${esc(it.id)}"
+            aria-pressed="${selected ? "true" : "false"}"
+          >
+            <div class="k-card-top">
+              <span class="k-id">${esc(it.id)}</span>
+              <span class="k-type-tag">${esc(it.type)}</span>
+              ${it.severity ? `<span class="sev-badge sev-${esc(it.severity.toLowerCase())}">${esc(it.severity)}</span>` : ""}
+              ${it.handoff ? `<span class="handoff-badge handoff-pending">HANDOFF</span>` : ""}
+              ${qaBlocked ? `<span class="qa-chip blocked">QA: BLOCKED</span>` : ""}
+              ${qaClear ? `<span class="qa-chip clear">QA: READY</span>` : ""}
+              ${it.points != null ? `<span class="k-pts">${it.points} pt</span>` : ""}
+            </div>
+            <div class="k-title">${esc(it.title)}</div>
+            <div class="k-meta">
+              <span class="k-role">${esc(it.role)}</span>
+              ${it.owner ? `<span class="k-owner">@${esc(it.owner)}</span>` : ""}
+              ${it.ac?.length ? `<span class="k-ac-chip">${it.ac.length} AC</span>` : ""}
+              ${(it.deps || []).map((d) => `<span class="dep-tag">↳ ${esc(d)}</span>`).join("")}
+            </div>
+          </button>
+        `;
+      }
+
+      function renderBoard(restoreFocusSelector) {
+        if (state.simState === "error") {
+          boardHost.innerHTML = `
+            <div class="board-view">
+              <div class="view-empty-card">
+                <h1>Agile Board Unavailable</h1>
+                <p class="muted">Simulated connection error while loading <code>pipeline/board.json</code>. Verify the workspace is initialized or retry below.</p>
+                <button type="button" class="btn-primary" id="retryErrorBtn">↻ Retry Board Load</button>
+              </div>
+            </div>
+          `;
+          document.getElementById("retryErrorBtn")?.addEventListener("click", () => {
+            state.simState = "normal";
+            document.querySelectorAll("[data-sim-state]").forEach((b) =>
+              b.setAttribute("aria-pressed", b.dataset.simState === "normal" ? "true" : "false")
+            );
+            renderBoard();
+          });
+          return;
+        }
+
+        const sprintItems = getSprintScopedItems();
+        const filtered = getFilteredItems(sprintItems);
+        const roles = Array.from(new Set(sprintItems.map((i) => i.role))).sort();
+        const openBugs = sprintItems.filter((i) => i.type === "bug" && i.state !== "done");
+        const handoffCount = sprintItems.filter((i) => Boolean(i.handoff)).length;
+        const blockedCount = sprintItems.filter((i) => i.state === "blocked").length;
+        const qaBlockedCount = sprintItems.filter((i) => i.state === "test" && MOCK_BOARD.qaGate.blockedItems.includes(i.id)).length;
+        const doneTotal = sprintItems.filter((i) => i.state === "done").length;
+
+        const visibleCols = KANBAN_COLUMNS.filter((c) => c.state !== "blocked" || blockedCount > 0 || state.quickFilter === "blocked");
+        if (!visibleCols.some((c) => c.state === state.focusedLane)) {
+          state.focusedLane = visibleCols[0].state;
+        }
+
+        const sumPts = (arr) => arr.reduce((s, i) => s + (i.points || 0), 0);
+        const totalPts = Math.max(1, sumPts(sprintItems));
+        const ptsBy = (st) => sumPts(sprintItems.filter((i) => i.state === st));
+        const donePts = ptsBy("done");
+        const donePct = Math.round((donePts / totalPts) * 100);
+        const inProgItems = sprintItems.filter((i) => i.state === "design" || i.state === "dev");
+        const inTestItems = sprintItems.filter((i) => i.state === "test");
+        const selectedItem = MOCK_BOARD.items.find((i) => i.id === state.selectedItemId) || null;
+        const hasActiveFilter = Boolean(state.searchQuery.trim() || state.quickFilter !== "all" || state.roleFilter !== "all" || !state.showDone);
+
+        boardHost.innerHTML = `
+          <div class="board-view" data-cover-sub="${esc(state.coverSub)}">
+            <section class="board-header card" aria-label="Sprint overview and controls">
+              <div class="board-head-top">
+                <div class="board-title-wrap">
+                  <div class="board-title-row">
+                    <h1>${esc(MOCK_BOARD.milestone)}</h1>
+                    <button
+                      type="button"
+                      class="qa-gate-pill ${qaBlockedCount > 0 ? "has-blocked" : ""}"
+                      data-quick-filter="qa_blocked"
+                      aria-pressed="${state.quickFilter === "qa_blocked" ? "true" : "false"}"
+                    >
+                      🛡 QA Gate: ${qaBlockedCount > 0 ? `${qaBlockedCount} blocked in Test` : "Clear"}
+                    </button>
+                  </div>
+                  <p class="board-goal">
+                    <label class="visually-hidden" for="boardSprintSelect">Sprint scope</label>
+                    <select id="boardSprintSelect" class="board-sprint-select">
+                      <option value="S1" ${state.sprintFilter === "S1" ? "selected" : ""}>Sprint S1 (Active)</option>
+                      <option value="S0" ${state.sprintFilter === "S0" ? "selected" : ""}>Sprint S0 (Closed)</option>
+                      <option value="all" ${state.sprintFilter === "all" ? "selected" : ""}>All Sprints</option>
+                    </select>
+                    <span>${esc(MOCK_BOARD.sprints[state.sprintFilter]?.goal || "Combined milestone backlog across all sprints")}</span>
+                  </p>
+                </div>
+                <div class="board-head-actions">
+                  <button type="button" class="btn-secondary" id="boardRefreshBtn">↻ Refresh</button>
+                  <button type="button" class="btn-primary">● Live Studio</button>
+                </div>
+              </div>
+
+              <div class="sprint-progress-wrap">
+                <div class="sprint-progress-meta">
+                  <span>Sprint Velocity: <strong>${donePts} / ${totalPts} pts (${donePct}%)</strong></span>
+                  <span class="mono">${doneTotal} done · ${sprintItems.length - doneTotal} active</span>
+                </div>
+                <div class="sprint-progress-track" role="img" aria-label="Sprint points distribution: ${donePct}% done">
+                  <span class="sp-seg sp-seg-done" style="width:${(ptsBy("done") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-test" style="width:${(ptsBy("test") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-dev" style="width:${(ptsBy("dev") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-design" style="width:${(ptsBy("design") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-ready" style="width:${(ptsBy("ready") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-blocked" style="width:${(ptsBy("blocked") / totalPts) * 100}%"></span>
+                </div>
+              </div>
+
+              <div class="kpi-container">
+                <div class="kpi-strip ${handoffCount > 0 ? "has-handoff-kpi" : ""}" role="group" aria-label="Sprint metrics">
+                  <button type="button" class="kpi-card" data-jump-lane="dev" aria-pressed="${state.focusedLane === "dev" ? "true" : "false"}">
+                    <span class="kpi-lbl">In Progress</span>
+                    <span class="kpi-val-row"><b>${inProgItems.length}</b><span class="kpi-pts">${sumPts(inProgItems)} pts</span></span>
+                  </button>
+                  <button type="button" class="kpi-card" data-jump-lane="test" aria-pressed="${state.focusedLane === "test" ? "true" : "false"}">
+                    <span class="kpi-lbl">In QA / Test</span>
+                    <span class="kpi-val-row"><b class="${qaBlockedCount > 0 ? "kpi-warn" : ""}">${inTestItems.length}</b><span class="kpi-pts">${sumPts(inTestItems)} pts</span></span>
+                  </button>
+                  <button type="button" class="kpi-card" data-jump-lane="done" aria-pressed="${state.focusedLane === "done" ? "true" : "false"}">
+                    <span class="kpi-lbl">Done</span>
+                    <span class="kpi-val-row"><b class="kpi-ok">${doneTotal}</b><span class="kpi-pts">${donePts} pts</span></span>
+                  </button>
+                  <button type="button" class="kpi-card" data-quick-filter="bugs" aria-pressed="${state.quickFilter === "bugs" ? "true" : "false"}">
+                    <span class="kpi-lbl">Open Bugs</span>
+                    <span class="kpi-val-row"><b class="${openBugs.length > 0 ? "kpi-err" : "kpi-ok"}">${openBugs.length}</b><span class="kpi-pts">${openBugs.map((b) => b.severity).join(", ") || "0"}</span></span>
+                  </button>
+                  ${handoffCount > 0 ? `
+                    <button type="button" class="kpi-card kpi-card-handoff" data-quick-filter="handoffs" aria-pressed="${state.quickFilter === "handoffs" ? "true" : "false"}">
+                      <span class="kpi-lbl">Pending Handoff</span>
+                      <span class="kpi-val-row"><b class="kpi-warn">${handoffCount}</b><span class="kpi-pts">ready</span></span>
+                    </button>
+                  ` : ""}
+                </div>
+              </div>
+
+              <div class="board-toolbar" role="search" aria-label="Filter board items">
+                <div class="board-search-wrap">
+                  <label class="visually-hidden" for="boardSearchInput">Search items by ID, title, owner, or dependency</label>
+                  <span class="board-search-ico" aria-hidden="true">⌕</span>
+                  <input
+                    id="boardSearchInput"
+                    type="search"
+                    class="board-search-input"
+                    value="${esc(state.searchQuery)}"
+                    placeholder="Search ID, title, @owner… (Konami paused here)"
+                  />
+                  ${state.searchQuery ? `<button type="button" class="board-search-clear" id="boardSearchClear" aria-label="Clear search">✕</button>` : ""}
+                </div>
+
+                <div class="board-filter-chips" role="group" aria-label="Quick filters">
+                  <button type="button" class="board-filter-chip" data-quick-filter="all" aria-pressed="${state.quickFilter === "all" ? "true" : "false"}">All</button>
+                  <button type="button" class="board-filter-chip" data-quick-filter="bugs" aria-pressed="${state.quickFilter === "bugs" ? "true" : "false"}">Bugs (${openBugs.length})</button>
+                  <button type="button" class="board-filter-chip" data-quick-filter="handoffs" aria-pressed="${state.quickFilter === "handoffs" ? "true" : "false"}">Handoffs (${handoffCount})</button>
+                  ${blockedCount > 0 ? `<button type="button" class="board-filter-chip" data-quick-filter="blocked" aria-pressed="${state.quickFilter === "blocked" ? "true" : "false"}">Blocked (${blockedCount})</button>` : ""}
+                  <button type="button" class="board-filter-chip" id="toggleDoneBtn" aria-pressed="${state.showDone ? "true" : "false"}">
+                    ${state.showDone ? `Done: Shown (${doneTotal})` : `Done: Hidden (${doneTotal})`}
+                  </button>
+                </div>
+
+                <label class="visually-hidden" for="boardRoleSelect">Filter by role</label>
+                <select id="boardRoleSelect" class="board-role-select">
+                  <option value="all">All Roles</option>
+                  ${roles.map((r) => `<option value="${esc(r)}" ${state.roleFilter === r ? "selected" : ""}>Role: ${esc(r)}</option>`).join("")}
+                </select>
+
+                <div class="board-toolbar-meta" aria-live="polite">
+                  <span>${filtered.length} / ${sprintItems.length}</span>
+                  ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" id="clearFiltersBtn">Reset</button>` : ""}
+                </div>
+              </div>
+            </section>
+
+            <!-- Cover Screen Sub-View Switcher (< 640px) -->
+            <div class="cover-board-subtabs" role="tablist" aria-label="Board sub-views">
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="board" aria-selected="${state.coverSub === "board" ? "true" : "false"}">Board (${filtered.length})</button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="bugs" aria-selected="${state.coverSub === "bugs" ? "true" : "false"}">Bugs (${openBugs.length})</button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="qa" aria-selected="${state.coverSub === "qa" ? "true" : "false"}">QA Runs (${MOCK_BOARD.testruns.length})</button>
+            </div>
+
+            <div class="board-split">
+              <div class="board-main-col" data-lane-mode="${esc(state.laneMode)}">
+                <div class="board-lane-bar">
+                  <div class="kanban-stage-jumps" role="group" aria-label="Select or jump to Kanban column">
+                    ${visibleCols.map((col) => {
+                      const cnt = filtered.filter((it) => it.state === col.state).length;
+                      return `
+                        <button
+                          type="button"
+                          class="stage-jump-btn"
+                          data-jump-col="${col.state}"
+                          aria-pressed="${state.focusedLane === col.state ? "true" : "false"}"
+                        >
+                          <i class="sw" style="background:${col.accent}" aria-hidden="true"></i>
+                          <span>${esc(col.label)}</span>
+                          <span class="mono">(${cnt})</span>
+                        </button>
+                      `;
+                    }).join("")}
+                  </div>
+                  <div class="lane-mode-toggle" role="group" aria-label="Left pane column layout">
+                    <button type="button" class="lane-mode-btn" data-lane-mode="focus" aria-pressed="${state.laneMode === "focus" ? "true" : "false"}">Focus Lane</button>
+                    <button type="button" class="lane-mode-btn" data-lane-mode="scroll" aria-pressed="${state.laneMode === "scroll" ? "true" : "false"}">All Cols</button>
+                  </div>
+                </div>
+
+                <div class="kanban-scroll" role="region" tabindex="0" aria-label="Sprint Kanban board">
+                  <div class="kanban-grid" style="--kanban-cols:${visibleCols.length}">
+                    ${visibleCols.map((col) => {
+                      const colItems = filtered.filter((it) => it.state === col.state);
+                      const colPts = sumPts(colItems);
+                      const capDone = col.state === "done" && !state.doneExpanded && !state.searchQuery.trim() && colItems.length > 5;
+                      const visibleItems = capDone ? colItems.slice(0, 5) : colItems;
+                      const hiddenCount = colItems.length - visibleItems.length;
+                      return `
+                        <section
+                          class="kanban-col ${col.state === "blocked" ? "is-blocked-col" : ""} ${state.focusedLane === col.state ? "is-focused-col" : ""}"
+                          data-kanban-col="${col.state}"
+                          aria-label="${esc(col.label)} column"
+                        >
+                          <header class="kanban-col-head">
+                            <h3 class="kanban-col-title">
+                              <i class="sw" style="background:${col.accent}" aria-hidden="true"></i>
+                              ${esc(col.label)}
+                            </h3>
+                            <div class="kanban-col-badges">
+                              ${colPts > 0 ? `<span class="kanban-col-pts">${colPts}p</span>` : ""}
+                              <span class="kanban-col-cnt">${colItems.length}</span>
+                            </div>
+                          </header>
+                          <div class="kanban-col-body">
+                            ${colItems.length === 0 ? `
+                              <div class="kanban-empty">
+                                <span>${hasActiveFilter ? "No matching items" : "No items"}</span>
+                                ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>` : ""}
+                              </div>
+                            ` : `
+                              ${visibleItems.map(renderCard).join("")}
+                              ${hiddenCount > 0 ? `<button type="button" class="done-expand-btn" id="expandDoneBtn">Show ${hiddenCount} earlier done items</button>` : ""}
+                            `}
+                          </div>
+                        </section>
+                      `;
+                    }).join("")}
+                  </div>
+                </div>
+              </div>
+
+              <aside class="board-side-col" data-active-side-tab="${esc(state.sideTab)}" aria-label="Item details, open bugs, and testrun matrix">
+                <div class="side-sub-tabs" role="tablist" aria-label="Details pane view">
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="inspector" aria-selected="${state.sideTab === "inspector" ? "true" : "false"}">Inspector</button>
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="bugs" aria-selected="${state.sideTab === "bugs" ? "true" : "false"}">Bugs (${openBugs.length})</button>
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="qa" aria-selected="${state.sideTab === "qa" ? "true" : "false"}">QA (${MOCK_BOARD.testruns.length})</button>
+                </div>
+
+                <div class="side-pane-section" data-side-panel="inspector">
+                  ${renderItemDetailHtml(selectedItem, false)}
+                </div>
+
+                <section class="card side-pane-section" data-side-panel="bugs">
+                  <div class="card-head">
+                    <h2 class="card-title">Open Bugs (${openBugs.length})</h2>
+                    <span class="muted">Sorted by severity</span>
+                  </div>
+                  <div class="board-panel-body">
+                    ${openBugs.length === 0
+                      ? `<div class="issue-row ok">✓ Zero open bugs on board</div>`
+                      : openBugs.map((b) => `
+                        <button type="button" class="bug-row" data-item-id="${esc(b.id)}" aria-pressed="${state.selectedItemId === b.id ? "true" : "false"}">
+                          <span class="sev-badge sev-${esc((b.severity || "S4").toLowerCase())}">${esc(b.severity || "BUG")}</span>
+                          <span class="bug-id">${esc(b.id)}</span>
+                          <span class="bug-title">${esc(b.title)}</span>
+                          <span class="pill tool">${esc(b.state)}</span>
+                        </button>
+                      `).join("")}
+                  </div>
+                </section>
+
+                <section class="card side-pane-section" data-side-panel="qa">
+                  <div class="card-head">
+                    <h2 class="card-title">Testrun Checkpoint Matrix</h2>
+                    <span class="muted">${MOCK_BOARD.testruns.length} runs</span>
+                  </div>
+                  <div class="board-panel-body">
+                    <div class="table-scroll" role="region" tabindex="0" aria-label="Testrun checkpoint matrix">
+                      <table class="cp-table">
+                        <caption class="visually-hidden">Recent verification checkpoint runs</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Run</th>
+                            <th scope="col">Suite</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">CP0</th>
+                            <th scope="col">CP1</th>
+                            <th scope="col">CP2</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${MOCK_BOARD.testruns.map((r) => `
+                            <tr>
+                              <th scope="row"><code>${esc(r.id)}</code></th>
+                              <td>${esc(r.suite)}</td>
+                              <td><span class="cp-badge cp-${esc(r.status)}">${esc(r.status.toUpperCase())}</span></td>
+                              ${["CP0", "CP1", "CP2"].map((cp) => {
+                                const val = r.results[cp];
+                                if (!val) return `<td class="cp-empty">—</td>`;
+                                return `<td><span class="cp-badge cp-${esc(val)}">${esc(val.toUpperCase())}</span></td>`;
+                              }).join("")}
+                            </tr>
+                          `).join("")}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              </aside>
+            </div>
+          </div>
+        `;
+
+        bindBoardEvents();
+        if (restoreFocusSelector) {
+          const target = boardHost.querySelector(restoreFocusSelector);
+          if (target instanceof HTMLElement) {
+            target.focus({ preventScroll: true });
+            if (target instanceof HTMLInputElement) {
+              const len = target.value.length;
+              target.setSelectionRange(len, len);
+            }
+          }
+        }
+      }
+
+      function openSheetForItem(item) {
+        if (!item) return;
+        sheetHeading.textContent = `${item.id} · ${item.type.toUpperCase()}`;
+        sheetBody.innerHTML = renderItemDetailHtml(item, true);
+        sheetBody.querySelectorAll("[data-nav-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextId = btn.dataset.navItem;
+            if (!nextId) return;
+            state.selectedItemId = nextId;
+            const nextItem = MOCK_BOARD.items.find((i) => i.id === nextId);
+            openSheetForItem(nextItem);
+            renderBoard();
+          });
+        });
+        sheetBody.querySelectorAll("[data-jump-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextId = btn.dataset.jumpItem;
+            const nextItem = MOCK_BOARD.items.find((i) => i.id === nextId);
+            if (!nextItem) return;
+            state.selectedItemId = nextId;
+            openSheetForItem(nextItem);
+            renderBoard();
+          });
+        });
+        if (!sheetDialog.open) sheetDialog.showModal();
+      }
+
+      function bindBoardEvents() {
+        document.getElementById("boardSprintSelect")?.addEventListener("change", (e) => {
+          state.sprintFilter = e.target.value;
+          renderBoard("#boardSprintSelect");
+        });
+
+        const searchEl = document.getElementById("boardSearchInput");
+        searchEl?.addEventListener("input", (e) => {
+          state.searchQuery = e.target.value;
+          renderBoard("#boardSearchInput");
+        });
+        searchEl?.addEventListener("focus", () => {
+          guardStatus.textContent = "Typing in input — Konami listener paused";
+          guardStatus.classList.add("is-paused");
+        });
+        searchEl?.addEventListener("blur", () => {
+          guardStatus.textContent = "Key Listener: Ready (↑↑↓↓←→←→BA)";
+          guardStatus.classList.remove("is-paused");
+        });
+
+        document.getElementById("boardSearchClear")?.addEventListener("click", () => {
+          state.searchQuery = "";
+          renderBoard("#boardSearchInput");
+        });
+
+        document.getElementById("boardRoleSelect")?.addEventListener("change", (e) => {
+          state.roleFilter = e.target.value;
+          renderBoard("#boardRoleSelect");
+        });
+
+        document.getElementById("toggleDoneBtn")?.addEventListener("click", () => {
+          state.showDone = !state.showDone;
+          renderBoard("#toggleDoneBtn");
+        });
+
+        document.getElementById("expandDoneBtn")?.addEventListener("click", () => {
+          state.doneExpanded = true;
+          renderBoard();
+        });
+
+        const resetFilters = () => {
+          state.searchQuery = "";
+          state.quickFilter = "all";
+          state.roleFilter = "all";
+          state.showDone = true;
+          renderBoard();
+        };
+        document.getElementById("clearFiltersBtn")?.addEventListener("click", resetFilters);
+        boardHost.querySelectorAll("[data-inline-reset]").forEach((b) => b.addEventListener("click", resetFilters));
+
+        boardHost.querySelectorAll("[data-quick-filter]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const f = btn.dataset.quickFilter;
+            state.quickFilter = state.quickFilter === f && f !== "all" ? "all" : f;
+            renderBoard(`[data-quick-filter="${f}"]`);
+          });
+        });
+
+        boardHost.querySelectorAll("[data-jump-lane]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const lane = btn.dataset.jumpLane;
+            state.focusedLane = lane;
+            renderBoard(`[data-jump-lane="${lane}"]`);
+            boardHost.querySelector(`[data-kanban-col="${lane}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+          });
+        });
+
+        boardHost.querySelectorAll("[data-jump-col]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const col = btn.dataset.jumpCol;
+            state.focusedLane = col;
+            renderBoard(`[data-jump-col="${col}"]`);
+            boardHost.querySelector(`[data-kanban-col="${col}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+          });
+        });
+
+        boardHost.querySelectorAll("[data-lane-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.laneMode = btn.dataset.laneMode;
+            renderBoard(`button[data-lane-mode="${state.laneMode}"]`);
+          });
+        });
+
+        boardHost.querySelectorAll("[data-cover-sub]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.coverSub = btn.dataset.coverSub;
+            renderBoard(`button[data-cover-sub="${state.coverSub}"]`);
+          });
+        });
+
+        boardHost.querySelectorAll("[data-side-tab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.sideTab = btn.dataset.sideTab;
+            renderBoard(`[data-side-tab="${state.sideTab}"]`);
+          });
+        });
+
+        boardHost.querySelectorAll("[data-item-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.dataset.itemId;
+            state.lastTriggerEl = btn;
+            if (isCoverTier()) {
+              state.selectedItemId = id;
+              renderBoard(`[data-item-id="${id}"]`);
+              openSheetForItem(MOCK_BOARD.items.find((i) => i.id === id));
+              return;
+            }
+            state.selectedItemId = state.selectedItemId === id ? null : id;
+            if (isFoldOpenTier() && state.selectedItemId) {
+              state.sideTab = "inspector";
+            }
+            renderBoard(`[data-item-id="${id}"]`);
+          });
+        });
+
+        boardHost.querySelectorAll("[data-nav-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextId = btn.dataset.navItem;
+            if (nextId) {
+              state.selectedItemId = nextId;
+              renderBoard(`[data-item-id="${nextId}"]`);
+            }
+          });
+        });
+
+        boardHost.querySelectorAll("[data-jump-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextId = btn.dataset.jumpItem;
+            if (nextId) {
+              state.selectedItemId = nextId;
+              const target = MOCK_BOARD.items.find((i) => i.id === nextId);
+              if (target) state.focusedLane = target.state;
+              renderBoard(`[data-item-id="${nextId}"]`);
+            }
+          });
+        });
+
+        boardHost.querySelector("[data-close-inspector]")?.addEventListener("click", () => {
+          const prev = state.selectedItemId;
+          state.selectedItemId = null;
+          renderBoard(prev ? `[data-item-id="${prev}"]` : undefined);
+        });
+      }
+
+      /* Simulator Controls */
+      document.querySelectorAll("[data-sim-viewport]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.viewport = btn.dataset.simViewport;
+          stageWrap.dataset.preview = state.viewport;
+          document.querySelectorAll("[data-sim-viewport]").forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.simViewport === state.viewport ? "true" : "false")
+          );
+          if (sheetDialog.open) sheetDialog.close();
+          renderBoard();
+        });
+      });
+
+      document.querySelectorAll("[data-sim-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.theme = btn.dataset.simTheme;
+          document.documentElement.dataset.theme = state.theme === "light" ? "light" : "";
+          document.querySelectorAll("[data-sim-theme]").forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.simTheme === state.theme ? "true" : "false")
+          );
+        });
+      });
+
+      document.querySelectorAll("[data-sim-state]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.simState = btn.dataset.simState;
+          document.querySelectorAll("[data-sim-state]").forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.simState === state.simState ? "true" : "false")
+          );
+          renderBoard();
+        });
+      });
+
+      document.querySelector("[data-sim-motion]")?.addEventListener("click", (e) => {
+        state.reducedMotion = !state.reducedMotion;
+        deviceFrame.dataset.reducedMotion = state.reducedMotion ? "1" : "0";
+        e.currentTarget.setAttribute("aria-pressed", state.reducedMotion ? "true" : "false");
+        e.currentTarget.textContent = state.reducedMotion ? "Motion: Reduced" : "Motion: Full";
+      });
+
+      document.querySelector("[data-sim-konami]")?.addEventListener("click", () => {
+        setKonami(!state.konamiActive);
+      });
+
+      document.querySelector("[data-sim-copy]")?.addEventListener("click", () => {
+        if (!copyDialog.open) copyDialog.showModal();
+      });
+      document.getElementById("copyCloseBtn")?.addEventListener("click", () => copyDialog.close());
+
+      /* Bottom Sheet Dismiss & Focus Return */
+      sheetCloseBtn.addEventListener("click", () => sheetDialog.close());
+      sheetDialog.addEventListener("close", () => {
+        if (state.lastTriggerEl instanceof HTMLElement && state.lastTriggerEl.isConnected) {
+          state.lastTriggerEl.focus({ preventScroll: true });
+        }
+      });
+
+      /* Konami HUD Controls */
+      retroChipBtn.addEventListener("click", () => setKonami(false));
+      document.getElementById("konamiOffBtn")?.addEventListener("click", () => setKonami(false));
+      document.getElementById("konamiDismissBtn")?.addEventListener("click", () => { konamiHud.hidden = true; });
+      document.getElementById("konamiNextQuipBtn")?.addEventListener("click", () => {
+        state.konamiQuipIdx = (state.konamiQuipIdx + 1) % KONAMI_QUIPS.length;
+        konamiQuip.textContent = KONAMI_QUIPS[state.konamiQuipIdx];
+      });
+      document.getElementById("konamiSoundBtn")?.addEventListener("click", (e) => {
+        state.konamiSound = !state.konamiSound;
+        e.currentTarget.setAttribute("aria-pressed", state.konamiSound ? "true" : "false");
+        e.currentTarget.textContent = state.konamiSound ? "🔊 Chime: On" : "🔇 Chime: Off";
+        if (state.konamiSound) playRetroChime();
+      });
+
+      /* Global Konami Keyboard Listener with Editable Guard + Prefix Recovery */
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !konamiHud.hidden && !sheetDialog.open && !copyDialog.open) {
+          konamiHud.hidden = true;
+          return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) {
+          state.konamiIdx = 0;
+          return;
+        }
+        const key = e.key.toLowerCase();
+        if (key === KONAMI_SEQUENCE[state.konamiIdx]) {
+          state.konamiIdx += 1;
+          if (state.konamiIdx === KONAMI_SEQUENCE.length) {
+            state.konamiIdx = 0;
+            setKonami(!state.konamiActive);
+          }
+        } else {
+          state.konamiIdx = key === KONAMI_SEQUENCE[0] ? 1 : 0;
+        }
+      });
+
+      /* Safari Fallback for <dialog closedby="any"> */
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e, dlg) => {
+          const r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        [sheetDialog, copyDialog].forEach((dlg) => {
+          let pressedOut = false;
+          dlg.addEventListener("pointerdown", (e) => { pressedOut = outside(e, dlg); });
+          dlg.addEventListener("pointerup", (e) => { if (pressedOut && outside(e, dlg)) dlg.close(); });
+        });
+      }
+
+      renderBoard();
+    })();
+  </script>
+</body>
+</html>

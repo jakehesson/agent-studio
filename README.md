@@ -26,6 +26,8 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Token & Context Smart Zone Dashboard:** Live per-agent context window pressure meters, smart-zone thresholds, model breakdowns, and token usage telemetry across sessions.
 
+> *P.S. Old-school gamers who remember how to earn 30 extra lives might uncover something waiting inside Web Studio — no, it still won't let you bypass the QA Gate.*
+
 ---
 
 ## Visual Walkthrough & Screenshots
