@@ -701,6 +701,21 @@ export function isSelfDaemonCommand(text: string, isDaemonFlag?: unknown): boole
   return SELF_DAEMON_PATTERNS.some((pat) => low.includes(pat));
 }
 
+const NEGATED_OR_ZERO_BLOCKER_RE =
+  /\b(?:no|0|zero|none|without|non|not)\s+(?:(?:any|open|known|new|active|remaining|further|more|blocking|tests?|checks?)\s+){0,2}(?:blockers?|blocked|errors?|failures?|failed)\b|\b(?:blockers?|errors?|failures?|failed)\s*:\s*(?:0|zero|none|no|nil|n\/a)\b|\b(?:0|zero)\s*\/\s*\d+\s+(?:blockers?|errors?|failures?|failed)\b|\b(?:blocker|error|failure)-free\b/gi;
+
+const HARD_BLOCKER_PATTERNS = [
+  /\bblockers?\b/i,
+  /\bblocked\b/i,
+  /\bqa fail/i,
+  /\bqa_gate_rejected\b/i,
+  /\bdeadlock\b/i,
+  /\bcannot proceed\b/i,
+];
+
+const CLEAR_COMPLETION_RE =
+  /\b(?:complete|completed|verified|ready for|all checks passed)\b/i;
+
 export function classifyMessage(
   sender: string,
   recipient: string,
@@ -709,16 +724,18 @@ export function classifyMessage(
   fallback: "dispatch" | "peer" | "complete" | "blocker" = "peer",
 ): "dispatch" | "peer" | "complete" | "blocker" {
   const low = (body || "").toLowerCase();
+  const sanitized = low.replace(NEGATED_OR_ZERO_BLOCKER_RE, " ");
+  if (HARD_BLOCKER_PATTERNS.some((re) => re.test(sanitized))) {
+    return "blocker";
+  }
+
+  const isCompletionSummary =
+    (recipient === rootId || sender !== rootId) &&
+    CLEAR_COMPLETION_RE.test(low);
+
   if (
-    [
-      "blocker",
-      "qa fail",
-      "qa_gate_rejected",
-      "deadlock",
-      "cannot proceed",
-      "failed",
-      "error:",
-    ].some((k) => low.includes(k))
+    !isCompletionSummary &&
+    (/\bfailed\b/i.test(sanitized) || sanitized.includes("error:"))
   ) {
     return "blocker";
   }

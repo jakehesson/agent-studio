@@ -2325,8 +2325,14 @@ export function buildSessionSnapshot(
         doneAgent.action = cleanHumanSummary(ev.summary || "Completed", 140);
         if (ev.payload?.canceled === true) {
           doneAgent.hasBlocker = false;
-        } else if (ev.isError) {
+        } else if (
+          ev.isError ||
+          ev.status === "error" ||
+          ev.payload?.isError === true
+        ) {
           doneAgent.hasBlocker = true;
+        } else {
+          doneAgent.hasBlocker = false;
         }
         break;
       }
@@ -2370,6 +2376,7 @@ export function buildSessionSnapshot(
           ag.hasBlocker = true;
           ag.action = cleanHumanSummary(`Blocker: ${cleanTitle}`, 100);
         } else if (msgClass === "complete" && !ag.isRoot) {
+          ag.hasBlocker = false;
           ag.reportedDone = true;
           ag.isThinking = false;
           ag.action = cleanHumanSummary(`Completed: ${cleanTitle}`, 100);
@@ -2468,8 +2475,14 @@ export function buildSessionSnapshot(
         ag.openPendingPrompt = null;
         ag.reportedDone = true;
         ag.action = ev.summary || "Turn completed";
-        if (ev.isError || ev.status === "error") {
+        if (
+          ev.isError ||
+          ev.status === "error" ||
+          ev.payload?.isError === true
+        ) {
           ag.hasBlocker = true;
+        } else {
+          ag.hasBlocker = false;
         }
         break;
       }

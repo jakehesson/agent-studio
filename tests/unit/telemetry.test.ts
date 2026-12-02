@@ -22,6 +22,7 @@ import {
   buildSessionSnapshot,
   canonicalDedupToolName,
   classifyExternalTool,
+  classifyMessage,
   cleanHumanSummary,
   deduplicateEvents,
   inferContextWindow,
@@ -7156,6 +7157,211 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
       agg.pushBus.getAgentContextState("s82-compact-agg", "root")?.contextTokens,
       25_200,
     );
+  });
+
+  it("BUG-40: clears sticky hasBlocker on non-error completion and avoids false-positive blocker classification", () => {
+    const t0 = Math.floor(Date.now() / 1000) - 30;
+    const mkEv = (
+      id: string,
+      overrides: Partial<EnrichedEvent> & Pick<EnrichedEvent, "agentId" | "kind" | "epoch" | "summary">,
+    ): EnrichedEvent => ({
+      id,
+      ts: toIsoTest(overrides.epoch),
+      ide: "antigravity",
+      channel: "passive",
+      sessionId: "s-bug40",
+      ...overrides,
+    });
+
+    // 1. classifyMessage(): negated / zero-count & completion phrases must NOT classify as blocker
+    assert.equal(
+      classifyMessage("code-reviewer", "root", "Completed Wave 2B review — 0 failed, no blockers", "root"),
+      "complete",
+    );
+    assert.equal(
+      classifyMessage("qa-validator", "root", "Verification complete: 0 blockers, zero blockers, without blockers, 0 errors, no errors", "root"),
+      "complete",
+    );
+    assert.equal(
+      classifyMessage("backend", "root", "Completed BUG-40: fixed why tests failed and error: timeout. All checks passed.", "root"),
+      "complete",
+    );
+    assert.equal(
+      classifyMessage("backend", "peer-1", "Status update: no blockers, 0 failed, 0 errors, blockers: none", "root"),
+      "peer",
+    );
+
+    // Real blocker signals MUST still return "blocker"
+    for (const blockerBody of [
+      "I am blocked on missing credentials",
+      "BLOCKER: migration fails on prod schema",
+      "QA fail on telemetry suite",
+      "QA_GATE_REJECTED: missing tests",
+      "Deadlock between worker A and B",
+      "Cannot proceed until token is refreshed",
+      "Build failed in src/index.ts",
+      "error: ECONNREFUSED 127.0.0.1:5432",
+      "Failed to pass integration check",
+    ]) {
+      assert.equal(
+        classifyMessage("backend", "root", blockerBody, "root"),
+        "blocker",
+        `Expected blocker for: ${blockerBody}`,
+      );
+    }
+
+    // 2. Subagent with prior tool error + blocker message transitions to DONE on non-error subagent_done
+    const snapDone = buildSessionSnapshot(
+      [
+        mkEv("b40-1", {
+          agentId: "root",
+          kind: "subagent_spawn",
+          targetAgentId: "backend",
+          epoch: t0,
+          summary: "Spawn backend",
+        }),
+        mkEv("b40-2", {
+          agentId: "backend",
+          parentAgentId: "root",
+          kind: "tool_end",
+          toolName: "shell",
+          epoch: t0 + 2,
+          summary: "Failed: npm test",
+          status: "error",
+          isError: true,
+        }),
+        mkEv("b40-3", {
+          agentId: "backend",
+          parentAgentId: "root",
+          targetAgentId: "root",
+          kind: "message",
+          toolName: "send_message",
+          epoch: t0 + 4,
+          summary: "Investigating build failed",
+          payload: { body: "Build failed earlier; retrying fix" },
+        }),
+        mkEv("b40-4", {
+          agentId: "backend",
+          parentAgentId: "root",
+          targetAgentId: "root",
+          kind: "message",
+          toolName: "send_message",
+          epoch: t0 + 6,
+          summary: "Completed Wave 2B",
+          payload: { body: "Completed Wave 2B — 0 failed, no blockers" },
+        }),
+        mkEv("b40-5", {
+          agentId: "backend",
+          parentAgentId: "root",
+          kind: "subagent_done",
+          epoch: t0 + 8,
+          summary: "Code review complete.",
+        }),
+        mkEv("b40-6", {
+          agentId: "root",
+          kind: "tool_end",
+          toolName: "shell",
+          epoch: t0 + 9,
+          summary: "Failed: transient check",
+          status: "error",
+          isError: true,
+        }),
+        mkEv("b40-7", {
+          agentId: "root",
+          kind: "assistant_turn_end",
+          epoch: t0 + 10,
+          summary: "All done.",
+        }),
+      ],
+      { sessionId: "s-bug40", ide: "antigravity", nowEpochSec: t0 + 12 },
+    );
+
+    const backendNode = snapDone.agents.find((a) => a.id === "backend");
+    const rootNode = snapDone.agents.find((a) => a.id === "root");
+    assert.equal(backendNode?.status, "DONE");
+    assert.equal(rootNode?.status, "DONE");
+    assert.equal(snapDone.counters.activeAgents, 0);
+    assert.equal(snapDone.counters.completedAgents, 2);
+    assert.equal(snapDone.status, "DONE");
+
+    // 3. Subagent with prior tool error cleared solely by a "complete" message (no trailing subagent_done)
+    const snapMsgComplete = buildSessionSnapshot(
+      [
+        mkEv("b40-m1", {
+          agentId: "root",
+          kind: "subagent_spawn",
+          targetAgentId: "qa-validator",
+          epoch: t0,
+          summary: "Spawn qa",
+        }),
+        mkEv("b40-m2", {
+          agentId: "qa-validator",
+          parentAgentId: "root",
+          kind: "tool_end",
+          toolName: "shell",
+          epoch: t0 + 2,
+          summary: "Failed: flaky run",
+          status: "error",
+          isError: true,
+        }),
+        mkEv("b40-m3", {
+          agentId: "qa-validator",
+          parentAgentId: "root",
+          targetAgentId: "root",
+          kind: "message",
+          toolName: "send_message",
+          epoch: t0 + 4,
+          summary: "Verified — 0 failed, no blockers",
+          payload: { body: "Verified — 0 failed, no blockers" },
+        }),
+      ],
+      { sessionId: "s-bug40-msg", ide: "antigravity", nowEpochSec: t0 + 6 },
+    );
+    assert.equal(snapMsgComplete.agents.find((a) => a.id === "qa-validator")?.status, "DONE");
+
+    // 4. Genuinely blocked active subagent (tool error without completion OR error subagent_done) remains BLOCKED
+    const snapBlocked = buildSessionSnapshot(
+      [
+        mkEv("b40-b1", {
+          agentId: "root",
+          kind: "subagent_spawn",
+          targetAgentId: "backend",
+          epoch: t0,
+          summary: "Spawn backend",
+        }),
+        mkEv("b40-b2", {
+          agentId: "backend",
+          parentAgentId: "root",
+          kind: "tool_end",
+          toolName: "shell",
+          epoch: t0 + 2,
+          summary: "Failed: compile error",
+          status: "error",
+          isError: true,
+        }),
+        mkEv("b40-b3", {
+          agentId: "root",
+          kind: "subagent_spawn",
+          targetAgentId: "frontend",
+          epoch: t0 + 3,
+          summary: "Spawn frontend",
+        }),
+        mkEv("b40-b4", {
+          agentId: "frontend",
+          parentAgentId: "root",
+          kind: "subagent_done",
+          epoch: t0 + 5,
+          summary: "Exited with error",
+          status: "error",
+          isError: true,
+        }),
+      ],
+      { sessionId: "s-bug40-blk", ide: "antigravity", nowEpochSec: t0 + 6 },
+    );
+    assert.equal(snapBlocked.agents.find((a) => a.id === "backend")?.status, "BLOCKED");
+    assert.equal(snapBlocked.agents.find((a) => a.id === "frontend")?.status, "BLOCKED");
+    assert.ok(snapBlocked.counters.activeAgents >= 2);
+    assert.equal(snapBlocked.status, "BLOCKED");
   });
 });
 
