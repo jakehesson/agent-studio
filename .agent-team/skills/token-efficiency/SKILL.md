@@ -38,10 +38,13 @@ description: Core playbook for minimizing token and context usage across all age
 
 ## 5. Minimal Edits & Script Hygiene
 - Use surgical, contiguous edits instead of rewriting whole files; do not re-read a file immediately after a clean edit unless verification fails.
+- Consolidate multi-hunk edits to the same file into a single call (or minimal batch) rather than firing sequential single-hunk `edit_file` bursts.
 - Keep throwaway diagnostic scripts out of the repository (use temporary/scratch directories or extend existing reusable helpers).
 
 ## 6. Zero Redundant Calls & Error-Churn Circuit Breaker
 - **Reuse session results:** Keep verified file slices, search hits, `git status`, and `board { op: "status" }` snapshots in working memory; never repeat an identical read, search, diff, or status check unless state actually changed.
+- **Verify paths & read cohesively:** Confirm exact file paths via search/listing before calling `read_file`, and read cohesive line ranges once rather than small repeated sequential slices.
+- **Schema-first MCP calls:** Read and verify MCP tool schemas once before calling `call_mcp_tool` to prevent repeated argument-validation errors.
 - **No polling loops:** Wait reactively for subagents, background tasks, and `ask_human` resolutions instead of repeatedly polling status or files.
 - **2-strike root-cause pause:** If any tool call, `edit_file` target match, MCP call, or shell command fails **twice** with the same error, STOP retrying blindly. Pause to inspect the exact root cause (surrounding 20 lines for edit whitespace/context, MCP schema arguments, shell quoting, or stderr) and change approach before a 3rd attempt. After 3 failed attempts on the same blocker, escalate or hand off cleanly.
 
