@@ -41,15 +41,15 @@ Follow this sequence whenever preparing a new **Agent Studio** release:
    - Add a `## [<version>] - YYYY-MM-DD` section at the top of `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) (`Added`, `Changed`, `Fixed`, `Security`).
    - Verify `.github/workflows/release.yml` extracts the exact `## [<version>]` section cleanly (matching `TAG_VERSION="${GITHUB_REF_NAME#v}"`).
 
-3. **Refresh Relevant `README.md` Visuals After UI/UX Changes**
-   - Check the release diff (`git diff <prev-tag>..HEAD --stat -- web/ extension/src/`) for any user-visible UI/UX changes.
-   - Whenever UI/UX changed, re-capture and update **only the relevant affected images/GIFs** referenced by `README.md` under `docs/media/` (and update captions/alt text if needed):
+3. **Audit `README.md` Accuracy & Refresh Affected `docs/media/` Visuals (Mandatory on UI/UX Releases)**
+   - **a. Accuracy Audit (Every Release):** Diff `<prev-tag>..HEAD` against `README.md` (Core Capabilities, Architecture Mermaid tabs, CLI Command Reference, Documentation Index, bundled skills list, and removed/deprecated features) so `README.md` accurately reflects the released featureset before committing.
+   - **b. Mandatory Media Refresh (Non-Deferrable on UI/UX Releases):** Check `git diff <prev-tag>..HEAD --stat -- web/ extension/src/` for user-visible UI/UX changes. Whenever `web/` or `extension/src/` has user-visible UI/UX changes, re-capture and update all affected `docs/media/*` PNGs/GIFs against sanitized demo data (using headless Chromium/Playwright or Chrome DevTools against local `agent-studio serve` with synthetic demo fixtures — zero personal paths, usernames, hostnames, UUIDs, or private repo names) and visually inspect every updated image before committing:
      - Live Studio (Visual Topology, Messages, Timeline, Live Checklist): `docs/media/live-studio.png`, `docs/media/live-studio-demo.gif`
      - Galaxy Z Fold 7 / Responsive layouts: `docs/media/foldable-unfolded.png`, `docs/media/foldable-cover.png`
      - Agile Board & QA Gate: `docs/media/agile-board.png`
-     - Usage / Smart Zone Dashboard: `docs/media/smart-zone-usage.png`
+     - Usage Insights & Session Retrospective (Usage Tab): `docs/media/smart-zone-usage.png`
      - Team Roster & Model Routing: `docs/media/team-model-routing.png`
-   - Capture against sanitized/demo session data (zero personal paths, usernames, hostnames, UUIDs, or private repo names visible in screenshots) and visually verify the saved images before committing.
+   - **Never silently defer media refresh** simply because no capture script exists in `scripts/` — only skip if the user explicitly waives it via `ask_human`.
    - If a release has no UI/UX changes (backend/CLI/docs-only), explicitly note `"No UI/UX changes — README media unchanged"` in the release summary.
 
 4. **Verify QA Validation Status (Do Not Re-Run QA Suites)**

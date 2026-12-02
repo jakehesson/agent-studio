@@ -19,6 +19,7 @@ import type {
   ModelRoutingPolicy,
   ModelTier,
   ResolvedIdeModel,
+  RoleModelRouting,
   TeamDefinitionEntry,
   TeamDetailsResponse,
   TeamRosterEntry,
@@ -557,17 +558,70 @@ export class TeamView {
     return enabled.length > 0 ? enabled : ALL_HOST_IDES;
   }
 
+  private getResolvedRoleRouting(roleId: string): RoleModelRouting | undefined {
+    const roles = this.modelIndex?.routing.resolvedRoles as
+      | Record<string, RoleModelRouting>
+      | Array<RoleModelRouting & { roleId?: string }>
+      | undefined;
+    if (!roles) return undefined;
+    if (Array.isArray(roles)) {
+      return roles.find((entry) => entry && (entry.id === roleId || entry.roleId === roleId));
+    }
+    return roles[roleId];
+  }
+
+  private normalizeResolvedIdeEntry(
+    raw: unknown,
+    fallbackTier: ModelTier,
+    fallbackPolicy: ModelRoutingPolicy
+  ): ResolvedIdeModel | null {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw as Record<string, unknown>;
+    const omitted = Boolean(r.omitted ?? r.omit);
+    const fallbackArr = Array.isArray(r.fallback)
+      ? r.fallback.map((v) => String(v ?? "").trim()).filter(Boolean)
+      : Array.isArray(r.fallbackModels)
+        ? r.fallbackModels.map((v) => String(v ?? "").trim()).filter(Boolean)
+        : [];
+    const candidate = r.model ?? r.frontmatterModel ?? r.primaryModel ?? r.primary ?? r.label;
+    let model: string | string[] = "";
+    if (!omitted) {
+      if (Array.isArray(candidate)) {
+        const cleaned = candidate.map((v) => String(v ?? "").trim()).filter(Boolean);
+        model = cleaned.length > 0 ? cleaned : fallbackArr[0] || "auto";
+      } else if (typeof candidate === "string" && candidate.trim()) {
+        model = candidate.trim();
+      } else if (typeof r.primaryModel === "string" && r.primaryModel.trim()) {
+        model = r.primaryModel.trim();
+      } else {
+        model = fallbackArr[0] || "auto";
+      }
+    }
+    return {
+      model,
+      fallback: fallbackArr,
+      copilotPolicy:
+        r.copilotPolicy === "preferred" || r.copilotPolicy === "required"
+          ? r.copilotPolicy
+          : undefined,
+      omitted,
+      tier:
+        r.tier === "fast" || r.tier === "balanced" || r.tier === "reasoning"
+          ? r.tier
+          : fallbackTier,
+      policy:
+        r.policy === "prefer-fallback" || r.policy === "defer-to-host" || r.policy === "pinned"
+          ? r.policy
+          : fallbackPolicy,
+      source: typeof r.source === "string" && r.source.trim() ? r.source : "index",
+    };
+  }
+
   private resolvePreviewForRoleIde(
     role: TeamRosterEntry,
     ide: HostIde,
     team: TeamDetailsResponse
   ): ResolvedIdeModel {
-    const fromModelIndex =
-      this.modelIndex?.routing.resolvedRoles[role.id]?.resolved?.[ide];
-    if (fromModelIndex) return fromModelIndex;
-    const fromRoster = role.resolvedModels?.[ide];
-    if (fromRoster) return fromRoster;
-
     const wf = this.getEffectiveWorkflowRouting(team);
     const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
     const rec = effIndex.roleRecommendations[role.id];
@@ -575,6 +629,22 @@ export class TeamView {
       role.modelTier ?? rec?.tier ?? defaultTierForRole(role.roleType, role.id);
     const policy =
       role.modelPolicy ?? wf.idePolicies?.[ide] ?? wf.policy ?? "prefer-fallback";
+
+    const resolvedRole = this.getResolvedRoleRouting(role.id);
+    const fromModelIndex = this.normalizeResolvedIdeEntry(
+      resolvedRole?.resolved?.[ide],
+      tier,
+      policy
+    );
+    if (fromModelIndex) return fromModelIndex;
+
+    const fromRoster = this.normalizeResolvedIdeEntry(
+      role.resolvedModels?.[ide],
+      tier,
+      policy
+    );
+    if (fromRoster) return fromRoster;
+
     const binding = effIndex.ides[ide].tiers[tier];
     const override = role.models?.[ide];
 
@@ -690,7 +760,11 @@ export class TeamView {
         cue: ide === "copilot-vscode" ? "Copilot Fusion / Auto" : "Host Picker",
       };
     }
-    const primary = Array.isArray(res.model) ? res.model[0] ?? "auto" : res.model;
+    const rawPrimary = Array.isArray(res.model) ? res.model[0] : res.model;
+    const primary =
+      typeof rawPrimary === "string" && rawPrimary.trim()
+        ? rawPrimary.trim()
+        : res.fallback?.[0]?.trim() || "auto";
     const extraCount = Array.isArray(res.model) ? Math.max(0, res.model.length - 1) : 0;
     const modelLabel = extraCount > 0 ? `${primary} (+${extraCount})` : primary;
 
@@ -732,7 +806,7 @@ export class TeamView {
     const isMcp = Boolean(this.embedScope.mcpAppMode);
     const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
     const rec = effIndex.roleRecommendations[entry.id];
-    const resolvedRole = this.modelIndex?.routing.resolvedRoles[entry.id];
+    const resolvedRole = this.getResolvedRoleRouting(entry.id);
     const currentTier =
       entry.modelTier ?? resolvedRole?.modelTier ?? rec?.tier ?? defaultTierForRole(entry.roleType, entry.id);
 
@@ -1371,7 +1445,7 @@ export class TeamView {
     const wf = this.getEffectiveWorkflowRouting(team);
     const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
     const rec = effIndex.roleRecommendations[r.id];
-    const resolvedRole = this.modelIndex?.routing.resolvedRoles[r.id];
+    const resolvedRole = this.getResolvedRoleRouting(r.id);
     const recTier = rec?.tier ?? defaultTierForRole(r.roleType, r.id);
     const activeTier = r.modelTier ?? resolvedRole?.modelTier ?? recTier;
     const rolePolicyOverride = r.modelPolicy ?? resolvedRole?.modelPolicy;

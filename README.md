@@ -18,13 +18,13 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 
 ## Core Capabilities
 
-1. **CLI & Cross-IDE Compiler (`init`, `sync`, `upgrade`, `doctor`, `models`, `board`, `serve`, `mcp`):** Compiles a single canonical `.agent-team/` manifest into native plugin, subagent, skill, rule, MCP, and hook files for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** with non-destructive merging, safe customization-preserving upgrades (`upgrade`), and CI drift checks (`sync --check`).
+1. **CLI & Cross-IDE Compiler (`init`, `sync`, `upgrade`, `uninstall`, `doctor`, `models`, `board`, `serve`, `mcp`):** Compiles a single canonical `.agent-team/` manifest into native plugin, subagent, skill, rule, MCP, and hook files for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** with non-destructive merging, safe customization-preserving upgrades (`upgrade`), provenance-tracked safe uninstall (`uninstall`, preserving pre-existing AI artifacts), friendly unconfigured-workspace onboarding guards, and CI drift checks (`sync --check`).
 2. **3-Layer Updatable Model Index & Per-Role Model Routing:** Routes `fast` / `balanced` / `reasoning` tiers and `defer-to-host` / `prefer-fallback` / `pinned` policies across Antigravity (`/swarm`), Claude Code (`/model`), and VS Code Copilot (Fusion / Auto + live `vscode.lm` catalog sync) via `.agent-team/model-index.json` and `agent-studio models`.
 3. **QA-Gated Agile DevOps Board MCP:** Manages `ready -> design -> dev -> test -> done` workflows in `pipeline/board.json` with atomic file locking (`board.json.lock`), `PreToolUse` edit guardrails, and a server-enforced `testrun` gate that blocks `test -> done` transitions until checkpoints pass.
-4. **Unified Web Studio + Galaxy Z Fold 7 Three-Tier Responsive UI:** Single-port local studio (`8767`) featuring a non-overlapping SVG agent topology mesh, video-style timeline scrubber (`● LIVE` pinning + historical replay), human-readable activity stream, Agile Kanban board, Agent Team & Model Index editor, Mockups gallery, and Doctor panel—engineered for Cover (`< 640px`), Unfolded Dual-Pane (`640px–1020px` with `@media (horizontal-viewport-segments: 2)` hinge alignment), and Desktop (`>= 1021px`).
+4. **Unified Web Studio + Galaxy Z Fold 7 Three-Tier Responsive UI:** Single-port local studio (`8767`) featuring Live Studio (non-overlapping SVG agent topology mesh, video-style timeline scrubber with `● LIVE` pinning + historical replay, and human-readable activity stream), a dedicated top-level **Usage** tab, Agile Kanban board, Agent Team & Model Index editor, Mockups gallery, Doctor panel, and friendly unconfigured-workspace onboarding—engineered for Cover (`< 640px`), Unfolded Dual-Pane (`640px–1020px` with `@media (horizontal-viewport-segments: 2)` hinge alignment), and Desktop (`>= 1021px`).
 5. **VS Code & Antigravity `.vsix` Extension:** Embedded Activity Bar sidebar, Status Bar telemetry pill, Command Palette onboarding, live `vscode.lm` model discovery, and full-bleed Webview Studio panel with automatic host-IDE and workspace scoping (`?embed=1`) plus daemon-friendly coexistence.
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
-7. **Token & Context Smart Zone Dashboard:** Live per-agent context window pressure meters, smart-zone thresholds, model breakdowns, and token usage telemetry across sessions.
+7. **Usage Insights Tab, Smart Zone Telemetry & Session Retrospective (`/session-retrospective`):** Split architecture pairing session-only Smart Zone context pressure meters and live breakdowns in Live Studio (with deep links) with the top-level **Usage** tab (`24h`/`7d`/`30d`/`all` windows, Credits/Tokens toggle, cache savings & missed-cache potential, trends & composition, role & model-tier leaderboard, tool churn & 2-strike violations, context & delegation health, standalone IDE comparison, and peer-baseline `/session-retrospective` packets + retrospective history drawer).
 
 ---
 
@@ -38,9 +38,9 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 
 ![Agile Board and QA Gate Testrun Matrix](docs/media/agile-board.png)
 
-### Token & Credit Smart Zone Usage Dashboard
+### Usage Insights & Session Retrospective (`Usage` Tab)
 
-![Token and Credit Smart Zone Usage Dashboard](docs/media/smart-zone-usage.png)
+![Usage Insights and Smart Zone Dashboard](docs/media/smart-zone-usage.png)
 
 ### Agent Team & 3-Layer Model Routing
 
@@ -153,7 +153,7 @@ flowchart LR
   CC -. "Passive Projects JSONL" .-> Studio
   VSC -. "Passive chatSessions & $COPILOT_HOME" .-> Studio
 
-  Studio --> Web["Web Studio (Live, Board, Smart Zone, Mockups, Doctor)"]
+  Studio --> Web["Web Studio (Live, Usage, Team, Board, Mockups, Doctor)"]
   Studio --> Ext["VS Code / Antigravity Extension (.vsix)"]
   MCP --> Plugin["Antigravity MCP App Plugin (SEP-1865)"]
 ```
@@ -172,6 +172,7 @@ flowchart LR
 | `agent-studio init` | Scaffold `.agent-team/` & `pipeline/board.json` (preserving existing boards), register workspace, compile adapters, run `doctor` | `--project <dir>`, `--ides <csv>`, `--global`, `--non-interactive`, `--force`, `--id`, `--title`, `--json` |
 | `agent-studio sync` | Deterministically compile `.agent-team/` into enabled IDEs with non-destructive merging | `--project <id\|dir>`, `--ides <csv>`, `--force`, `--check` (CI drift gate), `--json` |
 | `agent-studio upgrade` | Safely fast-forward stock `.agent-team/` templates (preserving customizations via `.upgrade-state.json`), migrate legacy Copilot configs/models, and sync adapters | `--project <id\|dir>`, `--dry-run`, `--diff`, `--write-incoming`, `--force`, `--global`, `--use-global-index`, `--json` |
+| `agent-studio uninstall` | Plan and execute safe, provenance-tracked removal of Agent Studio artifacts while preserving pre-existing IDE files | `--project <id\|dir>`, `--dry-run`, `--yes`, `--keep-board`, `--delete-board`, `--global`, `--scope <workspace\|global\|all>`, `--json` |
 | `agent-studio doctor` | Validate Node version, `team.yaml`, adapter drift hashes, MCP configs, IDE hooks, migration advisories, and telemetry directories | `--project <id\|dir>`, `--json` |
 | `agent-studio serve` | Launch the unified single-port Web Studio (REST + SSE + static UI) | `--port 8767`, `--host 127.0.0.1`, `--open`, `--brain-dir`, `--claude-dir`, `--vscode-dir`, `--mockup-dir` |
 | `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `telemetry`, `open_studio`, `ask_human`) | `--project <id\|path>`, `--session-id <uuid>` |
@@ -197,6 +198,8 @@ flowchart LR
 | [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding with `team-setup`, customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
 | [Telemetry & API Specification](docs/TELEMETRY_SPEC.md) | `NormalizedEvent` schema, passive IDE adapters, deduplication, 6-state machine, and HTTP/SSE API contracts. |
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
+| [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
+| [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
 | [Changelog](CHANGELOG.md) | Release history and version notes (`0.22.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
@@ -204,7 +207,7 @@ flowchart LR
 
 ---
 
-## Local Verification & Legacy Python Fallback (Deprecated)
+## Local Verification
 
 ```bash
 # On a fresh clone, install dependencies across root, web/, and extension/ first
@@ -234,4 +237,4 @@ Agent Studio ships a set of canonical cross-IDE skills (compiled into **Antigrav
 | **`learn`** | Packaged stock skill (`src/templates/skills.ts`, `.agent-team/skills/learn/`, global install & Antigravity plugin) | Adapted from **Google Antigravity's `/learn`** workflow pattern | Generalized into an IDE-agnostic canonical skill that routes durable session learnings to `AGENTS.md`, `.agent-team/`, and workspace quickref skills with `agent-studio sync --check` drift verification. |
 
 > [!NOTE]
-> All other bundled skills (`agile-board-workflow`, `architecture-spec`, `architecture-review`, `code-review`, `ux-review`, `qa-validation`, `token-efficiency`, `model-routing`, and `team-setup`) are maintained as part of Agent Studio under the [MIT License](LICENSE). Third-party skills remain subject to their respective upstream licenses.
+> All other bundled skills (`agile-board-workflow`, `architecture-spec`, `architecture-review`, `code-review`, `ux-review`, `qa-validation`, `token-efficiency`, `model-routing`, `session-retrospective`, and `team-setup`) are maintained as part of Agent Studio under the [MIT License](LICENSE). Third-party skills remain subject to their respective upstream licenses.
