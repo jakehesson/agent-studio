@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.23.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.23.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -202,7 +202,7 @@ flowchart LR
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
 | [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
 | [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.23.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.23.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

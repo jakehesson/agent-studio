@@ -5,6 +5,18 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-02
+
+### Changed
+- **Token-Efficiency Playbook & SemVer Lockstep:**
+  - Refined Section 6 of the canonical `token-efficiency` skill (`src/templates/skills.ts` and compiled `token-efficiency/SKILL.md` outputs) with guidance on reactive/blocking waits, batching and silencing `ask_human` `promptId` checkpoints, and avoiding heavy-context prompt-cache cliffs.
+  - Bumped `0.23.1` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md`.
+
+### Fixed
+- **Completed Subagents Stuck as `BLOCKED` (`BUG-40`):**
+  - Reset `hasBlocker = false` on non-error terminal transitions (`subagent_done`, `msgClass === "complete"`, and `assistant_turn_end`) in `buildSessionSnapshot` (`src/telemetry/normalizer.ts`) while preserving `hasBlocker = true` when `ev.isError`, `ev.status === "error"`, or `ev.payload?.isError === true`, preventing completed subagents from remaining stuck as `BLOCKED` in `ACTIVE / WORKING`.
+  - Updated `classifyMessage` (`src/telemetry/types.ts`) to strip negated and zero-count phrases (`no blockers`, `0 failed`, `0 errors`, `blocker-free`, etc.) before matching hard blocker patterns, added regression tests in `tests/unit/telemetry.test.ts`, and documented the invariant in `.agent-team/skills/architecture-review/SKILL.md` and compiled IDE outputs.
+
 ## [0.23.0] - 2026-12-01
 
 ### Added
