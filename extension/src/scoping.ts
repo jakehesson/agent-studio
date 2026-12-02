@@ -2,6 +2,7 @@ export type HostIde = "antigravity" | "copilot-vscode";
 
 export type StudioView =
   | "studio"
+  | "usage"
   | "board"
   | "team"
   | "mockups"
@@ -123,4 +124,32 @@ export function buildScopedSessionsQueryString(
   }
   const qs = params.toString();
   return qs ? `?${qs}` : "";
+}
+
+export interface ScopedBoardQueryInput {
+  projectId?: string;
+  workspaceRoot?: string;
+}
+
+/**
+ * Builds a scoped `/api/board` query string. Never returns an empty string when
+ * neither projectId nor workspaceRoot is known (returns `null` instead so callers
+ * skip `/api/board` rather than leaking `defaultProject`).
+ */
+export function buildScopedBoardQueryString(
+  input: ScopedBoardQueryInput,
+): string | null {
+  const params = new URLSearchParams();
+  const projectId = input.projectId?.trim();
+  const normWs = normalizeWorkspacePath(input.workspaceRoot);
+
+  if (projectId) {
+    params.set("project", projectId);
+  }
+  if (normWs) {
+    params.set("workspace", normWs);
+  }
+
+  const qs = params.toString();
+  return qs ? `?${qs}` : null;
 }

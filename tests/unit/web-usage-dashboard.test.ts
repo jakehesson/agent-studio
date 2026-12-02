@@ -40,8 +40,10 @@ interface WebUsageDashboardExports {
       sessionUsage?: SessionUsageSummary;
       sessionId?: string;
       events?: NormalizedEvent[];
+      sessionCompleted?: boolean;
       isAtTail?: boolean;
       onJumpToLive?: () => void;
+      onOpenUsageTab?: (opts?: { sessionId?: string; openRetro?: boolean }) => void;
       onHighlightAgent?: (id: string | null) => void;
       selectedAgentId?: string | null;
       scopeContext?: {
@@ -554,11 +556,11 @@ describe("S1-78 Web UsageDashboard, api.ts, and snapshot.ts", () => {
     assert.match(html, /<button[\s\S]*class="usage-cat-row[\s\S]*data-usage-category="code_editing"/);
   });
 
-  it("UsageDashboard handles windowed mode (24h/7d/all), empty, error + Retry, focus restore, and static rows", async () => {
+  it("UsageDashboard enforces session-only boundary (zero window fetches) and deep-links to top-level Usage tab with focus restore", () => {
     (globalThis as { CSS?: unknown }).CSS = { escape: (s: string) => s };
     let focusedSelector: string | null = null;
-    const retryTargetEl = {
-      matches: (sel: string) => sel === "[data-usage-window-retry]",
+    const openTabTargetEl = {
+      matches: (sel: string) => sel === "[data-usage-open-tab]",
       dataset: {},
       classList: { contains: () => false },
     };
@@ -596,19 +598,16 @@ describe("S1-78 Web UsageDashboard, api.ts, and snapshot.ts", () => {
       },
     ];
 
-    const pendingQueue: Array<{
-      url: string;
-      resolve: (res: Response) => void;
-    }> = [];
-    globalThis.fetch = ((url: string) =>
-      new Promise<Response>((resolve) => {
-        pendingQueue.push({ url: String(url), resolve });
-      })) as typeof fetch;
+    const fetchCalls: string[] = [];
+    globalThis.fetch = ((url: string) => {
+      fetchCalls.push(String(url));
+      return Promise.reject(new Error("UsageDashboard must not issue cross-session fetches"));
+    }) as typeof fetch;
 
     const container = makeFakeContainer(720);
-    container.contains = ((el: unknown) => el === retryTargetEl) as unknown as () => boolean;
+    container.contains = ((el: unknown) => el === openTabTargetEl) as unknown as () => boolean;
     container.querySelector = ((sel: string) =>
-      sel === "[data-usage-window-retry]"
+      sel === "[data-usage-open-tab]"
         ? {
             focus: () => {
               focusedSelector = sel;
@@ -616,141 +615,62 @@ describe("S1-78 Web UsageDashboard, api.ts, and snapshot.ts", () => {
           }
         : null) as unknown as () => null;
 
+    const openCalls: Array<{ sessionId?: string; openRetro?: boolean } | undefined> = [];
     const dash = new webUsageDashboard.UsageDashboard(container);
     const renderOpts = {
       agents: makeAgents(),
-      sessionId: "sess-win-1",
+      sessionUsage: {
+        totalTokens: 100_000,
+        inputTokens: 20_000,
+        outputTokens: 5_000,
+        cachedTokens: 75_000,
+        peakContextPercent: 22.5,
+        peakContextAgentId: "root",
+        usageSource: "exact" as const,
+        costUsd: 0.42,
+        credits: 42,
+        models: bd.byModel,
+        breakdown: bd,
+      },
+      sessionId: "sess-boundary-1",
       isAtTail: true,
       scopeContext: { ide: "copilot-vscode", project: "agent-studio" },
+      onOpenUsageTab: (opts?: { sessionId?: string; openRetro?: boolean }) => {
+        openCalls.push(opts);
+      },
     };
     dash.render(renderOpts);
 
-    // 1. Switch to 24h -> loading state while fetch is pending
+    // Session-only banner present; cross-session window buttons and fetches absent
+    assert.match(container.innerHTML, /Session-only scope/);
+    assert.match(container.innerHTML, /Cross-session windows \(24h \/ 7d \/ 30d \/ All\) live in the top-level Usage tab\./);
+    assert.match(container.innerHTML, /data-usage-open-tab/);
+    assert.match(container.innerHTML, /Explore trends in Usage Tab/);
+    assert.equal(container.innerHTML.includes("data-usage-window"), false);
+    assert.equal(fetchCalls.length, 0);
+
+    // Switching scopeContext does not issue cross-session fetches
+    dash.render({
+      ...renderOpts,
+      scopeContext: { ide: "antigravity", project: "other-proj" },
+    });
+    assert.equal(fetchCalls.length, 0);
+
+    // Clicking "Explore trends in Usage Tab →" deep-links cleanly
     container.emitClick({
       closest: (sel: string) =>
-        sel === "[data-usage-window]" ? { dataset: { usageWindow: "24h" } } : null,
+        sel === "[data-usage-open-tab]" ? { dataset: {} } : null,
     });
-    assert.equal(pendingQueue.length, 1);
-    assert.match(pendingQueue[0]!.url, /window=24h/);
-    assert.match(container.innerHTML, /aria-busy="true"/);
-    assert.match(container.innerHTML, /Aggregating 24h telemetry/);
+    assert.deepEqual(openCalls, [{ sessionId: "sess-boundary-1", openRetro: false }]);
 
-    // Resolve 24h with 2 sessions -> loaded view with static category & model rows
-    pendingQueue.shift()!.resolve({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      json: async () => ({
-        ok: true,
-        scope: { window: "24h", ide: "copilot-vscode", project: "agent-studio", sessionCount: 2, sessionIds: ["s1", "s2"] },
-        summary: {
-          totalTokens: 100_000,
-          inputTokens: 20_000,
-          outputTokens: 5_000,
-          cachedTokens: 75_000,
-          peakContextPercent: 22.5,
-          peakContextAgentId: "root",
-          usageSource: "exact",
-          costUsd: 0.42,
-          credits: 42,
-          models: bd.byModel,
-        },
-        breakdown: bd,
-      }),
-    } as unknown as Response);
-    await new Promise((r) => setTimeout(r, 0));
-
-    assert.match(container.innerHTML, /Scope: 24h · 2 sessions · copilot-vscode · agent-studio/);
-    assert.match(container.innerHTML, /<div class="usage-cat-row is-static">/);
-    assert.match(container.innerHTML, /<div class="usage-model-row-btn is-static">/);
-    assert.equal(container.innerHTML.includes("data-usage-category"), false);
-    assert.equal(container.innerHTML.includes("data-usage-model-pick"), false);
-
-    // 2. Switch to 7d -> empty sessionCount === 0
-    container.emitClick({
-      closest: (sel: string) =>
-        sel === "[data-usage-window]" ? { dataset: { usageWindow: "7d" } } : null,
-    });
-    assert.equal(pendingQueue.length, 1);
-    pendingQueue.shift()!.resolve({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      json: async () => ({
-        ok: true,
-        scope: { window: "7d", ide: "copilot-vscode", project: "agent-studio", sessionCount: 0, sessionIds: [] },
-        summary: {
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          cachedTokens: 0,
-          peakContextPercent: 0,
-          usageSource: "estimated",
-          models: [],
-        },
-        breakdown: bd,
-      }),
-    } as unknown as Response);
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /No sessions found in the 7d window for this scope\./);
-
-    // 3. Switch to all -> error state + Retry button + focus restore + Retry click recovery
-    container.emitClick({
-      closest: (sel: string) =>
-        sel === "[data-usage-window]" ? { dataset: { usageWindow: "all" } } : null,
-    });
-    assert.equal(pendingQueue.length, 1);
-    pendingQueue.shift()!.resolve({
-      ok: false,
-      status: 503,
-      statusText: "Service Unavailable",
-      text: async () => JSON.stringify({ ok: false, error: "Telemetry backend busy" }),
-      json: async () => ({ ok: false, error: "Telemetry backend busy" }),
-    } as unknown as Response);
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /usage-window-error/);
-    assert.match(container.innerHTML, /Telemetry backend busy/);
-    assert.match(container.innerHTML, /data-usage-window-retry/);
-
-    // Simulate active focus on Retry during an SSE re-render -> focus restored to Retry button
-    (globalThis as { document?: unknown }).document = { activeElement: retryTargetEl };
+    // Focus restore preserves focus on [data-usage-open-tab] across SSE re-renders
+    (globalThis as { document?: unknown }).document = { activeElement: openTabTargetEl };
     dash.render(renderOpts);
-    assert.equal(focusedSelector, "[data-usage-window-retry]");
+    assert.equal(focusedSelector, "[data-usage-open-tab]");
     (globalThis as { document?: unknown }).document = { activeElement: null };
-
-    // Click Retry -> shows loading state, then resolves to loaded view
-    container.emitClick({
-      closest: (sel: string) =>
-        sel === "[data-usage-window-retry]" ? { dataset: {} } : null,
-    });
-    assert.equal(pendingQueue.length, 1);
-    assert.match(pendingQueue[0]!.url, /window=all/);
-    assert.match(container.innerHTML, /Aggregating All telemetry/);
-    pendingQueue.shift()!.resolve({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      json: async () => ({
-        ok: true,
-        scope: { window: "all", ide: "copilot-vscode", project: "agent-studio", sessionCount: 5, sessionIds: ["s1"] },
-        summary: {
-          totalTokens: 100_000,
-          inputTokens: 20_000,
-          outputTokens: 5_000,
-          cachedTokens: 75_000,
-          peakContextPercent: 22.5,
-          peakContextAgentId: "root",
-          usageSource: "exact",
-          models: bd.byModel,
-        },
-        breakdown: bd,
-      }),
-    } as unknown as Response);
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /Scope: All · 5 sessions/);
   });
 
-  it("UsageDashboard cancels/ignores superseded out-of-order window fetches on scope switches (A -> B -> A)", async () => {
+  it("UsageDashboard renders completion report deep-link CTAs (Compare in Usage Tab + Run Retrospective) and clean empty state", () => {
     (globalThis as { document?: unknown }).document = { activeElement: null };
     (globalThis as { window?: unknown }).window = {
       matchMedia: () => ({ matches: false }),
@@ -758,94 +678,93 @@ describe("S1-78 Web UsageDashboard, api.ts, and snapshot.ts", () => {
     };
 
     const bd = sampleBreakdown(true);
-    const pending: Array<{ url: string; resolve: (r: Response) => void }> = [];
-    globalThis.fetch = ((url: string) =>
-      new Promise<Response>((resolve) => {
-        pending.push({ url: String(url), resolve });
-      })) as typeof fetch;
+    const container = makeFakeContainer(720);
+    const dash = new webUsageDashboard.UsageDashboard(container);
+    const openCalls: Array<{ sessionId?: string; openRetro?: boolean } | undefined> = [];
 
-    const makeOkResponse = (project: string, sessionCount: number) =>
-      ({
-        ok: true,
-        status: 200,
-        statusText: "OK",
-        json: async () => ({
-          ok: true,
-          scope: { window: "24h", project, sessionCount, sessionIds: ["s1"] },
-          summary: {
-            totalTokens: 100_000,
+    // Empty session state renders session boundary CTA cleanly
+    dash.render({
+      agents: [],
+      sessionId: "sess-empty-1",
+      isAtTail: true,
+      onOpenUsageTab: (opts?: { sessionId?: string; openRetro?: boolean }) => {
+        openCalls.push(opts);
+      },
+    });
+    assert.match(container.innerHTML, /No agent token usage recorded for this session yet\./);
+    assert.match(container.innerHTML, /data-usage-open-tab/);
+    assert.equal(container.innerHTML.includes("data-usage-window"), false);
+
+    // Completed session renders both Compare in Usage Tab and Run Retrospective CTAs
+    dash.render({
+      agents: [
+        {
+          id: "root",
+          label: "Coordinator",
+          role: "Orchestrator",
+          ide: "antigravity",
+          status: "DONE",
+          model: "gemini-3-pro-high",
+          toolCalls: 8,
+          messagesSent: 1,
+          messagesReceived: 1,
+          usage: {
+            model: "gemini-3-pro-high",
+            modelSource: "exact",
+            usageSource: "exact",
             inputTokens: 20_000,
             outputTokens: 5_000,
             cachedTokens: 75_000,
-            peakContextPercent: 22.5,
-            usageSource: "exact",
-            models: bd.byModel,
+            totalTokens: 100_000,
+            contextTokens: 30_000,
+            contextWindow: 1_000_000,
+            contextPercent: 3.0,
+            costUsd: 0.42,
           },
-          breakdown: bd,
-        }),
-      }) as unknown as Response;
-
-    const container = makeFakeContainer(720);
-    const dash = new webUsageDashboard.UsageDashboard(container);
-    const baseOpts = {
-      agents: [],
-      sessionId: "sess-race-1",
+        },
+      ],
+      sessionUsage: {
+        totalTokens: 100_000,
+        inputTokens: 20_000,
+        outputTokens: 5_000,
+        cachedTokens: 75_000,
+        peakContextPercent: 3.0,
+        peakContextAgentId: "root",
+        usageSource: "exact",
+        costUsd: 0.42,
+        credits: 42,
+        models: bd.byModel,
+        breakdown: bd,
+      },
+      sessionId: "sess-complete-1",
+      events: [
+        {
+          id: "ev-complete-1",
+          ts: "2026-12-01T00:00:00.000Z",
+          epoch: 1796083200,
+          ide: "antigravity",
+          sessionId: "sess-complete-1",
+          agentId: "root",
+          kind: "assistant_turn_end",
+          summary: "Completed",
+        },
+      ],
+      sessionCompleted: true,
       isAtTail: true,
-    };
+      onOpenUsageTab: (opts?: { sessionId?: string; openRetro?: boolean }) => {
+        openCalls.push(opts);
+      },
+    });
 
-    // Start in 24h on scope A
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-a" } });
+    assert.match(container.innerHTML, /Compare in Usage Tab/);
+    assert.match(container.innerHTML, /data-usage-open-retro/);
+    assert.match(container.innerHTML, /Run Retrospective/);
+
     container.emitClick({
       closest: (sel: string) =>
-        sel === "[data-usage-window]" ? { dataset: { usageWindow: "24h" } } : null,
+        sel === "[data-usage-open-retro]" ? { dataset: {} } : null,
     });
-    assert.equal(pending.length, 1);
-    assert.match(pending[0]!.url, /project=proj-a/);
-
-    // Switch to scope B before A#1 resolves
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-b" } });
-    assert.equal(pending.length, 2);
-    assert.match(pending[1]!.url, /project=proj-b/);
-
-    // Switch back to scope A before either resolves -> dispatches A#3 (not stuck in loading)
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-a" } });
-    assert.equal(pending.length, 3);
-    assert.match(pending[2]!.url, /project=proj-a/);
-    assert.match(container.innerHTML, /Aggregating 24h telemetry/);
-
-    // Resolve stale A#1 (error!) and stale B#2 -> active A#3 must remain loading, not overwritten
-    pending[0]!.resolve({
-      ok: false,
-      status: 500,
-      statusText: "Err",
-      text: async () => JSON.stringify({ ok: false, error: "Stale failure" }),
-      json: async () => ({ ok: false, error: "Stale failure" }),
-    } as unknown as Response);
-    pending[1]!.resolve(makeOkResponse("proj-b", 99));
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /Aggregating 24h telemetry/);
-    assert.equal(container.innerHTML.includes("Stale failure"), false);
-    assert.equal(container.innerHTML.includes("99 sessions"), false);
-
-    // Resolve active A#3 -> renders fresh A data
-    pending[2]!.resolve(makeOkResponse("proj-a", 7));
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /Scope: 24h · 7 sessions · proj-a/);
-
-    // Also verify A -> B -> (A resolves while on B) -> A does not leave A stuck loading
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-c" } });
-    assert.equal(pending.length, 4);
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-d" } });
-    assert.equal(pending.length, 5);
-    // Resolve C while D is active -> C entry is cleaned up
-    pending[3]!.resolve(makeOkResponse("proj-c", 3));
-    await new Promise((r) => setTimeout(r, 0));
-    // Switch back to C -> triggers a new fetch C#6 cleanly
-    dash.render({ ...baseOpts, scopeContext: { project: "proj-c" } });
-    assert.equal(pending.length, 6);
-    pending[5]!.resolve(makeOkResponse("proj-c", 4));
-    await new Promise((r) => setTimeout(r, 0));
-    assert.match(container.innerHTML, /Scope: 24h · 4 sessions · proj-c/);
+    assert.deepEqual(openCalls, [{ sessionId: "sess-complete-1", openRetro: true }]);
   });
 
   it("UsageDashboard hides 24h/7d/All window controls in mcpAppMode and handles interactive category, model pick, and model view clicks", () => {

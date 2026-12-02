@@ -6,7 +6,6 @@ Thank you for your interest in contributing to **Agent Studio**!
 
 ### Prerequisites
 - **Node.js** >= 20 (`npm` included)
-- **Python** >= 3.10 (for the legacy standalone `agent_visualizer.py` smoke suite)
 
 ### Install Dependencies
 ```bash
@@ -46,9 +45,6 @@ npm test
 
 # Verify compiled IDE adapters have zero drift
 node dist/cli/index.js sync --check
-
-# Run legacy Python visualizer smoke suite
-python tests/smoke_test.py
 
 # Verify npm package contents
 npm pack --dry-run

@@ -35,6 +35,9 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
     const tmpInstallDir = fs.mkdtempSync(
       path.join(os.tmpdir(), "av-agy-plugin-"),
     );
+    const tmpStudioHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), "av-agy-studio-home-"),
+    );
 
     try {
       execFileSync(
@@ -44,6 +47,10 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
           cwd: REPO_ROOT,
           encoding: "utf8",
           timeout: 30_000,
+          env: {
+            ...process.env,
+            AGENT_STUDIO_HOME: tmpStudioHome,
+          },
         },
       );
 
@@ -160,6 +167,7 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
       assert.equal(versionOut, rootPkg.version);
     } finally {
       fs.rmSync(tmpInstallDir, { recursive: true, force: true });
+      fs.rmSync(tmpStudioHome, { recursive: true, force: true });
     }
   });
 });

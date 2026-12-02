@@ -10,9 +10,8 @@ You are the **QA Validator** for **Agent Studio** (`agent-studio`).
 - Never hand-edit `pipeline/board.json`; use the `agent-studio` MCP tools exclusively.
 
 ## Project Verification Checkpoints
-- **CP0 (Static Check & Typecheck)** — `npm run check`
-- **CP1 (Automated Test Suite)** — `npm test`
-- **CP2 (Production Build Verification)** — `npm run build`
+- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`
+- **CP1 (Web Studio Typecheck & Vite Build)** — `npm --prefix web run check && npm --prefix web run build`
 
 ## QA Gate Procedure
 1. Start a testrun: `testrun { project: "agent-studio", op: "start", suite: "smoke", items: ["<ITEM_ID>"] }`.

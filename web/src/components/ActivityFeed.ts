@@ -92,6 +92,7 @@ export interface ActivityFeedCallbacks {
   onThreadChange?: (threadKey: string | null) => void;
   onFilterChange?: (filter: FeedFilter) => void;
   onCoverBackToTopology?: () => void;
+  onOpenUsageTab?: (opts?: { sessionId?: string; openRetro?: boolean }) => void;
   embedMode?: boolean;
   mcpAppMode?: boolean;
   getSessionContext?: () => FeedSessionContext;
@@ -2753,6 +2754,20 @@ export class ActivityFeed {
         labelMap: this.labelMap,
         selectedAgentId: this.agentFilter,
         onHighlightAgent: (aid) => this.cb.onHighlightAgent?.(aid),
+        onOpenUsageTab: (openOpts) => {
+          if (this.cb.onOpenUsageTab) {
+            this.cb.onOpenUsageTab(openOpts);
+            return;
+          }
+          if (typeof CustomEvent !== "undefined") {
+            this.container.dispatchEvent(
+              new CustomEvent("agentStudio:openUsageTab", {
+                bubbles: true,
+                detail: openOpts ?? { sessionId: this.sessionId },
+              })
+            );
+          }
+        },
         onJumpToLive: () => {
           const studioPanel = this.container.closest<HTMLElement>('[data-panel="studio"]');
           const liveBtn =

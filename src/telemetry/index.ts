@@ -6,6 +6,9 @@ import type {
   AgentStatus,
   IdeSource,
   PendingHumanPrompt,
+  SessionRetrospectivePacket,
+  UsageInsightsResponse,
+  UsageInsightsWindow,
 } from "../schema/telemetry.js";
 import { AntigravityAdapter } from "./adapters/antigravity.js";
 import { ClaudeCodeAdapter } from "./adapters/claude-code.js";
@@ -28,6 +31,15 @@ import {
   aggregateBreakdownsFromSnapshots,
 } from "./breakdown.js";
 import { discoverTeamDetailsCached, type TeamDetails } from "./definitions.js";
+import {
+  DEFAULT_INSIGHTS_LIMIT,
+  INSIGHTS_CONCURRENCY,
+  MAX_INSIGHTS_SESSIONS,
+  buildConfiguredRoleTierMap,
+  computeSessionRetrospectivePacket,
+  computeUsageInsightsReport,
+  listRetrospectiveRecords,
+} from "./insights.js";
 import { STALE_SESSION_SEC, buildSessionSnapshot } from "./normalizer.js";
 import {
   ACTIVE_SESSION_ATTRIBUTION_WINDOW_MS,
@@ -59,6 +71,7 @@ export * from "./definitions.js";
 export * from "./push-bus.js";
 export * from "./prompt-bridge.js";
 export * from "./breakdown.js";
+export * from "./insights.js";
 export * from "./normalizer.js";
 export { AntigravityAdapter } from "./adapters/antigravity.js";
 export { ClaudeCodeAdapter } from "./adapters/claude-code.js";
@@ -1003,6 +1016,14 @@ export class TelemetryAggregator {
       return { snapshot: snap, sessions, boardProjects };
     }
 
+    const snapshot = await this.loadSnapshotForDiscovered(target, filter);
+    return { snapshot, sessions, boardProjects };
+  }
+
+  private async loadSnapshotForDiscovered(
+    target: DiscoveredSession,
+    filter: SessionQueryFilter,
+  ): Promise<RichSessionSnapshot> {
     const adapter = this.adapters.find((a) => a.ide === target.ide);
     const passiveEvents =
       adapter && target.filePath
@@ -1091,7 +1112,57 @@ export class TelemetryAggregator {
       );
     }
 
-    return { snapshot, sessions, boardProjects };
+    return snapshot;
+  }
+
+  private isSnapshotCacheValid(sess: DiscoveredSession): RichSessionSnapshot | null {
+    const cached = this.latestSnapshots.get(sess.sessionId);
+    if (!cached?.snapshot.usage?.breakdown) return null;
+    const pushEvents = this.pushBus.getSessionEvents(sess.sessionId);
+    const lastPushEpoch =
+      pushEvents.length > 0 ? pushEvents[pushEvents.length - 1]!.epoch : 0;
+    const cachedLastEpoch =
+      cached.snapshot.events.length > 0
+        ? cached.snapshot.events[cached.snapshot.events.length - 1]!.epoch
+        : 0;
+    if (cached.cachedAtMs >= sess.mtimeMs && lastPushEpoch <= cachedLastEpoch) {
+      return cached.snapshot;
+    }
+    return null;
+  }
+
+  private async loadSnapshotsWithBoundedConcurrency(
+    sessions: readonly DiscoveredSession[],
+    filter: SessionQueryFilter,
+    concurrency = INSIGHTS_CONCURRENCY,
+  ): Promise<RichSessionSnapshot[]> {
+    const results = new Array<RichSessionSnapshot>(sessions.length);
+    const pendingIndices: number[] = [];
+
+    for (let i = 0; i < sessions.length; i++) {
+      const sess = sessions[i]!;
+      const cached = this.isSnapshotCacheValid(sess);
+      if (cached) {
+        results[i] = cached;
+      } else {
+        pendingIndices.push(i);
+      }
+    }
+
+    const batchSize = Math.max(1, concurrency);
+    for (let offset = 0; offset < pendingIndices.length; offset += batchSize) {
+      const batch = pendingIndices.slice(offset, offset + batchSize);
+      await Promise.all(
+        batch.map(async (idx) => {
+          results[idx] = await this.loadSnapshotForDiscovered(
+            sessions[idx]!,
+            filter,
+          );
+        }),
+      );
+    }
+
+    return results;
   }
 
   async getUsageBreakdown(
@@ -1149,21 +1220,9 @@ export class TelemetryAggregator {
 
     const snapshots: RichSessionSnapshot[] = [];
     for (const sess of cappedSessions) {
-      const cached = this.latestSnapshots.get(sess.sessionId);
-      const pushEvents = this.pushBus.getSessionEvents(sess.sessionId);
-      const lastPushEpoch =
-        pushEvents.length > 0 ? pushEvents[pushEvents.length - 1]!.epoch : 0;
-      const cachedLastEpoch =
-        cached && cached.snapshot.events.length > 0
-          ? cached.snapshot.events[cached.snapshot.events.length - 1]!.epoch
-          : 0;
-      const cacheValid =
-        Boolean(cached?.snapshot.usage?.breakdown) &&
-        cached!.cachedAtMs >= sess.mtimeMs &&
-        lastPushEpoch <= cachedLastEpoch;
-
-      if (cacheValid && cached) {
-        snapshots.push(cached.snapshot);
+      const cached = this.isSnapshotCacheValid(sess);
+      if (cached) {
+        snapshots.push(cached);
       } else {
         const res = await this.getSessionSnapshot(sess.sessionId, filter);
         snapshots.push(res.snapshot);
@@ -1196,6 +1255,186 @@ export class TelemetryAggregator {
       summary,
       breakdown,
     };
+  }
+
+  async getUsageInsights(
+    opts: SessionQueryFilter & {
+      window?: UsageInsightsWindow;
+      nowMs?: number;
+    } = {},
+  ): Promise<UsageInsightsResponse> {
+    const windowMode: UsageInsightsWindow = opts.window ?? "7d";
+    const nowMs = opts.nowMs ?? Date.now();
+    const clampedLimit = Math.max(
+      1,
+      Math.min(MAX_INSIGHTS_SESSIONS, Math.round(opts.limit ?? DEFAULT_INSIGHTS_LIMIT)),
+    );
+    const filter: SessionQueryFilter = {
+      ide: opts.ide,
+      project: opts.project,
+      workspace: opts.workspace,
+      multiOnly: opts.multiOnly,
+      limit: 500,
+    };
+
+    const allDiscovered = await this.discoverSessions(filter);
+    let matchedSessions = allDiscovered.filter(
+      (s) =>
+        !s.sessionId.startsWith("mcp-") &&
+        !s.sessionId.startsWith("prompt-") &&
+        s.sessionId !== "doctor-probe",
+    );
+
+    if (windowMode === "24h") {
+      const cutoff = nowMs - 24 * 60 * 60 * 1000;
+      matchedSessions = matchedSessions.filter((s) => s.mtimeMs >= cutoff);
+    } else if (windowMode === "7d") {
+      const cutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
+      matchedSessions = matchedSessions.filter((s) => s.mtimeMs >= cutoff);
+    } else if (windowMode === "30d") {
+      const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+      matchedSessions = matchedSessions.filter((s) => s.mtimeMs >= cutoff);
+    }
+
+    const totalMatchingSessions = matchedSessions.length;
+    const cappedSessions = matchedSessions.slice(0, clampedLimit);
+    const snapshots = await this.loadSnapshotsWithBoundedConcurrency(
+      cappedSessions,
+      filter,
+      INSIGHTS_CONCURRENCY,
+    );
+
+    const resolvedFilterProjRoot = resolveProjectRootHint(opts.project);
+    const wsRoot =
+      opts.workspace?.trim() ||
+      resolvedFilterProjRoot ||
+      cappedSessions.find((s) => s.workspacePath)?.workspacePath;
+    const team = wsRoot
+      ? await discoverTeamDetailsCached([wsRoot], wsRoot, 15_000).catch(
+          () => null,
+        )
+      : null;
+    const configuredRoleTiers = buildConfiguredRoleTierMap(team);
+    const discoveredBySessionId = new Map(
+      cappedSessions.map((s) => [s.sessionId, s]),
+    );
+
+    return computeUsageInsightsReport({
+      snapshots,
+      discoveredBySessionId,
+      window: windowMode,
+      ide: opts.ide,
+      project: opts.project,
+      workspace: opts.workspace,
+      multiOnly: opts.multiOnly,
+      totalMatchingSessions,
+      configuredRoleTiers,
+    });
+  }
+
+  async getSessionRetrospective(
+    opts: SessionQueryFilter & {
+      sessionId?: string;
+      baselineWindow?: UsageInsightsWindow;
+      nowMs?: number;
+    } = {},
+  ): Promise<SessionRetrospectivePacket | { ok: false; error: string }> {
+    const baselineWindow: UsageInsightsWindow = opts.baselineWindow ?? "7d";
+    const nowMs = opts.nowMs ?? Date.now();
+    const filter: SessionQueryFilter = {
+      ide: opts.ide,
+      project: opts.project,
+      workspace: opts.workspace,
+      limit: 500,
+    };
+
+    const allDiscovered = await this.discoverSessions(filter);
+    const nonSynthetic = allDiscovered.filter(
+      (s) =>
+        !s.sessionId.startsWith("mcp-") &&
+        !s.sessionId.startsWith("prompt-") &&
+        s.sessionId !== "doctor-probe",
+    );
+
+    const reqSessionId = opts.sessionId?.trim() || undefined;
+    const targetDiscovered = reqSessionId
+      ? allDiscovered.find((s) => s.sessionId === reqSessionId)
+      : nonSynthetic[0];
+
+    if (!targetDiscovered) {
+      return {
+        ok: false,
+        error: reqSessionId
+          ? `Session "${reqSessionId}" not found in current scope.`
+          : "No non-synthetic sessions found in current scope.",
+      };
+    }
+
+    const [targetSnapshot] = await this.loadSnapshotsWithBoundedConcurrency(
+      [targetDiscovered],
+      filter,
+      1,
+    );
+    if (!targetSnapshot) {
+      return {
+        ok: false,
+        error: `Unable to load snapshot for session "${targetDiscovered.sessionId}".`,
+      };
+    }
+
+    let peerCandidates = nonSynthetic.filter(
+      (s) => s.sessionId !== targetDiscovered.sessionId,
+    );
+    if (baselineWindow === "24h") {
+      const cutoff = nowMs - 24 * 60 * 60 * 1000;
+      peerCandidates = peerCandidates.filter((s) => s.mtimeMs >= cutoff);
+    } else if (baselineWindow === "7d") {
+      const cutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
+      peerCandidates = peerCandidates.filter((s) => s.mtimeMs >= cutoff);
+    } else if (baselineWindow === "30d") {
+      const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+      peerCandidates = peerCandidates.filter((s) => s.mtimeMs >= cutoff);
+    }
+
+    const cappedPeers = peerCandidates.slice(0, DEFAULT_INSIGHTS_LIMIT);
+    const baselineSnapshots = await this.loadSnapshotsWithBoundedConcurrency(
+      cappedPeers,
+      filter,
+      INSIGHTS_CONCURRENCY,
+    );
+
+    const resolvedTargetProjRoot = resolveProjectRootHint(
+      targetDiscovered.projectId ?? opts.project,
+    );
+    const projectRoot =
+      opts.workspace?.trim() ||
+      targetDiscovered.workspacePath ||
+      resolvedTargetProjRoot;
+    const team = projectRoot
+      ? await discoverTeamDetailsCached(
+          [projectRoot],
+          projectRoot,
+          15_000,
+        ).catch(() => null)
+      : null;
+    const configuredRoleTiers = buildConfiguredRoleTierMap(team);
+    const priorRetrospectives = projectRoot
+      ? await listRetrospectiveRecords(projectRoot, 3).catch(() => [])
+      : [];
+
+    const baselineDiscoveredBySessionId = new Map(
+      cappedPeers.map((s) => [s.sessionId, s]),
+    );
+
+    return computeSessionRetrospectivePacket({
+      targetSnapshot,
+      targetDiscovered,
+      baselineSnapshots,
+      baselineDiscoveredBySessionId,
+      baselineWindow,
+      configuredRoleTiers,
+      priorRetrospectives,
+    });
   }
 
   async getEventBody(params: {

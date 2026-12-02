@@ -30,11 +30,6 @@ jobs:
             web/package-lock.json
             extension/package-lock.json
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
       - name: Verify SemVer lockstep with git tag
         id: version
         shell: bash
@@ -76,9 +71,6 @@ jobs:
 
       - name: Verify compiled IDE adapters have zero drift
         run: node dist/cli/index.js sync --check
-
-      - name: Run legacy Python visualizer smoke suite
-        run: python tests/smoke_test.py
 
       - name: Verify npm package contents
         run: npm pack --dry-run

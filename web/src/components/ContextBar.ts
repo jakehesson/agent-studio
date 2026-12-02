@@ -47,6 +47,7 @@ const IDE_PILLS: Array<{ id: IdeFilter; label: string }> = [
 
 const PRIMARY_TABS: Array<{ id: PrimaryView; label: string }> = [
   { id: "studio", label: "Live Studio" },
+  { id: "usage", label: "Usage" },
   { id: "team", label: "Team" },
   { id: "board", label: "Agile Board" },
   { id: "mockups", label: "Mockups" },
@@ -107,15 +108,13 @@ export class ContextBar {
           </div>
         </div>
 
-        <nav class="primary-tabs" role="tablist" aria-label="Studio views">
+        <nav class="primary-tabs" aria-label="Primary studio views">
           ${PRIMARY_TABS.map(
             (t) => `
               <button
                 type="button"
-                role="tab"
                 class="primary-tab"
                 data-view="${t.id}"
-                aria-selected="false"
               >${escHtml(t.label)}</button>
             `
           ).join("")}
@@ -353,7 +352,11 @@ export class ContextBar {
     // Update Primary View Tabs
     this.root.querySelectorAll<HTMLButtonElement>(".primary-tab").forEach((btn) => {
       const active = btn.dataset.view === next.activeView;
-      btn.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) {
+        btn.setAttribute("aria-current", "page");
+      } else {
+        btn.removeAttribute("aria-current");
+      }
       if (btn.dataset.view === "mockups") {
         btn.hidden = Boolean(next.hideMockups);
       }

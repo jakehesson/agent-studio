@@ -1,7 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sha256Hex } from "../compiler/merge.js";
+import {
+  backupPreExistingFileSync,
+  collectNewParentDirsSync,
+  loadOrInitInstallManifest,
+  snapshotPreExistingAiArtifacts,
+} from "../compiler/provenance.js";
 import { createWorkspaceDefaultModelIndex } from "../models/defaults.js";
+import {
+  assertSafeRelativeKey,
+  sha256FileBytes,
+  writeInstallManifestSync,
+  type InstallManifest,
+} from "../schema/install-manifest.js";
 import {
   TeamManifestSchema,
   serializeTeamYaml,
@@ -200,6 +212,7 @@ export function buildDefaultTeamManifest(
       "skills/team-setup",
       "skills/learn",
       "skills/grill-me",
+      "skills/session-retrospective",
     ],
   });
 
@@ -213,15 +226,72 @@ function writeIfAllowed(
   force: boolean,
   created: string[],
   skipped: string[],
+  tracker: {
+    manifest: InstallManifest;
+    createdDirs: Set<string>;
+    preExistingDirs: Set<string>;
+  },
 ): void {
-  const absPath = path.join(root, relPath);
-  if (fs.existsSync(absPath) && !force) {
-    skipped.push(relPath.replace(/\\/g, "/"));
+  const normRel = assertSafeRelativeKey(relPath);
+  const absPath = path.join(root, normRel);
+  const existed = fs.existsSync(absPath);
+  const existingEntry = tracker.manifest.entries[normRel];
+
+  if (existed && !force) {
+    skipped.push(normRel);
+    if (!existingEntry) {
+      const preBytes = fs.readFileSync(absPath);
+      tracker.manifest.entries[normRel] = {
+        relPath: normRel,
+        ownership: "preserved-preexisting",
+        source: "scaffold",
+        preExistingSha256: sha256FileBytes(preBytes),
+      };
+    }
     return;
   }
+
+  let ownership: "created-by-agent-studio" | "forced-over-preexisting" =
+    existingEntry?.ownership === "forced-over-preexisting"
+      ? "forced-over-preexisting"
+      : "created-by-agent-studio";
+  let preExistingSha256 = existingEntry?.preExistingSha256;
+  let backupRelPath = existingEntry?.backupRelPath;
+
+  if (existed && force && existingEntry?.ownership !== "created-by-agent-studio") {
+    const preBytes = fs.readFileSync(absPath);
+    if (
+      !existingEntry ||
+      existingEntry.ownership === "preserved-preexisting"
+    ) {
+      const backup = backupPreExistingFileSync(root, preBytes);
+      ownership = "forced-over-preexisting";
+      preExistingSha256 = backup.preExistingSha256;
+      backupRelPath = backup.backupRelPath ?? backupRelPath;
+    }
+  }
+
+  if (!existed) {
+    collectNewParentDirsSync(
+      root,
+      normRel,
+      tracker.createdDirs,
+      tracker.preExistingDirs,
+    );
+  }
+
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   fs.writeFileSync(absPath, content, "utf8");
-  created.push(relPath.replace(/\\/g, "/"));
+  created.push(normRel);
+
+  tracker.manifest.entries[normRel] = {
+    relPath: normRel,
+    ownership,
+    source: "scaffold",
+    ...(preExistingSha256 ? { preExistingSha256 } : {}),
+    lastWrittenSha256: sha256FileBytes(Buffer.from(content, "utf8")),
+    ...(backupRelPath ? { backupRelPath } : {}),
+  };
 }
 
 export function scaffoldAgentTeam(
@@ -231,6 +301,24 @@ export function scaffoldAgentTeam(
   const root = path.resolve(projectRoot);
   const force = Boolean(options?.force);
   const { manifest, detected } = buildDefaultTeamManifest(root, options);
+
+  const snapshot = snapshotPreExistingAiArtifacts(
+    root,
+    manifest.workflow.boardPath,
+  );
+  const { manifest: installManifest, preExistingDirs } =
+    loadOrInitInstallManifest({
+      projectRoot: root,
+      projectId: manifest.project.id,
+      boardRelPath: manifest.workflow.boardPath,
+      snapshot,
+    });
+  const createdDirs = new Set<string>(installManifest.createdDirs);
+  const tracker = {
+    manifest: installManifest,
+    createdDirs,
+    preExistingDirs,
+  };
 
   const created: string[] = [];
   const skipped: string[] = [];
@@ -242,6 +330,7 @@ export function scaffoldAgentTeam(
     force,
     created,
     skipped,
+    tracker,
   );
 
   writeIfAllowed(
@@ -251,6 +340,7 @@ export function scaffoldAgentTeam(
     force,
     created,
     skipped,
+    tracker,
   );
 
   const agentPrompts: Array<[string, string]> = [
@@ -276,7 +366,7 @@ export function scaffoldAgentTeam(
   const stockMarkdownEntries: Array<[string, string]> = [...agentPrompts];
 
   for (const [relPath, content] of agentPrompts) {
-    writeIfAllowed(root, relPath, content, force, created, skipped);
+    writeIfAllowed(root, relPath, content, force, created, skipped, tracker);
   }
 
   for (const skill of getDefaultSkills(detected)) {
@@ -289,6 +379,7 @@ export function scaffoldAgentTeam(
       force,
       created,
       skipped,
+      tracker,
     );
   }
 
@@ -321,7 +412,11 @@ export function scaffoldAgentTeam(
     force,
     created,
     skipped,
+    tracker,
   );
+
+  installManifest.createdDirs = [...createdDirs];
+  writeInstallManifestSync(root, installManifest);
 
   return { manifest, detected, created, skipped };
 }

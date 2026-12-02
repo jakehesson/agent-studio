@@ -17,7 +17,6 @@ body:
         - Web Studio (Vite UI)
         - VS Code / Antigravity Extension (.vsix)
         - Native Antigravity MCP App Plugin
-        - Legacy Python Visualizer (agent_visualizer.py)
     validations:
       required: true
   - type: input

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -253,11 +254,145 @@ async function main() {
   // Note: overwrite in-place instead of rmdir(destRoot) so Windows file watchers or
   // an active Antigravity MCP server holding the directory handle never cause EBUSY.
   if (install || installDir) {
+    const defaultPluginDir = resolveDefaultAntigravityPluginDir();
     const destRoot = installDir
       ? path.resolve(installDir)
-      : resolveDefaultAntigravityPluginDir();
+      : defaultPluginDir;
+
+    const preExistingDirs = new Set();
+    const walkDirs = (dir) => {
+      if (!fs.existsSync(dir)) return;
+      preExistingDirs.add(path.resolve(dir));
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          walkDirs(path.join(dir, entry.name));
+        }
+      }
+    };
+    walkDirs(destRoot);
+
     fs.mkdirSync(destRoot, { recursive: true });
     fs.cpSync(distDir, destRoot, { recursive: true, force: true });
+
+    // Only update ~/.agent-studio/.global-install-manifest.json when installing to the
+    // default global plugin dir or when AGENT_STUDIO_HOME is explicitly overridden.
+    const isDefaultPluginDir =
+      !installDir ||
+      path.resolve(installDir) === path.resolve(defaultPluginDir);
+    const hasExplicitStudioHome = Boolean(process.env.AGENT_STUDIO_HOME?.trim());
+    if (isDefaultPluginDir || hasExplicitStudioHome) {
+      const homeBase = hasExplicitStudioHome
+        ? path.resolve(process.env.AGENT_STUDIO_HOME.trim())
+        : path.join(process.env.HOME?.trim() || os.homedir(), ".agent-studio");
+      const globalManifestPath = path.join(
+        homeBase,
+        ".global-install-manifest.json",
+      );
+      let manifest = {
+        schemaVersion: 1,
+        agentStudioVersion: version,
+        createdDirs: [],
+        entries: {},
+      };
+      if (fs.existsSync(globalManifestPath)) {
+        try {
+          const existing = JSON.parse(
+            fs.readFileSync(globalManifestPath, "utf8"),
+          );
+          if (existing && typeof existing === "object") {
+            manifest = {
+              schemaVersion: 1,
+              agentStudioVersion: version,
+              createdDirs: Array.isArray(existing.createdDirs)
+                ? [...existing.createdDirs]
+                : [],
+              entries:
+                existing.entries && typeof existing.entries === "object"
+                  ? { ...existing.entries }
+                  : {},
+            };
+          }
+        } catch {
+          // Ignore malformed global manifest and rebuild cleanly.
+        }
+      }
+
+      const createdSet = new Set(
+        manifest.createdDirs.map((d) => path.resolve(d)),
+      );
+      const recordInstalled = (srcDir, dstDir) => {
+        const resolvedDstDir = path.resolve(dstDir);
+        if (!preExistingDirs.has(resolvedDstDir)) {
+          createdSet.add(resolvedDstDir);
+        }
+        for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+          const sPath = path.join(srcDir, entry.name);
+          const dPath = path.resolve(dstDir, entry.name);
+          if (entry.isDirectory()) {
+            recordInstalled(sPath, dPath);
+          } else if (entry.isFile()) {
+            const hash = createHash("sha256")
+              .update(fs.readFileSync(dPath))
+              .digest("hex");
+            manifest.entries[dPath] = {
+              absPath: dPath,
+              ownership: "created-by-agent-studio",
+              source: "antigravity-plugin",
+              ide: "antigravity",
+              lastWrittenSha256: hash,
+            };
+          }
+        }
+      };
+      recordInstalled(distDir, destRoot);
+
+      const sortedEntries = {};
+      for (const k of Object.keys(manifest.entries).sort((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      )) {
+        sortedEntries[k] = manifest.entries[k];
+      }
+      manifest.createdDirs = [...createdSet].sort((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      );
+      manifest.entries = sortedEntries;
+
+      fs.mkdirSync(path.dirname(globalManifestPath), { recursive: true });
+      const tmpManifest = `${globalManifestPath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+      fs.writeFileSync(
+        tmpManifest,
+        JSON.stringify(manifest, null, 2) + "\n",
+        "utf8",
+      );
+      const retryable = new Set(["EPERM", "EACCES", "EBUSY"]);
+      for (let attempt = 1; attempt <= 6; attempt++) {
+        try {
+          fs.renameSync(tmpManifest, globalManifestPath);
+          break;
+        } catch (err) {
+          if (
+            err &&
+            typeof err === "object" &&
+            "code" in err &&
+            retryable.has(err.code) &&
+            attempt < 6
+          ) {
+            const end = Date.now() + 15 * attempt;
+            while (Date.now() < end) {
+              // Bounded spin for transient Windows rename locks
+            }
+            continue;
+          }
+          try {
+            fs.unlinkSync(tmpManifest);
+          } catch {
+            // Ignore cleanup failure
+          }
+          throw err;
+        }
+      }
+    }
+
     console.log(`[antigravity-plugin] Installed plugin to ${destRoot}`);
   }
 }

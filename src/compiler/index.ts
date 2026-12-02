@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveEffectiveModelIndex } from "../models/store.js";
+import {
+  assertSafeRelativeKey,
+  sha256FileBytes,
+  writeInstallManifestSync,
+  type InstallManifest,
+} from "../schema/install-manifest.js";
 import type { ModelIndex } from "../schema/model-index.js";
 import {
   parseTeamYaml,
@@ -23,6 +29,11 @@ import {
   type DriftReport,
   type ExpectedFile,
 } from "./merge.js";
+import {
+  backupPreExistingFileSync,
+  collectNewParentDirsSync,
+  loadOrInitInstallManifest,
+} from "./provenance.js";
 import { assertContainedPath } from "./shared.js";
 
 export interface CompileOptions {
@@ -185,6 +196,16 @@ export function compileTeam(
   const { manifest, targets, files } = planCompiledFiles(root, options);
   const force = options?.force === true;
 
+  const { manifest: installManifest, preExistingDirs } =
+    loadOrInitInstallManifest({
+      projectRoot: root,
+      projectId: manifest.project.id,
+      boardRelPath: manifest.workflow.boardPath,
+      filterPriorGeneratedOnBackfill: true,
+    });
+  const createdDirs = new Set<string>(installManifest.createdDirs);
+  const preExistingSet = new Set<string>(installManifest.preExistingAiArtifacts);
+
   const written: string[] = [];
   const merged: string[] = [];
   const unchanged: string[] = [];
@@ -198,9 +219,11 @@ export function compileTeam(
       expected.relPath,
       "compiled output",
     );
-    const normRel = expected.relPath.replace(/\\/g, "/");
+    const normRel = assertSafeRelativeKey(expected.relPath);
     const exists = fs.existsSync(absPath);
-    const existingRaw = exists ? normalizeLf(fs.readFileSync(absPath, "utf8")) : null;
+    const existingBytes = exists ? fs.readFileSync(absPath) : null;
+    const existingRaw = existingBytes ? normalizeLf(existingBytes.toString("utf8")) : null;
+    const existingEntry = installManifest.entries[normRel];
 
     let nextContent: string;
     let isMergeKind = false;
@@ -217,6 +240,15 @@ export function compileTeam(
               : "Existing Markdown file lacks Agent Studio SHA-256 marker; skipping overwrite (pass --force to replace).";
             skippedModified.push({ path: normRel, ide: expected.ide, reason });
             warnings.push(`[${normRel}] ${reason}`);
+            if (!existingEntry && !hasMarker && existingBytes) {
+              installManifest.entries[normRel] = {
+                relPath: normRel,
+                ownership: "preserved-preexisting",
+                source: "compiler",
+                ide: expected.ide,
+                preExistingSha256: sha256FileBytes(existingBytes),
+              };
+            }
             continue;
           }
         } else if (normRel.endsWith(".json")) {
@@ -232,6 +264,15 @@ export function compileTeam(
               "Existing JSON file is malformed/unparseable; skipping overwrite (pass --force to replace).";
             skippedModified.push({ path: normRel, ide: expected.ide, reason });
             warnings.push(`[${normRel}] ${reason}`);
+            if (!existingEntry && existingBytes) {
+              installManifest.entries[normRel] = {
+                relPath: normRel,
+                ownership: "preserved-preexisting",
+                source: "compiler",
+                ide: expected.ide,
+                preExistingSha256: sha256FileBytes(existingBytes),
+              };
+            }
             continue;
           }
         }
@@ -275,17 +316,87 @@ export function compileTeam(
       nextContent = JSON.stringify(mergedObj, null, 2) + "\n";
     }
 
+    const nextBytes = Buffer.from(nextContent, "utf8");
+    const nextSha = sha256FileBytes(nextBytes);
+
     if (existingRaw === nextContent) {
       unchanged.push(normRel);
+      if (!existingEntry) {
+        installManifest.entries[normRel] = {
+          relPath: normRel,
+          ownership:
+            isMergeKind && preExistingSet.has(normRel)
+              ? "merged-into-existing"
+              : "created-by-agent-studio",
+          source: "compiler",
+          ide: expected.ide,
+          lastWrittenSha256: nextSha,
+        };
+      }
       continue;
     }
 
+    if (!exists) {
+      collectNewParentDirsSync(root, normRel, createdDirs, preExistingDirs);
+    }
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
     fs.writeFileSync(absPath, nextContent, "utf8");
+
     if (isMergeKind && exists) {
       merged.push(normRel);
+      const ownership =
+        existingEntry?.ownership ??
+        (preExistingSet.has(normRel) || (existingBytes && existingBytes.length > 0)
+          ? "merged-into-existing"
+          : "created-by-agent-studio");
+      installManifest.entries[normRel] = {
+        relPath: normRel,
+        ownership,
+        source: "compiler",
+        ide: expected.ide,
+        ...(existingEntry?.preExistingSha256
+          ? { preExistingSha256: existingEntry.preExistingSha256 }
+          : ownership === "merged-into-existing" && existingBytes
+            ? { preExistingSha256: sha256FileBytes(existingBytes) }
+            : {}),
+        lastWrittenSha256: nextSha,
+      };
     } else {
       written.push(normRel);
+      let ownership:
+        | "created-by-agent-studio"
+        | "forced-over-preexisting" =
+        existingEntry?.ownership === "forced-over-preexisting"
+          ? "forced-over-preexisting"
+          : "created-by-agent-studio";
+      let preExistingSha256 = existingEntry?.preExistingSha256;
+      let backupRelPath = existingEntry?.backupRelPath;
+
+      if (exists && existingBytes && force && ownership !== "forced-over-preexisting") {
+        const lacksGeneratedMarker =
+          normRel.endsWith(".md") &&
+          extractGeneratedHash(existingRaw ?? "") === null;
+        const wasPreExisting =
+          preExistingSet.has(normRel) ||
+          existingEntry?.ownership === "preserved-preexisting" ||
+          lacksGeneratedMarker;
+        if (wasPreExisting) {
+          const backup = backupPreExistingFileSync(root, existingBytes);
+          ownership = "forced-over-preexisting";
+          preExistingSha256 = backup.preExistingSha256;
+          backupRelPath = backup.backupRelPath ?? backupRelPath;
+        }
+      }
+
+      installManifest.entries[normRel] = {
+        relPath: normRel,
+        ownership,
+        source: "compiler",
+        ide: expected.ide,
+        ...(preExistingSha256 ? { preExistingSha256 } : {}),
+        lastWrittenSha256: nextSha,
+        ...(backupRelPath ? { backupRelPath } : {}),
+      };
     }
   }
 
@@ -295,7 +406,13 @@ export function compileTeam(
     options?.cleanLegacy !== false
   ) {
     cleanupLegacyCopilotArtifacts(root, cleanedLegacy, warnings);
+    for (const cleanedPath of cleanedLegacy) {
+      delete installManifest.entries[assertSafeRelativeKey(cleanedPath)];
+    }
   }
+
+  installManifest.createdDirs = [...createdDirs];
+  writeInstallManifestSync(root, installManifest);
 
   return {
     projectRoot: root,
@@ -328,3 +445,5 @@ export * from "./claude-code.js";
 export * from "./copilot-vscode.js";
 export * from "./global-install.js";
 export * from "./launcher.js";
+export * from "./provenance.js";
+export * from "./uninstall.js";

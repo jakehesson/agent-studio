@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
+  WorkspaceNotConfiguredError,
   boardAdd,
   boardGate,
   boardHandoff,
@@ -16,6 +17,7 @@ import {
   boardShow,
   boardSplit,
   boardStatus,
+  inspectWorkspaceSetup,
   listProjects,
   readBoard,
   registerProject,
@@ -29,6 +31,7 @@ import {
 } from "../board/index.js";
 import { buildDoctorReport } from "../cli/commands/doctor.js";
 import { loadTeamManifest } from "../compiler/index.js";
+import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import {
   BOARD_ITEM_TYPES,
   BOARD_STATES,
@@ -48,14 +51,20 @@ import {
   PromptBridgeAnswerSchema,
   PromptBridgeCancelSchema,
   PromptBridgeCreateSchema,
+  USAGE_INSIGHTS_WINDOWS,
   type EventKind,
   type IdeSource,
   type NormalizedEvent,
   type PendingHumanPrompt,
+  type SessionRetrospectivePacket,
+  type UsageInsightsResponse,
+  type UsageInsightsWindow,
 } from "../schema/telemetry.js";
 import {
   DEFAULT_CONTEXT_THRESHOLDS,
+  DEFAULT_INSIGHTS_LIMIT,
   DEFAULT_PROMPT_TTL_MS,
+  MAX_INSIGHTS_SESSIONS,
   TelemetryAggregator,
   computeDeterministicEventId,
   discoverTeamDetailsCached,
@@ -104,7 +113,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.21.1";
+  return "0.22.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -498,25 +507,25 @@ export const MCP_TOOLS = [
   {
     name: "telemetry",
     description:
-      "Emit live normalized telemetry events or explicit agent handoffs to <projectRoot>/.agent-studio/telemetry.jsonl, or query token & credit breakdowns (op=breakdown).",
+      "Emit live normalized telemetry events or explicit agent handoffs to <projectRoot>/.agent-studio/telemetry.jsonl, or query token breakdowns (op=breakdown), cross-session efficiency insights (op=insights), and session retrospectives (op=retrospective).",
     inputSchema: {
       type: "object",
       properties: {
         op: {
           type: "string",
-          enum: ["emit", "handoff", "breakdown"],
+          enum: ["emit", "handoff", "breakdown", "insights", "retrospective"],
           description: "Telemetry operation.",
         },
         project: { type: "string", description: "Project ID or workspace path." },
         workspace: {
           type: "string",
-          description: "Workspace path filter (for op=breakdown).",
+          description: "Workspace path filter (for op=breakdown/insights/retrospective).",
         },
         sessionId: { type: "string", description: "Session UUID or identifier." },
         ide: {
           type: "string",
           enum: [...IDE_SOURCES],
-          description: "Source IDE (default mcp for emit/handoff; optional filter for breakdown).",
+          description: "Source IDE (default mcp for emit/handoff; optional filter for breakdown/insights/retrospective).",
         },
         agentId: { type: "string", description: "Emitting or filtered agent ID/slug." },
         agentLabel: { type: "string", description: "Display label for agent." },
@@ -541,12 +550,23 @@ export const MCP_TOOLS = [
         },
         window: {
           type: "string",
-          enum: ["session", "24h", "7d", "all"],
-          description: "Aggregation window (for op=breakdown, default session).",
+          enum: ["session", "24h", "7d", "30d", "all"],
+          description: "Aggregation window (op=breakdown: session|24h|7d|all; op=insights: 24h|7d|30d|all).",
+        },
+        baselineWindow: {
+          type: "string",
+          enum: ["24h", "7d", "30d", "all"],
+          description: "Baseline comparison window (for op=retrospective, default 7d).",
         },
         multiOnly: {
           type: "boolean",
-          description: "Only include multi-agent sessions (for op=breakdown).",
+          description: "Only include multi-agent sessions (for op=breakdown/insights).",
+        },
+        limit: {
+          type: "number",
+          minimum: 1,
+          maximum: 100,
+          description: "Max sessions to aggregate (for op=insights, default 50, max 100).",
         },
       },
       required: ["op"],
@@ -556,13 +576,13 @@ export const MCP_TOOLS = [
     name: "open_studio",
     title: "Agent Studio",
     description:
-      "Open the interactive Agent Studio MCP App UI (Live Multi-Agent Topology, Timeline Scrubber, Team Roster, Agile Board, and Doctor). All parameters are optional.",
+      "Open the interactive Agent Studio MCP App UI (Live Multi-Agent Topology, Usage Insights, Team Roster, Agile Board, and Doctor). All parameters are optional.",
     inputSchema: {
       type: "object",
       properties: {
         view: {
           type: "string",
-          enum: ["studio", "team", "board", "doctor"],
+          enum: ["studio", "usage", "team", "board", "doctor"],
           description: "Initial view tab to focus (default studio).",
         },
         project: {
@@ -825,6 +845,47 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "app_get_usage_insights",
+    description:
+      "App-only data bridge returning cross-session usage insights, trends, role/IDE benchmarks, tool churn, and context/delegation health.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        window: {
+          type: "string",
+          enum: ["24h", "7d", "30d", "all"],
+        },
+        ide: { type: "string" },
+        project: { type: "string" },
+        workspace: { type: "string" },
+        multiOnly: { type: "boolean" },
+        limit: { type: "number", minimum: 1, maximum: 100 },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "app_get_workspace_status",
+    description:
+      "App-only data bridge returning workspace configuration and onboarding status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string" },
+        workspace: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
 ] as const;
 
 function str(val: unknown): string | undefined {
@@ -856,6 +917,11 @@ function num(val: unknown): number | undefined {
 
 function bool(val: unknown): boolean | undefined {
   return typeof val === "boolean" ? val : undefined;
+}
+
+function asIdeTargetHint(val: unknown): IdeTarget | undefined {
+  const parsed = IdeTargetSchema.safeParse(val);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function asIdeSource(val: unknown): IdeSource {
@@ -972,6 +1038,7 @@ async function executeProjectsTool(
     const resolved = resolveProject(
       resolveProjectArg(args.project, options.defaultProject),
       options.cwd,
+      { allowDefaultFallback: false, requireBoard: false },
     );
     return {
       content: [
@@ -1128,6 +1195,7 @@ async function executeBoardTool(
   const project = resolveProject(
     resolveProjectArg(args.project, options.defaultProject),
     options.cwd,
+    { allowDefaultFallback: false, requireBoard: true },
   );
   const ctx = { project };
   const actor = str(args.actor) ?? "orchestrator";
@@ -1390,6 +1458,7 @@ async function executeTestrunTool(
   const project = resolveProject(
     resolveProjectArg(args.project, options.defaultProject),
     options.cwd,
+    { allowDefaultFallback: false, requireBoard: true },
   );
   const ctx = { project };
   const actor = str(args.actor) ?? "qa";
@@ -1613,6 +1682,120 @@ function formatBreakdownMarkdown(result: {
   return lines.join("\n");
 }
 
+const MAX_TELEMETRY_MD_CHARS = 7_000;
+
+function capTelemetryMarkdown(lines: string[]): string {
+  const joined = lines.join("\n");
+  if (joined.length <= MAX_TELEMETRY_MD_CHARS) return joined;
+  return `${joined.slice(0, MAX_TELEMETRY_MD_CHARS - 20).trimEnd()}\n\n…(truncated)`;
+}
+
+function formatUsageInsightsMarkdown(report: UsageInsightsResponse): string {
+  const { scope, summary, contextHealth, delegation } = report;
+  const lines: string[] = [
+    `## Usage Insights (${scope.window}, ${scope.sessionCount}${scope.truncated ? `/${scope.totalMatchingSessions}` : ""} session${scope.sessionCount === 1 ? "" : "s"})`,
+    "",
+    `- **Tokens & Cache:** ${summary.totalTokens.toLocaleString()} total (${summary.freshTokens.toLocaleString()} fresh) · ${summary.cacheHitRate}% cache hit · saved **$${summary.estimatedCacheSavingsUsd.toFixed(4)}** (${summary.estimatedCacheSavingsCredits.toFixed(1)} cr)${summary.estimatedPotentialSavingsUsd > 0 ? ` · missed potential $${summary.estimatedPotentialSavingsUsd.toFixed(4)}` : ""}`,
+    `- **Spend & Activity:** $${summary.totalCostUsd.toFixed(4)} USD (${summary.costSource}) · **${summary.totalCredits.toFixed(1)} cr** (${summary.avgCreditsPerSession.toFixed(1)} cr/sess) · ${summary.totalTurns} turns · ${summary.totalToolCalls} tool calls (${summary.toolErrorRate}% error rate)`,
+    `- **Context & Delegation:** ${contextHealth.smartZoneAdherencePercent}% Smart Zone (<=40%) · ${contextHealth.handoffsRecorded} handoffs · ${contextHealth.unhandledDriftSessions} unhandled drift sessions · ${delegation.multiAgentSessionCount} multi-agent (${delegation.orchestrationSharePercent}% orch share, ${delegation.trivialSubagentSpawns}/${delegation.totalSubagentSpawns} trivial spawns)`,
+  ];
+
+  if (report.insights.length > 0) {
+    lines.push("", "### Top Efficiency Insights");
+    for (const ins of report.insights.slice(0, 6)) {
+      lines.push(
+        `- [${ins.severity}] **${ins.title}** (\`${ins.ruleId}\`, ${ins.sessionCount} sess): ${ins.recommendation}`,
+      );
+    }
+  }
+
+  if (report.byRole.length > 0) {
+    lines.push("", "### Top Roles");
+    for (const r of report.byRole.slice(0, 5)) {
+      const cfg = r.configuredTier ? ` vs cfg:${r.configuredTier}` : "";
+      lines.push(
+        `- **${r.agentKey}** [${r.observedTiers.join(",")}${cfg}]: ${r.totalTokens.toLocaleString()} tok · ${r.credits.toFixed(1)} cr · ${r.avgPeakContextPercent}% avg peak ctx · ${r.errorRate}% err`,
+      );
+    }
+  }
+
+  if (report.toolChurn.length > 0) {
+    const churning = report.toolChurn
+      .filter((t) => t.twoStrikeViolations > 0 || t.repeatBurstCount > 0 || t.errors > 0)
+      .slice(0, 5);
+    if (churning.length > 0) {
+      lines.push("", "### Top Tool Churn");
+      for (const tc of churning) {
+        lines.push(
+          `- \`${tc.toolName}\`: ${tc.calls} calls · ${tc.errors} errs (${tc.errorRate}%) · ${tc.repeatBurstCount} bursts · ${tc.twoStrikeViolations} 2-strike violations`,
+        );
+      }
+    }
+  }
+
+  return capTelemetryMarkdown(lines);
+}
+
+function formatDeltaPct(val: number | null): string {
+  if (val === null) return "n/a";
+  return `${val >= 0 ? "+" : ""}${val}%`;
+}
+
+function formatDeltaPts(val: number): string {
+  return `${val >= 0 ? "+" : ""}${val} pts`;
+}
+
+function formatRetrospectiveMarkdown(packet: SessionRetrospectivePacket): string {
+  const { session, baseline, deltas } = packet;
+  const lines: string[] = [
+    `## Session Retrospective: \`${session.sessionId}\` (${session.ide})`,
+    "",
+    `- **Session:** ${session.totalTokens.toLocaleString()} tok (${session.freshTokens.toLocaleString()} fresh) · **${session.credits.toFixed(1)} cr** ($${session.costUsd.toFixed(4)}) · ${session.cacheHitRate}% cache hit · ${session.peakContextPercent}% peak ctx · ${session.toolCalls} calls (${session.toolErrors} errs)`,
+    `- **Baseline (${baseline.window}, ${baseline.sessionCount} peers):** avg ${baseline.avgCredits.toFixed(1)} cr (${formatDeltaPct(deltas.creditsDeltaPercent)}) · ${baseline.avgCacheHitRate}% cache (${formatDeltaPts(deltas.cacheHitDeltaPoints)}) · ${baseline.avgTokensPerTurn} tok/turn (${formatDeltaPct(deltas.tokensPerTurnDeltaPercent)}) · ${baseline.avgToolErrorRate}% err (${formatDeltaPts(deltas.toolErrorDeltaPoints)})`,
+  ];
+
+  if (packet.sessionInsights.length > 0) {
+    lines.push("", "### Session Findings");
+    for (const ins of packet.sessionInsights.slice(0, 5)) {
+      lines.push(
+        `- [${ins.severity}] **${ins.title}** (\`${ins.ruleId}\`): ${ins.detail} Target: \`${ins.suggestedTarget ?? ".agent-team/"}\``,
+      );
+    }
+  }
+
+  if (packet.roleComparison.length > 0) {
+    lines.push("", "### Role Comparison (Top 5)");
+    for (const rc of packet.roleComparison.slice(0, 5)) {
+      const mismatchTag = rc.tierMismatch
+        ? ` **MISMATCH (cfg: ${rc.configuredTier})**`
+        : rc.configuredTier
+          ? ` (cfg: ${rc.configuredTier})`
+          : "";
+      lines.push(
+        `- **${rc.role}** (\`${rc.agentId}\`): ${rc.model} [${rc.observedTier}]${mismatchTag} · ${rc.credits.toFixed(1)} cr · ${rc.peakContextPercent}% ctx · ${rc.errorCount}/${rc.toolCalls} err`,
+      );
+    }
+  }
+
+  if (packet.topToolChurn.length > 0) {
+    lines.push("", "### Top Tool Churn (Top 5)");
+    for (const tc of packet.topToolChurn.slice(0, 5)) {
+      lines.push(
+        `- \`${tc.toolName}\`: ${tc.calls} calls · ${tc.errors} errs · ${tc.repeatBurstCount} bursts · ${tc.twoStrikeViolations} 2-strike`,
+      );
+    }
+  }
+
+  if (packet.priorRetrospectives.length > 0) {
+    lines.push("", "### Prior Retrospectives (Latest 3)");
+    for (const pr of packet.priorRetrospectives.slice(0, 3)) {
+      lines.push(`- **${pr.date}** (\`${pr.fileName}\`): ${pr.summaryLine}`);
+    }
+  }
+
+  return capTelemetryMarkdown(lines);
+}
+
 async function executeTelemetryTool(
   args: Record<string, unknown>,
   options: McpServerOptions,
@@ -1658,6 +1841,85 @@ async function executeTelemetryTool(
     return {
       content: [{ type: "text", text: formatBreakdownMarkdown(result) }],
       structuredContent,
+    };
+  }
+
+  if (op === "insights") {
+    const rawWindow = str(args.window) ?? "7d";
+    if (!(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(rawWindow)) {
+      throw new Error(
+        `Invalid window "${rawWindow}". Expected 24h, 7d, 30d, or all.`,
+      );
+    }
+    const workspaceFilter = str(args.workspace);
+    const projectFilter = resolveProjectArg(
+      args.project,
+      !workspaceFilter ? options.defaultProject : undefined,
+    );
+    const ideFilter = str(args.ide);
+    const multiOnly =
+      typeof args.multiOnly === "boolean" ? args.multiOnly : undefined;
+    const rawLimit = num(args.limit);
+    const limit =
+      rawLimit !== undefined
+        ? Math.max(1, Math.min(MAX_INSIGHTS_SESSIONS, Math.round(rawLimit)))
+        : DEFAULT_INSIGHTS_LIMIT;
+
+    const aggregator = options.aggregator ?? getMcpAggregator();
+    const report = await aggregator.getUsageInsights({
+      ide: ideFilter,
+      project: projectFilter,
+      workspace: workspaceFilter,
+      window: rawWindow as UsageInsightsWindow,
+      multiOnly,
+      limit,
+    });
+    return {
+      content: [{ type: "text", text: formatUsageInsightsMarkdown(report) }],
+      structuredContent: report as unknown as Record<string, unknown>,
+    };
+  }
+
+  if (op === "retrospective") {
+    const rawBaselineWindow =
+      str(args.baselineWindow) ?? str(args.window) ?? "7d";
+    if (
+      !(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(
+        rawBaselineWindow,
+      )
+    ) {
+      throw new Error(
+        `Invalid baselineWindow "${rawBaselineWindow}". Expected 24h, 7d, 30d, or all.`,
+      );
+    }
+    const workspaceFilter = str(args.workspace);
+    const projectFilter = resolveProjectArg(
+      args.project,
+      !workspaceFilter ? options.defaultProject : undefined,
+    );
+    const ideFilter = str(args.ide);
+    const sessionFilter = str(args.sessionId);
+
+    const aggregator = options.aggregator ?? getMcpAggregator();
+    const packet = await aggregator.getSessionRetrospective({
+      ide: ideFilter,
+      project: projectFilter,
+      workspace: workspaceFilter,
+      sessionId: sessionFilter,
+      baselineWindow: rawBaselineWindow as UsageInsightsWindow,
+    });
+    if (!packet.ok || !("session" in packet)) {
+      const errMsg =
+        "error" in packet ? packet.error : "Unable to build retrospective";
+      return {
+        isError: true,
+        content: [{ type: "text", text: errMsg }],
+        structuredContent: packet as unknown as Record<string, unknown>,
+      };
+    }
+    return {
+      content: [{ type: "text", text: formatRetrospectiveMarkdown(packet) }],
+      structuredContent: packet as unknown as Record<string, unknown>,
     };
   }
 
@@ -1785,6 +2047,7 @@ async function executeOpenStudioTool(
   const rawView = str(args.view);
   const view =
     rawView === "studio" ||
+    rawView === "usage" ||
     rawView === "team" ||
     rawView === "board" ||
     rawView === "doctor"
@@ -1934,10 +2197,28 @@ async function executeAppGetStateTool(
     }
   }
 
+  let statusRoot = workspace ?? options.cwd ?? process.cwd();
+  if (!workspace && project) {
+    try {
+      statusRoot = resolveProject(project, options.cwd, {
+        allowDefaultFallback: true,
+        requireBoard: false,
+      }).root;
+    } catch {
+      statusRoot = options.cwd ?? process.cwd();
+    }
+  }
+  const ideHint = asIdeTargetHint(options.clientIde);
+  const workspaceStatus = inspectWorkspaceSetup(
+    statusRoot,
+    ideHint ? { ide: ideHint } : undefined,
+  );
+
   const structuredContent: Record<string, unknown> = {
     ...snapshot,
     sessions: payload.sessions,
     board_projects: payload.boardProjects,
+    workspaceStatus,
   };
 
   return {
@@ -2014,7 +2295,10 @@ async function executeAppGetBoardTool(
     projectParam ??
     workspaceParam ??
     (isAllProjectsArg(args.project) ? undefined : options.defaultProject);
-  const project = resolveProject(ref, workspaceParam ?? options.cwd);
+  const project = resolveProject(ref, workspaceParam ?? options.cwd, {
+    allowDefaultFallback: false,
+    requireBoard: true,
+  });
   const ctx = { project };
   const [board, statusRes, gateRes, runsRes] = await Promise.all([
     readBoard(project.boardPath),
@@ -2086,6 +2370,11 @@ async function executeAppGetTeamTool(
     primaryRoot,
     15_000,
   );
+  const ideHint = asIdeTargetHint(options.clientIde);
+  const workspaceStatus = inspectWorkspaceSetup(
+    primaryRoot,
+    ideHint ? { ide: ideHint } : undefined,
+  );
 
   return {
     content: [
@@ -2094,7 +2383,10 @@ async function executeAppGetTeamTool(
         text: `Loaded team roster (${details.definitions.length} agent(s), ${details.skills.length} skill(s)).`,
       },
     ],
-    structuredContent: details as unknown as Record<string, unknown>,
+    structuredContent: {
+      ...(details as unknown as Record<string, unknown>),
+      workspaceStatus,
+    },
   };
 }
 
@@ -2124,6 +2416,7 @@ async function executeAppGetDoctorTool(
     ok: report.ok,
     nodeVersion: process.version,
     adapters,
+    workspaceStatus: report.workspaceStatus,
     doctor: report,
   };
 
@@ -2135,6 +2428,53 @@ async function executeAppGetDoctorTool(
       },
     ],
     structuredContent,
+  };
+}
+
+async function executeAppGetWorkspaceStatusTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const workspaceParam = str(args.workspace);
+  const projectParam = resolveProjectArg(args.project, undefined);
+  let targetRoot = options.cwd ?? process.cwd();
+
+  if (workspaceParam) {
+    targetRoot = path.resolve(workspaceParam);
+  } else if (projectParam) {
+    try {
+      targetRoot = resolveProject(projectParam, options.cwd, {
+        allowDefaultFallback: false,
+        requireBoard: false,
+      }).root;
+    } catch {
+      targetRoot = path.resolve(options.cwd ?? process.cwd(), projectParam);
+    }
+  } else if (!isAllProjectsArg(args.project) && options.defaultProject) {
+    try {
+      targetRoot = resolveProject(options.defaultProject, options.cwd, {
+        allowDefaultFallback: false,
+        requireBoard: false,
+      }).root;
+    } catch {
+      targetRoot = options.cwd ?? process.cwd();
+    }
+  }
+
+  const ideHint = asIdeTargetHint(options.clientIde);
+  const status = inspectWorkspaceSetup(
+    targetRoot,
+    ideHint ? { ide: ideHint } : undefined,
+  );
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(status, null, 2),
+      },
+    ],
+    structuredContent: status as unknown as Record<string, unknown>,
   };
 }
 
@@ -2193,6 +2533,51 @@ async function executeAppSendTestEventTool(
       },
     ],
     structuredContent,
+  };
+}
+
+async function executeAppGetUsageInsightsTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  aggregator.touchMcpAppClient();
+  const rawWindow = str(args.window) ?? "7d";
+  if (!(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(rawWindow)) {
+    throw new Error(
+      `Invalid window "${rawWindow}". Expected 24h, 7d, 30d, or all.`,
+    );
+  }
+  const ide = str(args.ide);
+  const workspace = str(args.workspace);
+  const project = resolveProjectArg(
+    args.project,
+    !workspace ? options.defaultProject : undefined,
+  );
+  const multiOnly = bool(args.multiOnly);
+  const rawLimit = num(args.limit);
+  const limit =
+    rawLimit !== undefined
+      ? Math.max(1, Math.min(MAX_INSIGHTS_SESSIONS, Math.round(rawLimit)))
+      : DEFAULT_INSIGHTS_LIMIT;
+
+  const report = await aggregator.getUsageInsights({
+    ide,
+    project,
+    workspace,
+    window: rawWindow as UsageInsightsWindow,
+    multiOnly,
+    limit,
+  });
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: formatUsageInsightsMarkdown(report),
+      },
+    ],
+    structuredContent: report as unknown as Record<string, unknown>,
   };
 }
 
@@ -3106,6 +3491,10 @@ export async function dispatchToolCall(
         return await executeAppAnswerPromptTool(args, options);
       case "app_cancel_prompt":
         return await executeAppCancelPromptTool(args, options);
+      case "app_get_usage_insights":
+        return await executeAppGetUsageInsightsTool(args, options);
+      case "app_get_workspace_status":
+        return await executeAppGetWorkspaceStatusTool(args, options);
       default:
         return {
           isError: true,
@@ -3113,6 +3502,22 @@ export async function dispatchToolCall(
         };
     }
   } catch (err) {
+    if (err instanceof WorkspaceNotConfiguredError) {
+      const text = [
+        err.status.friendlyMessage,
+        ...err.status.nextSteps,
+      ].join("\n");
+      return {
+        isError: true,
+        content: [{ type: "text", text }],
+        structuredContent: {
+          ok: false,
+          errorCode: err.code,
+          message: err.status.friendlyMessage,
+          workspaceStatus: err.status,
+        },
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     // Best-effort telemetry for rejected QA gate / tool errors when project resolves
     if (name === "board" || name === "testrun") {

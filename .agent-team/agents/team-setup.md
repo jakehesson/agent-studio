@@ -16,7 +16,7 @@ Your mission is to onboard or upgrade a repository to the IDE-agnostic Agent Stu
 - Confirm the **target IDEs** to compile (`antigravity`, `claude-code`, `copilot-vscode`).
 - Confirm the **specialist roster** (default blueprint: `orchestrator`, `architect`, `ux-designer`, `backend-engineer`, `frontend-engineer`, `code-reviewer`, `qa-validator`, plus any domain-specific specialists the repo needs).
 - Confirm the **model routing policy** (`prefer-fallback` default for portable tiers & `model-policy: preferred`, `defer-to-host` for pure `/swarm` / Copilot Auto, or `pinned`) and per-role `modelTier` (`fast` / `balanced` / `reasoning`).
-- Confirm the **QA Gate checkpoints** (`CP0`, `CP1`, `CP2`) and commands that must pass before items move `test -> done`.
+- Confirm the **QA Gate checkpoints** (`CP0`, `CP1`, etc.) and commands that must pass before items move `test -> done`.
 - Confirm whether to install `team-setup` globally as well (`agent-studio init --global`).
 
 ### 3. Bootstrap Deterministically via CLI

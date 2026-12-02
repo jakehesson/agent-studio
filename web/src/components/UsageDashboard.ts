@@ -1,4 +1,3 @@
-import { fetchUsageBreakdown } from "../api.js";
 import type {
   AgentBreakdownEntry,
   AgentNodeSnapshot,
@@ -11,8 +10,6 @@ import type {
   SessionUsageBreakdown,
   SessionUsageSummary,
   TierUsageBucket,
-  UsageBreakdownResponse,
-  UsageBreakdownWindow,
   WorkCategoryId,
 } from "../types.js";
 import {
@@ -94,13 +91,6 @@ const SEVERITY_META: Record<
   warning: { icon: "⚠", label: "Warning" },
   opportunity: { icon: "◈", label: "Opportunity" },
   info: { icon: "ℹ", label: "Info" },
-};
-
-const WINDOW_LABELS: Record<UsageBreakdownWindow, string> = {
-  session: "Session",
-  "24h": "24h",
-  "7d": "7d",
-  all: "All",
 };
 
 export type UsageMetricMode = "tokens" | "credits" | "percent";
@@ -236,6 +226,7 @@ export interface UsageDashboardRenderOptions {
   onSelectAgent?: (agentId: string) => void;
   onHighlightAgent?: (agentId: string | null) => void;
   onJumpToLive?: () => void;
+  onOpenUsageTab?: (opts?: { sessionId?: string; openRetro?: boolean }) => void;
   sessionId?: string;
   events?: NormalizedEvent[];
   pendingPrompts?: PendingHumanPrompt[];
@@ -273,18 +264,11 @@ export class UsageDashboard {
   private lastOpts: UsageDashboardRenderOptions | null = null;
 
   private metricMode: UsageMetricMode = "tokens";
-  private windowScope: UsageBreakdownWindow = "session";
   private modelView: UsageModelView = "model";
   private insightsExpanded = false;
   private categoriesExpanded = false;
   private categoryExpandedByUser: boolean | null = null;
   private modelsExpandedByUser: boolean | null = null;
-
-  private windowRequestSeq = 0;
-  private windowResults = new Map<
-    string,
-    { loading: boolean; seq: number; res?: UsageBreakdownResponse }
-  >();
 
   private sortBy: UsageSortBy = "context";
   private statusFilter: UsageStatusFilter = "all";
@@ -320,32 +304,21 @@ export class UsageDashboard {
         return;
       }
 
-      const windowBtn = target.closest<HTMLButtonElement>("[data-usage-window]");
-      if (windowBtn) {
-        const nextWin = windowBtn.dataset.usageWindow as
-          | UsageBreakdownWindow
-          | undefined;
-        if (this.lastOpts?.scopeContext?.mcpAppMode && nextWin !== "session") {
-          return;
-        }
-        if (nextWin && nextWin !== this.windowScope) {
-          this.windowScope = nextWin;
-          if (this.lastOpts) {
-            if (nextWin !== "session") {
-              void this.ensureWindowBreakdown(this.lastOpts, true);
-            }
-            this.render(this.lastOpts);
-          }
-        }
+      const openUsageTabBtn = target.closest<HTMLButtonElement>("[data-usage-open-tab]");
+      if (openUsageTabBtn) {
+        this.lastOpts?.onOpenUsageTab?.({
+          sessionId: this.lastOpts.sessionId,
+          openRetro: false,
+        });
         return;
       }
 
-      const retryBtn = target.closest<HTMLButtonElement>("[data-usage-window-retry]");
-      if (retryBtn) {
-        if (this.lastOpts && this.windowScope !== "session") {
-          void this.ensureWindowBreakdown(this.lastOpts, true);
-          this.render(this.lastOpts);
-        }
+      const openRetroBtn = target.closest<HTMLButtonElement>("[data-usage-open-retro]");
+      if (openRetroBtn) {
+        this.lastOpts?.onOpenUsageTab?.({
+          sessionId: this.lastOpts.sessionId,
+          openRetro: true,
+        });
         return;
       }
 
@@ -398,7 +371,6 @@ export class UsageDashboard {
 
       const catRowBtn = target.closest<HTMLButtonElement>("[data-usage-category]");
       if (catRowBtn) {
-        if (this.windowScope !== "session") return;
         const cat = catRowBtn.dataset.usageCategory as WorkCategoryId | undefined;
         if (cat) {
           this.categoryFilter = this.categoryFilter === cat ? "all" : cat;
@@ -445,7 +417,6 @@ export class UsageDashboard {
         "[data-usage-model-pick]"
       );
       if (modelPickBtn) {
-        if (this.windowScope !== "session") return;
         const picked = modelPickBtn.dataset.usageModelPick;
         if (picked) {
           this.modelFilter = this.modelFilter === picked ? "all" : picked;
@@ -585,80 +556,6 @@ export class UsageDashboard {
     return sessionId && sessionId.trim() ? sessionId.trim() : "__default__";
   }
 
-  private getWindowScopeKey(
-    win: UsageBreakdownWindow,
-    scope?: UsageScopeContext
-  ): string {
-    return `${win}|${scope?.ide ?? ""}|${scope?.project ?? ""}|${scope?.workspace ?? ""}`;
-  }
-
-  private async ensureWindowBreakdown(
-    opts: UsageDashboardRenderOptions,
-    forceRefresh = false
-  ): Promise<void> {
-    const win = this.windowScope;
-    if (win === "session") return;
-    if (opts.scopeContext?.mcpAppMode) return;
-    const scope = opts.scopeContext;
-    const key = this.getWindowScopeKey(win, scope);
-    const existing = this.windowResults.get(key);
-    const isCurrentLoading = Boolean(
-      existing?.loading && existing.seq === this.windowRequestSeq
-    );
-    const isSatisfied = Boolean(
-      existing && !existing.loading && existing.res?.ok
-    );
-    if (!forceRefresh && (isCurrentLoading || isSatisfied)) {
-      return;
-    }
-
-    const seq = ++this.windowRequestSeq;
-    const prevRes = existing?.res;
-    this.windowResults.set(key, { loading: true, seq, res: prevRes });
-    let res: UsageBreakdownResponse;
-    try {
-      res = await fetchUsageBreakdown({
-        window: win,
-        ide: scope?.ide,
-        project: scope?.project,
-        workspace: scope?.workspace,
-      });
-    } catch (err) {
-      if (seq !== this.windowRequestSeq) {
-        const current = this.windowResults.get(key);
-        if (current && current.seq === seq) {
-          if (prevRes) {
-            this.windowResults.set(key, { loading: false, seq, res: prevRes });
-          } else {
-            this.windowResults.delete(key);
-          }
-        }
-        return;
-      }
-      this.windowResults.delete(key);
-      return;
-    }
-    if (seq !== this.windowRequestSeq) {
-      const current = this.windowResults.get(key);
-      if (current && current.seq === seq) {
-        if (prevRes) {
-          this.windowResults.set(key, { loading: false, seq, res: prevRes });
-        } else {
-          this.windowResults.delete(key);
-        }
-      }
-      return;
-    }
-    this.windowResults.set(key, { loading: false, seq, res });
-    if (
-      this.lastOpts &&
-      this.windowScope === win &&
-      this.getWindowScopeKey(win, this.lastOpts.scopeContext) === key
-    ) {
-      this.render(this.lastOpts);
-    }
-  }
-
   private resetFilters(): void {
     this.sortBy = "context";
     this.statusFilter = "all";
@@ -762,23 +659,11 @@ export class UsageDashboard {
         selector: `[data-usage-metric="${CSS.escape(val)}"]`,
       };
     }
-    if (activeEl.matches("[data-usage-window]")) {
-      const val = activeEl.dataset.usageWindow ?? "";
-      const isBackBtn = activeEl.classList.contains("usage-window-back-btn");
-      return {
-        kind: "selector",
-        selector: isBackBtn
-          ? `.usage-window-back-btn[data-usage-window="${CSS.escape(val)}"]`
-          : `.usage-seg-btn[data-usage-window="${CSS.escape(val)}"]`,
-        fallbackSelector: `[data-usage-window="${CSS.escape(val)}"]`,
-      };
+    if (activeEl.matches("[data-usage-open-tab]")) {
+      return { kind: "selector", selector: "[data-usage-open-tab]" };
     }
-    if (activeEl.matches("[data-usage-window-retry]")) {
-      return {
-        kind: "selector",
-        selector: "[data-usage-window-retry]",
-        fallbackSelector: ".usage-window-back-btn",
-      };
+    if (activeEl.matches("[data-usage-open-retro]")) {
+      return { kind: "selector", selector: "[data-usage-open-retro]" };
     }
     if (activeEl.matches("[data-usage-jump-live]")) {
       return { kind: "selector", selector: "[data-usage-jump-live]" };
@@ -905,10 +790,7 @@ export class UsageDashboard {
     el?.focus({ preventScroll: true });
   }
 
-  private renderControlsBarHtml(
-    srcBadge: { label: string; cls: string },
-    mcpAppMode = false
-  ): string {
+  private renderControlsBarHtml(srcBadge: { label: string; cls: string }): string {
     const metricBtns = (
       [
         { id: "tokens", label: "Tokens" },
@@ -928,34 +810,13 @@ export class UsageDashboard {
       )
       .join("");
 
-    const windowBtns = (["session", "24h", "7d", "all"] as const)
-      .map(
-        (w) => `
-          <button
-            type="button"
-            class="usage-seg-btn"
-            data-usage-window="${w}"
-            aria-pressed="${this.windowScope === w ? "true" : "false"}"
-          >${WINDOW_LABELS[w]}</button>
-        `
-      )
-      .join("");
-
-    const windowGroupHtml = mcpAppMode
-      ? ""
-      : `
-          <div class="usage-seg-group" role="group" aria-label="Aggregation window">
-            ${windowBtns}
-          </div>
-        `;
-
     return `
-      <div class="usage-controls-bar" role="toolbar" aria-label="Usage display controls">
+      <div class="usage-controls-bar" role="toolbar" aria-label="Session usage display controls">
         <div class="usage-controls-groups">
           <div class="usage-seg-group" role="group" aria-label="Metric display mode">
             ${metricBtns}
           </div>
-          ${windowGroupHtml}
+          <span class="pill dispatch" title="Live Studio shows active-session telemetry only">Session Only</span>
         </div>
         <div class="usage-controls-meta">
           <span class="pill ${srcBadge.cls}" title="Session telemetry source">${srcBadge.label}</span>
@@ -968,6 +829,20 @@ export class UsageDashboard {
             aria-label="Explain token metrics, compute credits, and context percentages"
           >?</button>
         </div>
+      </div>
+    `;
+  }
+
+  private renderSessionBoundaryBannerHtml(): string {
+    return `
+      <div class="boundary-banner" role="region" aria-label="Session-only telemetry boundary">
+        <div class="boundary-banner-copy">
+          <strong>Session-only scope</strong>
+          <span>Cross-session windows (24h / 7d / 30d / All) live in the top-level Usage tab.</span>
+        </div>
+        <button type="button" class="btn-secondary btn-sm usage-open-tab-btn" data-usage-open-tab>
+          Explore trends in Usage Tab →
+        </button>
       </div>
     `;
   }
@@ -1003,7 +878,6 @@ export class UsageDashboard {
     );
     const hasMore = sorted.length > 2;
     const visible = this.insightsExpanded ? sorted : sorted.slice(0, 2);
-    const isSession = this.windowScope === "session";
 
     const cardsHtml = visible
       .map((ins) => {
@@ -1016,9 +890,6 @@ export class UsageDashboard {
                   .map((aid) => {
                     const matchedAgent = opts.agents.find((a) => a.id === aid);
                     const name = formatActorName(aid, opts.labelMap, matchedAgent?.label);
-                    if (!isSession) {
-                      return `<span class="usage-insight-agent-tag">${escHtml(name)}</span>`;
-                    }
                     const isSel = opts.selectedAgentId === aid;
                     return `<button
                       type="button"
@@ -1248,8 +1119,7 @@ export class UsageDashboard {
           sharePercent: c.sharePercent,
           costUsd: c.costUsd,
         });
-        const isInteractive = this.windowScope === "session";
-        const isSel = isInteractive && this.categoryFilter === c.category;
+        const isSel = this.categoryFilter === c.category;
         const toolsLabel =
           c.topTools.length > 0 ? c.topTools.slice(0, 3).join(", ") : "";
         const errPart =
@@ -1278,8 +1148,7 @@ export class UsageDashboard {
             </div>
         `;
 
-        return isInteractive
-          ? `
+        return `
           <button
             type="button"
             class="usage-cat-row ${isSel ? "selected" : ""}"
@@ -1288,11 +1157,6 @@ export class UsageDashboard {
           >
             ${rowInnerHtml}
           </button>
-        `
-          : `
-          <div class="usage-cat-row is-static">
-            ${rowInnerHtml}
-          </div>
         `;
       })
       .join("");
@@ -1362,8 +1226,7 @@ export class UsageDashboard {
           <div class="usage-model-rows">
             ${models
               .map((m, i) => {
-                const isInteractive =
-                  this.windowScope === "session" && models.length > 1;
+                const isInteractive = models.length > 1;
                 const isSel = isInteractive && this.modelFilter === m.model;
                 const creditsVal =
                   typeof m.credits === "number"
@@ -1600,6 +1463,16 @@ export class UsageDashboard {
           <div class="usage-report-copy-wrap">
             <button
               type="button"
+              class="btn-secondary btn-sm usage-report-action-btn"
+              data-usage-open-tab
+            >Compare in Usage Tab</button>
+            <button
+              type="button"
+              class="btn-primary btn-sm usage-report-action-btn"
+              data-usage-open-retro
+            >Run Retrospective</button>
+            <button
+              type="button"
               class="copy-btn usage-report-copy-btn ${copyClass}"
               data-usage-copy-report
               ${copyAttrs}
@@ -1728,26 +1601,6 @@ export class UsageDashboard {
     const focusTarget = this.captureFocusTarget();
     const isNarrow = this.isNarrowPane();
 
-    const mcpAppMode = Boolean(opts.scopeContext?.mcpAppMode);
-    if (mcpAppMode && this.windowScope !== "session") {
-      this.windowScope = "session";
-    }
-
-    // Cross-session window mode (24h / 7d / All)
-    if (this.windowScope !== "session") {
-      const scopeKey = this.getWindowScopeKey(this.windowScope, opts.scopeContext);
-      let entry = this.windowResults.get(scopeKey);
-      if (!entry || (entry.loading && entry.seq !== this.windowRequestSeq)) {
-        void this.ensureWindowBreakdown(opts);
-        entry = this.windowResults.get(scopeKey);
-      }
-      this.lastReportMarkdown = "";
-      this.renderWindowedView(opts, entry, isNarrow);
-      if (prevScrollTop > 0) this.container.scrollTop = prevScrollTop;
-      this.restoreFocusTarget(focusTarget);
-      return;
-    }
-
     const aiAgents = opts.agents.filter(
       (a) => (a.nodeType ?? "agent") === "agent" && a.id !== "ext:human"
     );
@@ -1757,8 +1610,9 @@ export class UsageDashboard {
       const srcBadge = usageSourceBadge("estimated");
       this.container.innerHTML = `
         <div class="usage-dashboard">
-          ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
+          ${this.renderControlsBarHtml(srcBadge)}
           ${this.renderGlossaryHtml()}
+          ${this.renderSessionBoundaryBannerHtml()}
           <div class="empty-state">No agent token usage recorded for this session yet.</div>
         </div>
       `;
@@ -2407,8 +2261,9 @@ export class UsageDashboard {
 
     this.container.innerHTML = `
       <div class="usage-dashboard">
-        ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
+        ${this.renderControlsBarHtml(srcBadge)}
         ${this.renderGlossaryHtml()}
+        ${this.renderSessionBoundaryBannerHtml()}
         ${historyNoticeHtml}
 
         <section class="usage-kpi-strip" aria-label="Session token, credit, context, and model KPIs">
@@ -2551,160 +2406,5 @@ export class UsageDashboard {
     } else if (!opts.selectedAgentId) {
       this.pendingScrollAgentId = null;
     }
-  }
-
-  private renderWindowedView(
-    opts: UsageDashboardRenderOptions,
-    entry: { loading: boolean; seq: number; res?: UsageBreakdownResponse } | undefined,
-    isNarrow: boolean
-  ): void {
-    const mcpAppMode = Boolean(opts.scopeContext?.mcpAppMode);
-    const res = entry?.res;
-    const isLoading = Boolean(entry?.loading);
-    const scope = res?.scope ?? {
-      window: this.windowScope,
-      ide: opts.scopeContext?.ide,
-      project: opts.scopeContext?.project,
-      workspace: opts.scopeContext?.workspace,
-      sessionCount: 0,
-      sessionIds: [],
-    };
-    const summary = res?.summary;
-    const breakdown = res?.breakdown;
-    const srcBadge = usageSourceBadge(summary?.usageSource ?? "estimated");
-
-    const scopeParts: string[] = [
-      `${WINDOW_LABELS[this.windowScope]}`,
-      `${scope.sessionCount} ${scope.sessionCount === 1 ? "session" : "sessions"}`,
-    ];
-    if (scope.ide && scope.ide !== "all") scopeParts.push(scope.ide);
-    if (scope.project) scopeParts.push(scope.project);
-    else if (scope.workspace) {
-      const wsBase = scope.workspace.replace(/\\/g, "/").split("/").filter(Boolean).pop();
-      if (wsBase) scopeParts.push(wsBase);
-    }
-
-    const scopeBannerHtml = `
-      <div class="usage-window-banner" role="region" aria-label="Aggregated window scope">
-        <div class="usage-window-scope-pills">
-          <span class="pill dispatch">Scope: ${escHtml(scopeParts.join(" · "))}</span>
-          ${isLoading ? `<span class="muted usage-window-loading" role="status">Loading…</span>` : ""}
-        </div>
-        <button type="button" class="usage-window-back-btn" data-usage-window="session">Back to Session</button>
-      </div>
-    `;
-
-    if (res && !res.ok && !isLoading) {
-      this.container.innerHTML = `
-        <div class="usage-dashboard">
-          ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
-          ${this.renderGlossaryHtml()}
-          ${scopeBannerHtml}
-          <div class="usage-explain-note usage-window-error" role="status">
-            <span class="usage-window-error-msg">${escHtml(res.error || "Unable to load aggregated telemetry breakdown.")}</span>
-            <button type="button" class="usage-window-retry-btn" data-usage-window-retry>Retry</button>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    if ((!res || !res.ok) && isLoading) {
-      this.container.innerHTML = `
-        <div class="usage-dashboard" aria-busy="true">
-          ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
-          ${this.renderGlossaryHtml()}
-          ${scopeBannerHtml}
-          <div class="empty-state" role="status">Aggregating ${escHtml(WINDOW_LABELS[this.windowScope])} telemetry…</div>
-        </div>
-      `;
-      return;
-    }
-
-    if (!res || !breakdown || !summary || scope.sessionCount === 0) {
-      this.container.innerHTML = `
-        <div class="usage-dashboard">
-          ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
-          ${this.renderGlossaryHtml()}
-          ${scopeBannerHtml}
-          <div class="empty-state">No sessions found in the ${escHtml(WINDOW_LABELS[this.windowScope])} window for this scope.</div>
-        </div>
-      `;
-      return;
-    }
-
-    const comp = breakdown.composition;
-    const creditBadge = usageSourceBadge(breakdown.totals.creditSource);
-    const peakZone = getContextZone(summary.peakContextPercent);
-    const totalTools = breakdown.byAgent.reduce((s, a) => s + a.toolCalls, 0);
-    const tierSplit = formatTierSplitSummary(
-      breakdown.byTier,
-      breakdown.byModel,
-      []
-    );
-
-    this.container.innerHTML = `
-      <div class="usage-dashboard">
-        ${this.renderControlsBarHtml(srcBadge, mcpAppMode)}
-        ${this.renderGlossaryHtml()}
-        ${scopeBannerHtml}
-
-        <section class="usage-kpi-strip" aria-label="Aggregated window token, credit, context, and model KPIs">
-          <div class="usage-kpi">
-            <div class="usage-kpi-top">
-              <span>Fresh Tokens</span>
-              <span class="pill ${srcBadge.cls}">${srcBadge.label}</span>
-            </div>
-            <div class="usage-kpi-val">
-              <b>${fmtTokens(comp.freshTokens)}</b>
-              <span class="usage-kpi-tot muted">/ ${fmtTokens(comp.totalTokens)} tot</span>
-            </div>
-            <small class="muted usage-kpi-meta">Cache Hit ${comp.cacheHitRate.toFixed(1)}% · ${comp.effectiveMultiplier.toFixed(2)}× mult</small>
-          </div>
-
-          <div class="usage-kpi">
-            <div class="usage-kpi-top">
-              <span>Peak Context</span>
-              <span class="zone-pill zone-${peakZone.cssClass}">${escHtml(peakZone.label)}</span>
-            </div>
-            <div class="usage-kpi-val">
-              <b class="kpi-${peakZone.cssClass}">${summary.peakContextPercent.toFixed(1)}%</b>
-            </div>
-            <small class="muted">Across ${scope.sessionCount} ${scope.sessionCount === 1 ? "session" : "sessions"}</small>
-          </div>
-
-          <div class="usage-kpi">
-            <div class="usage-kpi-top">
-              <span>Credits &amp; Cost</span>
-              <span class="pill ${creditBadge.cls}">${creditBadge.label}</span>
-            </div>
-            <div class="usage-kpi-val">
-              <b>${escHtml(formatCredits(breakdown.totals.credits))}</b>
-              <span class="usage-kpi-tot muted">${escHtml(fmtUsd(breakdown.totals.costUsd) || "$0.00")}</span>
-            </div>
-            <small class="muted usage-kpi-meta">${breakdown.totals.premiumRequests !== undefined ? `<span class="usage-pr-chip">${escHtml(formatPr(breakdown.totals.premiumRequests))}</span> · ` : ""}1 cr = $0.01 USD</small>
-          </div>
-
-          <div class="usage-kpi">
-            <div class="usage-kpi-top">
-              <span>Models &amp; Tiers</span>
-            </div>
-            <div class="usage-kpi-val">
-              <b>${breakdown.byModel.length}</b>
-              <span class="usage-kpi-tot muted" title="${escHtml(tierSplit.title)}">${escHtml(tierSplit.text)}</span>
-            </div>
-            <small class="muted usage-kpi-meta">${breakdown.byAgent.length}a · ${totalTools}t · ${breakdown.totals.turns} ${breakdown.totals.turns === 1 ? "turn" : "turns"}</small>
-          </div>
-        </section>
-
-        ${this.renderInsightsStripHtml(breakdown.insights, opts)}
-
-        ${this.renderCompositionCardHtml(breakdown)}
-
-        ${this.renderCategoryCardHtml(breakdown.byCategory, isNarrow)}
-
-        ${this.renderModelsAndTiersCardHtml(breakdown.byModel, breakdown.byTier, isNarrow)}
-      </div>
-    `;
   }
 }

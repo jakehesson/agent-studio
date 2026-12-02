@@ -5,6 +5,8 @@ import {
   fetchSessions,
   fetchState,
   fetchTeam,
+  fetchWorkspaceStatus,
+  normalizeWorkspaceSetupStatus,
   StudioStreamClient,
 } from "./api.js";
 import { ContextBar } from "./components/ContextBar.js";
@@ -28,6 +30,7 @@ import type {
   TeamDefinitionEntry,
   TeamRosterEntry,
   TeamRosterRef,
+  WorkspaceSetupStatus,
 } from "./types.js";
 import { copyTextSafe } from "./utils.js";
 import { AgileBoardView } from "./views/AgileBoard.js";
@@ -35,10 +38,12 @@ import { DoctorView } from "./views/Doctor.js";
 import { LiveStudioView } from "./views/LiveStudio.js";
 import { MockupsView } from "./views/Mockups.js";
 import { TeamView } from "./views/Team.js";
+import { UsageView } from "./views/Usage.js";
 
 const COVER_TABS: Array<{ id: CoverPane; label: string; icon: string }> = [
   { id: "studio", label: "Studio", icon: "◈" },
   { id: "feed", label: "Feed", icon: "☰" },
+  { id: "usage", label: "Usage", icon: "▤" },
   { id: "team", label: "Team", icon: "◎" },
   { id: "board", label: "Board", icon: "▦" },
   { id: "mockups", label: "Mockups", icon: "◫" },
@@ -85,12 +90,14 @@ export class AgentStudioApp {
   private contextBar: ContextBar;
   private feedbackDialog: FeedbackDialog;
   private lastSnapshot: SessionSnapshot | null = null;
+  private workspaceStatus: WorkspaceSetupStatus | null = null;
   private cachedTeamFallback = new Map<
     string,
     { roster: TeamRosterRef[]; definitions: TeamDefinitionEntry[] }
   >();
   private inflightTeamFallback = new Map<string, Promise<void>>();
   private studioView: LiveStudioView;
+  private usageView: UsageView;
   private teamView: TeamView;
   private boardView: AgileBoardView;
   private mockupsView: MockupsView;
@@ -101,6 +108,7 @@ export class AgentStudioApp {
   private bottomNav: HTMLElement;
   private shellEl: HTMLElement;
   private pendingOpenWaiting = false;
+  private pendingUsageDeepLink: { focusSessionId?: string; openRetro?: boolean } | null = null;
   private pendingReplyResolvers = new Map<
     string,
     (res: { ok?: boolean; mode?: string; message?: string } | null) => void
@@ -137,6 +145,7 @@ export class AgentStudioApp {
 
         <main class="view-host">
           <div class="view-panel" data-panel="studio" role="tabpanel" aria-label="Live Studio"></div>
+          <div class="view-panel" data-panel="usage" role="tabpanel" aria-label="Usage Insights" hidden></div>
           <div class="view-panel" data-panel="team" role="tabpanel" aria-label="Agent Team" hidden></div>
           <div class="view-panel" data-panel="board" role="tabpanel" aria-label="Agile Board" hidden></div>
           <div class="view-panel" data-panel="mockups" role="tabpanel" aria-label="Mockups" hidden></div>
@@ -166,6 +175,7 @@ export class AgentStudioApp {
     this.bottomNav = mountEl.querySelector("[data-cover-nav]") as HTMLElement;
     this.panels = {
       studio: mountEl.querySelector('[data-panel="studio"]') as HTMLElement,
+      usage: mountEl.querySelector('[data-panel="usage"]') as HTMLElement,
       team: mountEl.querySelector('[data-panel="team"]') as HTMLElement,
       board: mountEl.querySelector('[data-panel="board"]') as HTMLElement,
       mockups: mountEl.querySelector('[data-panel="mockups"]') as HTMLElement,
@@ -249,8 +259,37 @@ export class AgentStudioApp {
       onFocusNativeChat: (sessionId) => this.focusNativeChat(sessionId),
       onCancelPrompt: (promptId, reason) =>
         this.cancelPendingPromptFromUi(promptId, reason),
+      onWorkspaceConfigured: (nextStatus) =>
+        this.handleWorkspaceLifecycleChanged(nextStatus),
+      onOpenSetupDetails: () => this.setView("doctor"),
     });
-    this.teamView = new TeamView(this.panels.team);
+    this.usageView = new UsageView(this.panels.usage, {
+      onInspectSessionInStudio: (sessionId) => {
+        if (sessionId) {
+          this.selectedSessionId = sessionId;
+        }
+        this.setView("studio");
+        this.stream.updateParams({
+          session: this.selectedSessionId,
+          ide: this.ideFilter,
+          project: this.selectedProject,
+          workspace: this.lockedWorkspace || undefined,
+        });
+        void this.loadCurrentSnapshot();
+      },
+    });
+    this.panels.studio.addEventListener("agentStudio:openUsageTab", (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sessionId?: string; openRetro?: boolean }>).detail;
+      this.pendingUsageDeepLink = {
+        focusSessionId: detail?.sessionId || this.selectedSessionId || undefined,
+        openRetro: Boolean(detail?.openRetro),
+      };
+      this.setView("usage");
+    });
+    this.teamView = new TeamView(this.panels.team, {
+      onWorkspaceConfigured: (nextStatus) =>
+        this.handleWorkspaceLifecycleChanged(nextStatus),
+    });
 
     this.boardView = new AgileBoardView(this.panels.board, {
       onJumpToLiveStudio: (projectId) => {
@@ -260,11 +299,15 @@ export class AgentStudioApp {
         this.setView("studio");
       },
       onProjectsDiscovered: (projs) => this.mergeProjects(projs),
+      onWorkspaceConfigured: (nextStatus) =>
+        this.handleWorkspaceLifecycleChanged(nextStatus),
     });
 
     this.mockupsView = new MockupsView(this.panels.mockups);
     this.doctorView = new DoctorView(this.panels.doctor, {
       onOpenTeam: () => this.setView("team"),
+      onWorkspaceLifecycleChanged: (nextStatus) =>
+        this.handleWorkspaceLifecycleChanged(nextStatus),
     });
 
     this.stream = new StudioStreamClient({
@@ -281,9 +324,7 @@ export class AgentStudioApp {
       this.restoreFromUrl();
     } else {
       this.applyShellAttributes();
-      const scope = this.getEmbedScope();
-      this.teamView.setEmbedScope(scope);
-      this.doctorView.setEmbedScope(scope);
+      this.propagateEmbedScope();
       if (opts.initialView) {
         this.setView(this.normalizeAllowedView(opts.initialView));
       } else {
@@ -293,16 +334,32 @@ export class AgentStudioApp {
     void this.bootstrap();
   }
 
+  private propagateEmbedScope(): void {
+    const scope = this.getEmbedScope();
+    this.feedbackDialog.setRuntimeScope({
+      embedMode: this.embedMode,
+      mcpAppMode: this.mcpAppMode,
+    });
+    this.usageView.setEmbedScope(scope);
+    this.teamView.setEmbedScope(scope);
+    this.boardView.setEmbedScope(scope);
+    this.doctorView.setEmbedScope(scope);
+    this.studioView.setRuntimeScope({
+      embedMode: this.embedMode,
+      mcpAppMode: this.mcpAppMode,
+    });
+    this.studioView.setEmbedScope(scope);
+  }
+
   private applyProjectSwitch(projectId: string, refreshSecondary = true): void {
     const clean = projectId.trim();
     this.selectedProject = clean === "*" ? "" : clean;
     this.lockedWorkspace = "";
     this.selectedSessionId = "";
-    const scope = this.getEmbedScope();
-    this.teamView.setEmbedScope(scope);
-    this.doctorView.setEmbedScope(scope);
+    this.propagateEmbedScope();
     this.syncUrlState();
     this.refreshContextBar();
+    void this.refreshWorkspaceStatus();
     void this.refreshSessionsAndState();
     if (refreshSecondary) {
       this.refreshActiveSecondaryView();
@@ -350,14 +407,7 @@ export class AgentStudioApp {
 
     if (scopeChanged) {
       this.applyShellAttributes();
-      const scope = this.getEmbedScope();
-      this.feedbackDialog.setRuntimeScope({
-        embedMode: this.embedMode,
-        mcpAppMode: this.mcpAppMode,
-      });
-      this.teamView.setEmbedScope(scope);
-      this.doctorView.setEmbedScope(scope);
-      this.studioView.setRuntimeScope({ embedMode: this.embedMode, mcpAppMode: this.mcpAppMode });
+      this.propagateEmbedScope();
       this.refreshContextBar();
       this.stream.updateParams({
         session: this.selectedSessionId,
@@ -365,6 +415,7 @@ export class AgentStudioApp {
         project: this.selectedProject,
         workspace: this.lockedWorkspace || undefined,
       });
+      void this.refreshWorkspaceStatus();
     }
 
     if (directive.snapshot && typeof directive.snapshot === "object") {
@@ -394,6 +445,7 @@ export class AgentStudioApp {
 
   private normalizeAllowedView(raw: string): PrimaryView {
     const low = raw.toLowerCase();
+    if (low === "usage") return "usage";
     if (low === "team") return "team";
     if (low === "board") return "board";
     if (low === "doctor") return "doctor";
@@ -465,7 +517,11 @@ export class AgentStudioApp {
 
   private refreshActiveSecondaryView(): void {
     const ws = this.lockedWorkspace;
-    if (this.activeView === "team") {
+    if (this.activeView === "usage") {
+      const deepLink = this.pendingUsageDeepLink ?? undefined;
+      this.pendingUsageDeepLink = null;
+      void this.usageView.load(this.selectedProject, ws, deepLink);
+    } else if (this.activeView === "team") {
       void this.teamView.load(this.selectedProject, ws);
     } else if (this.activeView === "board") {
       void this.boardView.load(this.selectedProject, ws);
@@ -612,6 +668,9 @@ export class AgentStudioApp {
       return;
     }
     this.lastSnapshot = snap;
+    if (snap.workspaceStatus) {
+      this.applyWorkspaceStatus(snap.workspaceStatus);
+    }
 
     const scopeProject = snap.projectId || this.selectedProject;
     const scopeWorkspace = snap.workspacePath || this.lockedWorkspace || undefined;
@@ -705,6 +764,20 @@ export class AgentStudioApp {
                   : "Unable to focus native IDE Chat.",
           });
         }
+        return;
+      }
+
+      if (rec.type === "agentStudio:initWorkspaceResult") {
+        if (rec.ok === true) {
+          const nextStatus = normalizeWorkspaceSetupStatus(rec.status);
+          void this.handleWorkspaceLifecycleChanged(nextStatus);
+        }
+        return;
+      }
+
+      if (rec.type === "agentStudio:workspaceChanged") {
+        const nextStatus = normalizeWorkspaceSetupStatus(rec.status);
+        void this.handleWorkspaceLifecycleChanged(nextStatus);
         return;
       }
 
@@ -1110,10 +1183,60 @@ export class AgentStudioApp {
     await this.loadCurrentSnapshot();
   }
 
+  private applyWorkspaceStatus(status: WorkspaceSetupStatus | null): void {
+    this.workspaceStatus = status;
+    this.studioView.setWorkspaceStatus(status);
+  }
+
+  private async refreshWorkspaceStatus(): Promise<void> {
+    if (!this.lockedWorkspace && !this.selectedProject && !this.embedMode) {
+      // In standalone mode with All Projects selected, check only if a workspace is scoped or current cwd status is returned
+    }
+    try {
+      const wsStatus = await fetchWorkspaceStatus({
+        project: this.selectedProject || undefined,
+        workspace: this.lockedWorkspace || undefined,
+      });
+      this.applyWorkspaceStatus(wsStatus);
+    } catch {
+      // Non-fatal if server is offline
+    }
+  }
+
+  private async handleWorkspaceLifecycleChanged(
+    nextStatus?: WorkspaceSetupStatus
+  ): Promise<void> {
+    this.cachedTeamFallback.clear();
+    if (nextStatus) {
+      this.applyWorkspaceStatus(nextStatus);
+      if (nextStatus.configured && nextStatus.projectId && !this.embedMode) {
+        this.mergeProjects([
+          {
+            id: nextStatus.projectId,
+            title: nextStatus.projectTitle ?? nextStatus.projectId,
+            rootPath: nextStatus.workspaceRoot,
+            boardPath: nextStatus.boardPath,
+          },
+        ]);
+      }
+    } else {
+      await this.refreshWorkspaceStatus();
+    }
+
+    await Promise.allSettled([
+      this.refreshSessions(),
+      this.loadCurrentSnapshot(),
+    ]);
+    this.refreshActiveSecondaryView();
+  }
+
   private async bootstrap(): Promise<void> {
     // In MCP App mode, keep initial calls lean (max 2 concurrent) — loadCurrentSnapshot already returns sessions & boardProjects
     if (this.mcpAppMode) {
       await this.loadCurrentSnapshot();
+      if (!this.workspaceStatus) {
+        void this.refreshWorkspaceStatus();
+      }
       this.stream.updateParams({
         session: this.selectedSessionId,
         ide: this.ideFilter,
@@ -1125,15 +1248,26 @@ export class AgentStudioApp {
       return;
     }
 
-    const [, boardRes] = await Promise.allSettled([
+    const [, boardRes, wsRes] = await Promise.allSettled([
       this.refreshSessions(),
       fetchBoard({
         project: this.selectedProject || undefined,
         workspace: this.lockedWorkspace || undefined,
       }),
+      fetchWorkspaceStatus({
+        project: this.selectedProject || undefined,
+        workspace: this.lockedWorkspace || undefined,
+      }),
     ]);
 
+    if (wsRes.status === "fulfilled") {
+      this.applyWorkspaceStatus(wsRes.value);
+    }
+
     if (boardRes.status === "fulfilled") {
+      if (boardRes.value.workspaceStatus && wsRes.status !== "fulfilled") {
+        this.applyWorkspaceStatus(boardRes.value.workspaceStatus);
+      }
       if (boardRes.value.projects) this.mergeProjects(boardRes.value.projects);
       else if (boardRes.value.project) {
         this.mergeProjects([{ id: boardRes.value.project, title: boardRes.value.project }]);
@@ -1185,22 +1319,12 @@ export class AgentStudioApp {
     if (sess) this.selectedSessionId = sess;
 
     this.applyShellAttributes();
-
-    const scope = this.getEmbedScope();
-    this.feedbackDialog.setRuntimeScope({
-      embedMode: this.embedMode,
-      mcpAppMode: this.mcpAppMode,
-    });
-    this.teamView.setEmbedScope(scope);
-    this.doctorView.setEmbedScope(scope);
-    this.studioView.setRuntimeScope({
-      embedMode: this.embedMode,
-      mcpAppMode: this.mcpAppMode,
-    });
+    this.propagateEmbedScope();
     this.refreshContextBar();
 
     if (
       v === "studio" ||
+      v === "usage" ||
       v === "team" ||
       v === "board" ||
       v === "mockups" ||

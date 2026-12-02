@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveProject } from "../../board/registry.js";
+import {
+  WorkspaceNotConfiguredError,
+  findProjectRootFromDir,
+  inspectWorkspaceSetup,
+  resolveProject,
+} from "../../board/index.js";
 import {
   compileTeam,
   loadTeamManifest,
@@ -147,13 +152,29 @@ function flagList(
 
 function resolveProjectRootArg(projectRef?: string): string {
   if (!projectRef) {
-    return path.resolve(process.cwd());
+    return findProjectRootFromDir(process.cwd()) ?? path.resolve(process.cwd());
   }
   const directPath = path.resolve(projectRef);
   if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
     return directPath;
   }
-  return resolveProject(projectRef).root;
+  return resolveProject(projectRef, undefined, {
+    allowDefaultFallback: false,
+    requireBoard: false,
+  }).root;
+}
+
+function assertWorkspaceConfiguredForModels(
+  projectRoot: string,
+  requireValidManifest: boolean,
+): void {
+  const status = inspectWorkspaceSetup(projectRoot);
+  if (status.state === "unconfigured" || status.state === "board_only") {
+    throw new WorkspaceNotConfiguredError("WORKSPACE_NOT_CONFIGURED", status);
+  }
+  if (requireValidManifest && status.state === "manifest_invalid") {
+    throw new WorkspaceNotConfiguredError("MANIFEST_INVALID", status);
+  }
 }
 
 function resolveScope(raw?: string, defaultScope: "workspace" | "global" = "workspace"): "workspace" | "global" {
@@ -364,6 +385,9 @@ export async function runModelsCli(
       const ide = IdeTargetSchema.parse(ideRaw);
       const tier = ModelTierSchema.parse(tierRaw);
       const scope = resolveScope(flagStr(flags, "scope"), "workspace");
+      if (scope === "workspace") {
+        assertWorkspaceConfiguredForModels(projectRoot, false);
+      }
       const fallbackFlag = flagList(flags, "fallback");
       const omitOnDefer = flagBool(flags, "omit-on-defer", "omitOnDefer");
       const syncFlag = flagBool(flags, "sync") ?? false;
@@ -436,6 +460,7 @@ export async function runModelsCli(
       if (modelStr !== undefined && !ideStr) {
         throw new Error("--model requires --ide <antigravity|claude-code|copilot-vscode>.");
       }
+      assertWorkspaceConfiguredForModels(projectRoot, true);
 
       const teamYamlPath = getTeamYamlPath(projectRoot);
       const updatedRole = await withTeamYamlLock(teamYamlPath, (manifest) => {
@@ -525,6 +550,7 @@ export async function runModelsCli(
       const handoffModels = flagBool(flags, "handoff-models", "handoffModels");
       const allowHints = flagBool(flags, "allow-hints", "allowHints");
       const syncFlag = flagBool(flags, "sync") ?? false;
+      assertWorkspaceConfiguredForModels(projectRoot, true);
 
       const teamYamlPath = getTeamYamlPath(projectRoot);
       const updatedRouting = await withTeamYamlLock(teamYamlPath, (manifest) => {
@@ -574,6 +600,7 @@ export async function runModelsCli(
       }
       const mode = HumanQuestionsModeSchema.parse(modeRaw.trim());
       const syncFlag = flagBool(flags, "sync") ?? false;
+      assertWorkspaceConfiguredForModels(projectRoot, true);
 
       const teamYamlPath = getTeamYamlPath(projectRoot);
       const updatedMode = await withTeamYamlLock(teamYamlPath, (manifest) => {
@@ -603,6 +630,9 @@ export async function runModelsCli(
       }
       const ide = IdeTargetSchema.parse(ideRaw);
       const scope = resolveScope(flagStr(flags, "scope"), "workspace");
+      if (scope === "workspace") {
+        assertWorkspaceConfiguredForModels(projectRoot, false);
+      }
       const vendor = flagStr(flags, "vendor")?.trim();
       const family = flagStr(flags, "family")?.trim();
       const label = flagStr(flags, "label")?.trim() || id;
@@ -663,6 +693,9 @@ export async function runModelsCli(
       }
       const ide = IdeTargetSchema.parse(ideRaw);
       const scope = resolveScope(flagStr(flags, "scope"), "global");
+      if (scope === "workspace") {
+        assertWorkspaceConfiguredForModels(projectRoot, false);
+      }
       const sourceRaw = flagStr(flags, "source")?.trim();
       const source: "vscode-lm" | "manual" =
         sourceRaw === "manual" ? "manual" : "vscode-lm";
@@ -726,6 +759,7 @@ export async function runModelsCli(
     }
 
     case "adopt": {
+      assertWorkspaceConfiguredForModels(projectRoot, false);
       const ideRaw = flagStr(flags, "ide");
       const tierRaw = flagStr(flags, "tier");
       const ide = ideRaw ? IdeTargetSchema.parse(ideRaw) : undefined;
@@ -772,6 +806,9 @@ export async function runModelsCli(
 
     case "reset": {
       const scope = resolveScope(flagStr(flags, "scope"), "workspace");
+      if (scope === "workspace") {
+        assertWorkspaceConfiguredForModels(projectRoot, false);
+      }
       const syncFlag = flagBool(flags, "sync") ?? false;
       const targetPath =
         scope === "global"

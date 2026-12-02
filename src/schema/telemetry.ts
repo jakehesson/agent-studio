@@ -457,6 +457,298 @@ export const SessionSnapshotSchema = z.object({
 });
 export type SessionSnapshot = z.infer<typeof SessionSnapshotSchema>;
 
+export const USAGE_INSIGHTS_WINDOWS = ["24h", "7d", "30d", "all"] as const;
+export const UsageInsightsWindowSchema = z.enum(USAGE_INSIGHTS_WINDOWS);
+export type UsageInsightsWindow = z.infer<typeof UsageInsightsWindowSchema>;
+
+export const INSIGHT_CATEGORIES = [
+  "cache",
+  "model_routing",
+  "context_health",
+  "tool_churn",
+  "delegation",
+  "cost",
+] as const;
+export const InsightCategorySchema = z.enum(INSIGHT_CATEGORIES);
+export type InsightCategory = z.infer<typeof InsightCategorySchema>;
+
+export const UsageInsightsScopeSchema = z.object({
+  window: UsageInsightsWindowSchema,
+  ide: z.string().optional(),
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  multiOnly: z.boolean().optional(),
+  sessionCount: z.number().int().nonnegative(),
+  totalMatchingSessions: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  sessionIds: z.array(z.string()),
+  generatedAt: z.string().min(1),
+});
+export type UsageInsightsScope = z.infer<typeof UsageInsightsScopeSchema>;
+
+export const UsageInsightsSummarySchema = z.object({
+  sessionCount: z.number().int().nonnegative(),
+  completedSessions: z.number().int().nonnegative(),
+  multiAgentSessions: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  freshTokens: z.number().int().nonnegative(),
+  uncachedInputTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  cacheWriteTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  reasoningTokens: z.number().int().nonnegative(),
+  cacheHitRate: z.number().min(0).max(100),
+  effectiveMultiplier: z.number().min(0),
+  totalCostUsd: z.number().nonnegative(),
+  totalCredits: z.number().nonnegative(),
+  costSource: SessionUsageSourceSchema,
+  estimatedCacheSavingsUsd: z.number().nonnegative(),
+  estimatedCacheSavingsCredits: z.number().nonnegative(),
+  estimatedPotentialSavingsUsd: z.number().nonnegative(),
+  estimatedPotentialSavingsCredits: z.number().nonnegative(),
+  totalTurns: z.number().int().nonnegative(),
+  totalToolCalls: z.number().int().nonnegative(),
+  totalToolErrors: z.number().int().nonnegative(),
+  toolErrorRate: z.number().min(0).max(100),
+  avgTokensPerTurn: z.number().nonnegative(),
+  avgCostUsdPerSession: z.number().nonnegative(),
+  avgCreditsPerSession: z.number().nonnegative(),
+  avgDurationSeconds: z.number().nonnegative(),
+  totalPremiumRequests: z.number().nonnegative().optional(),
+});
+export type UsageInsightsSummary = z.infer<typeof UsageInsightsSummarySchema>;
+
+export const UsageTrendBucketSchema = z.object({
+  bucketKey: z.string().min(1),
+  label: z.string().min(1),
+  sessionCount: z.number().int().nonnegative(),
+  multiAgentCount: z.number().int().nonnegative(),
+  turns: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  freshTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  cacheHitRate: z.number().min(0).max(100),
+  costUsd: z.number().nonnegative(),
+  credits: z.number().nonnegative(),
+  avgTokensPerTurn: z.number().nonnegative(),
+  avgCostUsdPerSession: z.number().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  toolErrors: z.number().int().nonnegative(),
+  toolErrorRate: z.number().min(0).max(100),
+});
+export type UsageTrendBucket = z.infer<typeof UsageTrendBucketSchema>;
+
+export const RoleBenchmarkEntrySchema = z.object({
+  agentKey: z.string().min(1),
+  label: z.string().min(1),
+  configuredTier: ModelTierSchema.optional(),
+  observedTiers: z.array(ModelTierSchema),
+  modelsUsed: z.array(z.string()),
+  sessionCount: z.number().int().nonnegative(),
+  turns: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  errorCount: z.number().int().nonnegative(),
+  errorRate: z.number().min(0).max(100),
+  totalTokens: z.number().int().nonnegative(),
+  freshTokens: z.number().int().nonnegative(),
+  cacheHitRate: z.number().min(0).max(100),
+  costUsd: z.number().nonnegative(),
+  credits: z.number().nonnegative(),
+  sharePercent: z.number().min(0).max(100),
+  avgPeakContextPercent: z.number().min(0).max(100),
+  smartZoneRatePercent: z.number().min(0).max(100),
+  dominantCategory: WorkCategoryIdSchema,
+  reasoningBleedCredits: z.number().nonnegative(),
+});
+export type RoleBenchmarkEntry = z.infer<typeof RoleBenchmarkEntrySchema>;
+export const RoleBenchmarkRowSchema = RoleBenchmarkEntrySchema;
+export type RoleBenchmarkRow = RoleBenchmarkEntry;
+
+export const IdeBenchmarkEntrySchema = z.object({
+  ide: IdeSourceSchema,
+  sessionCount: z.number().int().nonnegative(),
+  multiAgentRatePercent: z.number().min(0).max(100),
+  totalTokens: z.number().int().nonnegative(),
+  freshTokens: z.number().int().nonnegative(),
+  cacheHitRate: z.number().min(0).max(100),
+  costUsd: z.number().nonnegative(),
+  credits: z.number().nonnegative(),
+  avgCreditsPerSession: z.number().nonnegative(),
+  toolErrorRate: z.number().min(0).max(100),
+  smartZoneRatePercent: z.number().min(0).max(100),
+  premiumRequests: z.number().nonnegative().optional(),
+});
+export type IdeBenchmarkEntry = z.infer<typeof IdeBenchmarkEntrySchema>;
+
+export const ToolChurnEntrySchema = z.object({
+  toolName: z.string().min(1),
+  category: WorkCategoryIdSchema,
+  calls: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+  errorRate: z.number().min(0).max(100),
+  repeatBurstCount: z.number().int().nonnegative(),
+  twoStrikeViolations: z.number().int().nonnegative(),
+  affectedAgents: z.array(z.string()),
+  estimatedWasteTokens: z.number().int().nonnegative(),
+});
+export type ToolChurnEntry = z.infer<typeof ToolChurnEntrySchema>;
+
+export const ContextHealthSummarySchema = z.object({
+  evaluatedAgentRuns: z.number().int().nonnegative(),
+  smartZoneCount: z.number().int().nonnegative(),
+  driftZoneCount: z.number().int().nonnegative(),
+  compactZoneCount: z.number().int().nonnegative(),
+  smartZoneAdherencePercent: z.number().min(0).max(100),
+  handoffThresholdCrossings: z.number().int().nonnegative(),
+  handoffsRecorded: z.number().int().nonnegative(),
+  unhandledDriftSessions: z.number().int().nonnegative(),
+  avgPeakContextPercent: z.number().min(0).max(100),
+});
+export type ContextHealthSummary = z.infer<typeof ContextHealthSummarySchema>;
+
+export const DelegationEfficiencySummarySchema = z.object({
+  multiAgentSessionCount: z.number().int().nonnegative(),
+  avgSubagentsPerMultiSession: z.number().nonnegative(),
+  orchestrationSharePercent: z.number().min(0).max(100),
+  rootSharePercent: z.number().min(0).max(100),
+  trivialSubagentSpawns: z.number().int().nonnegative(),
+  totalSubagentSpawns: z.number().int().nonnegative(),
+});
+export type DelegationEfficiencySummary = z.infer<
+  typeof DelegationEfficiencySummarySchema
+>;
+
+export const ActionableEfficiencyInsightSchema = EfficiencyInsightSchema.extend({
+  insightCategory: InsightCategorySchema,
+  ruleId: z.string().min(1),
+  sessionCount: z.number().int().nonnegative(),
+  sampleSessionIds: z.array(z.string()),
+  sampleToolNames: z.array(z.string()).optional(),
+  suggestedTarget: z.string().optional(),
+  retroActionHint: z.string().optional(),
+});
+export type ActionableEfficiencyInsight = z.infer<
+  typeof ActionableEfficiencyInsightSchema
+>;
+
+export const RecentSessionInsightRowSchema = z.object({
+  sessionId: z.string().min(1),
+  title: z.string().optional(),
+  ide: IdeSourceSchema,
+  projectId: z.string().optional(),
+  workspacePath: z.string().optional(),
+  updatedAt: z.string().min(1),
+  durationSeconds: z.number().nonnegative(),
+  status: AgentStatusSchema,
+  isMultiAgent: z.boolean(),
+  agentCount: z.number().int().nonnegative(),
+  turns: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  toolErrors: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  freshTokens: z.number().int().nonnegative(),
+  cacheHitRate: z.number().min(0).max(100),
+  costUsd: z.number().nonnegative(),
+  credits: z.number().nonnegative(),
+  peakContextPercent: z.number().min(0).max(100),
+  topInsightTitle: z.string().optional(),
+  insightCount: z.number().int().nonnegative(),
+});
+export type RecentSessionInsightRow = z.infer<
+  typeof RecentSessionInsightRowSchema
+>;
+
+export const UsageInsightsResponseSchema = z.object({
+  ok: z.boolean(),
+  scope: UsageInsightsScopeSchema,
+  summary: UsageInsightsSummarySchema,
+  trends: z.array(UsageTrendBucketSchema),
+  insights: z.array(ActionableEfficiencyInsightSchema),
+  composition: TokenCompositionBreakdownSchema,
+  byCategory: z.array(CategoryUsageBucketSchema),
+  byRole: z.array(RoleBenchmarkEntrySchema),
+  byModel: z.array(ModelUsageBucketSchema),
+  byTier: z.array(TierUsageBucketSchema),
+  byIde: z.array(IdeBenchmarkEntrySchema),
+  toolChurn: z.array(ToolChurnEntrySchema),
+  contextHealth: ContextHealthSummarySchema,
+  delegation: DelegationEfficiencySummarySchema,
+  recentSessions: z.array(RecentSessionInsightRowSchema),
+  unavailable: z.boolean().optional(),
+  error: z.string().optional(),
+});
+export type UsageInsightsResponse = z.infer<typeof UsageInsightsResponseSchema>;
+export const UsageInsightsReportSchema = UsageInsightsResponseSchema;
+export type UsageInsightsReport = UsageInsightsResponse;
+
+export const RetrospectiveRecordSummarySchema = z.object({
+  fileName: z.string().min(1),
+  date: z.string().min(1),
+  summaryLine: z.string(),
+  title: z.string().optional(),
+  sessionId: z.string().optional(),
+  updatedAt: z.string().optional(),
+  sizeBytes: z.number().int().nonnegative().optional(),
+  content: z.string().optional(),
+});
+export type RetrospectiveRecordSummary = z.infer<
+  typeof RetrospectiveRecordSummarySchema
+>;
+
+export const RetrospectiveBaselineSchema = z.object({
+  window: UsageInsightsWindowSchema,
+  sessionCount: z.number().int().nonnegative(),
+  avgTotalTokens: z.number().nonnegative(),
+  avgFreshTokens: z.number().nonnegative(),
+  avgCredits: z.number().nonnegative(),
+  avgCostUsd: z.number().nonnegative(),
+  avgCacheHitRate: z.number().min(0).max(100),
+  avgTokensPerTurn: z.number().nonnegative(),
+  avgToolErrorRate: z.number().min(0).max(100),
+  smartZoneAdherencePercent: z.number().min(0).max(100),
+});
+export type RetrospectiveBaseline = z.infer<typeof RetrospectiveBaselineSchema>;
+
+export const RetrospectiveDeltasSchema = z.object({
+  creditsDeltaPercent: z.number().nullable(),
+  cacheHitDeltaPoints: z.number(),
+  tokensPerTurnDeltaPercent: z.number().nullable(),
+  toolErrorDeltaPoints: z.number(),
+});
+export type RetrospectiveDeltas = z.infer<typeof RetrospectiveDeltasSchema>;
+
+export const RetrospectiveRoleComparisonEntrySchema = z.object({
+  agentId: z.string().min(1),
+  role: z.string().min(1),
+  model: z.string().min(1),
+  observedTier: ModelTierSchema,
+  configuredTier: ModelTierSchema.optional(),
+  tierMismatch: z.boolean(),
+  dominantCategory: WorkCategoryIdSchema,
+  totalTokens: z.number().int().nonnegative(),
+  credits: z.number().nonnegative(),
+  peakContextPercent: z.number().min(0).max(100),
+  toolCalls: z.number().int().nonnegative(),
+  errorCount: z.number().int().nonnegative(),
+});
+export type RetrospectiveRoleComparisonEntry = z.infer<
+  typeof RetrospectiveRoleComparisonEntrySchema
+>;
+
+export const SessionRetrospectivePacketSchema = z.object({
+  ok: z.boolean(),
+  session: RecentSessionInsightRowSchema,
+  baseline: RetrospectiveBaselineSchema,
+  deltas: RetrospectiveDeltasSchema,
+  sessionInsights: z.array(ActionableEfficiencyInsightSchema),
+  roleComparison: z.array(RetrospectiveRoleComparisonEntrySchema),
+  topToolChurn: z.array(ToolChurnEntrySchema),
+  priorRetrospectives: z.array(RetrospectiveRecordSummarySchema),
+});
+export type SessionRetrospectivePacket = z.infer<
+  typeof SessionRetrospectivePacketSchema
+>;
+
 export function createDeterministicEventId(parts: readonly (string | undefined)[]): string {
   const hash = createHash("sha256");
   for (const part of parts) {

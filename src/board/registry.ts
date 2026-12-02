@@ -1,9 +1,16 @@
 import { randomBytes } from "node:crypto";
-import fs from "node:fs";
+import fs, { constants as fsConstants } from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { parseTeamYaml, type TeamManifest } from "../schema/team.js";
+import {
+  findProjectRootFromDir,
+  inspectWorkspaceSetup,
+  normalizeComparePath,
+  type WorkspaceSetupStatus,
+} from "./workspace-status.js";
 
 export const RegisteredProjectSchema = z.object({
   id: z.string().min(1),
@@ -30,6 +37,38 @@ export interface ResolvedProject {
   teamPath: string;
   qaGateRequired: boolean;
   teamManifest: TeamManifest | null;
+}
+
+export type WorkspaceGuardCode =
+  | "WORKSPACE_NOT_CONFIGURED"
+  | "MANIFEST_INVALID"
+  | "BOARD_MISSING"
+  | "UNKNOWN_PROJECT";
+
+export class WorkspaceNotConfiguredError extends Error {
+  readonly code: WorkspaceGuardCode;
+  readonly status: WorkspaceSetupStatus;
+
+  constructor(
+    code: WorkspaceGuardCode,
+    status: WorkspaceSetupStatus,
+    message?: string,
+  ) {
+    super(
+      message ??
+        (status.nextSteps.length > 0
+          ? `${status.friendlyMessage} ${status.nextSteps[0]}`
+          : status.friendlyMessage),
+    );
+    this.name = "WorkspaceNotConfiguredError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface ResolveProjectOptions {
+  allowDefaultFallback?: boolean;
+  requireBoard?: boolean;
 }
 
 export interface RegisterProjectInput {
@@ -147,13 +186,137 @@ export function loadRegistry(): ProjectRegistryFile {
   return ProjectRegistryFileSchema.parse(raw);
 }
 
+function isRetryableFsErr(err: unknown): boolean {
+  if (!err || typeof err !== "object" || !("code" in err)) return false;
+  const code = (err as { code?: unknown }).code;
+  return code === "EPERM" || code === "EACCES" || code === "EBUSY";
+}
+
+function sleepSync(ms: number): void {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    // Brief bounded spin for Windows antivirus/watcher transient lock on atomic rename
+  }
+}
+
 export function saveRegistry(registry: ProjectRegistryFile): void {
   const validated = ProjectRegistryFileSchema.parse(registry);
   const regPath = getRegistryPath();
   fs.mkdirSync(path.dirname(regPath), { recursive: true });
   const tmpPath = `${regPath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(validated, null, 2) + "\n", "utf8");
-  fs.renameSync(tmpPath, regPath);
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      fs.renameSync(tmpPath, regPath);
+      return;
+    } catch (err) {
+      if (isRetryableFsErr(err) && attempt < 6) {
+        sleepSync(15 * attempt);
+        continue;
+      }
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure
+      }
+      throw err;
+    }
+  }
+}
+
+async function withRegistryLock<T>(fn: () => Promise<T> | T): Promise<T> {
+  const regPath = getRegistryPath();
+  const lockPath = `${regPath}.lock`;
+  await fsPromises.mkdir(path.dirname(regPath), { recursive: true });
+
+  const deadline = Date.now() + 10_000;
+  let handle: fsPromises.FileHandle | null = null;
+  while (handle === null) {
+    try {
+      handle = await fsPromises.open(
+        lockPath,
+        fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY,
+      );
+      await handle.writeFile(
+        JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }) + "\n",
+        "utf8",
+      );
+    } catch (err) {
+      if (
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "EEXIST"
+      ) {
+        try {
+          const st = await fsPromises.stat(lockPath);
+          if (Date.now() - st.mtimeMs > 30_000) {
+            await fsPromises.unlink(lockPath).catch(() => undefined);
+            continue;
+          }
+        } catch {
+          continue;
+        }
+        if (Date.now() >= deadline) {
+          throw new Error(`Timed out waiting for registry lock: ${lockPath}`);
+        }
+        await new Promise((r) => setTimeout(r, 15));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  try {
+    return await fn();
+  } finally {
+    await handle.close().catch(() => undefined);
+    await fsPromises.unlink(lockPath).catch(() => undefined);
+  }
+}
+
+export async function unregisterProject(
+  projectIdOrRoot: string,
+): Promise<{ removed: RegisteredProject[]; clearedDefault: boolean }> {
+  const raw = projectIdOrRoot.trim();
+  if (!raw) {
+    return { removed: [], clearedDefault: false };
+  }
+
+  return withRegistryLock(() => {
+    const regPath = getRegistryPath();
+    if (!fs.existsSync(regPath)) {
+      return { removed: [], clearedDefault: false };
+    }
+    const reg = loadRegistry();
+    const lowerId = raw.toLowerCase();
+    const normTargetRoot = normalizeComparePath(raw);
+
+    const removed: RegisteredProject[] = [];
+    const removedIds = new Set<string>();
+
+    for (const [id, entry] of Object.entries(reg.projects)) {
+      const idMatches = id === raw || id.toLowerCase() === lowerId;
+      const rootMatches = normalizeComparePath(entry.root) === normTargetRoot;
+      if (idMatches || rootMatches) {
+        removed.push(entry);
+        removedIds.add(id);
+        delete reg.projects[id];
+      }
+    }
+
+    let clearedDefault = false;
+    if (reg.defaultProject && removedIds.has(reg.defaultProject)) {
+      delete reg.defaultProject;
+      clearedDefault = true;
+    }
+
+    if (removed.length > 0 || clearedDefault) {
+      saveRegistry(reg);
+    }
+
+    return { removed, clearedDefault };
+  });
 }
 
 export function listProjects(): RegisteredProject[] {
@@ -213,34 +376,37 @@ function hydrateResolvedProject(entry: {
   };
 }
 
-function findProjectRootFromDir(startDir: string): string | null {
-  let current = path.resolve(startDir);
-  for (;;) {
-    if (
-      fs.existsSync(path.join(current, ".agent-team", "team.yaml")) ||
-      fs.existsSync(path.join(current, "pipeline", "board.json"))
-    ) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      return null;
-    }
-    current = parent;
+function ensureBoardExistsIfRequired(
+  resolved: ResolvedProject,
+  requireBoard?: boolean,
+): ResolvedProject {
+  if (requireBoard && !fs.existsSync(resolved.boardPath)) {
+    const status = inspectWorkspaceSetup(resolved.root);
+    throw new WorkspaceNotConfiguredError(
+      status.state === "manifest_invalid" ? "MANIFEST_INVALID" : "BOARD_MISSING",
+      status,
+    );
   }
+  return resolved;
 }
 
 export function resolveProject(
   projectRef?: string,
   cwd?: string,
+  options?: ResolveProjectOptions,
 ): ResolvedProject {
   const reg = loadRegistry();
   const ref = projectRef?.trim();
+  const allowDefaultFallback = options?.allowDefaultFallback === true;
+  const requireBoard = options?.requireBoard === true;
 
   if (ref) {
     const exact = reg.projects[ref];
     if (exact) {
-      return hydrateResolvedProject(exact);
+      return ensureBoardExistsIfRequired(
+        hydrateResolvedProject(exact),
+        requireBoard,
+      );
     }
 
     const lower = ref.toLowerCase();
@@ -248,7 +414,10 @@ export function resolveProject(
       (p) => p.id.toLowerCase() === lower || p.title.toLowerCase() === lower,
     );
     if (ciMatch) {
-      return hydrateResolvedProject(ciMatch);
+      return ensureBoardExistsIfRequired(
+        hydrateResolvedProject(ciMatch),
+        requireBoard,
+      );
     }
 
     const candidatePath = path.resolve(cwd ?? process.cwd(), ref);
@@ -272,51 +441,100 @@ export function resolveProject(
         });
       }
       if (stat.isDirectory()) {
-        const inferred = inferProjectMetadata(candidatePath);
-        return hydrateResolvedProject({
-          id: inferred.id,
-          title: inferred.title,
-          root: candidatePath,
-          boardPath: inferred.boardPath,
-          teamPath: inferred.teamPath,
-        });
+        const status = inspectWorkspaceSetup(candidatePath);
+        if (status.state === "unconfigured") {
+          throw new WorkspaceNotConfiguredError(
+            "WORKSPACE_NOT_CONFIGURED",
+            status,
+          );
+        }
+        if (status.state === "manifest_invalid" && !status.hasBoardFile) {
+          throw new WorkspaceNotConfiguredError("MANIFEST_INVALID", status);
+        }
+        if (status.state === "configured" && !status.hasBoardFile) {
+          throw new WorkspaceNotConfiguredError("BOARD_MISSING", status);
+        }
+        const effectiveRoot = status.matchedRoot ?? candidatePath;
+        const normEffective = normalizeComparePath(effectiveRoot);
+        const matchedReg = Object.values(reg.projects).find(
+          (p) => normalizeComparePath(p.root) === normEffective,
+        );
+        if (matchedReg) {
+          return ensureBoardExistsIfRequired(
+            hydrateResolvedProject(matchedReg),
+            requireBoard,
+          );
+        }
+        const inferred = inferProjectMetadata(effectiveRoot);
+        return ensureBoardExistsIfRequired(
+          hydrateResolvedProject({
+            id: inferred.id,
+            title: inferred.title,
+            root: effectiveRoot,
+            boardPath: inferred.boardPath,
+            teamPath: inferred.teamPath,
+          }),
+          requireBoard,
+        );
       }
     }
 
     const known = Object.keys(reg.projects).sort().join(", ") || "none";
-    throw new Error(
+    const status = inspectWorkspaceSetup(path.resolve(cwd ?? process.cwd()));
+    throw new WorkspaceNotConfiguredError(
+      "UNKNOWN_PROJECT",
+      status,
       `Unknown project "${ref}". Registered projects: ${known}. Pass a valid project ID or project directory path.`,
     );
   }
 
   const startDir = path.resolve(cwd ?? process.cwd());
-  const detectedRoot = findProjectRootFromDir(startDir);
+  const registeredByRoot = new Map<string, RegisteredProject>();
+  for (const proj of Object.values(reg.projects)) {
+    registeredByRoot.set(normalizeComparePath(proj.root), proj);
+  }
+  const detectedRoot = findProjectRootFromDir(startDir, registeredByRoot);
   if (detectedRoot) {
-    const normDetected = path.resolve(detectedRoot).toLowerCase();
-    const matched = Object.values(reg.projects).find(
-      (p) => path.resolve(p.root).toLowerCase() === normDetected,
-    );
+    const matched = registeredByRoot.get(normalizeComparePath(detectedRoot));
     if (matched) {
-      return hydrateResolvedProject(matched);
+      return ensureBoardExistsIfRequired(
+        hydrateResolvedProject(matched),
+        requireBoard,
+      );
     }
     const inferred = inferProjectMetadata(detectedRoot);
-    return hydrateResolvedProject({
-      id: inferred.id,
-      title: inferred.title,
-      root: detectedRoot,
-      boardPath: inferred.boardPath,
-      teamPath: inferred.teamPath,
-    });
+    return ensureBoardExistsIfRequired(
+      hydrateResolvedProject({
+        id: inferred.id,
+        title: inferred.title,
+        root: detectedRoot,
+        boardPath: inferred.boardPath,
+        teamPath: inferred.teamPath,
+      }),
+      requireBoard,
+    );
   }
 
-  if (reg.defaultProject && reg.projects[reg.defaultProject]) {
+  if (
+    allowDefaultFallback &&
+    reg.defaultProject &&
+    reg.projects[reg.defaultProject]
+  ) {
     const def = reg.projects[reg.defaultProject];
     if (def) {
-      return hydrateResolvedProject(def);
+      return ensureBoardExistsIfRequired(
+        hydrateResolvedProject(def),
+        requireBoard,
+      );
     }
   }
 
-  throw new Error(
-    `Could not resolve project from "${startDir}". Register a project with "agent-studio projects register <path>" or pass --project.`,
-  );
+  const status = inspectWorkspaceSetup(startDir);
+  const code: WorkspaceGuardCode =
+    status.state === "manifest_invalid"
+      ? "MANIFEST_INVALID"
+      : status.state === "configured" && !status.hasBoardFile
+        ? "BOARD_MISSING"
+        : "WORKSPACE_NOT_CONFIGURED";
+  throw new WorkspaceNotConfiguredError(code, status);
 }

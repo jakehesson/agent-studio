@@ -2,7 +2,7 @@
 
 > **Document Target:** `docs/TELEMETRY_SPEC.md`
 > **Scope:** Canonical telemetry specification for `src/schema/`, `src/telemetry/`, `src/cli/hook-emit.ts`, `src/mcp/`, and `src/server/`
-> **Validation:** Verified against `agent_visualizer.py` (Antigravity), `~/.claude/projects/**/*.jsonl` (Claude Code), and VS Code `workspaceStorage/*/chatSessions/*.{json,jsonl}` (VS Code Copilot — both legacy `.json` snapshots and modern delta-encoded `.jsonl`).
+> **Validation:** Verified against Antigravity (`~/.gemini/antigravity/brain/**`), `~/.claude/projects/**/*.jsonl` (Claude Code), and VS Code `workspaceStorage/*/chatSessions/*.{json,jsonl}` (VS Code Copilot — both legacy `.json` snapshots and modern delta-encoded `.jsonl`).
 
 ---
 

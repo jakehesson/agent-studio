@@ -30,7 +30,6 @@ workflow:
     full:
       - CP0
       - CP1
-      - CP2
   checkpoints:
     CP0:
       title: TypeScript Typecheck & Unit Suite
@@ -54,16 +53,6 @@ workflow:
         - Web typecheck and Vite production build exit 0 cleanly.
       fail:
         - Any frontend TypeScript or Vite bundling failure.
-    CP2:
-      title: Legacy Python Visualizer Smoke Suite
-      command: python tests/smoke_test.py
-      steps:
-        - Run `python tests/smoke_test.py` to confirm backward compatibility of
-          `agent_visualizer.py`.
-      pass:
-        - All smoke checks pass with exit code 0.
-      fail:
-        - Any syntax, transcript parsing, or ephemeral HTTP regression.
   modelRouting:
     policy: prefer-fallback
     respectBuiltInOrchestrators: true
@@ -272,3 +261,4 @@ skills:
   - skills/team-setup
   - skills/learn
   - skills/grill-me
+  - skills/session-retrospective

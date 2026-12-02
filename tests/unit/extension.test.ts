@@ -9,6 +9,8 @@ import ts from "typescript";
 import type * as CliShimModule from "../../extension/src/cliShim.js";
 import type * as ModelSyncModule from "../../extension/src/modelSync.js";
 import type * as ScopingModule from "../../extension/src/scoping.js";
+import type * as ServerManagerModule from "../../extension/src/serverManager.js";
+import type * as UninstallPreviewModule from "../../extension/src/uninstallPreview.js";
 
 function loadExtensionScopingModule(): typeof ScopingModule {
   const srcPath = path.join(REPO_ROOT, "extension", "src", "scoping.ts");
@@ -404,7 +406,7 @@ function loadExtensionWebviewProviderModule(vscodeMock: unknown) {
       limit?: number,
     ) => string;
     StudioPanel: {
-      currentPanel: { dispose(): void } | undefined;
+      currentPanel: { dispose(): void; refresh(): Promise<void> } | undefined;
       createOrShow: (
         serverManager: unknown,
         view?: string,
@@ -419,6 +421,27 @@ function loadExtensionWebviewProviderModule(vscodeMock: unknown) {
       dispose(): void;
     };
   };
+}
+
+function loadExtensionServerManagerModule(
+  vscodeMock: unknown,
+): typeof ServerManagerModule {
+  const srcPath = path.join(EXT_ROOT, "src", "serverManager.ts");
+  const localRequire = createRequire(srcPath);
+  const scopingExports = loadExtensionScopingModule();
+  return transpileTsFile(srcPath, (id) => {
+    if (id === "vscode") return vscodeMock;
+    if (id === "./scoping") return scopingExports;
+    return localRequire(id);
+  }) as unknown as typeof ServerManagerModule;
+}
+
+function loadExtensionUninstallPreviewModule(): typeof UninstallPreviewModule {
+  const srcPath = path.join(EXT_ROOT, "src", "uninstallPreview.ts");
+  const localRequire = createRequire(srcPath);
+  return transpileTsFile(srcPath, (id) =>
+    localRequire(id),
+  ) as unknown as typeof UninstallPreviewModule;
 }
 
 const REPO_ROOT = path.resolve(process.cwd());
@@ -1529,5 +1552,528 @@ describe("VS Code / Antigravity IDE Extension (.vsix)", () => {
     } finally {
       toastMgr.dispose();
     }
+  });
+});
+
+describe("S1-100 & S1-101 extension workspace guard, onboarding, and uninstall preview", () => {
+  it("buildScopedBoardQueryString never emits empty params and scopes by workspace when projectId is absent", () => {
+    const { buildScopedBoardQueryString } = loadExtensionScopingModule();
+
+    assert.equal(buildScopedBoardQueryString({}), null);
+    assert.equal(
+      buildScopedBoardQueryString({ projectId: "  ", workspaceRoot: "   " }),
+      null,
+    );
+    assert.equal(
+      buildScopedBoardQueryString({ workspaceRoot: "C:\\Work\\EmptyRepo\\" }),
+      "?workspace=C%3A%2FWork%2FEmptyRepo",
+    );
+    assert.equal(
+      buildScopedBoardQueryString({
+        projectId: "demo",
+        workspaceRoot: "C:\\Work\\Demo",
+      }),
+      "?project=demo&workspace=C%3A%2FWork%2FDemo",
+    );
+  });
+
+  it("inspectLocalWorkspaceConfigured detects unconfigured, board_only, manifest_invalid, and custom workflow.boardPath", () => {
+    const mock = createVscodeMock();
+    const { inspectLocalWorkspaceConfigured } =
+      loadExtensionServerManagerModule(mock.vscodeMock);
+
+    const noWs = inspectLocalWorkspaceConfigured(undefined);
+    assert.equal(noWs.state, "unconfigured");
+    assert.equal(noWs.configured, false);
+    assert.equal(noWs.friendlyMessage, "No workspace folder is currently open.");
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "as-ext-guard-"));
+    try {
+      const emptyDir = path.join(tmpRoot, "empty");
+      fs.mkdirSync(emptyDir, { recursive: true });
+      const emptyRes = inspectLocalWorkspaceConfigured(emptyDir);
+      assert.equal(emptyRes.state, "unconfigured");
+      assert.equal(emptyRes.configured, false);
+      assert.equal(emptyRes.boardAvailable, false);
+
+      // board_only
+      const boardOnlyDir = path.join(tmpRoot, "board-only");
+      fs.mkdirSync(path.join(boardOnlyDir, "pipeline"), { recursive: true });
+      fs.writeFileSync(
+        path.join(boardOnlyDir, "pipeline", "board.json"),
+        JSON.stringify({ project: "legacy-proj" }),
+        "utf8",
+      );
+      const boardOnlyRes = inspectLocalWorkspaceConfigured(boardOnlyDir);
+      assert.equal(boardOnlyRes.state, "board_only");
+      assert.equal(boardOnlyRes.configured, false);
+      assert.equal(boardOnlyRes.boardAvailable, true);
+      assert.equal(boardOnlyRes.projectId, "legacy-proj");
+
+      // manifest_invalid (empty or missing project.id)
+      const invalidDir = path.join(tmpRoot, "invalid-yaml");
+      fs.mkdirSync(path.join(invalidDir, ".agent-team"), { recursive: true });
+      fs.writeFileSync(
+        path.join(invalidDir, ".agent-team", "team.yaml"),
+        "targets:\n  - antigravity\n",
+        "utf8",
+      );
+      const invalidRes = inspectLocalWorkspaceConfigured(invalidDir);
+      assert.equal(invalidRes.state, "manifest_invalid");
+      assert.equal(invalidRes.configured, false);
+
+      // configured with custom workflow.boardPath (and no default pipeline/board.json)
+      const customBoardDir = path.join(tmpRoot, "custom-board");
+      fs.mkdirSync(path.join(customBoardDir, ".agent-team"), { recursive: true });
+      fs.mkdirSync(path.join(customBoardDir, "boards"), { recursive: true });
+      fs.writeFileSync(
+        path.join(customBoardDir, ".agent-team", "team.yaml"),
+        [
+          "schemaVersion: 1",
+          "project:",
+          "  id: custom-app",
+          "  title: Custom App",
+          "workflow:",
+          "  boardPath: boards/sprint.json",
+        ].join("\n"),
+        "utf8",
+      );
+      const beforeBoard = inspectLocalWorkspaceConfigured(customBoardDir);
+      assert.equal(beforeBoard.state, "configured");
+      assert.equal(beforeBoard.configured, true);
+      assert.equal(beforeBoard.boardAvailable, false);
+
+      fs.writeFileSync(
+        path.join(customBoardDir, "boards", "sprint.json"),
+        JSON.stringify({ project: "custom-app" }),
+        "utf8",
+      );
+      const withCustomBoard = inspectLocalWorkspaceConfigured(customBoardDir);
+      assert.equal(withCustomBoard.state, "configured");
+      assert.equal(withCustomBoard.configured, true);
+      assert.equal(withCustomBoard.boardAvailable, true);
+      assert.equal(withCustomBoard.projectId, "custom-app");
+      assert.equal(withCustomBoard.projectTitle, "Custom App");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("StatusBarManager.poll skips /api/board when unconfigured and handles no-workspace copy cleanly", async () => {
+    const mock = createVscodeMock();
+    const { StatusBarManager } = loadExtensionStatusBarModule(mock.vscodeMock);
+
+    const requestedEndpoints: string[] = [];
+    let currentState: {
+      state: "unconfigured" | "configured";
+      configured: boolean;
+      boardAvailable: boolean;
+      workspaceRoot?: string;
+      projectId: string | null;
+    } = {
+      state: "unconfigured",
+      configured: false,
+      boardAvailable: false,
+      workspaceRoot: "C:/Repo/TestRepo",
+      projectId: null,
+    };
+    let currentLabel = "TestRepo";
+
+    const mgr = new StatusBarManager({
+      onStatusChanged: () => ({ dispose() {} }),
+      onWorkspaceChanged: () => ({ dispose() {} }),
+      getStatus: () => ({
+        mode: "managed",
+        online: true,
+        localBaseUrl: "http://127.0.0.1:8767",
+        browserBaseUrl: "http://127.0.0.1:8767",
+        port: 8767,
+      }),
+      getLocalBaseUrl: () => "http://127.0.0.1:8767",
+      checkHealth: async () => true,
+      detectWorkspaceProjectId: () => currentState.projectId ?? undefined,
+      getNormalizedWorkspaceRoot: () => currentState.workspaceRoot,
+      getHostIdeDisplayName: () => "Antigravity",
+      getWorkspaceLabel: () => currentLabel,
+      fetchWorkspaceStatus: async () => currentState,
+      buildScopedSessionsQuery: () =>
+        "?ide=antigravity&workspace=C%3A%2FRepo%2FTestRepo&limit=25",
+      fetchJson: async (endpoint: string) => {
+        requestedEndpoints.push(endpoint);
+        return { sessions: [] };
+      },
+    });
+
+    try {
+      await mgr.poll();
+      const item = mock.createdStatusItems[0]!;
+      assert.equal(item.text, "$(sparkle) Agent Studio (Setup)");
+      assert.equal(item.backgroundColor, undefined);
+      assert.match(
+        (item.tooltip as { value: string }).value,
+        /Workspace TestRepo is not yet set up for Agent Studio\. Click to onboard or open Studio\./,
+      );
+      assert.equal(
+        requestedEndpoints.some((e) => e.startsWith("/api/board")),
+        false,
+        "Unconfigured workspace must never fetch /api/board",
+      );
+
+      // No workspace folder open -> natural copy
+      currentState = {
+        state: "unconfigured",
+        configured: false,
+        boardAvailable: false,
+        workspaceRoot: undefined,
+        projectId: null,
+      };
+      currentLabel = "No workspace";
+      await mgr.poll();
+      assert.equal(item.text, "$(sparkle) Agent Studio (Setup)");
+      assert.match(
+        (item.tooltip as { value: string }).value,
+        /No workspace folder is currently open\./,
+      );
+    } finally {
+      mgr.dispose();
+    }
+  });
+
+  it("StudioSidebarProvider renders onboarding/repair/no-workspace cards and StudioPanel relays initWorkspace & workspaceChanged", async () => {
+    const mock = createVscodeMock();
+    const { StudioPanel, StudioSidebarProvider } =
+      loadExtensionWebviewProviderModule(mock.vscodeMock);
+    const { buildScopedViewUrl } = loadExtensionScopingModule();
+
+    const fetchedEndpoints: string[] = [];
+    const workspaceListeners = new Set<() => void>();
+    let wsStatus: {
+      state: "unconfigured" | "manifest_invalid" | "configured";
+      configured: boolean;
+      boardAvailable: boolean;
+      workspaceRoot?: string;
+      hasAgentTeamDir: boolean;
+      hasTeamYaml: boolean;
+      hasBoardFile: boolean;
+      projectId: string | null;
+      projectTitle: string | null;
+      friendlyMessage: string;
+    } = {
+      state: "unconfigured",
+      configured: false,
+      boardAvailable: false,
+      workspaceRoot: "C:/Repo/NewApp",
+      hasAgentTeamDir: false,
+      hasTeamYaml: false,
+      hasBoardFile: false,
+      projectId: null,
+      projectTitle: null,
+      friendlyMessage: "Workspace 'NewApp' is not yet set up for Agent Studio.",
+    };
+    let wsLabel = "NewApp";
+
+    const fakeServerManager = {
+      onStatusChanged: () => ({ dispose() {} }),
+      onWorkspaceChanged: (cb: () => void) => {
+        workspaceListeners.add(cb);
+        return { dispose: () => workspaceListeners.delete(cb) };
+      },
+      notifyWorkspaceChanged: () => {
+        for (const cb of workspaceListeners) cb();
+      },
+      ensureRunning: async () => ({ online: true }),
+      getStatus: () => ({
+        mode: "managed",
+        online: true,
+        localBaseUrl: "http://127.0.0.1:8767",
+        browserBaseUrl: "http://127.0.0.1:8767",
+        port: 8767,
+      }),
+      detectWorkspaceProjectId: () => wsStatus.projectId ?? undefined,
+      getNormalizedWorkspaceRoot: () => wsStatus.workspaceRoot,
+      getHostIdeDisplayName: () => "VS Code",
+      getWorkspaceLabel: () => wsLabel,
+      fetchWorkspaceStatus: async () => wsStatus,
+      buildScopedSessionsQuery: () =>
+        "?ide=copilot-vscode&workspace=C%3A%2FRepo%2FNewApp&limit=15",
+      buildViewUrl: (
+        baseUrl: string,
+        view?: string,
+        projectId?: string,
+        opts?: { embed?: boolean; sessionId?: string },
+      ) =>
+        buildScopedViewUrl({
+          baseUrl,
+          view: view as "studio" | undefined,
+          projectId: projectId ?? wsStatus.projectId ?? undefined,
+          sessionId: opts?.sessionId,
+          embed: opts?.embed,
+          hostIde: "copilot-vscode",
+          workspaceRoot: wsStatus.workspaceRoot,
+        }),
+      fetchJson: async (endpoint: string) => {
+        fetchedEndpoints.push(endpoint);
+        if (endpoint.startsWith("/api/sessions")) {
+          return { sessions: [] };
+        }
+        return {
+          project: { id: "new-app", title: "New App" },
+          board: { active_sprint: "S1", items: [] },
+        };
+      },
+    };
+
+    const sidebar = new StudioSidebarProvider(fakeServerManager);
+    let sidebarMsgHandler: ((msg: unknown) => Promise<void>) | undefined;
+    const mockWebviewView = {
+      visible: true,
+      webview: {
+        options: {},
+        html: "",
+        onDidReceiveMessage: (cb: (msg: unknown) => Promise<void>) => {
+          sidebarMsgHandler = cb;
+          return { dispose() {} };
+        },
+      },
+      onDidChangeVisibility: () => ({ dispose() {} }),
+      onDidDispose: () => ({ dispose() {} }),
+    };
+    sidebar.resolveWebviewView(mockWebviewView);
+
+    try {
+      // 1. Unconfigured workspace -> onboarding card, no /api/board leak, hidden board/sync/doctor buttons
+      await sidebar.refresh();
+      assert.equal(
+        fetchedEndpoints.some((e) => e.startsWith("/api/board")),
+        false,
+      );
+      assert.match(mockWebviewView.webview.html, /Workspace Onboarding/);
+      assert.match(mockWebviewView.webview.html, /VS Code · NewApp/);
+      assert.match(
+        mockWebviewView.webview.html,
+        /NewApp is not yet set up for Agent Studio/,
+      );
+      assert.match(
+        mockWebviewView.webview.html,
+        /data-cmd="agentStudio\.initWorkspace">Onboard Workspace \(Init &amp; Sync\)/,
+      );
+      assert.doesNotMatch(mockWebviewView.webview.html, /agentStudio\.openBoard/);
+      assert.doesNotMatch(
+        mockWebviewView.webview.html,
+        /agentStudio\.syncWorkspace/,
+      );
+      assert.doesNotMatch(mockWebviewView.webview.html, /agentStudio\.runDoctor/);
+
+      // 2. manifest_invalid -> Repair Workspace CTA with data-force="1" & data-repair="1"
+      wsStatus = {
+        ...wsStatus,
+        state: "manifest_invalid",
+        hasAgentTeamDir: true,
+        hasTeamYaml: true,
+      };
+      await sidebar.refresh();
+      assert.match(
+        mockWebviewView.webview.html,
+        /data-cmd="agentStudio\.initWorkspace" data-force="1" data-repair="1">Repair Workspace \(Re-init &amp; Sync\)/,
+      );
+      await sidebarMsgHandler?.({
+        command: "agentStudio.initWorkspace",
+        force: true,
+        repair: true,
+      });
+      assert.deepEqual(mock.executedCommands.at(-1), {
+        command: "agentStudio.initWorkspace",
+        args: [{ force: true, repair: true }],
+      });
+
+      // 3. No workspace folder open -> natural copy
+      wsStatus = {
+        ...wsStatus,
+        state: "unconfigured",
+        workspaceRoot: undefined,
+        hasAgentTeamDir: false,
+        hasTeamYaml: false,
+      };
+      wsLabel = "No workspace";
+      await sidebar.refresh();
+      assert.match(
+        mockWebviewView.webview.html,
+        /No workspace folder is currently open\./,
+      );
+      assert.doesNotMatch(
+        mockWebviewView.webview.html,
+        /No workspace is not yet set up/,
+      );
+
+      // 4. StudioPanel handles agentStudio:initWorkspace and agentStudio:workspaceChanged
+      wsStatus = {
+        state: "unconfigured",
+        configured: false,
+        boardAvailable: false,
+        workspaceRoot: "C:/Repo/NewApp",
+        hasAgentTeamDir: false,
+        hasTeamYaml: false,
+        hasBoardFile: false,
+        projectId: null,
+        projectTitle: null,
+        friendlyMessage: "Workspace 'NewApp' is not yet set up for Agent Studio.",
+      };
+      wsLabel = "NewApp";
+      await StudioPanel.createOrShow(fakeServerManager, "studio");
+      const panel = mock.createdPanels[0]!;
+      assert.match(panel.webview.html, /agentStudio:initWorkspace/);
+      assert.match(panel.webview.html, /agentStudio:workspaceChanged/);
+
+      mock.setExecuteCommandImpl(async () => true);
+      await panel.webview.emitMessage({
+        type: "agentStudio:initWorkspace",
+        requestId: "init-1",
+        force: true,
+      });
+      assert.deepEqual(mock.executedCommands.at(-1), {
+        command: "agentStudio.initWorkspace",
+        args: [{ force: true }],
+      });
+      assert.deepEqual(panel.webview.postedMessages.at(-1), {
+        type: "agentStudio:initWorkspaceResult",
+        requestId: "init-1",
+        ok: true,
+      });
+
+      // Simulate Web Studio completing HTTP init and posting agentStudio:workspaceChanged
+      wsStatus = {
+        state: "configured",
+        configured: true,
+        boardAvailable: true,
+        workspaceRoot: "C:/Repo/NewApp",
+        hasAgentTeamDir: true,
+        hasTeamYaml: true,
+        hasBoardFile: true,
+        projectId: "new-app",
+        projectTitle: "New App",
+        friendlyMessage: "Workspace 'NewApp' is configured.",
+      };
+      const htmlBefore = panel.webview.html;
+      await panel.webview.emitMessage({
+        type: "agentStudio:workspaceChanged",
+        workspace: "C:/Repo/NewApp",
+      });
+      // Allow async sidebar refresh triggered via onWorkspaceChanged to settle
+      await new Promise((r) => setTimeout(r, 20));
+      assert.notEqual(
+        panel.webview.html,
+        htmlBefore,
+        "StudioPanel should refresh URL/HTML with new project on workspaceChanged",
+      );
+      assert.match(panel.webview.html, /project=new-app/);
+      assert.match(mockWebviewView.webview.html, /agentStudio\.openBoard/);
+      assert.match(
+        mockWebviewView.webview.html,
+        /agentStudio\.uninstallWorkspace/,
+      );
+    } finally {
+      StudioPanel.currentPanel?.dispose();
+      sidebar.dispose();
+    }
+  });
+
+  it("uninstallPreview parses CLI JSON output and formats grouped Markdown review document", () => {
+    const { parseCliJsonOutput, formatUninstallPreviewMarkdown } =
+      loadExtensionUninstallPreviewModule();
+
+    assert.equal(parseCliJsonOutput(""), null);
+    assert.equal(parseCliJsonOutput("not-json"), null);
+
+    const parsed = parseCliJsonOutput<{ ok: boolean; count: number }>(
+      "notice: starting\n{\"ok\":true,\"count\":2}\ndone\n",
+    );
+    assert.deepEqual(parsed, { ok: true, count: 2 });
+
+    const md = formatUninstallPreviewMarkdown(
+      {
+        ok: true,
+        scope: "workspace",
+        projectRoot: "C:/Repo/Demo",
+        projectId: "demo",
+        hasInstallManifest: true,
+        workspaceConfigured: true,
+        planHash: "abc123",
+        summary: {
+          deleteCount: 1,
+          unmergeCount: 1,
+          restoreCount: 1,
+          preserveCount: 1,
+          unregisterCount: 1,
+          rmdirCount: 1,
+          manualReviewCount: 1,
+        },
+        items: [
+          {
+            kind: "delete",
+            scope: "workspace",
+            path: ".agent-team/team.yaml",
+            reason: "Created by Agent Studio",
+            userModified: true,
+          },
+          {
+            kind: "rmdir",
+            scope: "workspace",
+            path: ".agent-team",
+            reason: "Empty directory created by Agent Studio",
+          },
+          {
+            kind: "unmerge",
+            scope: "workspace",
+            path: ".mcp.json",
+            reason: "Remove agent-studio MCP server entry",
+            detail: "Preserves existing github server",
+          },
+          {
+            kind: "restore",
+            scope: "workspace",
+            path: "CLAUDE.md",
+            reason: "Restore pre-force backup",
+          },
+          {
+            kind: "unregister",
+            scope: "global",
+            path: "~/.agent-studio/projects.json",
+            reason: "Remove project registration",
+          },
+          {
+            kind: "preserve",
+            scope: "workspace",
+            path: "AGENTS.md",
+            reason: "Pre-existing AI artifact",
+            preExistingAtInstall: true,
+          },
+          {
+            kind: "manual-review",
+            scope: "workspace",
+            path: ".claude/settings.json",
+            reason: "Malformed JSON",
+          },
+        ],
+        warnings: ["Close active MCP server before deleting lockfile."],
+      },
+      {
+        workspaceLabel: "Demo",
+        workspaceRoot: "C:/Repo/Demo",
+        hostIdeName: "VS Code",
+      },
+    );
+
+    assert.match(md, /^# Agent Studio Uninstall Preview/);
+    assert.match(md, /## Delete \(2\)/);
+    assert.match(md, /\.agent-team\/team\.yaml.*USER MODIFIED/);
+    assert.match(md, /\.agent-team.*empty dir/);
+    assert.match(md, /## Unmerge \/ Restore \(2\)/);
+    assert.match(md, /\.mcp\.json.*Preserves existing github server/);
+    assert.match(md, /CLAUDE\.md.*restore backup/);
+    assert.match(md, /## Unregister \(1\)/);
+    assert.match(md, /## Preserve Untouched \(1\)/);
+    assert.match(md, /AGENTS\.md.*pre-existing/);
+    assert.match(md, /## Manual Review \/ Warnings \(2\)/);
+    assert.match(md, /Close active MCP server before deleting lockfile\./);
   });
 });

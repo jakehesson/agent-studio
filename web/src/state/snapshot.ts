@@ -1529,5 +1529,9 @@ export function normalizeServerSnapshot(raw: unknown): SessionSnapshot {
       ? (obj.teamRoster as SessionSnapshot["teamRoster"])
       : undefined,
     modelContextWindows: normalizeModelContextWindows(obj.modelContextWindows),
+    workspaceStatus:
+      obj.workspaceStatus && typeof obj.workspaceStatus === "object"
+        ? (obj.workspaceStatus as SessionSnapshot["workspaceStatus"])
+        : undefined,
   };
 }

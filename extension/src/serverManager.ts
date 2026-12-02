@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import {
+  buildScopedBoardQueryString,
   buildScopedSessionsQueryString,
   buildScopedViewUrl,
   detectHostIdeFromAppName,
@@ -38,12 +39,232 @@ export interface CliRunResult {
   stderr: string;
 }
 
+export type WorkspaceSetupState =
+  | "configured"
+  | "board_only"
+  | "manifest_invalid"
+  | "unconfigured";
+
+export interface ExtensionWorkspaceStatus {
+  state: WorkspaceSetupState;
+  configured: boolean;
+  boardAvailable: boolean;
+  workspaceRoot?: string;
+  matchedRoot?: string | null;
+  hasAgentTeamDir: boolean;
+  hasTeamYaml: boolean;
+  teamYamlValid?: boolean;
+  teamYamlError?: string;
+  hasBoardFile: boolean;
+  projectId: string | null;
+  projectTitle: string | null;
+  friendlyMessage: string;
+}
+
+function readTeamYamlMetadata(teamYamlPath: string): {
+  valid: boolean;
+  projectId: string | null;
+  projectTitle: string | null;
+  configuredBoardPath: string | null;
+  error?: string;
+} {
+  try {
+    const text = fs.readFileSync(teamYamlPath, "utf8");
+    if (!text.trim()) {
+      return {
+        valid: false,
+        projectId: null,
+        projectTitle: null,
+        configuredBoardPath: null,
+        error: "team.yaml is empty.",
+      };
+    }
+    const idMatch = text.match(
+      /^project:\s*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+id:\s*["']?([a-zA-Z0-9._-]+)["']?/m,
+    );
+    const titleMatch = text.match(
+      /^project:\s*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+title:\s*["']?([^\r\n"']+)["']?/m,
+    );
+    const boardPathMatch = text.match(
+      /^workflow:\s*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+boardPath:\s*["']?([^\r\n"'#]+)["']?/m,
+    );
+    const projectId = idMatch?.[1]?.trim() ?? null;
+    const projectTitle = titleMatch?.[1]?.trim() ?? null;
+    const configuredBoardPath = boardPathMatch?.[1]?.trim() || null;
+    if (!projectId) {
+      return {
+        valid: false,
+        projectId: null,
+        projectTitle,
+        configuredBoardPath,
+        error: "Missing or invalid project.id in team.yaml.",
+      };
+    }
+    return {
+      valid: true,
+      projectId,
+      projectTitle,
+      configuredBoardPath,
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      projectId: null,
+      projectTitle: null,
+      configuredBoardPath: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function resolveConfiguredBoardPath(
+  workspaceRoot: string,
+  configuredBoardPath: string | null,
+): string {
+  const defaultBoardPath = path.join(workspaceRoot, "pipeline", "board.json");
+  if (!configuredBoardPath) {
+    return defaultBoardPath;
+  }
+  const absRoot = path.resolve(workspaceRoot);
+  const candidate = path.resolve(absRoot, configuredBoardPath);
+  const rel = path.relative(absRoot, candidate);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    return defaultBoardPath;
+  }
+  return candidate;
+}
+
+function readBoardProjectId(boardPath: string): string | null {
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(boardPath, "utf8"),
+    ) as Record<string, unknown>;
+    return typeof parsed.project === "string" && parsed.project.trim()
+      ? parsed.project.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fast local filesystem inspection of workspace Agent Studio setup state.
+ * Used for offline fallback and pre-CLI command guards.
+ */
+export function inspectLocalWorkspaceConfigured(
+  workspaceRoot: string | undefined,
+): ExtensionWorkspaceStatus {
+  const normRoot = normalizeWorkspacePath(workspaceRoot);
+  if (!workspaceRoot || !normRoot) {
+    return {
+      state: "unconfigured",
+      configured: false,
+      boardAvailable: false,
+      workspaceRoot: undefined,
+      matchedRoot: null,
+      hasAgentTeamDir: false,
+      hasTeamYaml: false,
+      hasBoardFile: false,
+      projectId: null,
+      projectTitle: null,
+      friendlyMessage: "No workspace folder is currently open.",
+    };
+  }
+
+  const label = path.basename(workspaceRoot) || normRoot;
+  const agentTeamDir = path.join(workspaceRoot, ".agent-team");
+  const teamYamlPath = path.join(agentTeamDir, "team.yaml");
+
+  const hasAgentTeamDir = fs.existsSync(agentTeamDir);
+  const hasTeamYaml = fs.existsSync(teamYamlPath);
+
+  if (hasTeamYaml) {
+    const meta = readTeamYamlMetadata(teamYamlPath);
+    const boardPath = resolveConfiguredBoardPath(
+      workspaceRoot,
+      meta.configuredBoardPath,
+    );
+    const hasBoardFile = fs.existsSync(boardPath);
+    const boardProjectId = hasBoardFile ? readBoardProjectId(boardPath) : null;
+    if (!meta.valid) {
+      return {
+        state: "manifest_invalid",
+        configured: false,
+        boardAvailable: hasBoardFile,
+        workspaceRoot: normRoot,
+        matchedRoot: normRoot,
+        hasAgentTeamDir,
+        hasTeamYaml: true,
+        teamYamlValid: false,
+        teamYamlError: meta.error,
+        hasBoardFile,
+        projectId: meta.projectId ?? boardProjectId,
+        projectTitle: meta.projectTitle,
+        friendlyMessage: `Workspace '${label}' has an invalid .agent-team/team.yaml manifest.`,
+      };
+    }
+    return {
+      state: "configured",
+      configured: true,
+      boardAvailable: hasBoardFile,
+      workspaceRoot: normRoot,
+      matchedRoot: normRoot,
+      hasAgentTeamDir,
+      hasTeamYaml: true,
+      teamYamlValid: true,
+      hasBoardFile,
+      projectId: meta.projectId ?? boardProjectId,
+      projectTitle: meta.projectTitle,
+      friendlyMessage: `Workspace '${label}' is configured for Agent Studio.`,
+    };
+  }
+
+  const defaultBoardPath = path.join(workspaceRoot, "pipeline", "board.json");
+  const hasBoardFile = fs.existsSync(defaultBoardPath);
+  if (hasBoardFile) {
+    const boardProjectId = readBoardProjectId(defaultBoardPath);
+    return {
+      state: "board_only",
+      configured: false,
+      boardAvailable: true,
+      workspaceRoot: normRoot,
+      matchedRoot: normRoot,
+      hasAgentTeamDir,
+      hasTeamYaml: false,
+      hasBoardFile: true,
+      projectId: boardProjectId,
+      projectTitle: null,
+      friendlyMessage: `Workspace '${label}' has pipeline/board.json but .agent-team/team.yaml is not yet set up.`,
+    };
+  }
+
+  return {
+    state: "unconfigured",
+    configured: false,
+    boardAvailable: false,
+    workspaceRoot: normRoot,
+    matchedRoot: null,
+    hasAgentTeamDir,
+    hasTeamYaml: false,
+    hasBoardFile: false,
+    projectId: null,
+    projectTitle: null,
+    friendlyMessage: `Workspace '${label}' is not yet set up for Agent Studio.`,
+  };
+}
+
 export class ServerManager implements vscode.Disposable {
   private child: ChildProcess | null = null;
   private mode: ServerMode = "offline";
   private startingPromise: Promise<ServerStatus> | null = null;
   private readonly onStatusChangedEmitter = new vscode.EventEmitter<ServerStatus>();
   public readonly onStatusChanged = this.onStatusChangedEmitter.event;
+  private readonly onWorkspaceChangedEmitter = new vscode.EventEmitter<void>();
+  public readonly onWorkspaceChanged = this.onWorkspaceChangedEmitter.event;
+
+  public notifyWorkspaceChanged(): void {
+    this.onWorkspaceChangedEmitter.fire();
+  }
 
   constructor(
     private readonly extensionPath: string,
@@ -140,6 +361,45 @@ export class ServerManager implements vscode.Disposable {
       projectId: this.detectWorkspaceProjectId(),
       limit,
     });
+  }
+
+  public buildScopedBoardQuery(projectIdOverride?: string): string | null {
+    return buildScopedBoardQueryString({
+      projectId: projectIdOverride ?? this.detectWorkspaceProjectId(),
+      workspaceRoot: this.getNormalizedWorkspaceRoot(),
+    });
+  }
+
+  public async fetchWorkspaceStatus(): Promise<ExtensionWorkspaceStatus> {
+    const rawRoot = this.getPrimaryWorkspaceRoot();
+    const normRoot = this.getNormalizedWorkspaceRoot();
+    const localFallback = inspectLocalWorkspaceConfigured(rawRoot);
+    if (!normRoot || !this.getStatus().online) {
+      return localFallback;
+    }
+
+    const res = await this.fetchJson<
+      | { ok?: boolean; status?: ExtensionWorkspaceStatus }
+      | ExtensionWorkspaceStatus
+    >(`/api/workspace/status?workspace=${encodeURIComponent(normRoot)}`, 1500);
+    if (!res || typeof res !== "object") {
+      return localFallback;
+    }
+
+    const candidate =
+      "status" in res && res.status && typeof res.status === "object"
+        ? res.status
+        : (res as ExtensionWorkspaceStatus);
+    if (
+      typeof candidate.configured === "boolean" &&
+      typeof candidate.state === "string"
+    ) {
+      return {
+        ...localFallback,
+        ...candidate,
+      };
+    }
+    return localFallback;
   }
 
   public detectWorkspaceProjectId(): string | undefined {
@@ -509,5 +769,6 @@ export class ServerManager implements vscode.Disposable {
   public dispose(): void {
     this.stopManagedChild();
     this.onStatusChangedEmitter.dispose();
+    this.onWorkspaceChangedEmitter.dispose();
   }
 }

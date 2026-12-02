@@ -445,6 +445,7 @@ export interface SessionSnapshot {
   definitions?: TeamDefinitionEntry[];
   teamRoster?: TeamRosterRef[];
   modelContextWindows?: Record<string, number>;
+  workspaceStatus?: WorkspaceSetupStatus;
 }
 
 export interface SessionsResponse {
@@ -573,6 +574,8 @@ export interface BoardApiResponse {
     passedCount?: number;
     blockedItems?: string[];
   };
+  errorCode?: WorkspaceGuardCode | string;
+  workspaceStatus?: WorkspaceSetupStatus;
   error?: string;
 }
 
@@ -817,6 +820,7 @@ export interface DoctorApiResponse {
   driftFiles?: Array<{ file: string; status: string; ide?: string; reason?: string }>;
   migrationWarnings?: DoctorMigrationWarning[];
   modelIndex?: ModelIndexHealth;
+  workspaceStatus?: WorkspaceSetupStatus;
   timestamp?: string;
 }
 
@@ -920,12 +924,281 @@ export interface TeamDetailsResponse {
     globalLastSyncedAt?: string;
     globalDiffersFromWorkspace?: boolean;
   };
+  workspaceStatus?: WorkspaceSetupStatus;
+  errorCode?: WorkspaceGuardCode | string;
+  error?: string;
   server_time: string;
 }
 
-export type PrimaryView = "studio" | "team" | "board" | "mockups" | "doctor";
-export type CoverPane = "studio" | "feed" | "team" | "board" | "mockups" | "doctor";
+export type PrimaryView = "studio" | "usage" | "team" | "board" | "mockups" | "doctor";
+export type CoverPane = "studio" | "feed" | "usage" | "team" | "board" | "mockups" | "doctor";
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
+
+/* ---------- Cross-Session Usage Insights & Retrospective Types (S1-98) ---------- */
+
+export type UsageInsightsWindow = "24h" | "7d" | "30d" | "all";
+export type UsageInsightsMetric = "credits" | "tokens" | "percent";
+export type InsightCategory =
+  | "cache"
+  | "model_routing"
+  | "context_health"
+  | "tool_churn"
+  | "delegation"
+  | "cost";
+export type SessionUsageSource = "exact" | "estimated" | "mixed";
+
+export interface UsageInsightsScope {
+  window: UsageInsightsWindow;
+  ide?: string;
+  project?: string;
+  workspace?: string;
+  multiOnly?: boolean;
+  sessionCount: number;
+  totalMatchingSessions: number;
+  truncated: boolean;
+  sessionIds: string[];
+  generatedAt: string;
+}
+
+export interface UsageInsightsSummary {
+  sessionCount: number;
+  completedSessions: number;
+  multiAgentSessions: number;
+  totalTokens: number;
+  freshTokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  cacheHitRate: number;
+  effectiveMultiplier: number;
+  totalCostUsd: number;
+  totalCredits: number;
+  costSource: SessionUsageSource;
+  estimatedCacheSavingsUsd: number;
+  estimatedCacheSavingsCredits: number;
+  estimatedPotentialSavingsUsd: number;
+  estimatedPotentialSavingsCredits: number;
+  totalTurns: number;
+  totalToolCalls: number;
+  totalToolErrors: number;
+  toolErrorRate: number;
+  avgTokensPerTurn: number;
+  avgCostUsdPerSession: number;
+  avgCreditsPerSession: number;
+  avgDurationSeconds: number;
+  totalPremiumRequests?: number;
+}
+
+export interface UsageTrendBucket {
+  bucketKey: string;
+  label: string;
+  sessionCount: number;
+  multiAgentCount: number;
+  turns: number;
+  totalTokens: number;
+  freshTokens: number;
+  cacheReadTokens: number;
+  cacheHitRate: number;
+  costUsd: number;
+  credits: number;
+  avgTokensPerTurn: number;
+  avgCostUsdPerSession: number;
+  toolCalls: number;
+  toolErrors: number;
+  toolErrorRate: number;
+}
+
+export interface RoleBenchmarkEntry {
+  agentKey: string;
+  label: string;
+  configuredTier?: ModelTier;
+  observedTiers: ModelTier[];
+  modelsUsed: string[];
+  sessionCount: number;
+  turns: number;
+  toolCalls: number;
+  errorCount: number;
+  errorRate: number;
+  totalTokens: number;
+  freshTokens: number;
+  cacheHitRate: number;
+  costUsd: number;
+  credits: number;
+  sharePercent: number;
+  avgPeakContextPercent: number;
+  smartZoneRatePercent: number;
+  dominantCategory: WorkCategoryId;
+  reasoningBleedCredits: number;
+}
+
+export interface IdeBenchmarkEntry {
+  ide: IdeSource;
+  sessionCount: number;
+  multiAgentRatePercent: number;
+  totalTokens: number;
+  freshTokens: number;
+  cacheHitRate: number;
+  costUsd: number;
+  credits: number;
+  avgCreditsPerSession: number;
+  toolErrorRate: number;
+  smartZoneRatePercent: number;
+  premiumRequests?: number;
+}
+
+export interface ToolChurnEntry {
+  toolName: string;
+  category: WorkCategoryId;
+  calls: number;
+  errors: number;
+  errorRate: number;
+  repeatBurstCount: number;
+  twoStrikeViolations: number;
+  affectedAgents: string[];
+  estimatedWasteTokens: number;
+}
+
+export interface ContextHealthSummary {
+  evaluatedAgentRuns: number;
+  smartZoneCount: number;
+  driftZoneCount: number;
+  compactZoneCount: number;
+  smartZoneAdherencePercent: number;
+  handoffThresholdCrossings: number;
+  handoffsRecorded: number;
+  unhandledDriftSessions: number;
+  avgPeakContextPercent: number;
+}
+
+export interface DelegationEfficiencySummary {
+  multiAgentSessionCount: number;
+  avgSubagentsPerMultiSession: number;
+  orchestrationSharePercent: number;
+  rootSharePercent: number;
+  trivialSubagentSpawns: number;
+  totalSubagentSpawns: number;
+}
+
+export interface ActionableEfficiencyInsight extends EfficiencyInsight {
+  insightCategory: InsightCategory;
+  ruleId: string;
+  sessionCount: number;
+  sampleSessionIds: string[];
+  sampleToolNames?: string[];
+  suggestedTarget?: string;
+  retroActionHint?: string;
+}
+
+export interface RecentSessionInsightRow {
+  sessionId: string;
+  title?: string;
+  ide: IdeSource;
+  projectId?: string;
+  workspacePath?: string;
+  updatedAt: string;
+  durationSeconds: number;
+  status: AgentStatus;
+  isMultiAgent: boolean;
+  agentCount: number;
+  turns: number;
+  toolCalls: number;
+  toolErrors: number;
+  totalTokens: number;
+  freshTokens: number;
+  cacheHitRate: number;
+  costUsd: number;
+  credits: number;
+  peakContextPercent: number;
+  topInsightTitle?: string;
+  insightCount: number;
+}
+
+export interface UsageInsightsResponse {
+  ok: boolean;
+  scope: UsageInsightsScope;
+  summary: UsageInsightsSummary;
+  trends: UsageTrendBucket[];
+  insights: ActionableEfficiencyInsight[];
+  composition: TokenCompositionBreakdown;
+  byCategory: CategoryUsageBucket[];
+  byRole: RoleBenchmarkEntry[];
+  byModel: ModelUsageBucket[];
+  byTier: TierUsageBucket[];
+  byIde: IdeBenchmarkEntry[];
+  toolChurn: ToolChurnEntry[];
+  contextHealth: ContextHealthSummary;
+  delegation: DelegationEfficiencySummary;
+  recentSessions: RecentSessionInsightRow[];
+  unavailable?: boolean;
+  error?: string;
+}
+
+export interface SessionRetrospectivePacket {
+  ok: boolean;
+  session: RecentSessionInsightRow;
+  baseline: {
+    window: UsageInsightsWindow;
+    sessionCount: number;
+    avgTotalTokens: number;
+    avgFreshTokens: number;
+    avgCredits: number;
+    avgCostUsd: number;
+    avgCacheHitRate: number;
+    avgTokensPerTurn: number;
+    avgToolErrorRate: number;
+    smartZoneAdherencePercent: number;
+  };
+  deltas: {
+    creditsDeltaPercent: number | null;
+    cacheHitDeltaPoints: number;
+    tokensPerTurnDeltaPercent: number | null;
+    toolErrorDeltaPoints: number;
+  };
+  sessionInsights: ActionableEfficiencyInsight[];
+  roleComparison: Array<{
+    agentId: string;
+    role: string;
+    model: string;
+    observedTier: ModelTier;
+    configuredTier?: ModelTier;
+    tierMismatch: boolean;
+    dominantCategory: WorkCategoryId;
+    totalTokens: number;
+    credits: number;
+    peakContextPercent: number;
+    toolCalls: number;
+    errorCount: number;
+  }>;
+  topToolChurn: ToolChurnEntry[];
+  priorRetrospectives: Array<{
+    fileName: string;
+    date: string;
+    summaryLine: string;
+  }>;
+  unavailable?: boolean;
+  error?: string;
+}
+
+export interface RetrospectiveFileEntry {
+  fileName: string;
+  relPath?: string;
+  date: string;
+  title?: string;
+  summaryLine: string;
+  sizeBytes?: number;
+  content?: string;
+}
+
+export interface RetrospectiveHistoryResponse {
+  ok: boolean;
+  projectId?: string | null;
+  projectRoot?: string;
+  retrospectives: RetrospectiveFileEntry[];
+  files?: RetrospectiveFileEntry[];
+  error?: string;
+}
 
 /* ---------- In-App GitHub Feedback Types (S1-57) ---------- */
 
@@ -969,4 +1242,136 @@ export interface FeedbackSubmitResult {
   issueNumber?: number;
   prefillUrl?: string;
   reason?: string;
+}
+
+/* ---------- Workspace Setup Guard & Safe Uninstall Types (S1-100, S1-101) ---------- */
+
+export type WorkspaceSetupState =
+  | "configured"
+  | "board_only"
+  | "manifest_invalid"
+  | "unconfigured";
+
+export type WorkspaceGuardCode =
+  | "WORKSPACE_NOT_CONFIGURED"
+  | "MANIFEST_INVALID"
+  | "BOARD_MISSING"
+  | "UNKNOWN_PROJECT";
+
+export interface WorkspaceSetupStatus {
+  state: WorkspaceSetupState;
+  configured: boolean;
+  boardAvailable: boolean;
+  workspaceRoot: string;
+  matchedRoot: string | null;
+  hasAgentTeamDir: boolean;
+  hasTeamYaml: boolean;
+  teamYamlValid: boolean;
+  teamYamlError?: string;
+  hasBoardFile: boolean;
+  boardPath: string;
+  isRegistered: boolean;
+  registeredProjectId?: string;
+  projectId: string | null;
+  projectTitle: string | null;
+  targets: HostIde[];
+  recommendedIdes: HostIde[];
+  initCommand: string;
+  nextSteps: string[];
+  friendlyMessage: string;
+}
+
+export interface WorkspaceInitRequest {
+  workspace?: string;
+  ides?: HostIde[];
+  projectId?: string;
+  projectTitle?: string;
+  force?: boolean;
+}
+
+export interface WorkspaceInitResponse {
+  ok: boolean;
+  status: WorkspaceSetupStatus;
+  result?: unknown;
+  error?: string;
+}
+
+export type UninstallScope = "workspace" | "global" | "both";
+export type BoardUninstallHandling = "auto" | "keep" | "delete";
+
+export type UninstallPlanItemKind =
+  | "delete"
+  | "unmerge"
+  | "restore"
+  | "preserve"
+  | "unregister"
+  | "rmdir"
+  | "manual-review";
+
+export type UninstallPlanItemCategory =
+  | "canonical"
+  | "ide-adapter"
+  | "mcp-config"
+  | "hooks"
+  | "instructions"
+  | "board"
+  | "runtime"
+  | "registry"
+  | "global-plugin"
+  | "pre-existing-ai";
+
+export interface UninstallPlanItem {
+  kind: UninstallPlanItemKind;
+  scope: "workspace" | "global";
+  path: string;
+  absPath: string;
+  category: UninstallPlanItemCategory;
+  ide?: HostIde | "shared" | "global";
+  reason: string;
+  detail?: string;
+  userModified?: boolean;
+  preExistingAtInstall?: boolean;
+}
+
+export interface UninstallPlan {
+  ok: boolean;
+  scope: UninstallScope;
+  projectRoot?: string;
+  projectId: string | null;
+  hasInstallManifest: boolean;
+  workspaceConfigured: boolean;
+  planHash: string;
+  summary: {
+    deleteCount: number;
+    unmergeCount: number;
+    restoreCount: number;
+    preserveCount: number;
+    unregisterCount: number;
+    rmdirCount: number;
+    manualReviewCount: number;
+  };
+  items: UninstallPlanItem[];
+  warnings: string[];
+}
+
+export interface UninstallResult {
+  ok: boolean;
+  plan: UninstallPlan;
+  deleted: string[];
+  unmerged: string[];
+  restored: string[];
+  preserved: string[];
+  unregistered: string[];
+  removedDirs: string[];
+  manualReview: string[];
+  failed: Array<{ path: string; error: string }>;
+}
+
+export interface UninstallExecuteResponse {
+  ok: boolean;
+  result?: UninstallResult;
+  workspaceStatus?: WorkspaceSetupStatus;
+  errorCode?: "PLAN_STALE" | string;
+  plan?: UninstallPlan;
+  error?: string;
 }

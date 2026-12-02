@@ -12,6 +12,7 @@ import {
 } from "./feedback";
 import {
   appendDeepLinkParams,
+  buildScopedBoardQueryString,
   isSessionWaitingForHuman,
   type StudioView,
 } from "./scoping";
@@ -375,6 +376,14 @@ interface SharedWebviewMessage {
   url?: unknown;
   text?: unknown;
   blockingToolCall?: unknown;
+  force?: unknown;
+  workspace?: unknown;
+  status?: unknown;
+}
+
+interface SharedWebviewContext {
+  serverManager?: ServerManager;
+  onWorkspaceChanged?: () => void | Promise<void>;
 }
 
 async function handleOpenFileMessage(msg: {
@@ -442,6 +451,7 @@ async function handleOpenFileMessage(msg: {
 async function handleSharedWebviewMessage(
   msg: SharedWebviewMessage,
   panel: vscode.WebviewPanel,
+  context?: SharedWebviewContext,
 ): Promise<boolean> {
   if (msg?.type === "openExternal") {
     await vscode.commands.executeCommand("agentStudio.openInBrowser");
@@ -509,6 +519,35 @@ async function handleSharedWebviewMessage(
         await vscode.commands.executeCommand(command, ...args),
     });
     void panel.webview.postMessage(res);
+    return true;
+  }
+  if (msg?.type === "agentStudio:initWorkspace") {
+    const requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+    const force = msg.force === true;
+    try {
+      const result = force
+        ? await vscode.commands.executeCommand("agentStudio.initWorkspace", {
+            force: true,
+          })
+        : await vscode.commands.executeCommand("agentStudio.initWorkspace");
+      void panel.webview.postMessage({
+        type: "agentStudio:initWorkspaceResult",
+        requestId,
+        ok: result !== false,
+      });
+    } catch (err) {
+      void panel.webview.postMessage({
+        type: "agentStudio:initWorkspaceResult",
+        requestId,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return true;
+  }
+  if (msg?.type === "agentStudio:workspaceChanged") {
+    context?.serverManager?.notifyWorkspaceChanged?.();
+    await context?.onWorkspaceChanged?.();
     return true;
   }
   return false;
@@ -687,7 +726,8 @@ function renderEmbeddedIframeHtml(opts: {
             data.type === "agentStudio:feedbackSubmitResult" ||
             data.type === "agentStudio:focusSession" ||
             data.type === "agentStudio:replyResult" ||
-            data.type === "agentStudio:focusNativeChatResult")
+            data.type === "agentStudio:focusNativeChatResult" ||
+            data.type === "agentStudio:initWorkspaceResult")
         ) {
           if (data.type === "agentStudio:focusSession" && !loaded) {
             pendingFocusMessage = data;
@@ -734,6 +774,18 @@ function renderEmbeddedIframeHtml(opts: {
           requestId: typeof data.requestId === "string" ? data.requestId : "",
           sessionId: typeof data.sessionId === "string" ? data.sessionId : "",
         });
+      } else if (data.type === "agentStudio:initWorkspace") {
+        vscode.postMessage({
+          type: "agentStudio:initWorkspace",
+          requestId: typeof data.requestId === "string" ? data.requestId : "",
+          force: data.force === true,
+        });
+      } else if (data.type === "agentStudio:workspaceChanged") {
+        vscode.postMessage({
+          type: "agentStudio:workspaceChanged",
+          workspace: typeof data.workspace === "string" ? data.workspace : undefined,
+          status: data.status,
+        });
       }
     });
   </script>
@@ -765,7 +817,12 @@ export class StudioPanel {
           await this.render(this.currentView, this.currentSessionId, { force: true });
           return;
         }
-        await handleSharedWebviewMessage(msg, this.panel);
+        await handleSharedWebviewMessage(msg, this.panel, {
+          serverManager: this.serverManager,
+          onWorkspaceChanged: async () => {
+            await this.refresh();
+          },
+        });
       },
       null,
       this.disposables,
@@ -886,6 +943,11 @@ export class StudioPanel {
     });
   }
 
+  public async refresh(): Promise<void> {
+    if (this.isDisposed) return;
+    await this.render(this.currentView, this.currentSessionId, { force: true });
+  }
+
   public dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;
@@ -977,6 +1039,13 @@ export class StudioSidebarProvider
         void this.refresh();
       }),
     );
+    if (this.serverManager.onWorkspaceChanged) {
+      this.disposables.push(
+        this.serverManager.onWorkspaceChanged(() => {
+          void this.refresh();
+        }),
+      );
+    }
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -988,6 +1057,8 @@ export class StudioSidebarProvider
         command?: string;
         sessionId?: string;
         openWaiting?: boolean;
+        force?: boolean;
+        repair?: boolean;
       }) => {
         if (!msg?.command) return;
         if (msg.command === "refresh") {
@@ -1004,6 +1075,11 @@ export class StudioSidebarProvider
           } else {
             await vscode.commands.executeCommand(msg.command, msg.sessionId);
           }
+        } else if (msg.force || msg.repair) {
+          await vscode.commands.executeCommand(msg.command, {
+            ...(msg.force ? { force: true } : {}),
+            ...(msg.repair ? { repair: true } : {}),
+          });
         } else {
           await vscode.commands.executeCommand(msg.command);
         }
@@ -1058,6 +1134,34 @@ export class StudioSidebarProvider
     const projectId = this.serverManager.detectWorkspaceProjectId();
     const hostIdeName = this.serverManager.getHostIdeDisplayName();
     const workspaceLabel = this.serverManager.getWorkspaceLabel();
+    const workspaceRoot = this.serverManager.getNormalizedWorkspaceRoot?.();
+    const workspaceStatus = this.serverManager.fetchWorkspaceStatus
+      ? await this.serverManager.fetchWorkspaceStatus()
+      : undefined;
+
+    const isConfigured = workspaceStatus
+      ? workspaceStatus.configured
+      : Boolean(projectId);
+    const isBoardAvailable = workspaceStatus
+      ? workspaceStatus.boardAvailable
+      : Boolean(projectId);
+    const hasAnyStudioFiles = workspaceStatus
+      ? workspaceStatus.configured ||
+        workspaceStatus.hasAgentTeamDir ||
+        workspaceStatus.hasBoardFile
+      : Boolean(projectId);
+
+    const effectiveProjectId =
+      projectId ?? workspaceStatus?.projectId ?? undefined;
+    const boardQuery =
+      isConfigured && isBoardAvailable
+        ? (this.serverManager.buildScopedBoardQuery?.(effectiveProjectId) ??
+          buildScopedBoardQueryString({
+            projectId: effectiveProjectId,
+            workspaceRoot,
+          }))
+        : null;
+
     const sessionsQuery = this.serverManager.buildScopedSessionsQuery(15);
 
     const [sessionsData, boardData] = status.online
@@ -1065,9 +1169,11 @@ export class StudioSidebarProvider
           this.serverManager.fetchJson<SessionsApiResponse>(
             `/api/sessions${sessionsQuery}`,
           ),
-          this.serverManager.fetchJson<BoardApiResponse>(
-            `/api/board${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`,
-          ),
+          boardQuery
+            ? this.serverManager.fetchJson<BoardApiResponse>(
+                `/api/board${boardQuery}`,
+              )
+            : Promise.resolve(null),
         ])
       : [null, null];
 
@@ -1082,7 +1188,8 @@ export class StudioSidebarProvider
     const openItems = items.filter((i) => i.state !== "done");
     const openBugs = openItems.filter((i) => i.type === "bug");
     const activeSprint = boardData?.board?.active_sprint ?? "—";
-    const boardTitle = boardData?.project?.title ?? projectId ?? "No board loaded";
+    const boardTitle =
+      boardData?.project?.title ?? effectiveProjectId ?? "No board loaded";
 
     const modeLabel =
       status.mode === "external"
@@ -1093,6 +1200,86 @@ export class StudioSidebarProvider
 
     const nonce = getNonce();
     const topSessionsHtml = renderSidebarSessionsHtml(sessions, 4);
+
+    const hasWorkspace = workspaceStatus
+      ? Boolean(workspaceStatus.workspaceRoot)
+      : workspaceLabel !== "No workspace";
+    const isManifestInvalid = workspaceStatus?.state === "manifest_invalid";
+    const onboardingReason = !hasWorkspace
+      ? "No workspace folder is currently open."
+      : isManifestInvalid
+        ? `${workspaceLabel} has an invalid .agent-team/team.yaml manifest for ${hostIdeName}.`
+        : workspaceStatus?.state === "board_only"
+          ? `${workspaceLabel} has pipeline/board.json, but Agent Studio team and ${hostIdeName} adapters are not yet set up.`
+          : `${workspaceLabel} is not yet set up for Agent Studio.`;
+
+    const onboardingActionHtml = !hasWorkspace
+      ? `<div class="muted">Open a workspace folder in ${escapeHtml(hostIdeName)} to onboard Agent Studio.</div>`
+      : isManifestInvalid
+        ? `<button class="action primary" data-cmd="agentStudio.initWorkspace" data-force="1" data-repair="1">Repair Workspace (Re-init &amp; Sync)</button>`
+        : `<button class="action primary" data-cmd="agentStudio.initWorkspace">Onboard Workspace (Init &amp; Sync)</button>`;
+
+    const onboardingCardHtml = !isConfigured
+      ? `<div class="section onboarding-card">
+    <div class="row" style="margin-bottom: 6px;">
+      <span class="pill" title="Scoped to current Host IDE &amp; Workspace">${escapeHtml(hostIdeName)} · ${escapeHtml(workspaceLabel)}</span>
+      <button class="icon-btn" data-cmd="refresh">Refresh</button>
+    </div>
+    <div class="heading">Workspace Onboarding</div>
+    <p class="onboarding-msg">${escapeHtml(onboardingReason)}</p>
+    <div class="btn-grid">
+      ${onboardingActionHtml}
+    </div>
+  </div>`
+      : "";
+
+    const statusSectionHtml = isConfigured
+      ? `<div class="section">
+    <div class="row" style="margin-bottom: 6px;">
+      <span class="pill" title="Scoped to current Host IDE &amp; Workspace">${escapeHtml(hostIdeName)} · ${escapeHtml(workspaceLabel)}</span>
+      <button class="icon-btn" data-cmd="refresh">Refresh</button>
+    </div>
+    <div class="row">
+      <div class="status-badge">
+        <span class="dot ${status.online ? "online" : "offline"}"></span>
+        <span>${escapeHtml(modeLabel)}</span>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-val">${activeSessions.length}</div><div class="kpi-lbl">Active</div></div>
+      <div class="kpi"><div class="kpi-val">${openItems.length}</div><div class="kpi-lbl">Open Items</div></div>
+      <div class="kpi"><div class="kpi-val">${openBugs.length}</div><div class="kpi-lbl">Bugs</div></div>
+    </div>
+  </div>`
+      : `<div class="section">
+    <div class="row">
+      <div class="status-badge">
+        <span class="dot ${status.online ? "online" : "offline"}"></span>
+        <span>${escapeHtml(modeLabel)}</span>
+      </div>
+      <span class="muted">${activeSessions.length} active</span>
+    </div>
+  </div>`;
+
+    const quickViewsHtml = isConfigured
+      ? `<button class="action primary" data-cmd="agentStudio.openStudio">Open Full Studio</button>
+      <button class="action" data-cmd="agentStudio.openBoard">Agile Board (${escapeHtml(activeSprint)} · ${escapeHtml(boardTitle)})</button>
+      <button class="action" data-cmd="agentStudio.openTeam">Agent Team</button>
+      <button class="action" data-cmd="agentStudio.openDoctor">Doctor &amp; Guides</button>
+      <button class="action" data-cmd="agentStudio.openInBrowser">Open in Browser</button>`
+      : `<button class="action" data-cmd="agentStudio.openStudio">Open Full Studio</button>
+      <button class="action" data-cmd="agentStudio.openTeam">Agent Team</button>
+      <button class="action" data-cmd="agentStudio.openDoctor">Doctor &amp; Guides</button>
+      <button class="action" data-cmd="agentStudio.openInBrowser">Open in Browser</button>`;
+
+    const workspaceToolingHtml = isConfigured
+      ? `<button class="action" data-cmd="agentStudio.initWorkspace">Onboard Workspace (Init &amp; Sync)</button>
+      <button class="action" data-cmd="agentStudio.syncWorkspace">Sync IDE Adapters</button>
+      <button class="action" data-cmd="agentStudio.runDoctor">Run Doctor Check</button>
+      <button class="action danger" data-cmd="agentStudio.uninstallWorkspace">Uninstall from Workspace…</button>
+      <button class="action" data-cmd="agentStudio.restartServer">Restart Server</button>`
+      : `${hasAnyStudioFiles ? `<button class="action danger" data-cmd="agentStudio.uninstallWorkspace">Uninstall from Workspace…</button>` : ""}
+      <button class="action" data-cmd="agentStudio.restartServer">Restart Server</button>`;
 
     this.view.webview.html = `<!DOCTYPE html>
 <html lang="en">
@@ -1201,6 +1388,18 @@ export class StudioSidebarProvider
       background: var(--vscode-button-background);
       color: var(--vscode-button-foreground);
     }
+    button.action.danger {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--vscode-errorForeground, #f87171);
+    }
+    .onboarding-card {
+      border-color: var(--vscode-focusBorder, rgba(168, 85, 247, 0.55));
+    }
+    .onboarding-msg {
+      margin: 0 0 8px 0;
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+    }
     button.action:hover { opacity: 0.92; }
     button.icon-btn {
       background: transparent;
@@ -1285,6 +1484,10 @@ export class StudioSidebarProvider
         color: CanvasText;
         background: Canvas;
       }
+      button.action.danger {
+        border: 1px solid CanvasText;
+        color: CanvasText;
+      }
     }
     .pill {
       font-size: 10px;
@@ -1297,32 +1500,13 @@ export class StudioSidebarProvider
   </style>
 </head>
 <body>
-  <div class="section">
-    <div class="row" style="margin-bottom: 6px;">
-      <span class="pill" title="Scoped to current Host IDE &amp; Workspace">${escapeHtml(hostIdeName)} · ${escapeHtml(workspaceLabel)}</span>
-      <button class="icon-btn" data-cmd="refresh">Refresh</button>
-    </div>
-    <div class="row">
-      <div class="status-badge">
-        <span class="dot ${status.online ? "online" : "offline"}"></span>
-        <span>${escapeHtml(modeLabel)}</span>
-      </div>
-    </div>
-    <div class="kpis">
-      <div class="kpi"><div class="kpi-val">${activeSessions.length}</div><div class="kpi-lbl">Active</div></div>
-      <div class="kpi"><div class="kpi-val">${openItems.length}</div><div class="kpi-lbl">Open Items</div></div>
-      <div class="kpi"><div class="kpi-val">${openBugs.length}</div><div class="kpi-lbl">Bugs</div></div>
-    </div>
-  </div>
+  ${onboardingCardHtml}
+  ${statusSectionHtml}
 
   <div class="section">
     <div class="heading">Quick Views</div>
     <div class="btn-grid">
-      <button class="action primary" data-cmd="agentStudio.openStudio">Open Full Studio</button>
-      <button class="action" data-cmd="agentStudio.openBoard">Agile Board (${escapeHtml(activeSprint)} · ${escapeHtml(boardTitle)})</button>
-      <button class="action" data-cmd="agentStudio.openTeam">Agent Team</button>
-      <button class="action" data-cmd="agentStudio.openDoctor">Doctor &amp; Guides</button>
-      <button class="action" data-cmd="agentStudio.openInBrowser">Open in Browser</button>
+      ${quickViewsHtml}
     </div>
   </div>
 
@@ -1334,10 +1518,7 @@ export class StudioSidebarProvider
   <div class="section">
     <div class="heading">Workspace Tooling</div>
     <div class="btn-grid">
-      <button class="action" data-cmd="agentStudio.initWorkspace">Onboard Workspace (Init &amp; Sync)</button>
-      <button class="action" data-cmd="agentStudio.syncWorkspace">Sync IDE Adapters</button>
-      <button class="action" data-cmd="agentStudio.runDoctor">Run Doctor Check</button>
-      <button class="action" data-cmd="agentStudio.restartServer">Restart Server</button>
+      ${workspaceToolingHtml}
     </div>
   </div>
 
@@ -1348,11 +1529,15 @@ export class StudioSidebarProvider
         const cmd = el.getAttribute("data-cmd");
         const sessionId = el.getAttribute("data-session-id");
         const openWaiting = el.getAttribute("data-open-waiting") === "1";
+        const force = el.getAttribute("data-force") === "1";
+        const repair = el.getAttribute("data-repair") === "1";
         if (cmd) {
           vscode.postMessage({
             command: cmd,
             ...(sessionId ? { sessionId } : {}),
             ...(openWaiting ? { openWaiting: true } : {}),
+            ...(force ? { force: true } : {}),
+            ...(repair ? { repair: true } : {}),
           });
         }
       });

@@ -137,12 +137,14 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-.primary-tab[aria-selected="true"] {
+.primary-tab[aria-selected="true"],
+.primary-tab[aria-current="page"] {
   background: #1a2744;
   color: var(--text-strong);
 }
 
-.primary-tab[aria-selected="true"]::after {
+.primary-tab[aria-selected="true"]::after,
+.primary-tab[aria-current="page"]::after {
   content: "";
   position: absolute;
   inset: auto 8px 0;
@@ -266,9 +268,9 @@ input[type="text"] {
   max-width: 210px;
 }
 
-/* View-scoped Context Bar: hide Studio-only IDE & Session controls on Team/Board/Mockups/Doctor */
-.app-shell:not([data-active-view="studio"]) .ide-pills,
-.app-shell:not([data-active-view="studio"]) .session-picker {
+/* View-scoped Context Bar: hide Studio-only IDE & Session controls on non-Studio tabs */
+.app-shell:not([data-active-view="studio"]) .context-bar .ide-pills,
+.app-shell:not([data-active-view="studio"]) .context-bar .session-picker {
   display: none;
 }
 

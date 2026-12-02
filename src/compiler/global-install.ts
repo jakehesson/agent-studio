@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  readGlobalInstallManifestSync,
+  sha256FileBytes,
+  writeGlobalInstallManifestSync,
+  type GlobalInstallManifest,
+} from "../schema/install-manifest.js";
 import type { CopilotHarness, IdeTarget } from "../schema/team.js";
+import { resolveAgentStudioVersion } from "../schema/upgrade-state.js";
 import { renderTeamSetupPrompt } from "../templates/prompts.js";
 import { getDefaultSkills } from "../templates/skills.js";
 import {
@@ -9,7 +16,10 @@ import {
   mapCapabilitiesToClaudeCode,
   mapCapabilitiesToCopilotVsCode,
 } from "./capabilities.js";
-import { renderCopilotLearnPrompt } from "./copilot-vscode.js";
+import {
+  renderCopilotLearnPrompt,
+  renderCopilotRetroPrompt,
+} from "./copilot-vscode.js";
 import {
   extractGeneratedHash,
   verifyGeneratedMarkdownHash,
@@ -94,10 +104,128 @@ export function resolveCopilotHomeDir(
   return path.join(homeDir, ".copilot");
 }
 
-function writeFileEnsureDir(filePath: string, content: string): string {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, content, "utf8");
-  return filePath;
+export interface IdePresenceInfo {
+  ide: IdeTarget;
+  installed: boolean;
+  detectedPaths: string[];
+  telemetryDir: string;
+  telemetryDirExists: boolean;
+}
+
+export function getTelemetryPaths(
+  homeDir: string,
+  isOverridden: boolean,
+): Record<IdeTarget, string> {
+  const agyBrain =
+    process.env.ANTIGRAVITY_BRAIN_DIR?.trim() ||
+    path.join(homeDir, ".gemini", "antigravity", "brain");
+  const claudeProjects =
+    process.env.CLAUDE_PROJECTS_DIR?.trim() ||
+    path.join(homeDir, ".claude", "projects");
+  const vscodeUserDir = resolveVsCodeUserDir(homeDir, isOverridden);
+  const vscodeStorage =
+    process.env.VSCODE_STORAGE_DIR?.trim() ||
+    path.join(vscodeUserDir, "workspaceStorage");
+
+  return {
+    antigravity: path.resolve(agyBrain),
+    "claude-code": path.resolve(claudeProjects),
+    "copilot-vscode": path.resolve(vscodeStorage),
+  };
+}
+
+export function detectInstalledIdes(options?: {
+  homeDir?: string;
+}): Record<IdeTarget, IdePresenceInfo> {
+  const { homeDir, isOverridden } = resolveEffectiveHomeDir(options?.homeDir);
+  const telemetryPaths = getTelemetryPaths(homeDir, isOverridden);
+  const vscodeUserDir = resolveVsCodeUserDir(homeDir, isOverridden);
+  const copilotHomeDir = resolveCopilotHomeDir(homeDir);
+
+  const agyCandidates = [
+    path.join(homeDir, ".gemini", "antigravity"),
+    path.join(homeDir, ".gemini", "config", "plugins"),
+    telemetryPaths.antigravity,
+  ];
+  const agyDetected = agyCandidates.filter((p) => fs.existsSync(p));
+
+  const claudeCandidates = [
+    path.join(homeDir, ".claude"),
+    telemetryPaths["claude-code"],
+  ];
+  const claudeDetected = claudeCandidates.filter((p) => fs.existsSync(p));
+
+  const vscodeCandidates = [
+    copilotHomeDir,
+    vscodeUserDir,
+    telemetryPaths["copilot-vscode"],
+  ];
+  const vscodeDetected = vscodeCandidates.filter((p) => fs.existsSync(p));
+
+  return {
+    antigravity: {
+      ide: "antigravity",
+      installed: agyDetected.length > 0,
+      detectedPaths: agyDetected,
+      telemetryDir: telemetryPaths.antigravity,
+      telemetryDirExists: fs.existsSync(telemetryPaths.antigravity),
+    },
+    "claude-code": {
+      ide: "claude-code",
+      installed: claudeDetected.length > 0,
+      detectedPaths: claudeDetected,
+      telemetryDir: telemetryPaths["claude-code"],
+      telemetryDirExists: fs.existsSync(telemetryPaths["claude-code"]),
+    },
+    "copilot-vscode": {
+      ide: "copilot-vscode",
+      installed: vscodeDetected.length > 0,
+      detectedPaths: vscodeDetected,
+      telemetryDir: telemetryPaths["copilot-vscode"],
+      telemetryDirExists:
+        fs.existsSync(telemetryPaths["copilot-vscode"]) ||
+        fs.existsSync(path.join(copilotHomeDir, "session-state")),
+    },
+  };
+}
+
+function trackNewParentDirs(dirPath: string, stopAtDir: string, createdDirs: Set<string>): void {
+  let curr = path.resolve(dirPath);
+  const stop = path.resolve(stopAtDir);
+  while (curr !== stop && curr !== path.dirname(curr)) {
+    if (!fs.existsSync(curr)) {
+      createdDirs.add(curr);
+    }
+    curr = path.dirname(curr);
+  }
+}
+
+function writeFileEnsureDir(
+  filePath: string,
+  content: string,
+  tracker?: {
+    homeDir: string;
+    manifest: GlobalInstallManifest;
+    createdDirs: Set<string>;
+    ide: IdeTarget;
+  },
+): string {
+  const absPath = path.resolve(filePath);
+  if (tracker) {
+    trackNewParentDirs(path.dirname(absPath), tracker.homeDir, tracker.createdDirs);
+  }
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  fs.writeFileSync(absPath, content, "utf8");
+  if (tracker) {
+    tracker.manifest.entries[absPath] = {
+      absPath,
+      ownership: "created-by-agent-studio",
+      source: "global-setup",
+      ide: tracker.ide,
+      lastWrittenSha256: sha256FileBytes(Buffer.from(content, "utf8")),
+    };
+  }
+  return absPath;
 }
 
 function extractSkillParts(
@@ -137,6 +265,38 @@ export function installGlobalSetupAgent(
   const installedFiles: string[] = [];
   const cleanedLegacy: string[] = [];
   const warnings: string[] = [];
+
+  let existingGlobalManifest: GlobalInstallManifest | null = null;
+  try {
+    existingGlobalManifest = readGlobalInstallManifestSync(options?.homeDir);
+  } catch {
+    existingGlobalManifest = null;
+  }
+  const globalManifest: GlobalInstallManifest = existingGlobalManifest
+    ? {
+        schemaVersion: 1,
+        agentStudioVersion: resolveAgentStudioVersion(),
+        createdDirs: [...existingGlobalManifest.createdDirs],
+        entries: { ...existingGlobalManifest.entries },
+      }
+    : {
+        schemaVersion: 1,
+        agentStudioVersion: resolveAgentStudioVersion(),
+        createdDirs: [],
+        entries: {},
+      };
+  const createdDirs = new Set<string>(globalManifest.createdDirs);
+  const writeTracked = (
+    filePath: string,
+    content: string,
+    ide: IdeTarget,
+  ): string =>
+    writeFileEnsureDir(filePath, content, {
+      homeDir,
+      manifest: globalManifest,
+      createdDirs,
+      ide,
+    });
   const setupPrompt = renderTeamSetupPrompt();
   const defaultSkills = getDefaultSkills();
   const skillParts = extractSkillParts(
@@ -171,6 +331,17 @@ export function installGlobalSetupAgent(
     },
     "# Plan & Design Interrogation (`/grill-me`)\n",
   );
+  const retroParts = extractSkillParts(
+    defaultSkills,
+    "session-retrospective",
+    {
+      name: "session-retrospective",
+      description:
+        "Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.",
+      "argument-hint": "[optional sessionId or focus]",
+    },
+    "# Session Retrospective (`/session-retrospective`)\n",
+  );
 
   const setupCapabilities = [
     "read",
@@ -202,9 +373,10 @@ export function installGlobalSetupAgent(
     };
 
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(pluginRoot, "plugin.json"),
         JSON.stringify(pluginJson, null, 2) + "\n",
+        "antigravity",
       ),
     );
 
@@ -220,30 +392,42 @@ export function installGlobalSetupAgent(
       tools: agyTools.tools,
     });
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(pluginRoot, "agents", "team-setup.md"),
         wrapGeneratedMarkdown(setupPrompt, agyFm),
+        "antigravity",
       ),
     );
 
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(pluginRoot, "skills", "team-setup", "SKILL.md"),
         wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+        "antigravity",
       ),
     );
 
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(pluginRoot, "skills", "learn", "SKILL.md"),
         wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
+        "antigravity",
       ),
     );
 
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(pluginRoot, "skills", "grill-me", "SKILL.md"),
         wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+        "antigravity",
+      ),
+    );
+
+    installedFiles.push(
+      writeTracked(
+        path.join(pluginRoot, "skills", "session-retrospective", "SKILL.md"),
+        wrapGeneratedMarkdown(retroParts.body, retroParts.frontmatter),
+        "antigravity",
       ),
     );
   }
@@ -259,27 +443,38 @@ export function installGlobalSetupAgent(
       tools: ccTools,
     });
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(claudeDir, "agents", "team-setup.md"),
         wrapGeneratedMarkdown(setupPrompt, ccFm),
+        "claude-code",
       ),
     );
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(claudeDir, "skills", "team-setup", "SKILL.md"),
         wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+        "claude-code",
       ),
     );
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(claudeDir, "skills", "learn", "SKILL.md"),
         wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
+        "claude-code",
       ),
     );
     installedFiles.push(
-      writeFileEnsureDir(
+      writeTracked(
         path.join(claudeDir, "skills", "grill-me", "SKILL.md"),
         wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+        "claude-code",
+      ),
+    );
+    installedFiles.push(
+      writeTracked(
+        path.join(claudeDir, "skills", "session-retrospective", "SKILL.md"),
+        wrapGeneratedMarkdown(retroParts.body, retroParts.frontmatter),
+        "claude-code",
       ),
     );
   }
@@ -303,13 +498,14 @@ export function installGlobalSetupAgent(
         tools: copilotTools,
       });
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(promptsDir, "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(promptsDir, "team-setup.instructions.md"),
           wrapGeneratedMarkdown(
             skillParts.body,
@@ -319,12 +515,21 @@ export function installGlobalSetupAgent(
                 "Global Agent Studio team onboarding workflow and CLI rules.",
             }),
           ),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(promptsDir, "learn.prompt.md"),
           renderCopilotLearnPrompt(learnParts.body, learnParts.frontmatter),
+          "copilot-vscode",
+        ),
+      );
+      installedFiles.push(
+        writeTracked(
+          path.join(promptsDir, "retro.prompt.md"),
+          renderCopilotRetroPrompt(retroParts.body, retroParts.frontmatter),
+          "copilot-vscode",
         ),
       );
     } else {
@@ -340,13 +545,14 @@ export function installGlobalSetupAgent(
         "disable-model-invocation": false,
       });
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(copilotHomeDir, "agents", "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(
             copilotHomeDir,
             "instructions",
@@ -360,24 +566,40 @@ export function installGlobalSetupAgent(
                 "Global Agent Studio team onboarding workflow and CLI rules.",
             }),
           ),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(copilotHomeDir, "skills", "team-setup", "SKILL.md"),
           wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(copilotHomeDir, "skills", "learn", "SKILL.md"),
           wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
+          "copilot-vscode",
         ),
       );
       installedFiles.push(
-        writeFileEnsureDir(
+        writeTracked(
           path.join(copilotHomeDir, "skills", "grill-me", "SKILL.md"),
           wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+          "copilot-vscode",
+        ),
+      );
+      installedFiles.push(
+        writeTracked(
+          path.join(
+            copilotHomeDir,
+            "skills",
+            "session-retrospective",
+            "SKILL.md",
+          ),
+          wrapGeneratedMarkdown(retroParts.body, retroParts.frontmatter),
+          "copilot-vscode",
         ),
       );
 
@@ -385,6 +607,7 @@ export function installGlobalSetupAgent(
         "team-setup.agent.md",
         "team-setup.instructions.md",
         "learn.prompt.md",
+        "retro.prompt.md",
       ]) {
         const legacyPath = path.join(promptsDir, legacyName);
         if (!fs.existsSync(legacyPath)) continue;
@@ -394,6 +617,7 @@ export function installGlobalSetupAgent(
           verifyGeneratedMarkdownHash(raw) === true
         ) {
           fs.unlinkSync(legacyPath);
+          delete globalManifest.entries[path.resolve(legacyPath)];
           cleanedLegacy.push(legacyPath);
         } else {
           warnings.push(
@@ -403,6 +627,9 @@ export function installGlobalSetupAgent(
       }
     }
   }
+
+  globalManifest.createdDirs = [...createdDirs];
+  writeGlobalInstallManifestSync(globalManifest, options?.homeDir);
 
   return {
     homeDir,

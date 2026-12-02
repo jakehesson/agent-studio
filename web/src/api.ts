@@ -2,6 +2,7 @@ import type {
   BoardApiResponse,
   BoardData,
   BoardItem,
+  BoardUninstallHandling,
   CheckStatus,
   ConnectionState,
   DoctorApiResponse,
@@ -26,13 +27,23 @@ import type {
   PendingHumanPrompt,
   PromptStatus,
   RegisteredProject,
+  RetrospectiveHistoryResponse,
+  SessionRetrospectivePacket,
   SessionSnapshot,
   SessionsResponse,
   TeamDetailsResponse,
   TestrunRecord,
+  UninstallExecuteResponse,
+  UninstallPlan,
+  UninstallScope,
   UsageBreakdownResponse,
   UsageBreakdownWindow,
+  UsageInsightsResponse,
+  UsageInsightsWindow,
   WorkflowModelRouting,
+  WorkspaceInitRequest,
+  WorkspaceInitResponse,
+  WorkspaceSetupStatus,
 } from "./types.js";
 import {
   normalizePendingHumanPrompt,
@@ -172,6 +183,40 @@ async function callMcpToolJson<T>(
   }
 }
 
+async function callMcpToolAllowStructuredError<T>(
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<T> {
+  const client = mcpTransport;
+  if (!client) {
+    throw new Error(`MCP App transport is not initialized (tool: ${name})`);
+  }
+  await acquireMcpSlot();
+  try {
+    const res = await client.callServerTool({
+      name,
+      arguments: cleanArgs(args),
+    });
+    if (res.isError) {
+      if (res.structuredContent !== undefined && res.structuredContent !== null) {
+        return res.structuredContent as T;
+      }
+      const textBlocks = (res.content ?? [])
+        .filter((c) => c && c.type === "text" && typeof c.text === "string")
+        .map((c) => c.text ?? "");
+      const combinedText = textBlocks.join("\n").trim();
+      throw new Error(combinedText || `MCP tool ${toolNameOrFallback(name)} returned an error`);
+    }
+    return extractMcpPayload<T>(res, name);
+  } finally {
+    releaseMcpSlot();
+  }
+}
+
+function toolNameOrFallback(name: string): string {
+  return name || "tool";
+}
+
 function qs(params: Record<string, string | undefined | null | boolean>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -197,6 +242,102 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(`HTTP ${res.status} ${res.statusText}${text ? `: ${text.slice(0, 160)}` : ""}`);
   }
   return (await res.json()) as T;
+}
+
+async function fetchJsonAllowStatuses<T>(
+  url: string,
+  allowedErrorStatuses: number[],
+  init?: RequestInit
+): Promise<{ status: number; data: T }> {
+  const res = await fetch(url, {
+    cache: "no-store",
+    ...init,
+    headers: {
+      Accept: "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  const text = await res.text().catch(() => "");
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!res.ok && !allowedErrorStatuses.includes(res.status)) {
+    const rec = asRecord(parsed);
+    const msg =
+      typeof rec.error === "string" && rec.error.trim()
+        ? rec.error.trim()
+        : text
+          ? text.slice(0, 180)
+          : `${res.status} ${res.statusText}`;
+    throw new Error(msg);
+  }
+  if (parsed && typeof parsed === "object") {
+    return { status: res.status, data: parsed as T };
+  }
+  return {
+    status: res.status,
+    data: { ok: res.ok, error: text || res.statusText } as unknown as T,
+  };
+}
+
+const VALID_HOST_IDES = new Set<HostIde>(["antigravity", "claude-code", "copilot-vscode"]);
+
+export function normalizeWorkspaceSetupStatus(raw: unknown): WorkspaceSetupStatus | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const state =
+    r.state === "configured" ||
+    r.state === "board_only" ||
+    r.state === "manifest_invalid" ||
+    r.state === "unconfigured"
+      ? r.state
+      : undefined;
+  if (!state) return undefined;
+
+  const filterIdes = (arr: unknown): HostIde[] =>
+    Array.isArray(arr)
+      ? arr.filter((x): x is HostIde => typeof x === "string" && VALID_HOST_IDES.has(x as HostIde))
+      : [];
+
+  return {
+    state,
+    configured: typeof r.configured === "boolean" ? r.configured : state === "configured",
+    boardAvailable:
+      typeof r.boardAvailable === "boolean"
+        ? r.boardAvailable
+        : state === "configured" || state === "board_only",
+    workspaceRoot: typeof r.workspaceRoot === "string" ? r.workspaceRoot : "",
+    matchedRoot: typeof r.matchedRoot === "string" ? r.matchedRoot : null,
+    hasAgentTeamDir: Boolean(r.hasAgentTeamDir),
+    hasTeamYaml: Boolean(r.hasTeamYaml),
+    teamYamlValid: Boolean(r.teamYamlValid),
+    teamYamlError: typeof r.teamYamlError === "string" ? r.teamYamlError : undefined,
+    hasBoardFile: Boolean(r.hasBoardFile),
+    boardPath: typeof r.boardPath === "string" ? r.boardPath : "pipeline/board.json",
+    isRegistered: Boolean(r.isRegistered),
+    registeredProjectId:
+      typeof r.registeredProjectId === "string" ? r.registeredProjectId : undefined,
+    projectId: typeof r.projectId === "string" ? r.projectId : null,
+    projectTitle: typeof r.projectTitle === "string" ? r.projectTitle : null,
+    targets: filterIdes(r.targets),
+    recommendedIdes: filterIdes(r.recommendedIdes),
+    initCommand:
+      typeof r.initCommand === "string" && r.initCommand.trim()
+        ? r.initCommand
+        : "npx agent-studio init",
+    nextSteps: Array.isArray(r.nextSteps)
+      ? r.nextSteps.filter((s): s is string => typeof s === "string")
+      : [],
+    friendlyMessage:
+      typeof r.friendlyMessage === "string"
+        ? r.friendlyMessage
+        : "Workspace is not yet set up for Agent Studio.",
+  };
 }
 
 function asRecord(val: unknown): Record<string, unknown> {
@@ -408,6 +549,283 @@ export async function fetchUsageBreakdown(opts: {
       opts,
       err instanceof Error ? err.message : "Failed to load telemetry breakdown"
     );
+  }
+}
+
+function emptyUsageInsightsResponse(
+  opts: {
+    window?: UsageInsightsWindow;
+    ide?: string;
+    project?: string;
+    workspace?: string;
+    multiOnly?: boolean;
+  },
+  error: string,
+  unavailable = false
+): UsageInsightsResponse {
+  return {
+    ok: false,
+    unavailable,
+    error,
+    scope: {
+      window: opts.window ?? "7d",
+      ...(opts.ide && opts.ide !== "all" ? { ide: opts.ide } : {}),
+      ...(opts.project ? { project: opts.project } : {}),
+      ...(opts.workspace ? { workspace: opts.workspace } : {}),
+      ...(opts.multiOnly ? { multiOnly: true } : {}),
+      sessionCount: 0,
+      totalMatchingSessions: 0,
+      truncated: false,
+      sessionIds: [],
+      generatedAt: new Date().toISOString(),
+    },
+    summary: {
+      sessionCount: 0,
+      completedSessions: 0,
+      multiAgentSessions: 0,
+      totalTokens: 0,
+      freshTokens: 0,
+      uncachedInputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      cacheHitRate: 0,
+      effectiveMultiplier: 1,
+      totalCostUsd: 0,
+      totalCredits: 0,
+      costSource: "estimated",
+      estimatedCacheSavingsUsd: 0,
+      estimatedCacheSavingsCredits: 0,
+      estimatedPotentialSavingsUsd: 0,
+      estimatedPotentialSavingsCredits: 0,
+      totalTurns: 0,
+      totalToolCalls: 0,
+      totalToolErrors: 0,
+      toolErrorRate: 0,
+      avgTokensPerTurn: 0,
+      avgCostUsdPerSession: 0,
+      avgCreditsPerSession: 0,
+      avgDurationSeconds: 0,
+    },
+    trends: [],
+    insights: [],
+    composition: {
+      uncachedInputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      nonReasoningOutputTokens: 0,
+      reasoningTokens: 0,
+      totalTokens: 0,
+      freshTokens: 0,
+      cacheSplitKnown: false,
+      cacheHitRate: 0,
+      effectiveMultiplier: 1,
+      reasoningSource: "none",
+    },
+    byCategory: [],
+    byRole: [],
+    byModel: [],
+    byTier: [],
+    byIde: [],
+    toolChurn: [],
+    contextHealth: {
+      evaluatedAgentRuns: 0,
+      smartZoneCount: 0,
+      driftZoneCount: 0,
+      compactZoneCount: 0,
+      smartZoneAdherencePercent: 0,
+      handoffThresholdCrossings: 0,
+      handoffsRecorded: 0,
+      unhandledDriftSessions: 0,
+      avgPeakContextPercent: 0,
+    },
+    delegation: {
+      multiAgentSessionCount: 0,
+      avgSubagentsPerMultiSession: 0,
+      orchestrationSharePercent: 0,
+      rootSharePercent: 0,
+      trivialSubagentSpawns: 0,
+      totalSubagentSpawns: 0,
+    },
+    recentSessions: [],
+  };
+}
+
+export async function fetchUsageInsights(opts: {
+  window?: UsageInsightsWindow;
+  ide?: IdeFilter | string;
+  project?: string;
+  workspace?: string;
+  multiOnly?: boolean;
+  limit?: number;
+}): Promise<UsageInsightsResponse> {
+  const windowVal = opts.window ?? "7d";
+  try {
+    const raw = mcpTransport
+      ? await callMcpToolJson<UsageInsightsResponse>("app_get_usage_insights", {
+          window: windowVal,
+          ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+          project: mcpProjectArg(opts.project),
+          workspace: opts.workspace,
+          multiOnly: opts.multiOnly ? true : undefined,
+          limit: typeof opts.limit === "number" ? opts.limit : undefined,
+        })
+      : await fetchJson<UsageInsightsResponse>(
+          `/api/usage/insights${qs({
+            window: windowVal,
+            ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+            project: opts.project || undefined,
+            workspace: opts.workspace || undefined,
+            multiOnly: opts.multiOnly ? "true" : undefined,
+            limit:
+              typeof opts.limit === "number" && Number.isFinite(opts.limit)
+                ? String(opts.limit)
+                : undefined,
+          })}`
+        );
+    if (!raw || typeof raw !== "object" || raw.ok === false) {
+      return emptyUsageInsightsResponse(
+        opts,
+        (raw && typeof raw.error === "string" && raw.error) ||
+          "Usage insights endpoint returned an error.",
+        Boolean(raw?.unavailable)
+      );
+    }
+    return raw;
+  } catch (err) {
+    return emptyUsageInsightsResponse(
+      opts,
+      err instanceof Error ? err.message : "Failed to load usage insights"
+    );
+  }
+}
+
+export async function fetchSessionRetrospective(opts: {
+  sessionId?: string;
+  baselineWindow?: UsageInsightsWindow;
+  ide?: IdeFilter | string;
+  project?: string;
+  workspace?: string;
+}): Promise<SessionRetrospectivePacket> {
+  const fallbackSessionId = opts.sessionId || "latest";
+  const makeError = (error: string, unavailable = false): SessionRetrospectivePacket => ({
+    ok: false,
+    unavailable,
+    error,
+    session: {
+      sessionId: fallbackSessionId,
+      ide: (opts.ide && opts.ide !== "all" ? opts.ide : "unknown") as IdeSource,
+      updatedAt: new Date().toISOString(),
+      durationSeconds: 0,
+      status: "DONE",
+      isMultiAgent: false,
+      agentCount: 0,
+      turns: 0,
+      toolCalls: 0,
+      toolErrors: 0,
+      totalTokens: 0,
+      freshTokens: 0,
+      cacheHitRate: 0,
+      costUsd: 0,
+      credits: 0,
+      peakContextPercent: 0,
+      insightCount: 0,
+    },
+    baseline: {
+      window: opts.baselineWindow ?? "7d",
+      sessionCount: 0,
+      avgTotalTokens: 0,
+      avgFreshTokens: 0,
+      avgCredits: 0,
+      avgCostUsd: 0,
+      avgCacheHitRate: 0,
+      avgTokensPerTurn: 0,
+      avgToolErrorRate: 0,
+      smartZoneAdherencePercent: 0,
+    },
+    deltas: {
+      creditsDeltaPercent: null,
+      cacheHitDeltaPoints: 0,
+      tokensPerTurnDeltaPercent: null,
+      toolErrorDeltaPoints: 0,
+    },
+    sessionInsights: [],
+    roleComparison: [],
+    topToolChurn: [],
+    priorRetrospectives: [],
+  });
+
+  if (mcpTransport) {
+    return makeError(
+      "Detailed retrospective packet requires the Agent Studio HTTP server; showing MCP App baseline preview.",
+      true
+    );
+  }
+
+  try {
+    const raw = await fetchJson<SessionRetrospectivePacket>(
+      `/api/usage/retrospective${qs({
+        session: opts.sessionId || undefined,
+        baselineWindow: opts.baselineWindow ?? "7d",
+        ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+      })}`
+    );
+    if (!raw || typeof raw !== "object" || raw.ok === false) {
+      return makeError(
+        (raw && typeof raw.error === "string" && raw.error) ||
+          "Unable to load session retrospective packet."
+      );
+    }
+    return raw;
+  } catch (err) {
+    return makeError(
+      err instanceof Error ? err.message : "Failed to load session retrospective"
+    );
+  }
+}
+
+export async function fetchRetrospectives(opts: {
+  project?: string;
+  workspace?: string;
+  limit?: number;
+}): Promise<RetrospectiveHistoryResponse> {
+  if (mcpTransport) {
+    return { ok: true, retrospectives: [], files: [] };
+  }
+  try {
+    const raw = await fetchJson<RetrospectiveHistoryResponse>(
+      `/api/retrospectives${qs({
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+        limit:
+          typeof opts.limit === "number" && Number.isFinite(opts.limit)
+            ? String(opts.limit)
+            : undefined,
+      })}`
+    );
+    const list = Array.isArray(raw?.retrospectives)
+      ? raw.retrospectives
+      : Array.isArray(raw?.files)
+        ? raw.files
+        : [];
+    return {
+      ok: raw?.ok !== false,
+      ...(raw?.projectId !== undefined ? { projectId: raw.projectId } : {}),
+      ...(typeof raw?.projectRoot === "string" ? { projectRoot: raw.projectRoot } : {}),
+      retrospectives: list,
+      files: list,
+      ...(typeof raw?.error === "string" ? { error: raw.error } : {}),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      retrospectives: [],
+      files: [],
+      error: err instanceof Error ? err.message : "Failed to load retrospective history",
+    };
   }
 }
 
@@ -701,21 +1119,56 @@ export async function fetchBoard(opts: {
   sprint?: string;
   showDone?: boolean;
 }): Promise<BoardApiResponse> {
-  const raw = mcpTransport
-    ? await callMcpToolJson<Record<string, unknown>>("app_get_board", {
-        project: mcpProjectArg(opts.project),
-        workspace: opts.workspace,
-        sprint: opts.sprint,
-        showDone: opts.showDone,
-      })
-    : await fetchJson<Record<string, unknown>>(
-        `/api/board${qs({
-          project: opts.project || undefined,
-          workspace: opts.workspace || undefined,
-          sprint: opts.sprint || undefined,
-          showDone: opts.showDone ? "true" : undefined,
-        })}`
-      );
+  let raw: Record<string, unknown>;
+  let httpStatus = 200;
+  if (mcpTransport) {
+    raw = await callMcpToolAllowStructuredError<Record<string, unknown>>("app_get_board", {
+      project: mcpProjectArg(opts.project),
+      workspace: opts.workspace,
+      sprint: opts.sprint,
+      showDone: opts.showDone,
+    });
+  } else {
+    const res = await fetchJsonAllowStatuses<Record<string, unknown>>(
+      `/api/board${qs({
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+        sprint: opts.sprint || undefined,
+        showDone: opts.showDone ? "true" : undefined,
+      })}`,
+      [404]
+    );
+    raw = res.data;
+    httpStatus = res.status;
+  }
+
+  const workspaceStatus = normalizeWorkspaceSetupStatus(raw.workspaceStatus);
+  const errorCode = typeof raw.errorCode === "string" ? raw.errorCode : undefined;
+  const friendlyErr =
+    typeof raw.error === "string"
+      ? raw.error
+      : typeof raw.message === "string"
+        ? raw.message
+        : workspaceStatus?.friendlyMessage;
+
+  if (
+    httpStatus === 404 ||
+    errorCode === "WORKSPACE_NOT_CONFIGURED" ||
+    errorCode === "MANIFEST_INVALID" ||
+    errorCode === "BOARD_MISSING" ||
+    (raw.ok === false && !raw.board)
+  ) {
+    return {
+      ok: false,
+      project: typeof raw.project === "string" ? raw.project : workspaceStatus?.projectId ?? undefined,
+      projects: [],
+      board: null,
+      openBugs: [],
+      errorCode: errorCode ?? (httpStatus === 404 ? "WORKSPACE_NOT_CONFIGURED" : undefined),
+      workspaceStatus,
+      error: friendlyErr,
+    };
+  }
 
   // Backend returns project as `{ id, title, root, qaGateRequired }` or string
   const projObj = asRecord(raw.project);
@@ -815,6 +1268,8 @@ export async function fetchBoard(opts: {
     counts,
     openBugs: openBugsFromApi,
     qaGate,
+    ...(workspaceStatus ? { workspaceStatus } : {}),
+    ...(errorCode ? { errorCode } : {}),
     error: typeof raw.error === "string" ? raw.error : undefined,
   };
 }
@@ -928,32 +1383,45 @@ export async function fetchTeam(opts: {
   project?: string;
   workspace?: string;
 }): Promise<TeamDetailsResponse> {
-  const raw = mcpTransport
-    ? await callMcpToolJson<Record<string, unknown>>("app_get_team", {
-        project: mcpProjectArg(opts.project),
-        workspace: opts.workspace,
-      })
-    : await fetchJson<Record<string, unknown>>(
-        `/api/team${qs({
-          project: opts.project || undefined,
-          workspace: opts.workspace || undefined,
-        })}`
-      );
+  let raw: Record<string, unknown>;
+  if (mcpTransport) {
+    raw = await callMcpToolAllowStructuredError<Record<string, unknown>>("app_get_team", {
+      project: mcpProjectArg(opts.project),
+      workspace: opts.workspace,
+    });
+  } else {
+    const res = await fetchJsonAllowStatuses<Record<string, unknown>>(
+      `/api/team${qs({
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+      })}`,
+      [404]
+    );
+    raw = res.data;
+  }
   const proj = asRecord(raw.project);
   const wf = asRecord(raw.workflow);
   const enf = asRecord(wf.enforcement);
+  const workspaceStatus = normalizeWorkspaceSetupStatus(raw.workspaceStatus);
+  const errorCode = typeof raw.errorCode === "string" ? raw.errorCode : undefined;
+  const errorMsg =
+    typeof raw.error === "string"
+      ? raw.error
+      : typeof raw.message === "string"
+        ? raw.message
+        : undefined;
 
   return {
     project: {
-      id: typeof proj.id === "string" ? proj.id : opts.project || "workspace",
+      id: typeof proj.id === "string" ? proj.id : opts.project || workspaceStatus?.projectId || "workspace",
       title:
         typeof proj.title === "string"
           ? proj.title
           : typeof proj.id === "string"
             ? proj.id
-            : "Agent Team",
+            : workspaceStatus?.projectTitle || "Agent Team",
       description: typeof proj.description === "string" ? proj.description : "",
-      root: typeof proj.root === "string" ? proj.root : "",
+      root: typeof proj.root === "string" ? proj.root : workspaceStatus?.workspaceRoot || "",
     },
     hasManifest: Boolean(raw.hasManifest),
     targets: Array.isArray(raw.targets)
@@ -996,6 +1464,9 @@ export async function fetchTeam(opts: {
       raw.modelIndexSummary && typeof raw.modelIndexSummary === "object"
         ? (raw.modelIndexSummary as TeamDetailsResponse["modelIndexSummary"])
         : undefined,
+    ...(workspaceStatus ? { workspaceStatus } : {}),
+    ...(errorCode ? { errorCode } : {}),
+    ...(errorMsg ? { error: errorMsg } : {}),
     server_time:
       typeof raw.server_time === "string"
         ? raw.server_time
@@ -1245,6 +1716,8 @@ export async function fetchDoctor(
         })}`
       );
 
+  const workspaceStatus = normalizeWorkspaceSetupStatus(raw.workspaceStatus);
+
   // If server already returns canonical DoctorApiResponse with ides[] array, preserve it
   if (Array.isArray(raw.ides) && !raw.doctor) {
     const out = raw as unknown as DoctorApiResponse;
@@ -1254,6 +1727,7 @@ export async function fetchDoctor(
       ...out,
       ...(mi ? { modelIndex: mi } : {}),
       ...(migrationWarnings ? { migrationWarnings } : {}),
+      ...(workspaceStatus ? { workspaceStatus } : {}),
     };
   }
 
@@ -1483,10 +1957,200 @@ export async function fetchDoctor(
     driftFiles,
     ...(migrationWarnings ? { migrationWarnings } : {}),
     modelIndex: normalizeModelIndexHealth(doc.modelIndex ?? raw.modelIndex),
+    ...(workspaceStatus ? { workspaceStatus } : {}),
     timestamp:
       typeof raw.timestamp === "string"
         ? raw.timestamp
         : new Date().toISOString(),
+  };
+}
+
+/* ---------- Workspace Setup Guard & Safe Uninstall APIs (S1-100, S1-101) ---------- */
+
+export async function fetchWorkspaceStatus(opts: {
+  project?: string;
+  workspace?: string;
+} = {}): Promise<WorkspaceSetupStatus> {
+  const raw = mcpTransport
+    ? await callMcpToolAllowStructuredError<Record<string, unknown>>(
+        "app_get_workspace_status",
+        {
+          project: mcpProjectArg(opts.project),
+          workspace: opts.workspace,
+        }
+      )
+    : (
+        await fetchJsonAllowStatuses<Record<string, unknown>>(
+          `/api/workspace/status${qs({
+            project: opts.project || undefined,
+            workspace: opts.workspace || undefined,
+          })}`,
+          [404]
+        )
+      ).data;
+
+  const normalized = normalizeWorkspaceSetupStatus(raw.status ?? raw.workspaceStatus ?? raw);
+  if (normalized) return normalized;
+
+  return {
+    state: "unconfigured",
+    configured: false,
+    boardAvailable: false,
+    workspaceRoot: opts.workspace ?? "",
+    matchedRoot: null,
+    hasAgentTeamDir: false,
+    hasTeamYaml: false,
+    teamYamlValid: false,
+    hasBoardFile: false,
+    boardPath: "pipeline/board.json",
+    isRegistered: false,
+    projectId: null,
+    projectTitle: null,
+    targets: [],
+    recommendedIdes: ["antigravity", "claude-code", "copilot-vscode"],
+    initCommand: "npx agent-studio init",
+    nextSteps: [
+      "Run `npx agent-studio init` inside this workspace.",
+      "Verify setup with `npx agent-studio doctor`.",
+    ],
+    friendlyMessage: "Workspace is not yet set up for Agent Studio.",
+  };
+}
+
+export async function initWorkspace(
+  payload: WorkspaceInitRequest
+): Promise<WorkspaceInitResponse> {
+  if (mcpTransport) {
+    throw new Error(
+      "Workspace initialization cannot run directly over the MCP App bridge. Run `npx agent-studio init` in your terminal or ask the team-setup agent."
+    );
+  }
+  const { status: httpStatus, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    "/api/workspace/init",
+    [400, 403, 404, 409],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  const wsStatus = normalizeWorkspaceSetupStatus(data.status ?? data.workspaceStatus);
+  if (httpStatus >= 400 || data.ok === false) {
+    const errText =
+      typeof data.error === "string" && data.error.trim()
+        ? data.error.trim()
+        : `Workspace initialization failed (HTTP ${httpStatus}).`;
+    throw new Error(errText);
+  }
+  if (!wsStatus) {
+    throw new Error("Workspace initialized, but server did not return workspace status.");
+  }
+  return {
+    ok: true,
+    status: wsStatus,
+    result: data.result,
+  };
+}
+
+export async function previewWorkspaceUninstall(payload: {
+  workspace?: string;
+  project?: string;
+  scope?: UninstallScope;
+  boardHandling?: BoardUninstallHandling;
+  preserveModified?: boolean;
+}): Promise<UninstallPlan> {
+  if (mcpTransport) {
+    throw new Error(
+      "Interactive uninstall preview requires the Web Studio or CLI (`npx agent-studio uninstall --dry-run`)."
+    );
+  }
+  const { status: httpStatus, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    "/api/workspace/uninstall/preview",
+    [400, 403, 404],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (httpStatus >= 400 || data.ok === false) {
+    const errText =
+      typeof data.error === "string" && data.error.trim()
+        ? data.error.trim()
+        : `Failed to preview uninstall plan (HTTP ${httpStatus}).`;
+    throw new Error(errText);
+  }
+  const plan = (data.plan ?? data) as unknown as UninstallPlan;
+  if (!plan || !Array.isArray(plan.items)) {
+    throw new Error("Server returned an invalid uninstall preview plan.");
+  }
+  return plan;
+}
+
+export async function executeWorkspaceUninstall(payload: {
+  workspace?: string;
+  project?: string;
+  scope?: UninstallScope;
+  boardHandling?: BoardUninstallHandling;
+  preserveModified?: boolean;
+  confirm: true;
+  planHash: string;
+}): Promise<UninstallExecuteResponse> {
+  if (mcpTransport) {
+    throw new Error(
+      "Uninstall execution is disabled in MCP App mode. Run `npx agent-studio uninstall` in your terminal."
+    );
+  }
+  const { status: httpStatus, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    "/api/workspace/uninstall",
+    [400, 403, 404, 409],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+
+  const errorCode = typeof data.errorCode === "string" ? data.errorCode : undefined;
+  const workspaceStatus = normalizeWorkspaceSetupStatus(
+    data.workspaceStatus ?? data.status
+  );
+  const plan =
+    data.plan && typeof data.plan === "object"
+      ? (data.plan as UninstallPlan)
+      : undefined;
+
+  if (httpStatus === 409 || errorCode === "PLAN_STALE") {
+    return {
+      ok: false,
+      errorCode: "PLAN_STALE",
+      plan,
+      workspaceStatus,
+      error:
+        typeof data.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : "Workspace files changed since the preview was generated. Review the refreshed plan and re-confirm.",
+    };
+  }
+
+  if (httpStatus >= 400 || data.ok === false) {
+    return {
+      ok: false,
+      errorCode,
+      plan,
+      workspaceStatus,
+      error:
+        typeof data.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : `Uninstall failed (HTTP ${httpStatus}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    result: data.result as UninstallExecuteResponse["result"],
+    workspaceStatus,
+    plan,
   };
 }
 

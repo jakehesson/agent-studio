@@ -6,8 +6,17 @@ import {
 import { registerTerminalPath, syncCliShims } from "./cliShim";
 import { registerMcpProvider } from "./mcpProvider";
 import { ModelSyncManager, type LanguageModelApiLike } from "./modelSync";
-import { ServerManager } from "./serverManager";
+import {
+  inspectLocalWorkspaceConfigured,
+  ServerManager,
+} from "./serverManager";
 import { StatusBarManager } from "./statusBar";
+import {
+  formatUninstallPreviewMarkdown,
+  parseCliJsonOutput,
+  type UninstallPlanJson,
+  type UninstallResultJson,
+} from "./uninstallPreview";
 import {
   handleFocusNativeChat,
   StudioPanel,
@@ -17,6 +26,24 @@ import {
 } from "./webviewProvider";
 
 let serverManager: ServerManager | undefined;
+
+async function guardWorkspaceConfigured(
+  manager: ServerManager,
+  workspaceRoot: string,
+): Promise<boolean> {
+  const localStatus = inspectLocalWorkspaceConfigured(workspaceRoot);
+  if (localStatus.configured) {
+    return true;
+  }
+  const choice = await vscode.window.showWarningMessage(
+    `Workspace '${manager.getWorkspaceLabel()}' is not yet set up for Agent Studio.`,
+    "Onboard Workspace",
+  );
+  if (choice === "Onboard Workspace") {
+    await vscode.commands.executeCommand("agentStudio.initWorkspace");
+  }
+  return false;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Agent Studio");
@@ -92,6 +119,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       return openView("studio");
     }),
+    vscode.commands.registerCommand("agentStudio.openUsage", () =>
+      openView("usage"),
+    ),
     vscode.commands.registerCommand("agentStudio.openBoard", () =>
       openView("board"),
     ),
@@ -120,63 +150,60 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage(res.message);
       }
     }),
-    vscode.commands.registerCommand("agentStudio.initWorkspace", async () => {
+    vscode.commands.registerCommand("agentStudio.initWorkspace", async (arg?: unknown) => {
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
       if (!workspaceRoot) {
         void vscode.window.showWarningMessage(
           "Open a workspace folder before onboarding with Agent Studio.",
         );
-        return;
+        return false;
       }
 
       const hostIde = manager.detectHostIde();
-      const picks = await vscode.window.showQuickPick(
-        [
-          {
-            label: "Antigravity",
-            description: ".agents/plugins/<id>-team/",
-            ide: "antigravity",
-            picked: hostIde === "antigravity",
-          },
-          {
-            label: "Claude Code",
-            description: ".claude/, CLAUDE.md, .mcp.json",
-            ide: "claude-code",
-            picked: false,
-          },
-          {
-            label: "GitHub Copilot / VS Code",
-            description: ".github/agents/, .mcp.json, hooks",
-            ide: "copilot-vscode",
-            picked: hostIde === "copilot-vscode",
-          },
-        ],
-        {
-          canPickMany: true,
-          title: `Agent Studio — Select Target IDEs to Compile (Host: ${manager.getHostIdeDisplayName()})`,
-          placeHolder: "Your current host IDE is pre-selected; check additional IDEs if desired",
-        },
-      );
+      const hostIdeName = manager.getHostIdeDisplayName();
+      const workspaceLabel = manager.getWorkspaceLabel();
+      const initOpts =
+        arg && typeof arg === "object" && !Array.isArray(arg)
+          ? (arg as { force?: boolean; repair?: boolean })
+          : undefined;
+      const workspaceStatus = await manager.fetchWorkspaceStatus();
+      const isManifestInvalid = workspaceStatus.state === "manifest_invalid";
+      let useForce = initOpts?.force === true;
 
-      if (!picks || picks.length === 0) return;
-      const ides = picks.map((p) => p.ide).join(",");
+      if (isManifestInvalid && !initOpts?.repair) {
+        const repairChoice = await vscode.window.showWarningMessage(
+          `Workspace '${workspaceLabel}' has an invalid .agent-team/team.yaml manifest. Overwrite and repair it for ${hostIdeName}?`,
+          { modal: true },
+          "Repair Workspace",
+        );
+        if (repairChoice !== "Repair Workspace") {
+          return false;
+        }
+        useForce = true;
+      } else if (isManifestInvalid && initOpts?.repair) {
+        useForce = true;
+      }
 
       output.show(true);
+      let ok = false;
       try {
-        const res = await manager.runCli(
-          [
-            "init",
-            "--project",
-            workspaceRoot,
-            "--ides",
-            ides,
-            "--non-interactive",
-          ],
+        const initArgs = [
+          "init",
+          "--project",
           workspaceRoot,
-        );
+          "--ides",
+          hostIde,
+          "--non-interactive",
+          ...(useForce ? ["--force"] : []),
+        ];
+        const res = await manager.runCli(initArgs, workspaceRoot);
         if (res.code === 0) {
+          ok = true;
+          manager.notifyWorkspaceChanged();
+          void sidebarProvider.refresh();
+          void statusBar.poll();
           const action = await vscode.window.showInformationMessage(
-            `Agent Studio onboarded workspace (${ides}).`,
+            `Agent Studio onboarded workspace '${workspaceLabel}' for ${hostIdeName}.`,
             "Open Setup & Doctor",
           );
           if (action === "Open Setup & Doctor") {
@@ -192,6 +219,8 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showErrorMessage(`Agent Studio init failed: ${msg}`);
       }
       void sidebarProvider.refresh();
+      void statusBar.poll();
+      return ok;
     }),
     vscode.commands.registerCommand("agentStudio.syncWorkspace", async () => {
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
@@ -199,6 +228,9 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage(
           "Open a workspace folder before syncing IDE adapters.",
         );
+        return;
+      }
+      if (!(await guardWorkspaceConfigured(manager, workspaceRoot))) {
         return;
       }
       output.show(true);
@@ -220,6 +252,8 @@ export function activate(context: vscode.ExtensionContext): void {
         const msg = err instanceof Error ? err.message : String(err);
         void vscode.window.showErrorMessage(`Agent Studio sync failed: ${msg}`);
       }
+      void sidebarProvider.refresh();
+      void statusBar.poll();
     }),
     vscode.commands.registerCommand("agentStudio.runDoctor", async () => {
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
@@ -227,6 +261,9 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage(
           "Open a workspace folder before running Doctor.",
         );
+        return;
+      }
+      if (!(await guardWorkspaceConfigured(manager, workspaceRoot))) {
         return;
       }
       output.show(true);
@@ -255,6 +292,130 @@ export function activate(context: vscode.ExtensionContext): void {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         void vscode.window.showErrorMessage(`Agent Studio doctor failed: ${msg}`);
+      }
+    }),
+    vscode.commands.registerCommand("agentStudio.uninstallWorkspace", async () => {
+      const workspaceRoot = manager.getPrimaryWorkspaceRoot();
+      if (!workspaceRoot) {
+        void vscode.window.showWarningMessage(
+          "Open a workspace folder before uninstalling Agent Studio.",
+        );
+        return;
+      }
+
+      const workspaceLabel = manager.getWorkspaceLabel();
+      const localStatus = inspectLocalWorkspaceConfigured(workspaceRoot);
+      if (localStatus.state === "unconfigured" && !localStatus.hasAgentTeamDir) {
+        void vscode.window.showInformationMessage(
+          `Agent Studio is not configured in workspace '${workspaceLabel}'.`,
+        );
+        return;
+      }
+
+      let plan: UninstallPlanJson | null = null;
+      try {
+        const dryRunRes = await manager.runCli(
+          ["uninstall", "--dry-run", "--json", "--project", workspaceRoot],
+          workspaceRoot,
+        );
+        plan = parseCliJsonOutput<UninstallPlanJson>(dryRunRes.stdout);
+        if (!plan) {
+          output.show(true);
+          void vscode.window.showErrorMessage(
+            `Agent Studio uninstall preview failed (exit ${dryRunRes.code}). Check Output Channel.`,
+          );
+          return;
+        }
+        if (!plan.ok) {
+          const msg =
+            (plan as unknown as { message?: string }).message ??
+            `Agent Studio is not configured in workspace '${workspaceLabel}'.`;
+          void vscode.window.showInformationMessage(msg);
+          return;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        void vscode.window.showErrorMessage(
+          `Agent Studio uninstall preview failed: ${msg}`,
+        );
+        return;
+      }
+
+      const previewMarkdown = formatUninstallPreviewMarkdown(plan, {
+        workspaceLabel,
+        workspaceRoot,
+        hostIdeName: manager.getHostIdeDisplayName(),
+      });
+      const previewDoc = await vscode.workspace.openTextDocument({
+        language: "markdown",
+        content: previewMarkdown,
+      });
+      await vscode.window.showTextDocument(previewDoc, {
+        viewColumn: vscode.ViewColumn.One,
+        preview: true,
+        preserveFocus: false,
+      });
+
+      const unmergeRestoreCount =
+        plan.summary.unmergeCount + plan.summary.restoreCount;
+      const confirmChoice = await vscode.window.showWarningMessage(
+        `Uninstall Agent Studio from '${workspaceLabel}'?`,
+        {
+          modal: true,
+          detail: [
+            `Delete: ${plan.summary.deleteCount} file(s)`,
+            `Unmerge / Restore: ${unmergeRestoreCount} file(s)`,
+            `Unregister: ${plan.summary.unregisterCount} project entry`,
+            `Preserve Untouched: ${plan.summary.preserveCount} pre-existing artifact(s)`,
+            ...(plan.summary.manualReviewCount > 0
+              ? [`Manual Review: ${plan.summary.manualReviewCount} item(s)`]
+              : []),
+            "",
+            'Review the "Agent Studio Uninstall Preview" tab before confirming.',
+          ].join("\n"),
+        },
+        "Confirm Uninstall",
+      );
+      if (confirmChoice !== "Confirm Uninstall") {
+        return;
+      }
+
+      output.show(true);
+      try {
+        const execRes = await manager.runCli(
+          ["uninstall", "--yes", "--json", "--project", workspaceRoot],
+          workspaceRoot,
+        );
+        const result = parseCliJsonOutput<UninstallResultJson>(execRes.stdout);
+        manager.notifyWorkspaceChanged();
+        void sidebarProvider.refresh();
+        void statusBar.poll();
+        void StudioPanel.currentPanel?.refresh();
+
+        if (execRes.code !== 0 || !result || !result.ok) {
+          void vscode.window.showErrorMessage(
+            `Agent Studio uninstall failed (exit ${execRes.code}). Check the Agent Studio Output Channel.`,
+          );
+          return;
+        }
+
+        const deletedCount = result.deleted.length;
+        const unmergedCount = result.unmerged.length + result.restored.length;
+        const preservedCount = result.preserved.length;
+        if (result.failed.length > 0) {
+          void vscode.window.showWarningMessage(
+            `Agent Studio uninstalled with ${result.failed.length} failed item(s): ${deletedCount} deleted, ${unmergedCount} unmerged/restored, ${preservedCount} preserved untouched.`,
+          );
+        } else {
+          void vscode.window.showInformationMessage(
+            `Agent Studio uninstalled from '${workspaceLabel}': ${deletedCount} deleted, ${unmergedCount} unmerged/restored, ${preservedCount} preserved untouched.`,
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        void vscode.window.showErrorMessage(
+          `Agent Studio uninstall failed: ${msg}`,
+        );
       }
     }),
     vscode.commands.registerCommand("agentStudio.restartServer", async () => {

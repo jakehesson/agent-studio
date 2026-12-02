@@ -346,10 +346,19 @@ async function tryLoadManifest(rootDir: string): Promise<TeamManifest | null> {
 async function tryLoadManifestFromAncestors(
   rootDir: string,
 ): Promise<{ manifest: TeamManifest; root: string } | null> {
+  const homeBoundaries = new Set<string>([normalizeWsPath(os.homedir())]);
+  const envHome = process.env.HOME?.trim();
+  if (envHome) {
+    homeBoundaries.add(normalizeWsPath(path.resolve(envHome)));
+  }
+
   let cur = path.dirname(path.resolve(rootDir));
   const visited = new Set<string>();
   while (cur && !visited.has(cur)) {
     visited.add(cur);
+    if (homeBoundaries.has(normalizeWsPath(cur))) {
+      break;
+    }
     const loaded = await tryLoadManifest(cur);
     if (loaded) {
       return { manifest: loaded, root: cur };

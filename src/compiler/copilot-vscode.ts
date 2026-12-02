@@ -100,6 +100,9 @@ export function buildCopilotHooksConfig(
 const DEFAULT_LEARN_DESCRIPTION =
   "Capture durable session learnings (user corrections, bug root causes, invariants, repeated workflows) into AGENTS.md, .agent-team/ agents, or quickref skills and re-sync IDEs.";
 
+const DEFAULT_RETRO_DESCRIPTION =
+  "Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.";
+
 function extractFrontmatterDescription(frontmatter?: string): string | undefined {
   if (!frontmatter || !frontmatter.trim()) return undefined;
   try {
@@ -121,6 +124,20 @@ function extractFrontmatterDescription(frontmatter?: string): string | undefined
   return undefined;
 }
 
+function renderCopilotSkillPrompt(
+  body: string,
+  frontmatter: string | undefined,
+  fallbackDescription: string,
+): string {
+  const description =
+    extractFrontmatterDescription(frontmatter) ?? fallbackDescription;
+  const promptFm = serializeFrontmatter({
+    description,
+    agent: "agent",
+  });
+  return wrapGeneratedMarkdown(body, promptFm);
+}
+
 /**
  * Renders the SHA-256-wrapped VS Code Copilot prompt file (`learn.prompt.md`)
  * with `description` and `agent: "agent"` frontmatter from the `learn` skill.
@@ -129,13 +146,18 @@ export function renderCopilotLearnPrompt(
   body: string,
   frontmatter?: string,
 ): string {
-  const description =
-    extractFrontmatterDescription(frontmatter) ?? DEFAULT_LEARN_DESCRIPTION;
-  const promptFm = serializeFrontmatter({
-    description,
-    agent: "agent",
-  });
-  return wrapGeneratedMarkdown(body, promptFm);
+  return renderCopilotSkillPrompt(body, frontmatter, DEFAULT_LEARN_DESCRIPTION);
+}
+
+/**
+ * Renders the SHA-256-wrapped VS Code Copilot prompt file (`retro.prompt.md`)
+ * with `description` and `agent: "agent"` frontmatter from the `session-retrospective` skill.
+ */
+export function renderCopilotRetroPrompt(
+  body: string,
+  frontmatter?: string,
+): string {
+  return renderCopilotSkillPrompt(body, frontmatter, DEFAULT_RETRO_DESCRIPTION);
 }
 
 export function compileCopilotVsCode(
@@ -223,6 +245,14 @@ export function compileCopilotVsCode(
         ide: "copilot-vscode",
         kind: "generated",
         content: renderCopilotLearnPrompt(skill.body, skill.frontmatter),
+      });
+    }
+    if (harness === "legacy-local" && skill.id === "session-retrospective") {
+      files.push({
+        relPath: ".github/prompts/retro.prompt.md",
+        ide: "copilot-vscode",
+        kind: "generated",
+        content: renderCopilotRetroPrompt(skill.body, skill.frontmatter),
       });
     }
   }

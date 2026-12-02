@@ -6,7 +6,7 @@ description: Agent Studio architecture profile, module boundaries, state/concurr
 # Agent Studio — Architecture Profile & Conformance Rubric
 
 ## 1. Architectural Style & Topology
-- **Topology:** `full-stack-web`, `cli-library`, `modular-monolith` (Node/TypeScript core in `src/`, Vite/TypeScript Web Studio & SEP-1865 MCP App in `web/`, thin VS Code/Antigravity extension in `extension/`, native Antigravity plugin bundler in `antigravity-plugin/`, and standalone Python 3 visualizer `agent_visualizer.py`).
+- **Topology:** `full-stack-web`, `cli-library`, `modular-monolith` (Node/TypeScript core in `src/`, Vite/TypeScript Web Studio & SEP-1865 MCP App in `web/`, thin VS Code/Antigravity extension in `extension/`, and native Antigravity plugin bundler in `antigravity-plugin/`).
 - **API & IPC Boundaries:**
   - Stdio & HTTP/SSE MCP server (`src/mcp/server.ts`) exposing `projects`, `board`, `testrun`, `telemetry`, and `open_studio`.
   - Live monitoring REST & SSE server (`src/server/`) consumed by `web/` and `extension/`.
@@ -30,8 +30,7 @@ description: Agent Studio architecture profile, module boundaries, state/concurr
 3. **IDE Extension Scoping Invariant (`embed=1`):** Embedded IDE extension mode must detect the host IDE and current workspace root and scope all views, API calls, sidebar items, and status bar counts strictly to that host IDE + workspace, hiding cross-IDE/cross-project chrome while keeping standalone Web Studio multi-IDE/multi-project switching intact.
 4. **Core Token-Efficiency Invariant:** All blueprints (`src/templates/`), compiled team rules (`renderSharedTeamRules`), and `.agent-team/` must retain always-on Token & Context Discipline rules and `skills/token-efficiency/SKILL.md`.
 5. **SemVer Lockstep Invariant:** `"version"` must match across `package.json`, `extension/package.json`, and `web/package.json`, and packaged `.vsix` filenames must derive dynamically from `extension/package.json`.
-6. **Zero-Dependency Python Fallback Parity:** `agent_visualizer.py` must remain 100% Python 3 stdlib + vanilla HTML/CSS/SVG/JS with zero external dependencies and project-agnostic transcript discovery.
-7. **Galaxy Z Fold 7 Three-Tier Responsive Standard:** Web UI screens must support `< 640px` (`100dvh` segmented switcher), `640px–1020px` (`1fr 1fr` split + `horizontal-viewport-segments: 2`), and `>= 1021px` desktop without horizontal overflow or clipped controls.
+6. **Galaxy Z Fold 7 Three-Tier Responsive Standard:** Web UI screens must support `< 640px` (`100dvh` segmented switcher), `640px–1020px` (`1fr 1fr` split + `horizontal-viewport-segments: 2`), and `>= 1021px` desktop without horizontal overflow or clipped controls.
 
 ## 5. Known Failure Modes & P0/P1/P2 Architectural Rubric
 - **`[P0 Blocker]`:**
@@ -39,7 +38,7 @@ description: Agent Studio architecture profile, module boundaries, state/concurr
   - Bypassing atomic locks or leaving stale/unreleased locks on `board.json` / `model-index.json` / `team.yaml`.
   - Leaking edit/shell tools to `orchestrator` or `code-reviewer`, or weakening path-traversal/symlink checks in server/detect/compiler paths.
   - Breaking `embed=1` scoping or introducing cross-IDE leakage in extension mode.
-  - Adding external dependencies to `agent_visualizer.py` or hand-editing compiled `.agents/` / `.claude/` / `.github/` files without updating `.agent-team/`.
+  - Hand-editing compiled `.agents/` / `.claude/` / `.github/` files without updating `.agent-team/`.
 - **`[P1 Required]`:**
   - Missing deterministic sorting in compiler/template outputs causing `sync --check` flakiness.
   - Missing unit/regression tests for schema changes, CLI commands, or edge cases (empty repo, malformed JSON/YAML, stale locks).

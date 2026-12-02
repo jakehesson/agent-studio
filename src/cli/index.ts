@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {
+  WorkspaceNotConfiguredError,
   boardAdd,
   boardGate,
   boardHandoff,
@@ -28,12 +29,15 @@ import type {
   BugResolution,
   BugSeverity,
 } from "../schema/board.js";
+import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import { buildDoctorReport, runDoctor } from "./commands/doctor.js";
+import { emitWorkspaceGuardError } from "./commands/guard.js";
 import { runHookEmit } from "./commands/hook-emit.js";
 import { runInit } from "./commands/init.js";
 import { runModelsCli } from "./commands/models.js";
 import { runServe } from "./commands/serve.js";
 import { runSync } from "./commands/sync.js";
+import { runUninstall } from "./commands/uninstall.js";
 import { runUpgrade } from "./commands/upgrade.js";
 
 interface ParsedFlags {
@@ -78,6 +82,8 @@ function parseArgv(argv: string[]): ParsedFlags {
       flags.help = true;
     } else if (token === "-v") {
       flags.version = true;
+    } else if (token === "-y") {
+      flags.yes = true;
     } else {
       positionals.push(token);
     }
@@ -136,6 +142,7 @@ function printHelp(): void {
       "  init [--ides ...] [--global] [--project <dir>]   Scaffold .agent-team/, board.json, and compile IDE adapters",
       "  sync [--check] [--force] [--use-global-index]    Compile .agent-team/ into Antigravity, Claude Code & VS Code",
       "  upgrade [--dry-run] [--diff] [--force] [--global] Safely upgrade .agent-team/, models & IDE adapters",
+      "  uninstall [--dry-run] [--yes] [--scope ...]      Safely remove Agent Studio while preserving pre-existing AI files",
       "  models <op> [options]                            Manage Model Index & routing (show|set-tier|set-role|set-policy|set-questions|upsert|discover|adopt|reset)",
       "  doctor [--project <id|dir>] [--json]             Validate schemas, drift hashes, MCP configs & IDE hooks",
       "  serve [--port 8767] [--host 127.0.0.1] [--open]  Launch unified single-port Web Studio (Live, Board, Mockups, Doctor)",
@@ -189,7 +196,10 @@ async function runProjectsCli(args: string[]): Promise<void> {
 
   if (op === "info") {
     const ref = positionals[1] ?? flagStr(flags, "project");
-    const resolved = resolveProject(ref);
+    const resolved = resolveProject(ref, undefined, {
+      allowDefaultFallback: false,
+      requireBoard: false,
+    });
     process.stdout.write(
       JSON.stringify(
         {
@@ -213,7 +223,10 @@ async function runProjectsCli(args: string[]): Promise<void> {
 async function runBoardCli(args: string[]): Promise<void> {
   const { positionals, flags } = parseArgv(args);
   const op = positionals[0] ?? "status";
-  const project = resolveProject(flagStr(flags, "project"));
+  const project = resolveProject(flagStr(flags, "project"), undefined, {
+    allowDefaultFallback: false,
+    requireBoard: true,
+  });
   const ctx = { project };
   const asJson = flagBool(flags, "json");
   const actor = flagStr(flags, "actor") ?? "orchestrator";
@@ -452,7 +465,10 @@ async function runBoardCli(args: string[]): Promise<void> {
 async function runTestrunCli(args: string[]): Promise<void> {
   const { positionals, flags } = parseArgv(args);
   const op = positionals[0] ?? "list";
-  const project = resolveProject(flagStr(flags, "project"));
+  const project = resolveProject(flagStr(flags, "project"), undefined, {
+    allowDefaultFallback: false,
+    requireBoard: true,
+  });
   const ctx = { project };
   const asJson = flagBool(flags, "json");
 
@@ -569,6 +585,11 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cmd === "uninstall") {
+    await runUninstall(rest);
+    return;
+  }
+
   if (cmd === "models" || cmd === "model-index") {
     await runModelsCli(rest);
     return;
@@ -625,6 +646,17 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
+  if (err instanceof WorkspaceNotConfiguredError) {
+    const argv = process.argv.slice(2);
+    const cmd = argv[0] ?? "agent-studio";
+    const { flags } = parseArgv(argv.slice(1));
+    const json = flagBool(flags, "json");
+    const rawIde = flagStr(flags, "ide");
+    const parsedIde = rawIde ? IdeTargetSchema.safeParse(rawIde) : null;
+    const ide: IdeTarget | undefined = parsedIde?.success ? parsedIde.data : undefined;
+    emitWorkspaceGuardError(err, { command: cmd, json, ide });
+    return;
+  }
   const msg = err instanceof Error ? err.message : String(err);
   process.stderr.write(`[agent-studio] Error: ${msg}\n`);
   process.exitCode = 1;

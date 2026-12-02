@@ -384,6 +384,7 @@ body {
 }
 
 :root[data-theme="light"] .primary-tab[aria-selected="true"],
+:root[data-theme="light"] .primary-tab[aria-current="page"],
 :root[data-theme="light"] .guide-tab[aria-selected="true"],
 :root[data-theme="light"] .feed-mode-btn[aria-pressed="true"],
 :root[data-theme="light"] .filter-chip[aria-selected="true"],
@@ -1617,6 +1618,173 @@ body {
   background: rgba(2, 132, 199, 0.12);
   border-color: rgba(2, 132, 199, 0.4);
   color: #0369a1;
+}
+
+:root[data-theme="light"] .usage-scope-bar,
+:root[data-theme="light"] .insight-card,
+:root[data-theme="light"] .mini-stat,
+:root[data-theme="light"] .proposal-card,
+:root[data-theme="light"] .trend-readout,
+:root[data-theme="light"] .cmd-box {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .seg-group,
+:root[data-theme="light"] .trend-bars,
+:root[data-theme="light"] .table-region,
+:root[data-theme="light"] .cat-track,
+:root[data-theme="light"] .stacked-bar,
+:root[data-theme="light"] .health-meter,
+:root[data-theme="light"] .diff-pre {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .seg-btn[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .data-table caption,
+:root[data-theme="light"] .data-table thead,
+:root[data-theme="light"] .data-table tbody th[scope="row"] {
+  background: var(--panel-2);
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .boundary-banner {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.36);
+}
+
+:root[data-theme="light"] dialog.retro-dialog,
+:root[data-theme="light"] .retro-head,
+:root[data-theme="light"] .retro-foot,
+:root[data-theme="light"] dialog.uninstall-dialog,
+:root[data-theme="light"] .ud-head,
+:root[data-theme="light"] .ud-foot {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .workspace-onboarding-card,
+:root[data-theme="light"] .ud-item {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .workspace-onboarding-banner {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.38);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .woc-cli-box,
+:root[data-theme="light"] .woc-artifact-item,
+:root[data-theme="light"] .woc-error-pre,
+:root[data-theme="light"] .ud-toggle-card,
+:root[data-theme="light"] .ud-section {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .woc-cli-scroll,
+:root[data-theme="light"] .woc-path,
+:root[data-theme="light"] .woc-artifact-item code {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .woc-ide-toggle {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .woc-ide-toggle.is-selected {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .woc-guardrail-note,
+:root[data-theme="light"] .woc-feedback.is-ok,
+:root[data-theme="light"] .ud-result-banner.is-ok,
+:root[data-theme="light"] .ud-badge-preserve {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(4, 120, 87, 0.42);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .woc-mcp-note,
+:root[data-theme="light"] .ud-mcp-notice,
+:root[data-theme="light"] .ud-badge-unmerge {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.38);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .woc-error-detail,
+:root[data-theme="light"] .woc-feedback.is-err,
+:root[data-theme="light"] .ud-alert.is-err,
+:root[data-theme="light"] .ud-badge-delete,
+:root[data-theme="light"] .btn-danger-outline {
+  background: rgba(190, 18, 60, 0.1);
+  border-color: rgba(190, 18, 60, 0.45);
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .btn-danger-outline:hover {
+  background: #be123c;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .ud-alert.is-warn,
+:root[data-theme="light"] .ud-result-banner.is-warn,
+:root[data-theme="light"] .ud-badge-review,
+:root[data-theme="light"] .ud-mod-badge {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .ud-pill-global {
+  background: rgba(126, 34, 206, 0.12);
+  border-color: rgba(107, 33, 168, 0.42);
+  color: #6b21a8;
+}
+
+:root[data-theme="light"] .pill.warn {
+  color: #92400e;
+  border-color: rgba(180, 83, 9, 0.42);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+:root[data-theme="light"] .pill.err {
+  color: #9f1239;
+  border-color: rgba(190, 18, 60, 0.45);
+  background: rgba(244, 63, 94, 0.14);
+}
+
+:root[data-theme="light"] .pill.info {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.42);
+  background: rgba(2, 132, 199, 0.12);
+}
+
+:root[data-theme="light"] .pill.violet {
+  color: #6b21a8;
+  border-color: rgba(107, 33, 168, 0.42);
+  background: rgba(168, 85, 247, 0.14);
+}
+
+:root[data-theme="light"] .insight-savings {
+  color: #065f46;
 }
 
 @media (hover: hover) {

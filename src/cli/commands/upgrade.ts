@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveProject } from "../../board/registry.js";
+import {
+  WorkspaceNotConfiguredError,
+  findProjectRootFromDir,
+  inspectWorkspaceSetup,
+  resolveProject,
+} from "../../board/index.js";
 import {
   installGlobalSetupAgent,
   type GlobalInstallResult,
@@ -196,13 +201,16 @@ function parseUpgradeArgs(args: string[]): ParsedUpgradeArgs {
 
 function resolveProjectRootArg(projectRef?: string): string {
   if (!projectRef) {
-    return path.resolve(process.cwd());
+    return findProjectRootFromDir(process.cwd()) ?? path.resolve(process.cwd());
   }
   const directPath = path.resolve(projectRef);
   if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
     return directPath;
   }
-  return resolveProject(projectRef).root;
+  return resolveProject(projectRef, undefined, {
+    allowDefaultFallback: false,
+    requireBoard: false,
+  }).root;
 }
 
 /**
@@ -738,14 +746,16 @@ function formatUpgradeText(res: UpgradeCommandResult): string {
 export async function runUpgrade(args: string[]): Promise<UpgradeCommandResult> {
   const parsed = parseUpgradeArgs(args);
   const candidateRoot = resolveProjectRootArg(parsed.projectRef);
-  const teamYamlExists = fs.existsSync(getTeamYamlPath(candidateRoot));
+  const wsStatus = inspectWorkspaceSetup(candidateRoot);
+  const teamYamlExists = wsStatus.hasTeamYaml;
   const standaloneGlobal =
     parsed.global && !parsed.hasExplicitProject && !teamYamlExists;
 
   if (!standaloneGlobal && !teamYamlExists) {
-    throw new Error(
-      `Missing canonical team manifest: ${getTeamYamlPath(candidateRoot)}. Run "agent-studio init" first.`,
-    );
+    throw new WorkspaceNotConfiguredError("WORKSPACE_NOT_CONFIGURED", wsStatus);
+  }
+  if (!standaloneGlobal && wsStatus.state === "manifest_invalid") {
+    throw new WorkspaceNotConfiguredError("MANIFEST_INVALID", wsStatus);
   }
 
   const agentStudioVersion = resolveAgentStudioVersion();

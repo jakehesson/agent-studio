@@ -1,0 +1,3061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Usage Insights Dashboard &amp; Retrospective | Agent Studio Mockup</title>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens (from web/src/styles/tokens.css & base.css)
+       ========================================================================= */
+    :root {
+      color-scheme: dark;
+
+      --bg: #07090f;
+      --panel: #0e131f;
+      --panel-2: #141c2e;
+      --panel-3: #1b253d;
+      --panel-elevated: #0a101d;
+      --border: #1e2942;
+      --border-strong: #31446b;
+
+      --text: #e8effa;
+      --text-strong: #f8fafc;
+      --muted: #93a3c0;
+
+      --violet: #a855f7;
+      --thinking: #c084fc;
+      --cyan: #06b6d4;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #818cf8;
+      --slate: #64748b;
+
+      --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+      --target-size: 30px;
+      --cover-nav-h: 62px;
+      --scrollbar-thumb: #2b3c5e;
+      --scrollbar-track: #0a0f1a;
+      --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.62);
+
+      accent-color: var(--cyan);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      background: #04060b;
+      color: var(--text);
+      scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #04060b;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      overflow-wrap: break-word;
+      display: flex;
+      flex-direction: column;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      text-wrap: balance;
+    }
+
+    p {
+      margin: 0;
+      text-wrap: pretty;
+    }
+
+    :where(a, code, pre) {
+      overflow-wrap: anywhere;
+    }
+
+    code, pre {
+      font-family: var(--font-mono);
+    }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    :where(button, select, a, [role="button"], summary) {
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 200;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 2px solid var(--sky);
+      color: var(--text-strong);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    /* =========================================================================
+       Mockup Simulator Bar (Preview Controls for Stakeholders)
+       ========================================================================= */
+    .sim-bar {
+      background: #090d16;
+      border-bottom: 1px solid var(--border-strong);
+      padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+      z-index: 40;
+    }
+
+    .sim-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(168, 85, 247, 0.16);
+      border: 1px solid rgba(192, 132, 252, 0.45);
+      color: #e9d5ff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    .sim-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sim-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #0d1424;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .sim-group::-webkit-scrollbar { display: none; }
+
+    .sim-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 0 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .sim-btn {
+      flex: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 28px;
+      white-space: nowrap;
+    }
+
+    .sim-btn:hover {
+      color: var(--text-strong);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .sim-btn[aria-pressed="true"] {
+      background: #1a2744;
+      border-color: rgba(56, 189, 248, 0.52);
+      color: var(--text-strong);
+    }
+
+    /* =========================================================================
+       Viewport Simulator Frame (Supports Live Auto + Fold Open/Closed Preview)
+       ========================================================================= */
+    .stage-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: stretch;
+      overflow: auto;
+    }
+
+    .stage-wrap[data-preview="fold-open"],
+    .stage-wrap[data-preview="fold-closed"] {
+      padding: 14px 12px 24px;
+      align-items: center;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.08), transparent 45%),
+        radial-gradient(circle at 80% 85%, rgba(168, 85, 247, 0.08), transparent 45%),
+        #04060b;
+    }
+
+    .device-frame {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      container: studio / inline-size;
+      background: var(--bg);
+    }
+
+    .stage-wrap[data-preview="fold-open"] .device-frame {
+      flex: none;
+      width: 780px;
+      max-width: 100%;
+      height: min(820px, calc(100dvh - 82px));
+      border: 2px solid #2b3c5e;
+      border-radius: 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+    }
+
+    .stage-wrap[data-preview="fold-closed"] .device-frame {
+      flex: none;
+      width: 384px;
+      max-width: 100%;
+      height: min(780px, calc(100dvh - 82px));
+      border: 2px solid #2b3c5e;
+      border-radius: 26px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+    }
+
+    /* Simulated Physical Hinge Overlay for Z Fold 7 Open 780px preview */
+    .hinge-guide {
+      display: none;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 14px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 45;
+      background: linear-gradient(
+        to right,
+        transparent,
+        rgba(56, 189, 248, 0.09) 35%,
+        rgba(148, 163, 184, 0.24) 50%,
+        rgba(56, 189, 248, 0.09) 65%,
+        transparent
+      );
+      border-inline: 1px dashed rgba(56, 189, 248, 0.28);
+    }
+
+    .hinge-badge {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: rgba(9, 14, 25, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .stage-wrap[data-preview="fold-open"] .hinge-guide {
+      display: block;
+    }
+
+    /* =========================================================================
+       App Shell & Context Bar
+       ========================================================================= */
+    .app-shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .context-bar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: max(8px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .ctx-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ctx-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      background: linear-gradient(135deg, var(--violet) 0%, var(--cyan) 100%);
+      box-shadow: 0 2px 12px rgba(168, 85, 247, 0.32);
+      flex-shrink: 0;
+    }
+
+    .brand-copy {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: clamp(0.95rem, 0.85rem + 0.35vw, 1.06rem);
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Primary Nav (Desktop >= 1021px) */
+    .primary-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      background: #090e19;
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .primary-tabs::-webkit-scrollbar { display: none; }
+
+    .primary-tab {
+      position: relative;
+      flex: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .primary-tab:hover {
+      color: var(--text-strong);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .primary-tab[aria-current="page"] {
+      background: #1a2744;
+      color: var(--text-strong);
+    }
+
+    .primary-tab[aria-current="page"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 0;
+      border-block-end: 2.5px solid var(--cyan);
+    }
+
+    .ctx-status-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .sse-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: 0.05em;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+      min-block-size: var(--target-size);
+    }
+
+    .sse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      animation: hb 2s infinite;
+    }
+
+    @keyframes hb {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .ctx-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ctx-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ctx-select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 5px 10px;
+      min-block-size: var(--target-size);
+      cursor: pointer;
+    }
+
+    .embed-scope-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: #0c1324;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      min-block-size: var(--target-size);
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .embed-scope-chip .ide-chip {
+      background: rgba(168, 85, 247, 0.18);
+      border: 1px solid rgba(192, 132, 252, 0.45);
+      color: #e9d5ff;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: 0.03em;
+    }
+
+    .embed-scope-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-strong);
+    }
+
+    .ide-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: #090e19;
+      padding: 2px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .ide-pills::-webkit-scrollbar { display: none; }
+
+    .ide-pill {
+      flex: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .ide-pill[aria-pressed="true"] {
+      background: #1d2c4c;
+      border-color: rgba(56, 189, 248, 0.48);
+      color: #f8fafc;
+    }
+
+    .session-pill-btn {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text-strong);
+      border-radius: 8px;
+      padding: 4px 10px;
+      min-block-size: var(--target-size);
+      font-size: 12px;
+      font-weight: 600;
+      max-width: 100%;
+    }
+
+    .app-shell:not([data-active-view="studio"]) .studio-only-ctrl {
+      display: none !important;
+    }
+
+    .app-shell[data-embed="1"] .standalone-only {
+      display: none !important;
+    }
+
+    .app-shell[data-embed="1"] #diagnostics-bottom-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .app-shell[data-embed="0"] .embed-only {
+      display: none !important;
+    }
+
+    /* =========================================================================
+       Shared Buttons, Cards, Pills & Badges
+       ========================================================================= */
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+      color: #ffffff;
+      border: 1px solid rgba(96, 165, 250, 0.6);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover { filter: brightness(1.1); }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--sky);
+      color: #ffffff;
+    }
+
+    .btn-sm {
+      padding: 4px 9px;
+      font-size: 11.5px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+      container: pane / inline-size;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text-strong);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .card-body {
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .pill.ok {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    .pill.warn {
+      color: #fde68a;
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    .pill.err {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.52);
+      background: rgba(244, 63, 94, 0.16);
+    }
+
+    .pill.info {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
+    }
+
+    .pill.violet {
+      color: #e9d5ff;
+      border-color: rgba(192, 132, 252, 0.45);
+      background: rgba(168, 85, 247, 0.16);
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       Main View Host
+       ========================================================================= */
+    .view-host {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .view-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .usage-view {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .usage-view > * {
+      flex-shrink: 0;
+    }
+
+    /* Scope Toolbar */
+    .usage-scope-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .usage-scope-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .usage-page-head {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .usage-page-head h1 {
+      font-size: clamp(1rem, 0.92rem + 0.45vw, 1.25rem);
+      color: var(--text-strong);
+      font-weight: 750;
+    }
+
+    .usage-page-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .usage-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .usage-filters-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: #090e19;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+
+    .seg-btn {
+      position: relative;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-strong);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: #1a2744;
+      border-color: rgba(56, 189, 248, 0.48);
+      color: var(--text-strong);
+    }
+
+    .chip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-weight: 650;
+      font-size: 11.5px;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+
+    .chip-toggle[aria-pressed="true"] {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #fde68a;
+    }
+
+    /* =========================================================================
+       KPI Strip (5 Cards, Container-Query Adaptive)
+       ========================================================================= */
+    .kpi-container {
+      container: kpis / inline-size;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @container kpis (inline-size < 980px) {
+      .kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @container kpis (inline-size < 540px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .kpi-grid .kpi-card:last-child {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .kpi-card {
+      background: #0a0f1a;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .kpi-card.is-warn {
+      border-color: rgba(245, 158, 11, 0.48);
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .kpi-val {
+      font-size: 18px;
+      font-weight: 750;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-strong);
+      line-height: 1.15;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .kpi-sub strong {
+      color: var(--text);
+      font-weight: 650;
+    }
+
+    /* =========================================================================
+       Actionable Insights Strip
+       ========================================================================= */
+    .insights-rail {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+
+    @container studio (inline-size < 1020px) {
+      .insights-rail {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @container studio (inline-size < 639px) {
+      .insights-rail {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        padding-bottom: 4px;
+        gap: 8px;
+      }
+      .insights-rail .insight-card {
+        flex: 0 0 85%;
+        max-width: 310px;
+        scroll-snap-align: start;
+      }
+    }
+
+    .insight-card {
+      background: #0a0f1a;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .insight-card[data-severity="warning"] {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), #0a0f1a 55%);
+    }
+
+    .insight-card[data-severity="opportunity"] {
+      border-color: rgba(56, 189, 248, 0.4);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.05), #0a0f1a 55%);
+    }
+
+    .insight-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .insight-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.3;
+    }
+
+    .insight-evidence {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .insight-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+      border-top: 1px solid rgba(30, 41, 66, 0.8);
+    }
+
+    .insight-savings {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: #6ee7b7;
+    }
+
+    /* =========================================================================
+       Two-Column Analytics Grids (Hinge-Aware on Fold Open 1fr 1fr)
+       ========================================================================= */
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .split-grid-asym {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    /* Trend Bar Chart */
+    .trend-chart {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .trend-bars {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(26px, 1fr);
+      gap: 6px;
+      align-items: end;
+      height: 152px;
+      padding: 10px 8px 4px;
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+
+    .trend-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 5px;
+      height: 100%;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .trend-col-stack {
+      width: 100%;
+      max-width: 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border-radius: 5px 5px 2px 2px;
+      overflow: hidden;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid transparent;
+      transition: transform 140ms ease, border-color 140ms ease;
+    }
+
+    .trend-col:hover .trend-col-stack,
+    .trend-col[aria-pressed="true"] .trend-col-stack {
+      border-color: var(--sky);
+      transform: translateY(-2px);
+    }
+
+    .trend-seg-cache {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.78), rgba(6, 182, 212, 0.75));
+      width: 100%;
+    }
+
+    .trend-seg-fresh {
+      background: linear-gradient(180deg, rgba(129, 140, 248, 0.92), rgba(56, 189, 248, 0.85));
+      width: 100%;
+    }
+
+    .trend-lbl {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .trend-readout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #0a101d;
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+    }
+
+    /* Stacked Composition & Category Bars */
+    .stacked-bar {
+      display: flex;
+      width: 100%;
+      height: 12px;
+      border-radius: 99px;
+      overflow: hidden;
+      background: #131c31;
+      border: 1px solid var(--border);
+      gap: 1px;
+    }
+
+    .stacked-seg {
+      height: 100%;
+      min-width: 3px;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px;
+      font-size: 11.5px;
+    }
+
+    @container pane (inline-size < 360px) {
+      .legend-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .legend-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .cat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .cat-row {
+      display: grid;
+      grid-template-columns: minmax(108px, 138px) 1fr auto;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+
+    .cat-track {
+      height: 8px;
+      border-radius: 99px;
+      background: #090e19;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .cat-fill {
+      height: 100%;
+      border-radius: 99px;
+    }
+
+    /* =========================================================================
+       Responsive Tables (Sticky Headers + Container-Query Card Transform)
+       ========================================================================= */
+    .table-region {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: 340px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #080c15;
+      container-type: inline-size;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 11.5px;
+    }
+
+    .data-table caption {
+      text-align: left;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--muted);
+      background: #0a101d;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .data-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: #0d1424;
+    }
+
+    .data-table th {
+      text-align: left;
+      padding: 7px 10px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+
+    .data-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(30, 41, 66, 0.7);
+      color: var(--text);
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .data-table tbody th[scope="row"] {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: #080c15;
+      font-weight: 700;
+      color: var(--text-strong);
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(30, 41, 66, 0.7);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .data-table tbody tr:hover td,
+    .data-table tbody tr:hover th[scope="row"] {
+      background: rgba(56, 189, 248, 0.06);
+    }
+
+    @container (inline-size < 470px) {
+      .table-region {
+        max-block-size: none;
+        border: none;
+        background: transparent;
+      }
+      .data-table,
+      .data-table thead,
+      .data-table tbody,
+      .data-table tr,
+      .data-table th,
+      .data-table td {
+        display: block;
+      }
+      .data-table thead {
+        display: none;
+      }
+      .data-table tr {
+        margin-block-end: 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: #0a0f1a;
+        overflow: hidden;
+      }
+      .data-table tbody th[scope="row"] {
+        position: static;
+        background: #10182b;
+        border-bottom: 1px solid var(--border);
+      }
+      .data-table td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: normal;
+        padding: 6px 10px;
+      }
+      .data-table td::before {
+        content: attr(data-label);
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--muted);
+        font-weight: 650;
+      }
+    }
+
+    /* Context Health & Delegation Gauges */
+    .health-meter {
+      display: flex;
+      height: 16px;
+      border-radius: 99px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: #060a12;
+      gap: 1px;
+    }
+
+    .health-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    @container pane (inline-size < 360px) {
+      .health-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mini-stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .mini-stat span {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .mini-stat b {
+      font-size: 13.5px;
+      font-family: var(--font-mono);
+      color: var(--text-strong);
+    }
+
+    /* =========================================================================
+       Live Studio (Trimmed Session-Only Usage Sub-Tab)
+       ========================================================================= */
+    .studio-workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr);
+      gap: 12px;
+      padding: 12px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    }
+
+    .pane {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+      container: pane / inline-size;
+    }
+
+    .pane-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .topo-canvas {
+      background: radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.08), transparent 65%), #070b14;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .topo-node-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .topo-node {
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 8px 11px;
+      min-width: 130px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .topo-node.is-root {
+      border-color: rgba(168, 85, 247, 0.55);
+      background: rgba(168, 85, 247, 0.11);
+    }
+
+    .feed-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .feed-tab {
+      flex: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-weight: 650;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+    }
+
+    .feed-tab[aria-selected="true"] {
+      background: #1a2744;
+      border-color: rgba(56, 189, 248, 0.5);
+      color: var(--text-strong);
+    }
+
+    .boundary-banner {
+      background: linear-gradient(90deg, rgba(6, 182, 212, 0.12), rgba(79, 70, 229, 0.12));
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      border-radius: 9px;
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .smart-zone-track {
+      position: relative;
+      height: 26px;
+      border-radius: 8px;
+      background: #060a12;
+      border: 1px solid var(--border-strong);
+      margin-top: 14px;
+    }
+
+    .sz-band-smart {
+      position: absolute; inset: 0 auto 0 0; width: 40%;
+      background: rgba(16, 185, 129, 0.16);
+      border-radius: 7px 0 0 7px;
+    }
+    .sz-band-drift {
+      position: absolute; inset: 0 auto 0 40%; width: 30%;
+      background: rgba(245, 158, 11, 0.13);
+    }
+    .sz-band-compact {
+      position: absolute; inset: 0 0 0 70%; width: 30%;
+      background: rgba(244, 63, 94, 0.15);
+      border-radius: 0 7px 7px 0;
+    }
+    .sz-tick {
+      position: absolute;
+      top: -3px; bottom: -3px;
+      width: 2px;
+      transform: translateX(-50%);
+    }
+    .sz-tick em {
+      position: absolute;
+      top: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-style: normal;
+      font-size: 9px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       Retrospective Modal / Slide-Over Drawer (Native <dialog>)
+       ========================================================================= */
+    dialog.retro-dialog {
+      inset: 0 0 0 auto;
+      margin: 0 0 0 auto;
+      width: min(640px, 100vw);
+      max-width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      padding: 0;
+      border: none;
+      border-left: 1px solid var(--border-strong);
+      background: #0c1220;
+      color: var(--text);
+      box-shadow: var(--shadow-elevated);
+      display: none;
+      flex-direction: column;
+    }
+
+    dialog.retro-dialog[open] {
+      display: flex;
+    }
+
+    dialog.retro-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.retro-dialog::backdrop {
+      background: rgba(2, 6, 16, 0.76);
+      backdrop-filter: blur(3px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .retro-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: #090e19;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .retro-head h1 {
+      font-size: 15px;
+      color: var(--text-strong);
+      font-weight: 750;
+    }
+
+    .retro-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .retro-foot {
+      padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      background: #090e19;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .delta-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .cmd-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #070b14;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+    }
+
+    .proposal-card {
+      background: #0a0f1a;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .proposal-card[data-decision="approved"] {
+      border-color: rgba(16, 185, 129, 0.55);
+    }
+
+    .proposal-card[data-decision="dismissed"] {
+      opacity: 0.58;
+    }
+
+    .diff-pre {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #060911;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      line-height: 1.45;
+      overflow-x: auto;
+    }
+
+    .diff-del { color: #fda4af; }
+    .diff-add { color: #6ee7b7; }
+
+    /* =========================================================================
+       Bottom Navigation & More Sheet (Tier 1 & Tier 2: <= 1020px)
+       ========================================================================= */
+    .cover-bottom-nav {
+      display: none;
+    }
+
+    dialog.sheet-dialog {
+      margin: auto 0 0 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 82dvh;
+      border: none;
+      border-top: 1px solid var(--border-strong);
+      border-radius: 16px 16px 0 0;
+      background: #0d1424;
+      color: var(--text);
+      box-shadow: var(--shadow-elevated);
+    }
+
+    dialog.sheet-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.sheet-dialog::backdrop {
+      background: rgba(2, 6, 16, 0.74);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    /* =========================================================================
+       Responsive Three-Tier Rules (Both @media AND @container studio)
+       ========================================================================= */
+    /* Tier 1 & 2 Shared: <= 1020px (Fold Open 640-1020px & Cover < 640px) */
+    @media (max-width: 1020px) {
+      .primary-tabs { display: none; }
+      .cover-bottom-nav {
+        position: fixed;
+        left: 0; right: 0; bottom: 0;
+        z-index: 55;
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 3px;
+        padding: 5px max(6px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+        background: rgba(9, 13, 22, 0.97);
+        border-top: 1px solid var(--border-strong);
+        backdrop-filter: blur(8px);
+      }
+      .usage-view {
+        padding-bottom: calc(var(--cover-nav-h) + 18px + env(safe-area-inset-bottom, 0px));
+      }
+      .studio-workspace {
+        padding-bottom: calc(var(--cover-nav-h) + 14px + env(safe-area-inset-bottom, 0px));
+      }
+      .brand-sub { display: none; }
+    }
+
+    @container studio (inline-size <= 1020px) {
+      .primary-tabs { display: none; }
+      .cover-bottom-nav {
+        position: sticky;
+        bottom: 0;
+        z-index: 35;
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 3px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: rgba(9, 13, 22, 0.97);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+      .brand-sub { display: none; }
+    }
+
+    .app-shell[data-cover-nav-mode="7-tabs"] .cover-bottom-nav {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    .app-shell[data-cover-nav-mode="6-more"] .nav-more-item {
+      display: flex;
+    }
+    .app-shell[data-cover-nav-mode="6-more"] .nav-overflow-tab {
+      display: none;
+    }
+    .app-shell[data-cover-nav-mode="7-tabs"] .nav-more-item {
+      display: none;
+    }
+    .app-shell[data-cover-nav-mode="7-tabs"] .nav-overflow-tab {
+      display: flex;
+    }
+
+    .cover-nav-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-block-size: 44px;
+      min-width: 0;
+      padding: 4px 2px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .cover-nav-btn span:last-child {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cover-nav-btn[aria-current="page"],
+    .cover-nav-btn[aria-expanded="true"] {
+      background: #1a2744;
+      border-color: rgba(6, 182, 212, 0.55);
+      color: var(--text-strong);
+    }
+
+    .cover-nav-btn[aria-current="page"]::before {
+      content: "";
+      position: absolute;
+      inset: 0 6px auto;
+      border-block-start: 2.5px solid var(--cyan);
+    }
+
+    /* Tier 2: Z Fold 7 Open (640px - 1020px) — Preserve 1fr 1fr across hinge */
+    @container studio (inline-size >= 640px) and (inline-size <= 1020px) {
+      .split-grid,
+      .split-grid-asym,
+      .studio-workspace {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+    }
+
+    /* Native Hardware Viewport Segments (Dual-Screen Foldables) */
+    @media (horizontal-viewport-segments: 2) {
+      .split-grid,
+      .split-grid-asym,
+      .studio-workspace {
+        grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+        gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+      }
+      .usage-view {
+        padding-inline: 0;
+      }
+    }
+
+    /* Tier 1: Z Fold 7 Cover Screen (< 640px) */
+    @container studio (inline-size < 640px) {
+      .context-bar {
+        padding: 8px 10px;
+        gap: 6px;
+      }
+      .usage-view {
+        padding: 10px 10px 18px;
+        gap: 10px;
+      }
+      .split-grid,
+      .split-grid-asym,
+      .studio-workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .usage-filters-row {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }
+      .usage-filters-row::-webkit-scrollbar { display: none; }
+      .delta-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      dialog.retro-dialog {
+        inset: auto 0 0 0;
+        margin: auto 0 0 0;
+        width: 100%;
+        height: 90dvh;
+        max-height: 90dvh;
+        border-left: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 16px 16px 0 0;
+      }
+      .studio-only-pane-toggle {
+        display: flex !important;
+      }
+      .studio-workspace[data-cover-pane="feed"] .pane-topology {
+        display: none;
+      }
+      .studio-workspace[data-cover-pane="topology"] .pane-feed {
+        display: none;
+      }
+      .cover-nav-btn {
+        font-size: 9.5px;
+      }
+    }
+
+    @container studio (inline-size < 420px) {
+      .app-shell[data-cover-nav-mode="7-tabs"] .cover-nav-btn {
+        font-size: 9px;
+        padding: 4px 1px;
+        letter-spacing: -0.015em;
+      }
+    }
+
+    .studio-only-pane-toggle {
+      display: none;
+      gap: 6px;
+      padding: 8px 10px 0;
+    }
+
+    /* Coarse Pointer 44px Ergonomics (Kept at Bottom of Cascade) */
+    @media (pointer: coarse) {
+      :root { --target-size: 44px; }
+      .seg-btn, .chip-toggle, .btn-primary, .btn-secondary, .ide-pill, .ctx-select, .feed-tab, .sim-btn {
+        min-block-size: 44px;
+      }
+      .kbd-hint { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sse-dot { animation: none !important; }
+      * { transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+    }
+
+    @media (forced-colors: active) {
+      .card, .kpi-card, .insight-card, .mini-stat, .proposal-card, .boundary-banner, .table-region, dialog.retro-dialog {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+      }
+      .primary-tab[aria-current="page"],
+      .cover-nav-btn[aria-current="page"],
+      .seg-btn[aria-pressed="true"],
+      .chip-toggle[aria-pressed="true"] {
+        outline: 2px solid Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to dashboard</a>
+
+  <!-- Interactive Mockup Simulator Controls -->
+  <aside class="sim-bar" aria-label="Mockup simulator controls">
+    <span class="sim-badge">S1-95 Interactive Mockup</span>
+    <div class="sim-controls">
+      <div class="sim-group" role="group" aria-label="Surface view">
+        <span class="sim-label">View</span>
+        <button type="button" class="sim-btn" data-sim-view="usage" aria-pressed="true">Usage Tab (New)</button>
+        <button type="button" class="sim-btn" data-sim-view="studio" aria-pressed="false">Live Studio (Trimmed)</button>
+      </div>
+
+      <div class="sim-group" role="group" aria-label="Scoping mode">
+        <span class="sim-label">Scope</span>
+        <button type="button" class="sim-btn" data-sim-embed="0" aria-pressed="true">Standalone (Multi-IDE)</button>
+        <button type="button" class="sim-btn" data-sim-embed="1" aria-pressed="false">IDE Extension (embed=1)</button>
+      </div>
+
+      <div class="sim-group" role="group" aria-label="Viewport tier">
+        <span class="sim-label">Tier</span>
+        <button type="button" class="sim-btn" data-sim-tier="auto" aria-pressed="true">Auto</button>
+        <button type="button" class="sim-btn" data-sim-tier="desktop" aria-pressed="false">Desktop</button>
+        <button type="button" class="sim-btn" data-sim-tier="fold-open" aria-pressed="false">Z Fold 7 Open (780px)</button>
+        <button type="button" class="sim-btn" data-sim-tier="fold-closed" aria-pressed="false">Z Fold 7 Closed (384px)</button>
+      </div>
+
+      <div class="sim-group" role="group" aria-label="Cover nav layout">
+        <span class="sim-label">&lt;640 Nav</span>
+        <button type="button" class="sim-btn" data-sim-nav="7-tabs" aria-pressed="true">7 Compact (Approved)</button>
+        <button type="button" class="sim-btn" data-sim-nav="6-more" aria-pressed="false">6 + More</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Viewport Frame Container -->
+  <div class="stage-wrap" id="stage-wrap" data-preview="auto">
+    <div class="device-frame" id="device-frame">
+      <div class="hinge-guide" aria-hidden="true">
+        <span class="hinge-badge">Fold Crease / Hinge</span>
+      </div>
+
+      <div class="app-shell" id="app-shell" data-active-view="usage" data-embed="0" data-cover-nav-mode="7-tabs">
+        <!-- Context Bar -->
+        <header class="context-bar">
+          <div class="ctx-top-row">
+            <div class="ctx-brand">
+              <span class="brand-mark" aria-hidden="true">AS</span>
+              <div class="brand-copy">
+                <span class="brand-title">Agent Studio</span>
+                <span class="brand-sub">Multi-Agent Telemetry, Efficiency &amp; Agile Orchestration</span>
+              </div>
+            </div>
+
+            <nav class="primary-tabs" aria-label="Primary">
+              <button type="button" class="primary-tab" data-view-target="studio">Live Studio</button>
+              <button type="button" class="primary-tab" data-view-target="usage" aria-current="page">Usage</button>
+              <button type="button" class="primary-tab" data-view-target="team">Team</button>
+              <button type="button" class="primary-tab" data-view-target="board">Agile Board</button>
+              <button type="button" class="primary-tab" data-view-target="mockups">Mockups</button>
+              <button type="button" class="primary-tab" data-view-target="doctor">Doctor</button>
+            </nav>
+
+            <div class="ctx-status-wrap">
+              <span class="sse-pill" title="Live SSE Stream Active">
+                <span class="sse-dot" aria-hidden="true"></span>
+                LIVE
+              </span>
+            </div>
+          </div>
+
+          <div class="ctx-controls-row">
+            <!-- Standalone Project Selector -->
+            <div class="ctx-group standalone-only">
+              <label for="project-select" class="visually-hidden">Project</label>
+              <select id="project-select" class="ctx-select">
+                <option value="agent-studio" selected>Project: agent-studio</option>
+                <option value="all">All Projects (3)</option>
+                <option value="billing-api">Project: billing-api</option>
+              </select>
+            </div>
+
+            <!-- Embedded Extension Scope Badge -->
+            <div class="embed-scope-chip embed-only" role="status" aria-label="Embedded IDE workspace scope">
+              <span class="ide-chip">ANTIGRAVITY</span>
+              <span aria-hidden="true">·</span>
+              <span class="embed-scope-name">d:/Work/Personal/AgentVisualizer</span>
+            </div>
+
+            <!-- Live Studio-Only Controls (hidden on Usage tab) -->
+            <div class="ide-pills studio-only-ctrl standalone-only" role="group" aria-label="Studio IDE filter">
+              <button type="button" class="ide-pill" aria-pressed="true">All IDEs</button>
+              <button type="button" class="ide-pill" aria-pressed="false">Antigravity</button>
+              <button type="button" class="ide-pill" aria-pressed="false">Claude Code</button>
+              <button type="button" class="ide-pill" aria-pressed="false">VS Code</button>
+            </div>
+
+            <div class="session-pill-btn studio-only-ctrl">
+              <span class="sse-dot" aria-hidden="true"></span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">S1-95 Design &amp; Impl Swarm · 6 agents</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Main Workspace -->
+        <main class="view-host" id="main-content" tabindex="-1">
+          <!-- =================================================================
+               VIEW 1: Top-Level Usage Tab (web/src/views/Usage.ts)
+               ================================================================= -->
+          <section class="view-panel" id="panel-usage" aria-labelledby="usage-heading">
+            <div class="usage-view">
+              <!-- 1. Scope Toolbar -->
+              <div class="usage-scope-bar">
+                <div class="usage-scope-top">
+                  <div class="usage-page-head">
+                    <h1 id="usage-heading">Usage &amp; Studio Efficiency Insights</h1>
+                    <div class="usage-page-sub">
+                      <span id="scope-summary-text">Showing 38 of 38 sessions · Last synced 12s ago</span>
+                      <span id="scope-truncation-pill" class="pill info" hidden>Capped at 50 of 84 sessions</span>
+                      <span class="pill ok embed-only">Locked to Host IDE + Workspace</span>
+                    </div>
+                  </div>
+                  <div class="usage-head-actions">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-retro-history">History (3)</button>
+                    <button type="button" class="btn-primary btn-sm" id="btn-open-retro">Run Retrospective</button>
+                  </div>
+                </div>
+
+                <div class="usage-filters-row" role="toolbar" aria-label="Usage filters">
+                  <div class="seg-group" role="group" aria-label="Time window">
+                    <button type="button" class="seg-btn" data-window="24h" aria-pressed="false">24h</button>
+                    <button type="button" class="seg-btn" data-window="7d" aria-pressed="true">7d</button>
+                    <button type="button" class="seg-btn" data-window="30d" aria-pressed="false">30d</button>
+                    <button type="button" class="seg-btn" data-window="all" aria-pressed="false">All</button>
+                  </div>
+
+                  <div class="seg-group" role="group" aria-label="Display metric">
+                    <button type="button" class="seg-btn" data-metric="credits" aria-pressed="true">Credits</button>
+                    <button type="button" class="seg-btn" data-metric="tokens" aria-pressed="false">Tokens</button>
+                    <button type="button" class="seg-btn" data-metric="percent" aria-pressed="false">%</button>
+                  </div>
+
+                  <button type="button" class="chip-toggle" id="btn-multi-only" aria-pressed="false">
+                    Multi-agent only
+                  </button>
+
+                  <!-- Standalone IDE filter pills (hidden in embed=1) -->
+                  <div class="ide-pills standalone-only" role="group" aria-label="Filter analytics by IDE">
+                    <button type="button" class="ide-pill" data-usage-ide="all" aria-pressed="true">All IDEs</button>
+                    <button type="button" class="ide-pill" data-usage-ide="antigravity" aria-pressed="false">Antigravity</button>
+                    <button type="button" class="ide-pill" data-usage-ide="claude-code" aria-pressed="false">Claude Code</button>
+                    <button type="button" class="ide-pill" data-usage-ide="copilot-vscode" aria-pressed="false">VS Code</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. KPI Strip -->
+              <div class="kpi-container">
+                <div class="kpi-grid" id="kpi-grid" aria-live="polite"></div>
+              </div>
+
+              <!-- 3. Actionable Insights Strip -->
+              <section class="card" aria-labelledby="insights-title">
+                <div class="card-head">
+                  <h2 class="card-title" id="insights-title">Actionable Efficiency Insights</h2>
+                  <span class="pill info" id="insights-count-pill">3 triggered rules</span>
+                </div>
+                <div class="card-body">
+                  <div class="insights-rail" id="insights-rail" role="region" tabindex="0" aria-label="Actionable efficiency insights"></div>
+                </div>
+              </section>
+
+              <!-- 4. Trends & Composition -->
+              <div class="split-grid-asym">
+                <section class="card" aria-labelledby="trends-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="trends-title">Activity &amp; Spend Trend</h2>
+                    <span class="pill" id="trend-granularity-pill">Daily buckets · 7d</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="trend-chart">
+                      <div class="trend-bars" id="trend-bars" role="group" aria-label="Usage trend by bucket"></div>
+                      <div class="trend-readout" id="trend-readout">
+                        <span>Hover or select a bar for bucket breakdown</span>
+                        <span class="mono" style="color:var(--sky)">Fresh vs Cache Read</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card" aria-labelledby="comp-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="comp-title">Token Composition &amp; Work Categories</h2>
+                    <span class="pill" id="comp-metric-pill">Credits view</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="stacked-bar" id="comp-bar" aria-hidden="true"></div>
+                    <div class="legend-grid" id="comp-legend"></div>
+                    <hr style="border:0;border-top:1px solid var(--border);margin:2px 0;" />
+                    <div class="cat-list" id="category-list"></div>
+                  </div>
+                </section>
+              </div>
+
+              <!-- 5. Studio Diagnostics (Role Leaderboard + Tool Churn) -->
+              <div class="split-grid">
+                <section class="card" aria-labelledby="roles-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="roles-title">Role Leaderboard &amp; Tier Compliance</h2>
+                    <span class="pill warn" id="bleed-pill">1 tier mismatch</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="table-region" role="region" tabindex="0" aria-labelledby="roles-title">
+                      <table class="data-table">
+                        <caption>Configured role tier vs observed runtime tier and Smart Zone adherence</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Role</th>
+                            <th scope="col">Cfg → Obs Tier</th>
+                            <th scope="col">Turns</th>
+                            <th scope="col">Cache</th>
+                            <th scope="col">SZ %</th>
+                            <th scope="col">Spend</th>
+                          </tr>
+                        </thead>
+                        <tbody id="roles-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card" aria-labelledby="churn-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="churn-title">Tool Churn &amp; 2-Strike Violations</h2>
+                    <span class="pill err" id="churn-pill">5 two-strike violations</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="table-region" role="region" tabindex="0" aria-labelledby="churn-title">
+                      <table class="data-table">
+                        <caption>High-error or repetitive tool calls across evaluated sessions</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Tool</th>
+                            <th scope="col">Calls / Err</th>
+                            <th scope="col">Bursts</th>
+                            <th scope="col">2-Strike</th>
+                            <th scope="col">Waste</th>
+                          </tr>
+                        </thead>
+                        <tbody id="churn-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <!-- 5b. Context Health & IDE Comparison (IDE Comparison hidden when embed=1) -->
+              <div class="split-grid" id="diagnostics-bottom-grid">
+                <section class="card" aria-labelledby="ctx-health-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="ctx-health-title">Context Health &amp; Delegation Overhead</h2>
+                    <span class="pill ok">Smart Zone <= 40%</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="health-meter" aria-label="Agent runs by context zone">
+                      <div style="width:74%;background:var(--emerald);" title="Smart Zone 74%"></div>
+                      <div style="width:19%;background:var(--amber);" title="Drift Zone 19%"></div>
+                      <div style="width:7%;background:var(--rose);" title="Compact Zone 7%"></div>
+                    </div>
+                    <div class="health-grid" id="health-grid"></div>
+                  </div>
+                </section>
+
+                <section class="card standalone-only" id="ide-comparison-card" aria-labelledby="ide-comp-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="ide-comp-title">IDE Benchmark Comparison</h2>
+                    <span class="pill">Standalone Multi-IDE</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="table-region" role="region" tabindex="0" aria-labelledby="ide-comp-title">
+                      <table class="data-table">
+                        <caption>Cross-IDE efficiency comparison for current window</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">IDE</th>
+                            <th scope="col">Sessions</th>
+                            <th scope="col">Cache %</th>
+                            <th scope="col">Avg/Sess</th>
+                            <th scope="col">SZ %</th>
+                          </tr>
+                        </thead>
+                        <tbody id="ide-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <!-- 6. Recent Sessions & Persisted Retrospectives -->
+              <div class="split-grid-asym">
+                <section class="card" aria-labelledby="sessions-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="sessions-title">Recent Sessions &amp; Baseline Comparison</h2>
+                    <span class="pill">Click Retrospective to inspect diffs</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="table-region" role="region" tabindex="0" aria-labelledby="sessions-title">
+                      <table class="data-table">
+                        <caption>Recent sessions with peak context zone and one-click retrospective</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Session</th>
+                            <th scope="col">Metrics</th>
+                            <th scope="col">Peak Ctx</th>
+                            <th scope="col">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody id="sessions-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card" id="retro-history-card" aria-labelledby="retro-hist-title">
+                  <div class="card-head">
+                    <h2 class="card-title" id="retro-hist-title">Retrospective History (docs/retrospectives/)</h2>
+                    <span class="pill">Latest 3 · &lt;= 4 KB cap</span>
+                  </div>
+                  <div class="card-body" id="retro-history-list"></div>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <!-- =================================================================
+               VIEW 2: Live Studio (Trimmed Session-Only Usage Sub-Tab)
+               ================================================================= -->
+          <section class="view-panel" id="panel-studio" aria-labelledby="studio-heading" hidden>
+            <h1 id="studio-heading" class="visually-hidden">Live Studio Active Session</h1>
+            <div class="studio-only-pane-toggle">
+              <button type="button" class="seg-btn" data-cover-pane-btn="topology" aria-pressed="false" style="flex:1;">Topology</button>
+              <button type="button" class="seg-btn" data-cover-pane-btn="feed" aria-pressed="true" style="flex:1;">Activity &amp; Session Usage</button>
+            </div>
+
+            <div class="studio-workspace" id="studio-workspace" data-cover-pane="feed">
+              <section class="pane pane-topology" aria-label="Live topology">
+                <div class="card-head">
+                  <span class="card-title">Agent Swarm Topology</span>
+                  <span class="pill ok">6 Agents · 42 Calls</span>
+                </div>
+                <div class="pane-scroll">
+                  <div class="topo-canvas">
+                    <div class="topo-node-row">
+                      <div class="topo-node is-root">
+                        <strong style="color:var(--text-strong);font-size:12px;">orchestrator</strong>
+                        <span class="mono" style="font-size:11px;color:#e9d5ff;">34% ctx · balanced</span>
+                      </div>
+                    </div>
+                    <div class="topo-node-row">
+                      <div class="topo-node">
+                        <strong style="color:var(--text-strong);font-size:12px;">architect</strong>
+                        <span class="mono" style="font-size:11px;color:#6ee7b7;">38% ctx · reasoning</span>
+                      </div>
+                      <div class="topo-node">
+                        <strong style="color:var(--text-strong);font-size:12px;">ux-designer</strong>
+                        <span class="mono" style="font-size:11px;color:#6ee7b7;">29% ctx · reasoning</span>
+                      </div>
+                      <div class="topo-node">
+                        <strong style="color:var(--text-strong);font-size:12px;">qa-validator</strong>
+                        <span class="mono" style="font-size:11px;color:#fde68a;">44% ctx · reasoning!</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="pane pane-feed" aria-label="Activity feed and session usage">
+                <div class="feed-tabs" role="tablist" aria-label="Activity feed filters">
+                  <button type="button" class="feed-tab" role="tab" aria-selected="false">All</button>
+                  <button type="button" class="feed-tab" role="tab" aria-selected="false">Messages</button>
+                  <button type="button" class="feed-tab" role="tab" aria-selected="false">Handoffs</button>
+                  <button type="button" class="feed-tab" role="tab" aria-selected="true">Usage (Session)</button>
+                </div>
+                <div class="pane-scroll">
+                  <!-- Boundary Notice & Deep-Link CTA -->
+                  <div class="boundary-banner">
+                    <div style="min-width:0;">
+                      <strong style="display:block;color:var(--text-strong);font-size:12px;">Session-only scope (S1-95)</strong>
+                      <span style="font-size:11px;color:var(--muted);">Cross-session windows (24h / 7d / 30d / All) now live in the top-level Usage tab.</span>
+                    </div>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-jump-usage-tab">
+                      Explore trends in Usage Tab →
+                    </button>
+                  </div>
+
+                  <!-- Active-Session KPIs (4 cards, no cross-session windows!) -->
+                  <div class="kpi-container">
+                    <div class="kpi-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                      <div class="kpi-card">
+                        <div class="kpi-top"><span>Session Tokens</span><span class="pill ok">68.2% cache</span></div>
+                        <div class="kpi-val">1.84M</div>
+                        <div class="kpi-sub">585k fresh · 1.25M cached</div>
+                      </div>
+                      <div class="kpi-card">
+                        <div class="kpi-top"><span>Session Spend</span><span class="pill info">$0.72</span></div>
+                        <div class="kpi-val">72 cr</div>
+                        <div class="kpi-sub">$0.41 saved by cache</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Smart Zone Window Track -->
+                  <div class="card" style="background:#0a0f1a;">
+                    <div class="card-head" style="padding:8px 10px;">
+                      <span class="card-title" style="font-size:12px;">Smart Zone Window (Active Session)</span>
+                      <span class="pill warn">Peak 44% (qa-validator)</span>
+                    </div>
+                    <div class="card-body" style="padding:9px 10px;">
+                      <div class="smart-zone-track" role="img" aria-label="Context Smart Zone: peak 44% across 6 agents">
+                        <div class="sz-band-smart"></div>
+                        <div class="sz-band-drift"></div>
+                        <div class="sz-band-compact"></div>
+                        <div class="sz-tick" style="left:40%;background:#10b981;"><em>40%</em></div>
+                        <div class="sz-tick" style="left:55%;background:#fb923c;"><em>55% Handoff</em></div>
+                        <div class="sz-tick" style="left:70%;background:#ef4444;"><em>70%</em></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Session Completion Report + Retrospective Trigger -->
+                  <div class="card" style="background:#0a0f1a;">
+                    <div class="card-head" style="padding:8px 10px;">
+                      <span class="card-title" style="font-size:12px;">Session Completion Report</span>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button type="button" class="btn-secondary btn-sm" id="btn-studio-compare">Compare vs 7d</button>
+                        <button type="button" class="btn-primary btn-sm" id="btn-studio-retro">Run Retrospective</button>
+                      </div>
+                    </div>
+                    <div class="card-body" style="padding:9px 10px;font-size:11.5px;color:var(--muted);">
+                      <span>2 warnings spotted in session: <strong style="color:#fde68a">qa-validator tier mismatch (+28 cr)</strong> &amp; <strong style="color:#fda4af">2-strike tool churn (rg)</strong>.</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <!-- =================================================================
+               Placeholder Stub Views (Team / Board / Mockups / Doctor)
+               ================================================================= -->
+          <section class="view-panel" id="panel-stub" aria-labelledby="stub-heading" hidden>
+            <div class="usage-view">
+              <div class="card" style="max-width:620px;margin:20px auto;width:100%;">
+                <div class="card-head">
+                  <h1 class="card-title" id="stub-heading">View Placeholder</h1>
+                  <button type="button" class="btn-primary btn-sm" data-view-target="usage">Return to Usage Tab</button>
+                </div>
+                <div class="card-body">
+                  <p style="color:var(--muted);">This mockup focuses on the new top-level <strong>Usage</strong> tab, the trimmed session-only <strong>Live Studio Usage</strong> sub-tab, and the <strong>Retrospective</strong> workflow.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Tier 1 & 2 Fixed Bottom Navigation Bar (<= 1020px) -->
+        <nav class="cover-bottom-nav" id="cover-bottom-nav" aria-label="Cover navigation">
+          <button type="button" class="cover-nav-btn" data-view-target="studio">
+            <span aria-hidden="true">◎</span><span>Studio</span>
+          </button>
+          <button type="button" class="cover-nav-btn" data-cover-feed-btn="1">
+            <span aria-hidden="true">☰</span><span>Feed</span>
+          </button>
+          <button type="button" class="cover-nav-btn" data-view-target="usage" aria-current="page">
+            <span aria-hidden="true">▤</span><span>Usage</span>
+          </button>
+          <button type="button" class="cover-nav-btn" data-view-target="team">
+            <span aria-hidden="true">◈</span><span>Team</span>
+          </button>
+          <button type="button" class="cover-nav-btn" data-view-target="board">
+            <span aria-hidden="true">▥</span><span>Board</span>
+          </button>
+          <button type="button" class="cover-nav-btn nav-overflow-tab" data-view-target="mockups">
+            <span aria-hidden="true">◫</span><span>Mockups</span>
+          </button>
+          <button type="button" class="cover-nav-btn nav-overflow-tab" data-view-target="doctor">
+            <span aria-hidden="true">✚</span><span>Doctor</span>
+          </button>
+          <button type="button" class="cover-nav-btn nav-more-item" id="btn-cover-more" aria-haspopup="dialog" aria-expanded="false">
+            <span aria-hidden="true">⋯</span><span>More</span>
+          </button>
+        </nav>
+
+        <!-- Native <dialog> Retrospective Slide-Over / Bottom Sheet -->
+        <dialog class="retro-dialog" id="retro-dialog" closedby="any" aria-labelledby="retro-title">
+          <div class="retro-head">
+            <div>
+              <h1 id="retro-title">Session Retrospective · S1-95</h1>
+              <p style="font-size:11.5px;color:var(--muted);" id="retro-subtitle">Compared against 7d workspace baseline (38 sessions)</p>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="btn-close-retro" autofocus aria-label="Close retrospective drawer">Close</button>
+          </div>
+
+          <div class="retro-body">
+            <!-- Session vs Baseline Deltas -->
+            <div class="delta-strip">
+              <div class="mini-stat"><span>Spend vs Avg</span><b style="color:#fde68a;">+18% (72 cr)</b></div>
+              <div class="mini-stat"><span>Cache Hit Δ</span><b style="color:#6ee7b7;">+6.4 pts</b></div>
+              <div class="mini-stat"><span>Tokens / Turn</span><b style="color:#6ee7b7;">-14% (win)</b></div>
+              <div class="mini-stat"><span>Tool Errors Δ</span><b style="color:#fda4af;">+1.9 pts</b></div>
+            </div>
+
+            <!-- Host-Aware Copy Command Bar -->
+            <div class="cmd-box">
+              <div style="min-width:0;">
+                <span style="display:block;font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:700;" id="retro-cmd-label">Run via Antigravity / MCP Skill</span>
+                <code id="retro-cmd-text" style="font-size:11.5px;color:var(--sky);">/session-retrospective S1-95</code>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" id="btn-copy-cmd">Copy</button>
+            </div>
+
+            <!-- Proposed Canonical Edits -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <h2 style="font-size:12.5px;color:var(--text-strong);">Proposed Canonical Improvements (ask_human Gate)</h2>
+              <span class="pill info" id="retro-approved-count">2 of 3 approved</span>
+            </div>
+
+            <div id="retro-proposals"></div>
+
+            <!-- Simulated Sync & Saved Markdown Banner -->
+            <div class="proposal-card" id="retro-sync-result" hidden style="border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.08);">
+              <strong style="color:#6ee7b7;font-size:12px;">Approved diffs applied &amp; compiled cleanly</strong>
+              <span style="font-size:11.5px;color:var(--text);">Executed <code>agent-studio sync --check</code> (exit 0) and persisted compact record to <code>docs/retrospectives/2026-12-01-s1-95.md</code> (1.4 KB / 24 lines).</span>
+            </div>
+          </div>
+
+          <div class="retro-foot">
+            <span style="font-size:11px;color:var(--muted);">No canonical files change without human approval.</span>
+            <button type="button" class="btn-primary btn-sm" id="btn-apply-retro">Simulate ask_human Approval &amp; Sync</button>
+          </div>
+        </dialog>
+
+        <!-- Native <dialog> Cover "More" Bottom Sheet -->
+        <dialog class="sheet-dialog" id="more-sheet" closedby="any" aria-labelledby="more-sheet-title">
+          <div class="retro-head">
+            <h1 id="more-sheet-title" style="font-size:14px;">More Workspace Views</h1>
+            <button type="button" class="btn-secondary btn-sm" id="btn-close-more" autofocus>Close</button>
+          </div>
+          <div class="retro-body" style="gap:8px;">
+            <button type="button" class="btn-secondary" data-more-view="mockups" style="justify-content:flex-start;">◫ &nbsp;Mockups Gallery (Isolated FEEDBACK.md)</button>
+            <button type="button" class="btn-secondary" data-more-view="doctor" style="justify-content:flex-start;">✚ &nbsp;Doctor &amp; IDE Harness Health</button>
+            <p style="font-size:11px;color:var(--muted);padding-top:4px;">Keeping 6 items in the cover bar preserves ≥ 44px tap targets and clear labels at 360px–412px.</p>
+          </div>
+        </dialog>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const DATA = {
+        "24h": {
+          sessions: 9, totalMatching: 9, truncated: false,
+          credits: 342, usd: 3.42, tokens: 8940000, fresh: 3120000, cacheRead: 5820000,
+          cacheHit: 65.1, cacheSavedCr: 248, cacheSavedUsd: 2.48, missedCr: 44,
+          smartZone: 81, unhandledDrift: 1, toolErrorRate: 2.9, twoStrikes: 2,
+          avgCr: 38, tokPerTurn: 12800, multiSessions: 4,
+          granularity: "Hourly buckets · 24h",
+          trends: [
+            { label: "08:00", fresh: 420, cache: 780, cr: 48, err: 1.8 },
+            { label: "10:00", fresh: 690, cache: 1320, cr: 76, err: 2.4 },
+            { label: "12:00", fresh: 310, cache: 610, cr: 34, err: 1.5 },
+            { label: "14:00", fresh: 810, cache: 1580, cr: 94, err: 4.1 },
+            { label: "16:00", fresh: 540, cache: 990, cr: 58, err: 3.0 },
+            { label: "18:00", fresh: 350, cache: 540, cr: 32, err: 2.2 }
+          ]
+        },
+        "7d": {
+          sessions: 38, totalMatching: 38, truncated: false,
+          credits: 1672, usd: 16.72, tokens: 44200000, fresh: 15800000, cacheRead: 28400000,
+          cacheHit: 64.2, cacheSavedCr: 1184, cacheSavedUsd: 11.84, missedCr: 210,
+          smartZone: 74, unhandledDrift: 3, toolErrorRate: 3.8, twoStrikes: 5,
+          avgCr: 44, tokPerTurn: 14200, multiSessions: 17,
+          granularity: "Daily buckets · 7d",
+          trends: [
+            { label: "Nov 25", fresh: 1900, cache: 3100, cr: 196, err: 3.1 },
+            { label: "Nov 26", fresh: 2400, cache: 4200, cr: 254, err: 3.5 },
+            { label: "Nov 27", fresh: 1650, cache: 3250, cr: 178, err: 2.8 },
+            { label: "Nov 28", fresh: 2850, cache: 4950, cr: 312, err: 4.9 },
+            { label: "Nov 29", fresh: 2100, cache: 3900, cr: 224, err: 3.4 },
+            { label: "Nov 30", fresh: 2300, cache: 4100, cr: 242, err: 3.9 },
+            { label: "Dec 01", fresh: 2600, cache: 4900, cr: 266, err: 4.2 }
+          ]
+        },
+        "30d": {
+          sessions: 50, totalMatching: 84, truncated: true,
+          credits: 5420, usd: 54.20, tokens: 148500000, fresh: 56400000, cacheRead: 92100000,
+          cacheHit: 62.0, cacheSavedCr: 3740, cacheSavedUsd: 37.40, missedCr: 740,
+          smartZone: 71, unhandledDrift: 7, toolErrorRate: 4.1, twoStrikes: 11,
+          avgCr: 64, tokPerTurn: 15600, multiSessions: 29,
+          granularity: "Daily buckets · 30d (sample 50)",
+          trends: [
+            { label: "W1", fresh: 12400, cache: 19200, cr: 1180, err: 4.5 },
+            { label: "W2", fresh: 14100, cache: 22800, cr: 1360, err: 4.0 },
+            { label: "W3", fresh: 13900, cache: 23400, cr: 1340, err: 3.9 },
+            { label: "W4", fresh: 16000, cache: 26700, cr: 1540, err: 3.8 }
+          ]
+        },
+        "all": {
+          sessions: 50, totalMatching: 142, truncated: true,
+          credits: 8910, usd: 89.10, tokens: 241000000, fresh: 94200000, cacheRead: 146800000,
+          cacheHit: 60.9, cacheSavedCr: 5890, cacheSavedUsd: 58.90, missedCr: 1190,
+          smartZone: 69, unhandledDrift: 12, toolErrorRate: 4.4, twoStrikes: 18,
+          avgCr: 63, tokPerTurn: 16100, multiSessions: 41,
+          granularity: "Weekly rollups · All (sample 50)",
+          trends: [
+            { label: "Oct", fresh: 24200, cache: 34800, cr: 2120, err: 5.1 },
+            { label: "Nov W1", fresh: 21800, cache: 35600, cr: 2160, err: 4.4 },
+            { label: "Nov W3", fresh: 23400, cache: 37800, cr: 2290, err: 4.1 },
+            { label: "Dec W1", fresh: 24800, cache: 38600, cr: 2340, err: 3.8 }
+          ]
+        }
+      };
+
+      const INSIGHTS = [
+        {
+          ruleId: "model_tier_config_mismatch",
+          severity: "warning",
+          category: "Routing",
+          title: "qa-validator ran reasoning tier 4× on shell checks",
+          evidence: "Configured as balanced (flash/sonnet) in team.yaml, but /swarm inherited pro/opus for CP0 & CP1.",
+          savings: "~142 cr / 7d",
+          cta: "Fix in Retro"
+        },
+        {
+          ruleId: "unhandled_context_drift_spike",
+          severity: "warning",
+          category: "Context",
+          title: "3 sessions crossed 55% without handoff or split",
+          evidence: "backend-engineer reached 68% & 74% context without emitting board { op: 'handoff' }.",
+          savings: "~18% fewer retries",
+          cta: "Inspect Roles"
+        },
+        {
+          ruleId: "delegation_overhead_imbalance",
+          severity: "opportunity",
+          category: "Delegation",
+          title: "3 trivial subagent spawns (<= 2 tool calls)",
+          evidence: "Orchestration overhead reached 22% of fresh tokens in multi-agent sessions.",
+          savings: "~86 cr / 7d",
+          cta: "Preview Diff"
+        }
+      ];
+
+      const ROLES = [
+        { role: "architect", cfg: "reasoning", obs: "reasoning", bleed: false, turns: 48, cache: "69%", sz: "86%", cr: 420, tok: 8100000 },
+        { role: "backend-engineer", cfg: "balanced", obs: "balanced", bleed: false, turns: 112, cache: "66%", sz: "71%", cr: 510, tok: 14200000 },
+        { role: "frontend-engineer", cfg: "balanced", obs: "balanced", bleed: false, turns: 94, cache: "63%", sz: "79%", cr: 390, tok: 11500000 },
+        { role: "qa-validator", cfg: "balanced", obs: "reasoning", bleed: true, turns: 42, cache: "54%", sz: "62%", cr: 248, tok: 6900000 },
+        { role: "orchestrator", cfg: "balanced", obs: "balanced", bleed: false, turns: 64, cache: "61%", sz: "78%", cr: 104, tok: 3500000 }
+      ];
+
+      const CHURN = [
+        { tool: "run_command", calls: 186, err: 14, bursts: 6, twoStrike: 3, waste: "38k tok" },
+        { tool: "edit_file", calls: 142, err: 7, bursts: 3, twoStrike: 2, waste: "19k tok" },
+        { tool: "read_file", calls: 318, err: 2, bursts: 9, twoStrike: 0, waste: "24k tok" }
+      ];
+
+      const IDES = [
+        { ide: "Antigravity", sessions: 19, cache: "66.4%", avgCr: 41, sz: "78%" },
+        { ide: "Claude Code", sessions: 12, cache: "63.8%", avgCr: 49, sz: "71%" },
+        { ide: "VS Code Copilot", sessions: 7, cache: "58.1%", avgCr: 43, sz: "69%" }
+      ];
+
+      const SESSIONS = [
+        { id: "S1-95", title: "Usage Insights & Retro Spec", ide: "Antigravity", multi: true, cr: 72, tok: "1.84M", cache: "68.2%", peak: 44, zone: "warn" },
+        { id: "S1-94", title: "Live Checklist Card Polish", ide: "Claude Code", multi: true, cr: 58, tok: "1.42M", cache: "71.0%", peak: 38, zone: "ok" },
+        { id: "S1-92", title: "Copilot Hook Re-homing Fix", ide: "VS Code", multi: false, cr: 31, tok: "790k", cache: "59.4%", peak: 63, zone: "warn" },
+        { id: "S1-90", title: "Model Index 3-Layer Sync", ide: "Antigravity", multi: true, cr: 89, tok: "2.31M", cache: "52.1%", peak: 74, zone: "err" }
+      ];
+
+      const RETRO_HISTORY = [
+        { file: "2026-12-01-s1-94.md", summary: "Cache hit rose +8% after batching CSS reads; zero 2-strike churn.", size: "1.2 KB" },
+        { file: "2026-11-29-s1-91.md", summary: "Locked qa-validator off pro/opus; saved ~95 cr across 4 runs.", size: "1.5 KB" },
+        { file: "2026-11-27-s1-88.md", summary: "Added Select-String quickref rule for Windows PowerShell search.", size: "1.1 KB" }
+      ];
+
+      const PROPOSALS = [
+        {
+          id: "p1",
+          target: ".agent-team/agents/qa-validator.md + model-index.json",
+          evidence: "4 reasoning-tier runs on shell_build_tests (+142 cr bleed / 7d)",
+          del: "- Model routing: inherit (from /swarm coordinator)",
+          add: "+ Model Tier: balanced (flash/sonnet) · enforce CLI `models set-role qa-validator --tier balanced --sync`",
+          decision: "approved"
+        },
+        {
+          id: "p2",
+          target: ".agents/skills/studio-quickref/SKILL.md",
+          evidence: "3 two-strike failures calling missing `rg` in Windows PowerShell",
+          del: "- Search files with rg or Select-String",
+          add: "+ Windows host: always use PowerShell Select-String (rg is not installed)",
+          decision: "approved"
+        },
+        {
+          id: "p3",
+          target: ".agent-team/agents/backend-engineer.md",
+          evidence: "2 runs reached 63%–74% context with 0 handoff events",
+          del: "- Trigger handoff before context compaction",
+          add: "+ Mandatory pause at >= 55% context -> board { op: 'handoff' }",
+          decision: "pending"
+        }
+      ];
+
+      const state = {
+        view: "usage",
+        embed: false,
+        window: "7d",
+        metric: "credits",
+        multiOnly: false,
+        usageIde: "all",
+        selectedBucket: 6,
+        preview: "auto",
+        coverNavMode: "7-tabs"
+      };
+
+      const shell = document.getElementById("app-shell");
+      const stage = document.getElementById("stage-wrap");
+      const retroDialog = document.getElementById("retro-dialog");
+      const moreDialog = document.getElementById("more-sheet");
+
+      // Safari fallback for closedby="any"
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e, dlg) => {
+          const r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        for (const dlg of [retroDialog, moreDialog]) {
+          let downOutside = false;
+          dlg.addEventListener("pointerdown", (e) => { downOutside = outside(e, dlg); });
+          dlg.addEventListener("pointerup", (e) => { if (downOutside && outside(e, dlg)) dlg.close(); });
+        }
+      }
+
+      function fmtTokens(n) {
+        if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+        if (n >= 1000) return Math.round(n / 1000) + "k";
+        return String(n);
+      }
+
+      function getMultiplier() {
+        let m = 1;
+        if (state.multiOnly) m *= 0.56;
+        if (!state.embed && state.usageIde !== "all") {
+          m *= state.usageIde === "antigravity" ? 0.5 : state.usageIde === "claude-code" ? 0.32 : 0.18;
+        }
+        if (state.embed) m *= 0.5;
+        return m;
+      }
+
+      function renderUsage() {
+        const base = DATA[state.window];
+        const m = getMultiplier();
+        const sess = Math.max(1, Math.round(base.sessions * m));
+        const totalMatch = Math.max(sess, Math.round(base.totalMatching * m));
+        const cr = Math.round(base.credits * m);
+        const usd = (base.usd * m).toFixed(2);
+        const tok = Math.round(base.tokens * m);
+        const savedCr = Math.round(base.cacheSavedCr * m);
+        const savedUsd = (base.cacheSavedUsd * m).toFixed(2);
+
+        document.getElementById("scope-summary-text").textContent =
+          `Showing ${sess} of ${totalMatch} sessions · ${state.multiOnly ? "Multi-agent only · " : ""}Last synced 12s ago`;
+        document.getElementById("scope-truncation-pill").hidden = !(base.truncated && m > 0.7);
+        document.getElementById("trend-granularity-pill").textContent = base.granularity;
+        document.getElementById("comp-metric-pill").textContent =
+          state.metric === "credits" ? "Credits view" : state.metric === "tokens" ? "Token volume view" : "Share % view";
+
+        // Primary Spend KPI formatting by metric mode
+        const spendVal =
+          state.metric === "credits" ? `${cr.toLocaleString()} cr` :
+          state.metric === "tokens" ? fmtTokens(tok) : "100%";
+        const spendSub =
+          state.metric === "credits" ? `<strong>$${usd} USD</strong> · ${Math.round(cr / sess)} cr/sess` :
+          state.metric === "tokens" ? `<strong>${cr.toLocaleString()} cr</strong> ($${usd}) · ${fmtTokens(base.tokPerTurn)}/turn` :
+          `<strong>${Math.round((base.fresh / base.tokens) * 100)}% fresh</strong> · ${base.cacheHit}% cached`;
+
+        document.getElementById("kpi-grid").innerHTML = `
+          <div class="kpi-card">
+            <div class="kpi-top"><span>Total Spend</span><span class="pill info">${sess} sess</span></div>
+            <div class="kpi-val">${spendVal}</div>
+            <div class="kpi-sub">${spendSub}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span>Cache Hit &amp; Saved</span><span class="pill ok">${base.cacheHit}%</span></div>
+            <div class="kpi-val">${state.metric === "tokens" ? fmtTokens(Math.round(base.cacheRead * m)) : `${savedCr.toLocaleString()} cr`}</div>
+            <div class="kpi-sub"><strong>$${savedUsd} saved</strong> · ~${Math.round(base.missedCr * m)} cr potential</div>
+          </div>
+          <div class="kpi-card ${base.unhandledDrift >= 3 ? "is-warn" : ""}">
+            <div class="kpi-top"><span>Smart Zone &lt;=40%</span><span class="pill warn">${base.unhandledDrift} drift</span></div>
+            <div class="kpi-val">${base.smartZone}%</div>
+            <div class="kpi-sub"><strong>${base.unhandledDrift} unhandled</strong> &gt;=55% w/ 0 handoff</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span>Tool Churn</span><span class="pill err">${base.twoStrikes} 2-strike</span></div>
+            <div class="kpi-val">${base.toolErrorRate}%</div>
+            <div class="kpi-sub"><strong>${base.twoStrikes}</strong> consecutive-error violations</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span>Avg / Session</span><span class="pill violet">${Math.round((base.multiSessions / base.sessions) * 100)}% multi</span></div>
+            <div class="kpi-val">${state.metric === "tokens" ? fmtTokens(base.tokPerTurn) + "/t" : `${Math.round(cr / sess)} cr`}</div>
+            <div class="kpi-sub"><strong>${fmtTokens(base.tokPerTurn)}</strong> tok/turn · ${sess} runs</div>
+          </div>
+        `;
+
+        // Insights
+        document.getElementById("insights-rail").innerHTML = INSIGHTS.map((ins) => `
+          <article class="insight-card" data-severity="${ins.severity}">
+            <div>
+              <div class="insight-head">
+                <span class="pill ${ins.severity === "warning" ? "warn" : "info"}">${ins.severity} · ${ins.category}</span>
+              </div>
+              <h3 class="insight-title" style="margin-top:6px;">${ins.title}</h3>
+              <p class="insight-evidence" style="margin-top:4px;">${ins.evidence}</p>
+            </div>
+            <div class="insight-foot">
+              <span class="insight-savings">${ins.savings}</span>
+              <button type="button" class="btn-secondary btn-sm" data-open-retro="S1-95">${ins.cta}</button>
+            </div>
+          </article>
+        `).join("");
+
+        // Trends
+        const maxVal = Math.max(...base.trends.map((t) => t.fresh + t.cache));
+        if (state.selectedBucket >= base.trends.length) state.selectedBucket = base.trends.length - 1;
+        document.getElementById("trend-bars").innerHTML = base.trends.map((b, idx) => {
+          const tot = b.fresh + b.cache;
+          const hPx = Math.max(18, Math.round((tot / maxVal) * 116));
+          const cacheH = Math.round((b.cache / tot) * hPx);
+          const freshH = Math.max(4, hPx - cacheH);
+          const sel = idx === state.selectedBucket;
+          return `
+            <button type="button" class="trend-col" data-bucket="${idx}" aria-pressed="${sel}" aria-label="${b.label}: ${Math.round(b.cr * m)} credits">
+              <div class="trend-col-stack" style="height:${hPx}px;">
+                <div class="trend-seg-fresh" style="height:${freshH}px;"></div>
+                <div class="trend-seg-cache" style="height:${cacheH}px;"></div>
+              </div>
+              <span class="trend-lbl">${b.label}</span>
+            </button>
+          `;
+        }).join("");
+
+        const activeBucket = base.trends[state.selectedBucket];
+        const bVal = state.metric === "tokens"
+          ? `${fmtTokens((activeBucket.fresh + activeBucket.cache) * 1000 * m)} tokens`
+          : state.metric === "percent"
+          ? `${Math.round((activeBucket.cache / (activeBucket.fresh + activeBucket.cache)) * 100)}% cache hit`
+          : `${Math.round(activeBucket.cr * m)} cr ($${((activeBucket.cr * m) / 100).toFixed(2)})`;
+        document.getElementById("trend-readout").innerHTML = `
+          <span><strong>${activeBucket.label}:</strong> ${bVal} · Tool error ${activeBucket.err}%</span>
+          <span class="mono" style="color:var(--emerald)">Cache ${Math.round((activeBucket.cache / (activeBucket.fresh + activeBucket.cache)) * 100)}%</span>
+        `;
+
+        // Composition & Categories
+        const compItems = [
+          { name: "Cache Read", pct: 64, color: "var(--emerald)", cr: Math.round(cr * 0.24), tok: Math.round(tok * 0.64) },
+          { name: "Uncached Input", pct: 18, color: "var(--sky)", cr: Math.round(cr * 0.41), tok: Math.round(tok * 0.18) },
+          { name: "Output", pct: 10, color: "var(--indigo)", cr: Math.round(cr * 0.21), tok: Math.round(tok * 0.10) },
+          { name: "Reasoning", pct: 8, color: "var(--violet)", cr: Math.round(cr * 0.14), tok: Math.round(tok * 0.08) }
+        ];
+        document.getElementById("comp-bar").innerHTML = compItems
+          .map((c) => `<div class="stacked-seg" style="width:${c.pct}%;background:${c.color};"></div>`).join("");
+        document.getElementById("comp-legend").innerHTML = compItems.map((c) => {
+          const val = state.metric === "tokens" ? fmtTokens(c.tok) : state.metric === "percent" ? `${c.pct}%` : `${c.cr} cr`;
+          return `<div class="legend-row"><span class="legend-name"><span class="swatch" style="background:${c.color};"></span>${c.name}</span><span class="mono">${val}</span></div>`;
+        }).join("");
+
+        const cats = [
+          { name: "Coding & Edits", pct: 38, color: "var(--sky)" },
+          { name: "Exploration Reads", pct: 24, color: "var(--amber)" },
+          { name: "Shell / Build / Tests", pct: 19, color: "var(--rose)" },
+          { name: "Orchestration / MCP", pct: 19, color: "var(--violet)" }
+        ];
+        document.getElementById("category-list").innerHTML = cats.map((c) => `
+          <div class="cat-row">
+            <span style="color:var(--text);">${c.name}</span>
+            <div class="cat-track"><div class="cat-fill" style="width:${c.pct}%;background:${c.color};"></div></div>
+            <span class="mono">${c.pct}%</span>
+          </div>
+        `).join("");
+
+        // Roles Table
+        document.getElementById("roles-tbody").innerHTML = ROLES.map((r) => `
+          <tr>
+            <th scope="row">${r.role}</th>
+            <td data-label="Tier">${r.cfg} → <strong style="color:${r.bleed ? "#fda4af" : "#6ee7b7"}">${r.obs}</strong>${r.bleed ? ' <span class="pill err">Bleed</span>' : ""}</td>
+            <td data-label="Turns" class="mono">${Math.max(4, Math.round(r.turns * m))}</td>
+            <td data-label="Cache" class="mono">${r.cache}</td>
+            <td data-label="SZ %" class="mono">${r.sz}</td>
+            <td data-label="Spend" class="mono">${state.metric === "tokens" ? fmtTokens(Math.round(r.tok * m)) : `${Math.round(r.cr * m)} cr`}</td>
+          </tr>
+        `).join("");
+
+        // Tool Churn Table
+        document.getElementById("churn-tbody").innerHTML = CHURN.map((t) => `
+          <tr>
+            <th scope="row">${t.tool}</th>
+            <td data-label="Calls/Err" class="mono">${Math.max(3, Math.round(t.calls * m))} / ${Math.max(1, Math.round(t.err * m))}</td>
+            <td data-label="Bursts" class="mono">${Math.max(1, Math.round(t.bursts * m))}</td>
+            <td data-label="2-Strike">${t.twoStrike > 0 ? `<span class="pill err">${t.twoStrike}</span>` : `<span class="pill ok">0</span>`}</td>
+            <td data-label="Waste" class="mono">${t.waste}</td>
+          </tr>
+        `).join("");
+
+        // Health Grid
+        document.getElementById("health-grid").innerHTML = `
+          <div class="mini-stat"><span>Handoffs @55%</span><b>8 / 11</b></div>
+          <div class="mini-stat"><span>Orch Share</span><b>22%</b></div>
+          <div class="mini-stat"><span>Trivial Spawns</span><b style="color:#fde68a;">3 / 28</b></div>
+        `;
+
+        // IDE Comparison Table
+        document.getElementById("ide-tbody").innerHTML = IDES.map((i) => `
+          <tr>
+            <th scope="row">${i.ide}</th>
+            <td data-label="Sessions" class="mono">${i.sessions}</td>
+            <td data-label="Cache %" class="mono">${i.cache}</td>
+            <td data-label="Avg/Sess" class="mono">${i.avgCr} cr</td>
+            <td data-label="SZ %" class="mono">${i.sz}</td>
+          </tr>
+        `).join("");
+
+        // Recent Sessions Table
+        const filteredSessions = SESSIONS.filter((s) => {
+          if (state.multiOnly && !s.multi) return false;
+          if (state.embed && s.ide !== "Antigravity") return false;
+          if (!state.embed && state.usageIde !== "all") {
+            const key = s.ide.toLowerCase().includes("claude") ? "claude-code" : s.ide.toLowerCase().includes("vs") ? "copilot-vscode" : "antigravity";
+            if (key !== state.usageIde) return false;
+          }
+          return true;
+        });
+
+        document.getElementById("sessions-tbody").innerHTML = filteredSessions.map((s) => `
+          <tr>
+            <th scope="row">
+              <div>${s.id} · ${s.title}</div>
+              <div style="font-weight:500;font-size:10.5px;color:var(--muted);">${state.embed ? "" : s.ide + " · "}${s.multi ? "Multi-agent" : "Solo"}</div>
+            </th>
+            <td data-label="Metrics" class="mono">${state.metric === "tokens" ? s.tok : `${s.cr} cr`} · ${s.cache} cache</td>
+            <td data-label="Peak Ctx"><span class="pill ${s.zone}">${s.peak}%</span></td>
+            <td data-label="Actions">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn-primary btn-sm" data-open-retro="${s.id}">Retro</button>
+                <button type="button" class="btn-secondary btn-sm" data-inspect-studio="${s.id}">Studio</button>
+              </div>
+            </td>
+          </tr>
+        `).join("");
+
+        // Retro History
+        document.getElementById("retro-history-list").innerHTML = RETRO_HISTORY.map((h) => `
+          <div class="mini-stat" style="gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <code style="color:var(--sky);font-size:11px;">${h.file}</code>
+              <span class="pill">${h.size}</span>
+            </div>
+            <span style="color:var(--text);font-size:11.5px;">${h.summary}</span>
+          </div>
+        `).join("");
+      }
+
+      function renderProposals() {
+        const approved = PROPOSALS.filter((p) => p.decision === "approved").length;
+        document.getElementById("retro-approved-count").textContent = `${approved} of ${PROPOSALS.length} approved`;
+        document.getElementById("retro-proposals").innerHTML = PROPOSALS.map((p) => `
+          <div class="proposal-card" data-decision="${p.decision}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <code style="color:var(--sky);font-size:11.5px;">${p.target}</code>
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="btn-secondary btn-sm" data-prop-act="approved" data-prop-id="${p.id}" aria-pressed="${p.decision === "approved"}">Approve</button>
+                <button type="button" class="btn-secondary btn-sm" data-prop-act="dismissed" data-prop-id="${p.id}" aria-pressed="${p.decision === "dismissed"}">Dismiss</button>
+              </div>
+            </div>
+            <span style="font-size:11px;color:var(--muted);">Evidence: ${p.evidence}</span>
+            <pre class="diff-pre"><span class="diff-del">${p.del}</span>\n<span class="diff-add">${p.add}</span></pre>
+          </div>
+        `).join("");
+      }
+
+      function setView(view) {
+        state.view = view;
+        shell.dataset.activeView = view;
+        document.getElementById("panel-usage").hidden = view !== "usage";
+        document.getElementById("panel-studio").hidden = view !== "studio";
+        document.getElementById("panel-stub").hidden = view === "usage" || view === "studio";
+        if (view !== "usage" && view !== "studio") {
+          document.getElementById("stub-heading").textContent = `${view.charAt(0).toUpperCase() + view.slice(1)} View (Stub)`;
+        }
+        document.querySelectorAll("[data-view-target]").forEach((btn) => {
+          if (btn.dataset.viewTarget === view) btn.setAttribute("aria-current", "page");
+          else btn.removeAttribute("aria-current");
+        });
+        document.querySelectorAll("[data-sim-view]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.simView === view || (view !== "studio" && btn.dataset.simView === "usage")));
+        });
+      }
+
+      function openRetro(sessionId) {
+        document.getElementById("retro-title").textContent = `Session Retrospective · ${sessionId || "S1-95"}`;
+        document.getElementById("retro-cmd-label").textContent = state.embed
+          ? "Run via Host IDE (Antigravity)"
+          : "Run via Slash Command / MCP Skill";
+        document.getElementById("retro-cmd-text").textContent = `/session-retrospective ${sessionId || "S1-95"}`;
+        document.getElementById("retro-sync-result").hidden = true;
+        renderProposals();
+        retroDialog.showModal();
+      }
+
+      // Event Delegation
+      document.addEventListener("click", (e) => {
+        const t = e.target.closest("button");
+        if (!t) return;
+
+        if (t.dataset.simView) setView(t.dataset.simView);
+        if (t.dataset.viewTarget) setView(t.dataset.viewTarget);
+        if (t.dataset.coverFeedBtn) {
+          setView("studio");
+          document.getElementById("studio-workspace").dataset.coverPane = "feed";
+        }
+        if (t.dataset.coverPaneBtn) {
+          document.getElementById("studio-workspace").dataset.coverPane = t.dataset.coverPaneBtn;
+          document.querySelectorAll("[data-cover-pane-btn]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+        }
+
+        if (t.dataset.simEmbed !== undefined) {
+          state.embed = t.dataset.simEmbed === "1";
+          shell.dataset.embed = state.embed ? "1" : "0";
+          document.querySelectorAll("[data-sim-embed]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+          renderUsage();
+        }
+
+        if (t.dataset.simTier) {
+          state.preview = t.dataset.simTier;
+          stage.dataset.preview = t.dataset.simTier;
+          document.querySelectorAll("[data-sim-tier]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+        }
+
+        if (t.dataset.simNav) {
+          state.coverNavMode = t.dataset.simNav;
+          shell.dataset.coverNavMode = t.dataset.simNav;
+          document.querySelectorAll("[data-sim-nav]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+        }
+
+        if (t.dataset.window) {
+          state.window = t.dataset.window;
+          document.querySelectorAll("[data-window]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+          renderUsage();
+        }
+
+        if (t.dataset.metric) {
+          state.metric = t.dataset.metric;
+          document.querySelectorAll("[data-metric]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+          renderUsage();
+        }
+
+        if (t.id === "btn-multi-only") {
+          state.multiOnly = !state.multiOnly;
+          t.setAttribute("aria-pressed", String(state.multiOnly));
+          renderUsage();
+        }
+
+        if (t.dataset.usageIde) {
+          state.usageIde = t.dataset.usageIde;
+          document.querySelectorAll("[data-usage-ide]").forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === t))
+          );
+          renderUsage();
+        }
+
+        if (t.dataset.bucket !== undefined) {
+          state.selectedBucket = Number(t.dataset.bucket);
+          renderUsage();
+        }
+
+        if (t.id === "btn-open-retro" || t.id === "btn-studio-retro" || t.dataset.openRetro) {
+          openRetro(t.dataset.openRetro || "S1-95");
+        }
+
+        if (t.id === "btn-retro-history") {
+          document.getElementById("retro-history-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+
+        if (t.id === "btn-jump-usage-tab" || t.id === "btn-studio-compare") {
+          setView("usage");
+        }
+
+        if (t.dataset.inspectStudio) {
+          setView("studio");
+        }
+
+        if (t.id === "btn-close-retro") retroDialog.close();
+
+        if (t.dataset.propAct) {
+          const item = PROPOSALS.find((p) => p.id === t.dataset.propId);
+          if (item) {
+            item.decision = t.dataset.propAct;
+            renderProposals();
+          }
+        }
+
+        if (t.id === "btn-apply-retro") {
+          document.getElementById("retro-sync-result").hidden = false;
+        }
+
+        if (t.id === "btn-copy-cmd") {
+          const text = document.getElementById("retro-cmd-text").textContent;
+          if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+          t.textContent = "Copied!";
+          setTimeout(() => { t.textContent = "Copy"; }, 1400);
+        }
+
+        if (t.id === "btn-cover-more") {
+          t.setAttribute("aria-expanded", "true");
+          moreDialog.showModal();
+        }
+        if (t.id === "btn-close-more") moreDialog.close();
+        if (t.dataset.moreView) {
+          moreDialog.close();
+          setView(t.dataset.moreView);
+        }
+      });
+
+      moreDialog.addEventListener("close", () => {
+        document.getElementById("btn-cover-more").setAttribute("aria-expanded", "false");
+      });
+
+      renderUsage();
+    })();
+  </script>
+</body>
+</html>

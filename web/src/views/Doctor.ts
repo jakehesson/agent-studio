@@ -1,5 +1,14 @@
-import { fetchDoctor, postDoctorTestEvent } from "../api.js";
+import {
+  fetchDoctor,
+  fetchWorkspaceStatus,
+  postDoctorTestEvent,
+} from "../api.js";
 import { IdeUsageGuides, type GuideIdeId } from "../components/IdeUsageGuides.js";
+import { UninstallDialog } from "../components/UninstallDialog.js";
+import {
+  mountWorkspaceOnboardingBanner,
+  mountWorkspaceOnboardingCard,
+} from "../components/WorkspaceOnboardingCard.js";
 import type {
   CheckStatus,
   DoctorApiResponse,
@@ -9,6 +18,7 @@ import type {
   IdeHealthCard,
   ModelIndexHealth,
   SessionSnapshot,
+  WorkspaceSetupStatus,
 } from "../types.js";
 import { escHtml, getIdeMeta } from "../utils.js";
 
@@ -129,6 +139,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 export class DoctorView {
   private root: HTMLElement;
   private onOpenTeam?: () => void;
+  private onWorkspaceLifecycleChanged?: (nextStatus?: WorkspaceSetupStatus) => void | Promise<void>;
   private currentProject = "";
   private currentWorkspace = "";
   private embedScope: EmbedScope = {
@@ -137,10 +148,12 @@ export class DoctorView {
     lockedWorkspace: "",
   };
   private data: DoctorApiResponse | null = null;
+  private workspaceStatus: WorkspaceSetupStatus | null = null;
   private loading = false;
   private errorMsg: string | null = null;
   private guides: IdeUsageGuides | null = null;
   private activeGuideIde: GuideIdeId = "antigravity";
+  private uninstallDialog: UninstallDialog;
 
   private testState: {
     status: "idle" | "sending" | "awaiting_sse" | "confirmed" | "error";
@@ -149,10 +162,31 @@ export class DoctorView {
     sentAt?: number;
   } = { status: "idle" };
 
-  constructor(root: HTMLElement, opts?: { onOpenTeam?: () => void }) {
+  constructor(
+    root: HTMLElement,
+    opts?: {
+      onOpenTeam?: () => void;
+      onWorkspaceLifecycleChanged?: (nextStatus?: WorkspaceSetupStatus) => void | Promise<void>;
+    }
+  ) {
     this.root = root;
     this.onOpenTeam = opts?.onOpenTeam;
+    this.onWorkspaceLifecycleChanged = opts?.onWorkspaceLifecycleChanged;
+    this.uninstallDialog = new UninstallDialog({
+      onUninstalled: async (nextStatus) => {
+        if (nextStatus) {
+          this.workspaceStatus = nextStatus;
+        }
+        this.data = null;
+        await this.onWorkspaceLifecycleChanged?.(nextStatus);
+        await this.load(this.currentProject, this.currentWorkspace || undefined);
+      },
+    });
     this.render();
+  }
+
+  public dispose(): void {
+    this.uninstallDialog.dispose();
   }
 
   public setEmbedScope(scope: EmbedScope): void {
@@ -172,8 +206,30 @@ export class DoctorView {
     this.render();
     try {
       this.data = await fetchDoctor(projectId, effectiveWorkspace);
+      if (this.data.workspaceStatus) {
+        this.workspaceStatus = this.data.workspaceStatus;
+      } else if (!this.data.teamYamlValid) {
+        try {
+          this.workspaceStatus = await fetchWorkspaceStatus({
+            project: projectId,
+            workspace: effectiveWorkspace,
+          });
+        } catch {
+          this.workspaceStatus = null;
+        }
+      } else {
+        this.workspaceStatus = null;
+      }
     } catch (err) {
       this.errorMsg = err instanceof Error ? err.message : String(err);
+      try {
+        this.workspaceStatus = await fetchWorkspaceStatus({
+          project: projectId,
+          workspace: effectiveWorkspace,
+        });
+      } catch {
+        this.workspaceStatus = null;
+      }
     } finally {
       this.loading = false;
       this.render();
@@ -276,6 +332,51 @@ export class DoctorView {
       return;
     }
 
+    const wsStatus = this.workspaceStatus ?? this.data?.workspaceStatus ?? null;
+    const lockedIde = this.embedScope.lockedIde;
+
+    if (
+      wsStatus &&
+      (wsStatus.state === "unconfigured" || wsStatus.state === "manifest_invalid")
+    ) {
+      this.root.innerHTML = `
+        <div class="doctor-view">
+          <div data-doc-onboarding-slot></div>
+          <div data-ide-guides-slot></div>
+        </div>
+      `;
+      const onbSlot = this.root.querySelector<HTMLElement>("[data-doc-onboarding-slot]");
+      if (onbSlot) {
+        mountWorkspaceOnboardingCard(onbSlot, {
+          status: wsStatus,
+          embedScope: this.embedScope,
+          contextLabel: "Setup & Telemetry Doctor",
+          onSetupComplete: async (nextStatus) => {
+            this.workspaceStatus = nextStatus;
+            this.data = null;
+            this.errorMsg = null;
+            await this.onWorkspaceLifecycleChanged?.(nextStatus);
+            await this.load(this.currentProject, this.currentWorkspace || undefined);
+          },
+          onRetry: () => this.load(this.currentProject, this.currentWorkspace || undefined),
+        });
+      }
+      const guidesSlot = this.root.querySelector<HTMLElement>("[data-ide-guides-slot]");
+      if (guidesSlot) {
+        this.guides = new IdeUsageGuides(
+          guidesSlot,
+          lockedIde ?? this.activeGuideIde,
+          lockedIde
+        );
+        guidesSlot.addEventListener("click", (e) => {
+          const tab = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-guide-tab]");
+          const ide = tab?.dataset.guideTab as GuideIdeId | undefined;
+          if (ide) this.activeGuideIde = ide;
+        });
+      }
+      return;
+    }
+
     if (this.errorMsg && !this.data) {
       this.root.innerHTML = `
         <div class="view-empty-wrap">
@@ -293,6 +394,11 @@ export class DoctorView {
     }
 
     const doc = this.data;
+    const canUninstall = Boolean(
+      wsStatus
+        ? wsStatus.state === "configured" || wsStatus.state === "board_only"
+        : doc?.teamYamlValid
+    );
     const ides: IdeHealthCard[] = doc?.ides?.length
       ? doc.ides
       : [
@@ -325,7 +431,6 @@ export class DoctorView {
           },
         ];
 
-    const lockedIde = this.embedScope.lockedIde;
     const visibleIdes = lockedIde
       ? ides.filter((c) => c.ide === lockedIde)
       : ides;
@@ -349,6 +454,11 @@ export class DoctorView {
 
     this.root.innerHTML = `
       <div class="doctor-view">
+        ${
+          wsStatus?.state === "board_only"
+            ? `<div data-doc-banner-slot></div>`
+            : ""
+        }
         <section class="card doctor-hero">
           <div class="doctor-hero-top">
             <div>
@@ -369,6 +479,11 @@ export class DoctorView {
                 data-doc-refresh
                 ${this.loading ? "disabled" : ""}
               >${this.loading ? "Refreshing…" : "↻ Re-run Doctor"}</button>
+              ${
+                canUninstall
+                  ? `<button type="button" class="btn-danger-outline" data-doc-uninstall>Uninstall Agent Studio…</button>`
+                  : ""
+              }
               <button
                 type="button"
                 class="btn-primary"
@@ -482,6 +597,35 @@ export class DoctorView {
     `;
 
     this.updateTestBanner();
+
+    const docBannerSlot = this.root.querySelector<HTMLElement>("[data-doc-banner-slot]");
+    if (docBannerSlot && wsStatus?.state === "board_only") {
+      mountWorkspaceOnboardingBanner(docBannerSlot, {
+        status: wsStatus,
+        embedScope: this.embedScope,
+        onSetupComplete: async (nextStatus) => {
+          this.workspaceStatus = nextStatus;
+          this.data = null;
+          await this.onWorkspaceLifecycleChanged?.(nextStatus);
+          await this.load(this.currentProject, this.currentWorkspace || undefined);
+        },
+      });
+    }
+
+    this.root
+      .querySelector("[data-doc-uninstall]")
+      ?.addEventListener("click", () => {
+        this.uninstallDialog.open({
+          project: this.currentProject,
+          workspace:
+            this.currentWorkspace ||
+            this.embedScope.lockedWorkspace ||
+            wsStatus?.workspaceRoot ||
+            undefined,
+          workspaceStatus: wsStatus ?? undefined,
+          embedScope: this.embedScope,
+        });
+      });
 
     this.root
       .querySelector("[data-doc-refresh]")

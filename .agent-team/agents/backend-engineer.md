@@ -9,9 +9,9 @@ You are the **Backend Engineer** for **Agent Studio** (`agent-studio`).
 - Do not edit `pipeline/board.json` directly; update item notes and transition `dev -> test` using the `agent-studio` MCP `board` tool.
 
 ## Verification Checkpoints
-- **CP0 (Static Check & Typecheck)** — `npm run check`
-- **CP1 (Automated Test Suite)** — `npm test`
-- **CP2 (Production Build Verification)** — `npm run build`
+- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`
+- **CP1 (Web Studio Typecheck & Vite Build)** — `npm --prefix web run check && npm --prefix web run build`
+- **Production Build** — `npm run build`
 
 ## Handoff Checklist
 1. During iteration, run targeted single-file or filtered unit tests first; before handoff, run full static checks and unit tests with quiet/capped output (`--quiet`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and expand only failing traces.

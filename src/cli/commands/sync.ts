@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveProject } from "../../board/registry.js";
+import {
+  WorkspaceNotConfiguredError,
+  findProjectRootFromDir,
+  inspectWorkspaceSetup,
+  resolveProject,
+} from "../../board/index.js";
 import {
   checkTeamDrift,
   compileTeam,
@@ -75,18 +80,28 @@ function parseSyncArgs(args: string[]): {
 
 function resolveProjectRootArg(projectRef?: string): string {
   if (!projectRef) {
-    return path.resolve(process.cwd());
+    return findProjectRootFromDir(process.cwd()) ?? path.resolve(process.cwd());
   }
   const directPath = path.resolve(projectRef);
   if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
     return directPath;
   }
-  return resolveProject(projectRef).root;
+  return resolveProject(projectRef, undefined, {
+    allowDefaultFallback: false,
+    requireBoard: false,
+  }).root;
 }
 
 export async function runSync(args: string[]): Promise<SyncCommandResult> {
   const parsed = parseSyncArgs(args);
   const projectRoot = resolveProjectRootArg(parsed.projectRef);
+  const wsStatus = inspectWorkspaceSetup(projectRoot);
+  if (wsStatus.state === "unconfigured" || wsStatus.state === "board_only") {
+    throw new WorkspaceNotConfiguredError("WORKSPACE_NOT_CONFIGURED", wsStatus);
+  }
+  if (wsStatus.state === "manifest_invalid") {
+    throw new WorkspaceNotConfiguredError("MANIFEST_INVALID", wsStatus);
+  }
 
   if (parsed.check) {
     const drift = checkTeamDrift(projectRoot, {

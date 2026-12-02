@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.21.1-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.22.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -25,7 +25,6 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 5. **VS Code & Antigravity `.vsix` Extension:** Embedded Activity Bar sidebar, Status Bar telemetry pill, Command Palette onboarding, live `vscode.lm` model discovery, and full-bleed Webview Studio panel with automatic host-IDE and workspace scoping (`?embed=1`) plus daemon-friendly coexistence.
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Token & Context Smart Zone Dashboard:** Live per-agent context window pressure meters, smart-zone thresholds, model breakdowns, and token usage telemetry across sessions.
-8. **Legacy Python Fallback:** Zero-dependency Python 3 visualizer (`agent_visualizer.py`) and smoke suite (`tests/smoke_test.py`) preserved at the repository root for lightweight local runs.
 
 ---
 
@@ -198,14 +197,14 @@ flowchart LR
 | [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding with `team-setup`, customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
 | [Telemetry & API Specification](docs/TELEMETRY_SPEC.md) | `NormalizedEvent` schema, passive IDE adapters, deduplication, 6-state machine, and HTTP/SSE API contracts. |
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.21.1`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.22.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |
 
 ---
 
-## Local Verification & Legacy Python Fallback
+## Local Verification & Legacy Python Fallback (Deprecated)
 
 ```bash
 # On a fresh clone, install dependencies across root, web/, and extension/ first
@@ -218,13 +217,7 @@ npm run check
 npm test
 npm --prefix web run check
 npm --prefix web run build
-```
-
-For zero-dependency Python 3 fallback monitoring:
-
-```bash
-python agent_visualizer.py --port 8767 --open
-python tests/smoke_test.py
+node dist/cli/index.js sync --check
 ```
 
 ---

@@ -1,5 +1,8 @@
 import * as vscode from "vscode";
-import { isSessionWaitingForHuman } from "./scoping";
+import {
+  buildScopedBoardQueryString,
+  isSessionWaitingForHuman,
+} from "./scoping";
 import type { ServerManager } from "./serverManager";
 
 export interface StatusBarSessionItem {
@@ -114,6 +117,28 @@ export function buildStatusBarPresentation(input: {
   };
 }
 
+export function buildUnconfiguredStatusBarPresentation(input: {
+  hostIdeName: string;
+  workspaceLabel: string;
+  hasWorkspace?: boolean;
+}): StatusBarPresentation {
+  const { hostIdeName, workspaceLabel, hasWorkspace = workspaceLabel !== "No workspace" } = input;
+  const detailLine = hasWorkspace
+    ? `Workspace ${workspaceLabel} is not yet set up for Agent Studio. Click to onboard or open Studio.`
+    : "No workspace folder is currently open. Open a folder to set up Agent Studio.";
+  return {
+    text: "$(sparkle) Agent Studio (Setup)",
+    isWarning: false,
+    tooltipLines: [
+      `**Agent Studio** (\`${hostIdeName}\` · \`${workspaceLabel}\`)`,
+      "",
+      detailLine,
+    ],
+    waitingCount: 0,
+    activeCount: 0,
+  };
+}
+
 export interface WaitingAlertItem {
   key: string;
   sessionId: string;
@@ -197,6 +222,13 @@ export class StatusBarManager implements vscode.Disposable {
         void this.poll();
       }),
     );
+    if (this.serverManager.onWorkspaceChanged) {
+      this.disposables.push(
+        this.serverManager.onWorkspaceChanged(() => {
+          void this.poll();
+        }),
+      );
+    }
 
     this.pollTimer = setInterval(() => {
       void this.poll();
@@ -223,14 +255,55 @@ export class StatusBarManager implements vscode.Disposable {
     const projectId = this.serverManager.detectWorkspaceProjectId();
     const hostIdeName = this.serverManager.getHostIdeDisplayName();
     const workspaceLabel = this.serverManager.getWorkspaceLabel();
+    const workspaceRoot = this.serverManager.getNormalizedWorkspaceRoot?.();
+    const workspaceStatus = this.serverManager.fetchWorkspaceStatus
+      ? await this.serverManager.fetchWorkspaceStatus()
+      : undefined;
+
+    const isConfigured = workspaceStatus
+      ? workspaceStatus.configured
+      : Boolean(projectId);
+    const isBoardAvailable = workspaceStatus
+      ? workspaceStatus.boardAvailable
+      : Boolean(projectId);
+
+    if (!isConfigured) {
+      const hasWorkspace = workspaceStatus
+        ? Boolean(workspaceStatus.workspaceRoot)
+        : workspaceLabel !== "No workspace";
+      const setupPresentation = buildUnconfiguredStatusBarPresentation({
+        hostIdeName,
+        workspaceLabel,
+        hasWorkspace,
+      });
+      this.item.text = setupPresentation.text;
+      this.item.backgroundColor = undefined;
+      this.item.tooltip = new vscode.MarkdownString(
+        setupPresentation.tooltipLines.join("\n"),
+      );
+      return;
+    }
+
+    const effectiveProjectId =
+      projectId ?? workspaceStatus?.projectId ?? undefined;
+    const boardQuery = isBoardAvailable
+      ? (this.serverManager.buildScopedBoardQuery?.(effectiveProjectId) ??
+        buildScopedBoardQueryString({
+          projectId: effectiveProjectId,
+          workspaceRoot,
+        }))
+      : null;
+
     const sessionsQuery = this.serverManager.buildScopedSessionsQuery(25);
     const [sessionsData, boardData] = await Promise.all([
       this.serverManager.fetchJson<SessionsApiResponse>(
         `/api/sessions${sessionsQuery}`,
       ),
-      this.serverManager.fetchJson<BoardApiResponse>(
-        `/api/board${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`,
-      ),
+      boardQuery
+        ? this.serverManager.fetchJson<BoardApiResponse>(
+            `/api/board${boardQuery}`,
+          )
+        : Promise.resolve(null),
     ]);
 
     const sessions = sessionsData?.sessions ?? [];

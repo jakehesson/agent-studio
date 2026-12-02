@@ -54,7 +54,7 @@ Follow this sequence whenever preparing a new **Agent Studio** release:
 
 4. **Verify QA Validation Status (Do Not Re-Run QA Suites)**
    - Check via `agent-studio` MCP (`testrun` / `board`) or the orchestrator handoff that `qa-validator` has already recorded closed, passing `testrun`s covering all items in the release.
-   - Do **not** re-run `npm test` or `python tests/smoke_test.py` when QA has already signed off (since release edits only touch version lockstep, `CHANGELOG.md`, and docs). If QA sign-off is missing or stale after code changes, flag `orchestrator` / `qa-validator` rather than duplicating QA.
+   - Do **not** re-run `npm test` when QA has already signed off (since release edits only touch version lockstep, `CHANGELOG.md`, and docs). If QA sign-off is missing or stale after code changes, flag `orchestrator` / `qa-validator` rather than duplicating QA.
 
 5. **Run Build, Lockstep & Packaging Verification Pipeline**
    ```bash

@@ -5,6 +5,7 @@ import { CommReaderModal } from "../components/CommReaderModal.js";
 import { PayloadInspector } from "../components/PayloadInspector.js";
 import { TimelineScrubber } from "../components/TimelineScrubber.js";
 import { TopologySvg } from "../components/TopologySvg.js";
+import { mountWorkspaceOnboardingBanner } from "../components/WorkspaceOnboardingCard.js";
 import { buildSnapshot } from "../state/snapshot.js";
 import { buildTopologyModel } from "../state/topologyGrouping.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../utils/panelResizer.js";
 import type {
   AgentNodeSnapshot,
+  EmbedScope,
   FocusNativeChatResult,
   NormalizedEvent,
   ReplyCapabilities,
@@ -21,6 +23,7 @@ import type {
   SessionSnapshot,
   TeamDefinitionEntry,
   TeamRosterRef,
+  WorkspaceSetupStatus,
 } from "../types.js";
 
 export interface LiveStudioCallbacks {
@@ -29,6 +32,8 @@ export interface LiveStudioCallbacks {
   onReplyToHost?: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
   onFocusNativeChat?: (sessionId?: string) => Promise<FocusNativeChatResult>;
   onCancelPrompt?: (promptId: string, reason?: string) => Promise<ReplyToHostResult>;
+  onWorkspaceConfigured?: (status: WorkspaceSetupStatus) => void | Promise<void>;
+  onOpenSetupDetails?: () => void;
 }
 
 export class LiveStudioView {
@@ -43,8 +48,16 @@ export class LiveStudioView {
   private studioResizers: PanelResizerHandle;
   private workspaceEl: HTMLElement;
   private inspectorSlotEl: HTMLElement;
+  private onboardingSlotEl: HTMLElement;
 
   private snapshot: SessionSnapshot | null = null;
+  private workspaceStatus: WorkspaceSetupStatus | null = null;
+  private dismissedBannerKey: string | null = null;
+  private embedScope: EmbedScope = {
+    embedMode: false,
+    lockedIde: null,
+    lockedWorkspace: "",
+  };
   private fallbackTeamRoster: TeamRosterRef[] | undefined = undefined;
   private fallbackDefinitions: TeamDefinitionEntry[] | undefined = undefined;
   private agentLabelMap: Map<string, string> = new Map();
@@ -58,6 +71,7 @@ export class LiveStudioView {
     this.root = root;
     this.cb = cb;
     this.root.innerHTML = `
+      <div class="studio-onboarding-slot" data-studio-onboarding-slot hidden></div>
       <div class="studio-workspace" data-studio-workspace data-cover-pane="topology">
         <section class="card pane-topology" data-pane-topology aria-label="Topology mesh"></section>
         <div class="panel-resizer" data-resizer="studio-main"><span class="panel-resizer-pill" aria-hidden="true"></span></div>
@@ -72,6 +86,7 @@ export class LiveStudioView {
       <div class="timeline-bar" data-timeline-bar role="region" aria-label="Session timeline scrubber"></div>
     `;
 
+    this.onboardingSlotEl = this.root.querySelector("[data-studio-onboarding-slot]") as HTMLElement;
     this.workspaceEl = this.root.querySelector("[data-studio-workspace]") as HTMLElement;
     const topoEl = this.root.querySelector("[data-pane-topology]") as HTMLElement;
     const streamEl = this.root.querySelector("[data-pane-stream]") as HTMLElement;
@@ -391,6 +406,50 @@ export class LiveStudioView {
   public setRuntimeScope(scope: { embedMode?: boolean; mcpAppMode?: boolean }): void {
     this.behindDrawer.setRuntimeScope(scope);
     this.feed.setRuntimeScope(scope);
+  }
+
+  public setEmbedScope(scope: EmbedScope): void {
+    this.embedScope = { ...scope };
+    this.renderOnboardingBanner();
+  }
+
+  public setWorkspaceStatus(status: WorkspaceSetupStatus | null): void {
+    this.workspaceStatus = status;
+    this.renderOnboardingBanner();
+  }
+
+  private renderOnboardingBanner(): void {
+    const status = this.workspaceStatus;
+    if (
+      !status ||
+      (status.state !== "unconfigured" && status.state !== "manifest_invalid")
+    ) {
+      this.onboardingSlotEl.hidden = true;
+      this.onboardingSlotEl.innerHTML = "";
+      return;
+    }
+    const key = `${status.workspaceRoot}:${status.state}`;
+    if (this.dismissedBannerKey === key) {
+      this.onboardingSlotEl.hidden = true;
+      return;
+    }
+    this.onboardingSlotEl.hidden = false;
+    mountWorkspaceOnboardingBanner(this.onboardingSlotEl, {
+      status,
+      embedScope: this.embedScope,
+      onSetupComplete: async (nextStatus) => {
+        this.workspaceStatus = nextStatus;
+        this.renderOnboardingBanner();
+        await this.cb.onWorkspaceConfigured?.(nextStatus);
+      },
+      onOpenSetupDetails: () => {
+        this.cb.onOpenSetupDetails?.();
+      },
+      onDismissBanner: () => {
+        this.dismissedBannerKey = key;
+        this.onboardingSlotEl.hidden = true;
+      },
+    });
   }
 
   public openWaitingMessages(agentId?: string): boolean {

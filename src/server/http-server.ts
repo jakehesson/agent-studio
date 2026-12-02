@@ -5,20 +5,28 @@ import http, {
   type Server,
   type ServerResponse,
 } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  WorkspaceNotConfiguredError,
   boardGate,
   boardStatus,
+  inspectWorkspaceSetup,
   listProjects,
+  normalizeComparePath,
   readBoard,
   resolveProject,
   testrunList,
 } from "../board/index.js";
+import { runInit } from "../cli/commands/init.js";
 import {
+  UninstallPlanStaleError,
   compileTeam,
+  executeUninstall,
   loadTeamManifest,
+  planUninstall,
   type CompileResult,
 } from "../compiler/index.js";
 import {
@@ -55,13 +63,21 @@ import {
   PromptBridgeAnswerSchema,
   PromptBridgeCancelSchema,
   PromptBridgeCreateSchema,
+  USAGE_INSIGHTS_WINDOWS,
+  type UsageInsightsWindow,
 } from "../schema/telemetry.js";
 import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
 import {
+  DEFAULT_INSIGHTS_LIMIT,
+  DEFAULT_RETROSPECTIVE_FILES_LIMIT,
+  MAX_INSIGHTS_SESSIONS,
+  MAX_RETROSPECTIVE_FILES_LIMIT,
+  RetrospectiveContainmentError,
   TelemetryAggregator,
   clearTeamDetailsCache,
   computeDeterministicEventId,
   discoverTeamDetailsCached,
+  listRetrospectiveRecords,
   toIsoUtc,
   type EnrichedEvent,
   type IdeSource,
@@ -155,6 +171,32 @@ const PatchTeamRoutingSchema = z.object({
         .optional(),
     })
     .optional(),
+});
+
+const WorkspaceInitRequestSchema = z.object({
+  workspace: z.string().optional(),
+  ides: z.array(IdeTargetSchema).optional(),
+  projectId: z.string().optional(),
+  projectTitle: z.string().optional(),
+  force: z.boolean().default(false),
+});
+
+const WorkspaceUninstallPreviewSchema = z.object({
+  workspace: z.string().optional(),
+  project: z.string().optional(),
+  scope: z.enum(["workspace", "global", "both"]).default("workspace"),
+  boardHandling: z.enum(["auto", "keep", "delete"]).default("auto"),
+  preserveModified: z.boolean().default(false),
+});
+
+const WorkspaceUninstallExecuteSchema = z.object({
+  workspace: z.string().optional(),
+  project: z.string().optional(),
+  scope: z.enum(["workspace", "global", "both"]).default("workspace"),
+  boardHandling: z.enum(["auto", "keep", "delete"]).default("auto"),
+  preserveModified: z.boolean().default(false),
+  confirm: z.boolean(),
+  planHash: z.string().min(1),
 });
 
 const QUIET_SOCKET_CODES = new Set([
@@ -491,7 +533,10 @@ function resolveModelProjectContext(
   }
 
   try {
-    const resolved = resolveProject(undefined);
+    const resolved = resolveProject(undefined, undefined, {
+      allowDefaultFallback: true,
+      requireBoard: false,
+    });
     return { projectId: resolved.id, projectRoot: resolved.root };
   } catch {
     const fallbackRoot = extraWorkspaces?.[0]
@@ -499,6 +544,69 @@ function resolveModelProjectContext(
       : process.cwd();
     return { projectId: null, projectRoot: fallbackRoot };
   }
+}
+
+function resolveWorkspaceTargetRoot(params: {
+  workspace?: string | null;
+  project?: string | null;
+  extraWorkspaces?: string[];
+}): string {
+  const ws = params.workspace?.trim();
+  if (ws) return path.resolve(ws);
+
+  const proj = params.project?.trim();
+  if (proj && proj.toLowerCase() !== "all") {
+    try {
+      return resolveProject(proj, undefined, {
+        allowDefaultFallback: false,
+        requireBoard: false,
+      }).root;
+    } catch (err) {
+      const asDir = path.resolve(proj);
+      if (fsSync.existsSync(asDir) && fsSync.statSync(asDir).isDirectory()) {
+        return asDir;
+      }
+      throw err;
+    }
+  }
+
+  try {
+    return resolveProject(undefined, undefined, {
+      allowDefaultFallback: true,
+      requireBoard: false,
+    }).root;
+  } catch {
+    if (params.extraWorkspaces?.[0]) {
+      return path.resolve(params.extraWorkspaces[0]);
+    }
+    return process.cwd();
+  }
+}
+
+function resolveRealSafe(p: string): string {
+  try {
+    return fsSync.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function isProtectedWorkspaceRoot(root: string): boolean {
+  const candidates = [path.resolve(root), resolveRealSafe(root)];
+  const homeCandidates = [
+    os.homedir(),
+    resolveRealSafe(os.homedir()),
+    ...(process.env.HOME?.trim()
+      ? [process.env.HOME.trim(), resolveRealSafe(process.env.HOME.trim())]
+      : []),
+  ].map((h) => normalizeComparePath(h));
+  const homeSet = new Set(homeCandidates);
+
+  for (const cand of candidates) {
+    if (cand === path.parse(cand).root) return true;
+    if (homeSet.has(normalizeComparePath(cand))) return true;
+  }
+  return false;
 }
 
 function buildModelIndexSnapshot(
@@ -819,7 +927,12 @@ export function createStudioServer(
     const method = (req.method ?? "GET").toUpperCase();
 
     if (method === "OPTIONS") {
-      if (pathname === "/api/prompts" || pathname.startsWith("/api/prompts/")) {
+      if (
+        pathname === "/api/prompts" ||
+        pathname.startsWith("/api/prompts/") ||
+        pathname === "/api/workspace/init" ||
+        pathname.startsWith("/api/workspace/uninstall")
+      ) {
         const originCheck = checkPromptOrigin(req, boundHost);
         if (!originCheck.allowed) {
           sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
@@ -1259,6 +1372,161 @@ export function createStudioServer(
       return;
     }
 
+    // 2a-1. GET /api/usage/insights
+    if (method === "GET" && pathname === "/api/usage/insights") {
+      const rawWindow = url.searchParams.get("window")?.trim() || "7d";
+      if (
+        !(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(rawWindow)
+      ) {
+        sendJson(res, 400, {
+          ok: false,
+          error: `Invalid window "${rawWindow}". Expected 24h, 7d, 30d, or all.`,
+        });
+        return;
+      }
+      const rawLimit = url.searchParams.get("limit")?.trim();
+      let limit = DEFAULT_INSIGHTS_LIMIT;
+      if (rawLimit) {
+        const parsedLimit = Number(rawLimit);
+        if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+          sendJson(res, 400, {
+            ok: false,
+            error: `Invalid limit "${rawLimit}". Expected integer between 1 and ${MAX_INSIGHTS_SESSIONS}.`,
+          });
+          return;
+        }
+        limit = Math.min(MAX_INSIGHTS_SESSIONS, Math.round(parsedLimit));
+      }
+      const result = await aggregator.getUsageInsights({
+        ide: url.searchParams.get("ide") ?? undefined,
+        project: url.searchParams.get("project") ?? undefined,
+        workspace: url.searchParams.get("workspace") ?? undefined,
+        multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
+        window: rawWindow as UsageInsightsWindow,
+        limit,
+      });
+      sendJson(res, 200, result);
+      return;
+    }
+
+    // 2a-2. GET /api/usage/retrospective
+    if (method === "GET" && pathname === "/api/usage/retrospective") {
+      const rawBaselineWindow =
+        url.searchParams.get("baselineWindow")?.trim() ||
+        url.searchParams.get("window")?.trim() ||
+        "7d";
+      if (
+        !(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(
+          rawBaselineWindow,
+        )
+      ) {
+        sendJson(res, 400, {
+          ok: false,
+          error: `Invalid baselineWindow "${rawBaselineWindow}". Expected 24h, 7d, 30d, or all.`,
+        });
+        return;
+      }
+      const packet = await aggregator.getSessionRetrospective({
+        sessionId:
+          url.searchParams.get("session") ??
+          url.searchParams.get("sessionId") ??
+          undefined,
+        baselineWindow: rawBaselineWindow as UsageInsightsWindow,
+        ide: url.searchParams.get("ide") ?? undefined,
+        project: url.searchParams.get("project") ?? undefined,
+        workspace: url.searchParams.get("workspace") ?? undefined,
+      });
+      if (!packet.ok) {
+        sendJson(res, 404, packet);
+        return;
+      }
+      sendJson(res, 200, packet);
+      return;
+    }
+
+    // 2a-3. GET /api/retrospectives
+    if (method === "GET" && pathname === "/api/retrospectives") {
+      const projectParam = url.searchParams.get("project") ?? undefined;
+      const workspaceParam = url.searchParams.get("workspace") ?? undefined;
+      const requestedFile = url.searchParams.get("file") ?? undefined;
+      const rawLimit = url.searchParams.get("limit")?.trim();
+      let limit = DEFAULT_RETROSPECTIVE_FILES_LIMIT;
+      if (rawLimit) {
+        const parsedLimit = Number(rawLimit);
+        if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+          sendJson(res, 400, {
+            ok: false,
+            error: `Invalid limit "${rawLimit}". Expected integer between 1 and ${MAX_RETROSPECTIVE_FILES_LIMIT}.`,
+          });
+          return;
+        }
+        limit = Math.min(
+          MAX_RETROSPECTIVE_FILES_LIMIT,
+          Math.round(parsedLimit),
+        );
+      }
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveModelProjectContext(
+          projectParam,
+          workspaceParam,
+          options.extraWorkspaces,
+        );
+      } catch (err) {
+        sendJson(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (
+        projectParam &&
+        projectParam.trim() &&
+        projectParam.trim().toLowerCase() !== "all" &&
+        workspaceParam &&
+        workspaceParam.trim()
+      ) {
+        try {
+          const proj = resolveProject(projectParam.trim());
+          if (!pathMatchesRoot(path.resolve(workspaceParam.trim()), proj.root)) {
+            sendJson(res, 403, {
+              ok: false,
+              error: `Workspace path "${workspaceParam}" escapes project "${proj.id}".`,
+            });
+            return;
+          }
+        } catch {
+          // Non-registered project id; continue with resolved workspace root.
+        }
+      }
+
+      try {
+        const retrospectives = await listRetrospectiveRecords(
+          ctx.projectRoot,
+          limit,
+          requestedFile,
+        );
+        sendJson(res, 200, {
+          ok: true,
+          projectId: ctx.projectId,
+          projectRoot: ctx.projectRoot,
+          retrospectives,
+        });
+      } catch (err) {
+        if (err instanceof RetrospectiveContainmentError) {
+          sendJson(res, 403, {
+            ok: false,
+            error: err.message,
+          });
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
     // 2b. GET /api/event-body
     if (method === "GET" && pathname === "/api/event-body") {
       const session = url.searchParams.get("session")?.trim();
@@ -1371,6 +1639,353 @@ export function createStudioServer(
       return;
     }
 
+    // 5b. GET /api/workspace/status
+    if (method === "GET" && pathname === "/api/workspace/status") {
+      const workspaceParam = url.searchParams.get("workspace");
+      const projectParam = url.searchParams.get("project");
+      const ideRaw = url.searchParams.get("ide")?.trim();
+      const parsedIde = ideRaw ? IdeTargetSchema.safeParse(ideRaw) : null;
+      const ide = parsedIde?.success ? parsedIde.data : undefined;
+
+      try {
+        const targetRoot = resolveWorkspaceTargetRoot({
+          workspace: workspaceParam,
+          project: projectParam,
+          extraWorkspaces: options.extraWorkspaces,
+        });
+        const status = inspectWorkspaceSetup(
+          targetRoot,
+          ide ? { ide } : undefined,
+        );
+        sendJson(res, 200, { ok: true, status });
+      } catch (err) {
+        if (err instanceof WorkspaceNotConfiguredError) {
+          sendJson(res, 404, {
+            ok: false,
+            errorCode: err.code,
+            error: err.message,
+            workspaceStatus: err.status,
+          });
+        } else {
+          sendJson(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return;
+    }
+
+    // 5c. POST /api/workspace/init
+    if (method === "POST" && pathname === "/api/workspace/init") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendPromptJson(
+          res,
+          msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
+          {
+            ok: false,
+            error:
+              msg === "PAYLOAD_TOO_LARGE"
+                ? "Payload exceeds 64 KB limit"
+                : "Invalid JSON payload",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const parsedBody = WorkspaceInitRequestSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const input = parsedBody.data;
+      const targetRoot = path.resolve(
+        input.workspace?.trim() ||
+          options.extraWorkspaces?.[0] ||
+          process.cwd(),
+      );
+
+      if (isProtectedWorkspaceRoot(targetRoot)) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            errorCode: "PROTECTED_ROOT",
+            error: `Refusing to initialize protected root directory: ${targetRoot}`,
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      if (
+        !fsSync.existsSync(targetRoot) ||
+        !fsSync.statSync(targetRoot).isDirectory()
+      ) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            errorCode: "INVALID_WORKSPACE",
+            error: `Workspace path does not exist or is not a directory: ${targetRoot}`,
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const initArgs = ["--project", targetRoot, "--non-interactive", "--quiet"];
+      if (input.ides && input.ides.length > 0) {
+        initArgs.push("--ides", input.ides.join(","));
+      }
+      if (input.projectId?.trim()) {
+        initArgs.push("--id", input.projectId.trim());
+      }
+      if (input.projectTitle?.trim()) {
+        initArgs.push("--title", input.projectTitle.trim());
+      }
+      if (input.force) {
+        initArgs.push("--force");
+      }
+
+      try {
+        const result = await runInit(initArgs, { setExitCode: false });
+        clearTeamDetailsCache();
+        sendPromptJson(
+          res,
+          200,
+          {
+            ok: true,
+            status: inspectWorkspaceSetup(targetRoot),
+            result,
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        sendPromptJson(
+          res,
+          500,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          originCheck.origin,
+        );
+      }
+      return;
+    }
+
+    // 5d. POST /api/workspace/uninstall/preview
+    if (method === "POST" && pathname === "/api/workspace/uninstall/preview") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendPromptJson(
+          res,
+          msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
+          {
+            ok: false,
+            error:
+              msg === "PAYLOAD_TOO_LARGE"
+                ? "Payload exceeds 64 KB limit"
+                : "Invalid JSON payload",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const parsedBody = WorkspaceUninstallPreviewSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const input = parsedBody.data;
+      try {
+        const projectRoot =
+          input.scope === "global"
+            ? undefined
+            : resolveWorkspaceTargetRoot({
+                workspace: input.workspace,
+                project: input.project,
+                extraWorkspaces: options.extraWorkspaces,
+              });
+        const plan = planUninstall({
+          projectRoot,
+          scope: input.scope,
+          boardHandling: input.boardHandling,
+          preserveModified: input.preserveModified,
+        });
+        sendPromptJson(res, 200, { ok: true, plan }, originCheck.origin);
+      } catch (err) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          originCheck.origin,
+        );
+      }
+      return;
+    }
+
+    // 5e. POST /api/workspace/uninstall
+    if (method === "POST" && pathname === "/api/workspace/uninstall") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendPromptJson(
+          res,
+          msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
+          {
+            ok: false,
+            error:
+              msg === "PAYLOAD_TOO_LARGE"
+                ? "Payload exceeds 64 KB limit"
+                : "Invalid JSON payload",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const parsedBody = WorkspaceUninstallExecuteSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const input = parsedBody.data;
+      if (input.confirm !== true) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            errorCode: "CONFIRMATION_REQUIRED",
+            error: "Uninstall requires confirm: true.",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      try {
+        const projectRoot =
+          input.scope === "global"
+            ? undefined
+            : resolveWorkspaceTargetRoot({
+                workspace: input.workspace,
+                project: input.project,
+                extraWorkspaces: options.extraWorkspaces,
+              });
+        const result = await executeUninstall({
+          projectRoot,
+          scope: input.scope,
+          boardHandling: input.boardHandling,
+          preserveModified: input.preserveModified,
+          expectedPlanHash: input.planHash,
+          confirm: true,
+        });
+        clearTeamDetailsCache();
+        const workspaceStatus = projectRoot
+          ? inspectWorkspaceSetup(projectRoot)
+          : undefined;
+        sendPromptJson(
+          res,
+          200,
+          {
+            ok: true,
+            result,
+            ...(workspaceStatus ? { workspaceStatus } : {}),
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        if (err instanceof UninstallPlanStaleError) {
+          sendPromptJson(
+            res,
+            409,
+            {
+              ok: false,
+              errorCode: "PLAN_STALE",
+              error: err.message,
+              plan: err.plan,
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          originCheck.origin,
+        );
+      }
+      return;
+    }
+
     // 6. GET /api/board
     if (method === "GET" && pathname === "/api/board") {
       try {
@@ -1380,7 +1995,12 @@ export function createStudioServer(
           projectParam && projectParam.toLowerCase() !== "all"
             ? projectParam
             : workspaceParam;
-        const project = resolveProject(ref, workspaceParam);
+        const allowDefaultFallback =
+          !workspaceParam && (!projectParam || projectParam.toLowerCase() === "all");
+        const project = resolveProject(ref, workspaceParam, {
+          allowDefaultFallback,
+          requireBoard: true,
+        });
         const ctx = { project };
         const [board, statusRes, gateRes, runsRes] = await Promise.all([
           readBoard(project.boardPath),
@@ -1404,10 +2024,19 @@ export function createStudioServer(
           testruns: runsRes.data,
         });
       } catch (err) {
-        sendJson(res, 404, {
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
+        if (err instanceof WorkspaceNotConfiguredError) {
+          sendJson(res, 404, {
+            ok: false,
+            errorCode: err.code,
+            error: err.status.friendlyMessage,
+            workspaceStatus: err.status,
+          });
+        } else {
+          sendJson(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
       return;
     }
@@ -1419,29 +2048,42 @@ export function createStudioServer(
       let resolvedRoot: string | undefined;
       if (projectParam && projectParam.toLowerCase() !== "all") {
         try {
-          resolvedRoot = resolveProject(projectParam).root;
+          resolvedRoot = resolveProject(projectParam, undefined, {
+            allowDefaultFallback: false,
+            requireBoard: false,
+          }).root;
         } catch {
           resolvedRoot = undefined;
         }
       } else if (!workspaceParam) {
         try {
-          resolvedRoot = resolveProject(undefined).root;
+          resolvedRoot = resolveProject(undefined, undefined, {
+            allowDefaultFallback: true,
+            requireBoard: false,
+          }).root;
         } catch {
-          resolvedRoot = process.cwd();
+          resolvedRoot = options.extraWorkspaces?.[0] ?? process.cwd();
         }
       }
+      const hasExplicitScope = Boolean(
+        workspaceParam || (projectParam && projectParam.toLowerCase() !== "all"),
+      );
       const primaryRoot = workspaceParam || resolvedRoot || process.cwd();
       const workspaceRoots = [
         ...(workspaceParam ? [workspaceParam] : []),
         ...(resolvedRoot ? [resolvedRoot] : []),
-        ...(options.extraWorkspaces ?? []),
+        ...(hasExplicitScope ? [] : (options.extraWorkspaces ?? [])),
       ];
       const details = await discoverTeamDetailsCached(
         workspaceRoots,
         primaryRoot,
         15_000,
       );
-      sendJson(res, 200, details);
+      const workspaceStatus = inspectWorkspaceSetup(primaryRoot);
+      sendJson(res, 200, {
+        ...details,
+        workspaceStatus,
+      });
       return;
     }
 
@@ -1524,11 +2166,13 @@ export function createStudioServer(
       }
 
       if (input.scope === "workspace") {
-        const agentTeamDir = path.join(ctx.projectRoot, ".agent-team");
-        if (!fsSync.existsSync(agentTeamDir) && !input.create) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        if (!wsStatus.hasTeamYaml && !input.create) {
           sendJson(res, 404, {
             ok: false,
-            error: `Workspace has no .agent-team/ directory at ${ctx.projectRoot}`,
+            errorCode: "WORKSPACE_NOT_CONFIGURED",
+            error: wsStatus.friendlyMessage,
+            workspaceStatus: wsStatus,
           });
           return;
         }
@@ -1617,11 +2261,13 @@ export function createStudioServer(
       }
 
       if (input.scope === "workspace") {
-        const agentTeamDir = path.join(ctx.projectRoot, ".agent-team");
-        if (!fsSync.existsSync(agentTeamDir) && !input.create) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        if (!wsStatus.hasTeamYaml && !input.create) {
           sendJson(res, 404, {
             ok: false,
-            error: `Workspace has no .agent-team/ directory at ${ctx.projectRoot}`,
+            errorCode: "WORKSPACE_NOT_CONFIGURED",
+            error: wsStatus.friendlyMessage,
+            workspaceStatus: wsStatus,
           });
           return;
         }
@@ -1712,9 +2358,12 @@ export function createStudioServer(
 
       const teamYamlPath = getTeamYamlPath(ctx.projectRoot);
       if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
         sendJson(res, 404, {
           ok: false,
-          error: `Missing .agent-team/team.yaml at ${ctx.projectRoot}`,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
         });
         return;
       }
@@ -1965,12 +2614,17 @@ export function createStudioServer(
             projectParam && projectParam.toLowerCase() !== "all"
               ? projectParam
               : undefined,
+            undefined,
+            { allowDefaultFallback: true, requireBoard: false },
           ).root;
         } catch {
-          resolvedRoot = projectParam;
+          resolvedRoot = projectParam ?? options.extraWorkspaces?.[0];
         }
       }
 
+      const workspaceStatus = inspectWorkspaceSetup(
+        resolvedRoot ?? options.extraWorkspaces?.[0] ?? process.cwd(),
+      );
       const adapters = await aggregator.getAdaptersHealth();
       if (options.doctorProvider) {
         try {
@@ -1979,6 +2633,7 @@ export function createStudioServer(
             ok: true,
             nodeVersion: process.version,
             adapters,
+            workspaceStatus,
             doctor: custom,
           });
           return;
@@ -1987,6 +2642,7 @@ export function createStudioServer(
             ok: false,
             error: err instanceof Error ? err.message : String(err),
             adapters,
+            workspaceStatus,
           });
           return;
         }
@@ -1997,6 +2653,7 @@ export function createStudioServer(
         nodeVersion: process.version,
         registeredProjects: listProjects().length,
         adapters,
+        workspaceStatus,
         pushSessions: aggregator.pushBus.getAllSessionIds().length,
       });
       return;

@@ -1,10 +1,16 @@
-import { fetchBoard } from "../api.js";
+import { fetchBoard, fetchWorkspaceStatus } from "../api.js";
+import {
+  mountWorkspaceOnboardingBanner,
+  mountWorkspaceOnboardingCard,
+} from "../components/WorkspaceOnboardingCard.js";
 import type {
   BoardApiResponse,
   BoardItem,
   BoardState,
+  EmbedScope,
   RegisteredProject,
   TestrunRecord,
+  WorkspaceSetupStatus,
 } from "../types.js";
 import { escHtml, fmtContextWindow, fmtTokens, trunc } from "../utils.js";
 import { attachPanelResizer, type PanelResizerHandle } from "../utils/panelResizer.js";
@@ -22,6 +28,7 @@ const SEVERITY_ORDER: Record<string, number> = { S1: 0, S2: 1, S3: 2, S4: 3 };
 export interface AgileBoardCallbacks {
   onJumpToLiveStudio: (projectId: string) => void;
   onProjectsDiscovered: (projects: RegisteredProject[]) => void;
+  onWorkspaceConfigured?: (status: WorkspaceSetupStatus) => void | Promise<void>;
 }
 
 export class AgileBoardView {
@@ -29,9 +36,15 @@ export class AgileBoardView {
   private cb: AgileBoardCallbacks;
   private currentProject = "";
   private currentWorkspace = "";
+  private embedScope: EmbedScope = {
+    embedMode: false,
+    lockedIde: null,
+    lockedWorkspace: "",
+  };
   private showDone = true;
   private selectedItemId: string | null = null;
   private data: BoardApiResponse | null = null;
+  private workspaceStatus: WorkspaceSetupStatus | null = null;
   private loading = false;
   private errorMsg: string | null = null;
   private boardResizer: PanelResizerHandle | null = null;
@@ -39,6 +52,11 @@ export class AgileBoardView {
   constructor(root: HTMLElement, cb: AgileBoardCallbacks) {
     this.root = root;
     this.cb = cb;
+    this.render();
+  }
+
+  public setEmbedScope(scope: EmbedScope): void {
+    this.embedScope = { ...scope };
     this.render();
   }
 
@@ -50,25 +68,71 @@ export class AgileBoardView {
   public async load(projectId: string, workspace?: string): Promise<void> {
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
+    const effectiveWorkspace =
+      this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
     this.loading = true;
     this.errorMsg = null;
     this.render();
     try {
       const res = await fetchBoard({
         project: projectId,
-        workspace: this.currentWorkspace || undefined,
+        workspace: effectiveWorkspace,
         showDone: this.showDone,
       });
       this.data = res;
+      if (res.workspaceStatus) {
+        this.workspaceStatus = res.workspaceStatus;
+      } else if (!res.board) {
+        try {
+          this.workspaceStatus = await fetchWorkspaceStatus({
+            project: projectId,
+            workspace: effectiveWorkspace,
+          });
+        } catch {
+          this.workspaceStatus = null;
+        }
+      } else {
+        this.workspaceStatus = null;
+      }
+      if (!res.board && res.error && !this.workspaceStatus) {
+        this.errorMsg = res.error;
+      }
       if (Array.isArray(res.projects) && res.projects.length > 0) {
         this.cb.onProjectsDiscovered(res.projects);
       }
     } catch (err) {
       this.errorMsg = err instanceof Error ? err.message : String(err);
+      try {
+        this.workspaceStatus = await fetchWorkspaceStatus({
+          project: projectId,
+          workspace: effectiveWorkspace,
+        });
+      } catch {
+        this.workspaceStatus = null;
+      }
     } finally {
       this.loading = false;
       this.render();
     }
+  }
+
+  private renderOnboardingView(wsStatus: WorkspaceSetupStatus): void {
+    this.root.innerHTML = `<div class="view-empty-wrap" data-board-onboarding-slot></div>`;
+    const slot = this.root.querySelector<HTMLElement>("[data-board-onboarding-slot]");
+    if (!slot) return;
+    mountWorkspaceOnboardingCard(slot, {
+      status: wsStatus,
+      embedScope: this.embedScope,
+      contextLabel: "Agile Board",
+      onSetupComplete: async (nextStatus) => {
+        this.workspaceStatus = nextStatus;
+        this.data = null;
+        this.errorMsg = null;
+        await this.cb.onWorkspaceConfigured?.(nextStatus);
+        await this.load(this.currentProject, this.currentWorkspace || undefined);
+      },
+      onRetry: () => this.load(this.currentProject, this.currentWorkspace || undefined),
+    });
   }
 
   private render(): void {
@@ -82,13 +146,19 @@ export class AgileBoardView {
       return;
     }
 
-    if (this.errorMsg && !this.data?.board) {
+    const board = this.data?.board;
+    if (!board && this.workspaceStatus && (!this.workspaceStatus.configured || !this.workspaceStatus.hasBoardFile)) {
+      this.renderOnboardingView(this.workspaceStatus);
+      return;
+    }
+
+    if (this.errorMsg && !board) {
       this.root.innerHTML = `
         <div class="view-empty-wrap">
           <div class="view-empty-card">
             <h2>Agile Board Unavailable</h2>
             <p>${escHtml(this.errorMsg)}</p>
-            <p class="muted">Run <code>agent-studio init</code> in your repository to initialize <code>pipeline/board.json</code>, or select another project.</p>
+            <p class="muted">Run <code>npx agent-studio init</code> in your repository to initialize <code>pipeline/board.json</code>, or select another project.</p>
             <button type="button" class="btn-primary" data-board-retry>Retry</button>
           </div>
         </div>
@@ -99,13 +169,12 @@ export class AgileBoardView {
       return;
     }
 
-    const board = this.data?.board;
     if (!board) {
       this.root.innerHTML = `
         <div class="view-empty-wrap">
           <div class="view-empty-card">
             <h2>No Agile Board Initialized</h2>
-            <p class="muted">No <code>pipeline/board.json</code> was found for this project yet. Initialize one with <code>agent-studio init</code> to track sprints, bugs, and QA checkpoints.</p>
+            <p class="muted">No <code>pipeline/board.json</code> was found for this project yet. Initialize one with <code>npx agent-studio init</code> to track sprints, bugs, and QA checkpoints.</p>
             <button type="button" class="btn-primary" data-board-retry>Refresh</button>
           </div>
         </div>
@@ -161,6 +230,11 @@ export class AgileBoardView {
 
     this.root.innerHTML = `
       <div class="board-view">
+        ${
+          this.workspaceStatus && !this.workspaceStatus.configured
+            ? `<div data-board-banner-slot></div>`
+            : ""
+        }
         <div class="board-header card">
           <div class="board-head-top">
             <div>
@@ -291,6 +365,19 @@ export class AgileBoardView {
         </div>
       </div>
     `;
+
+    const bannerSlot = this.root.querySelector<HTMLElement>("[data-board-banner-slot]");
+    if (bannerSlot && this.workspaceStatus && !this.workspaceStatus.configured) {
+      mountWorkspaceOnboardingBanner(bannerSlot, {
+        status: this.workspaceStatus,
+        embedScope: this.embedScope,
+        onSetupComplete: async (nextStatus) => {
+          this.workspaceStatus = nextStatus;
+          await this.cb.onWorkspaceConfigured?.(nextStatus);
+          await this.load(this.currentProject, this.currentWorkspace || undefined);
+        },
+      });
+    }
 
     this.root.querySelector("[data-board-refresh]")?.addEventListener("click", () => {
       void this.load(this.currentProject);

@@ -230,6 +230,8 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           "app_send_test_event",
           "app_answer_prompt",
           "app_cancel_prompt",
+          "app_get_usage_insights",
+          "app_get_workspace_status",
         ],
       );
 
@@ -254,6 +256,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         "app_send_test_event",
         "app_answer_prompt",
         "app_cancel_prompt",
+        "app_get_usage_insights",
       ]) {
         const tool = tools.find((t) => t.name === appOnlyName);
         assert.deepEqual(tool?._meta?.ui, { visibility: ["app"] });
@@ -306,6 +309,33 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         Buffer.byteLength(JSON.stringify(openRes.structuredContent), "utf8") <
           4096,
       );
+
+      // 3d. app_get_usage_insights & telemetry { op: "insights" } smoke checks
+      const appInsightsResp = await client.request("tools/call", {
+        name: "app_get_usage_insights",
+        arguments: { window: "7d", limit: 5 },
+      });
+      assert.equal(appInsightsResp.error, undefined);
+      const appInsightsRes = appInsightsResp.result as {
+        isError?: boolean;
+        structuredContent?: { ok?: boolean; scope?: { window?: string } };
+      };
+      assert.notEqual(appInsightsRes.isError, true);
+      assert.equal(appInsightsRes.structuredContent?.ok, true);
+      assert.equal(appInsightsRes.structuredContent?.scope?.window, "7d");
+
+      const telInsightsResp = await client.request("tools/call", {
+        name: "telemetry",
+        arguments: { op: "insights", window: "30d", limit: 5 },
+      });
+      assert.equal(telInsightsResp.error, undefined);
+      const telInsightsRes = telInsightsResp.result as {
+        isError?: boolean;
+        structuredContent?: { ok?: boolean; scope?: { window?: string } };
+      };
+      assert.notEqual(telInsightsRes.isError, true);
+      assert.equal(telInsightsRes.structuredContent?.ok, true);
+      assert.equal(telInsightsRes.structuredContent?.scope?.window, "30d");
 
       // 4. projects register & list
       const regResp = await client.request("tools/call", {

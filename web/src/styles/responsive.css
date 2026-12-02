@@ -123,7 +123,7 @@
     bottom: 0;
     z-index: 55;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 3px;
     padding: 5px max(6px, env(safe-area-inset-right, 0px))
       max(8px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
@@ -133,7 +133,7 @@
   }
 
   .app-shell[data-hide-mockups="1"] .cover-bottom-nav {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .cover-nav-btn {
@@ -181,6 +181,7 @@
     line-height: 1;
   }
 
+  .usage-view,
   .team-view,
   .board-view,
   .doctor-view,
@@ -274,7 +275,9 @@
     gap: 12px;
   }
 
-  /* Doctor IDE cards & Team grids: 2-col on nearly-square unfolded screen */
+  /* Doctor IDE cards, Usage split grids & Team grids: 2-col on nearly-square unfolded screen */
+  .split-grid:not(.is-single-col),
+  .split-grid-asym,
   .ide-cards-grid:not(.is-single-ide),
   .team-roster-grid,
   .team-defs-grid,
@@ -282,7 +285,9 @@
   .model-tiers-grid,
   .model-catalog-grid,
   .model-add-grid,
-  .mi-health-layers {
+  .mi-health-layers,
+  .woc-grid,
+  .ud-toggles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -339,7 +344,9 @@
   .board-split,
   .mockups-view,
   .doctor-bottom-grid,
-  .guide-two-col {
+  .guide-two-col,
+  .split-grid:not(.is-single-col),
+  .split-grid-asym {
     grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
     padding-inline: 0;
@@ -359,7 +366,10 @@
   .team-defs-grid,
   .model-tiers-grid,
   .model-catalog-grid,
-  .mi-health-layers {
+  .mi-health-layers,
+  .woc-grid,
+  .ud-toggles,
+  .ud-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
   }
@@ -472,34 +482,44 @@
     border-radius: 16px 16px 0 0;
   }
 
-  .feedback-dialog {
+  .feedback-dialog,
+  dialog.uninstall-dialog {
     margin: auto 0 0 0;
     width: 100%;
     max-width: 100%;
-    max-height: 90dvh;
+    max-height: 92dvh;
     border: none;
     border-top: 1px solid var(--border-strong);
     border-radius: 16px 16px 0 0;
   }
 
-  .fb-shell {
-    max-height: 90dvh;
+  .fb-shell,
+  .ud-shell {
+    max-height: 92dvh;
   }
 
-  .fb-sheet-foot {
+  .fb-sheet-foot,
+  .ud-foot {
     flex-direction: column;
     align-items: stretch;
     padding: 10px 14px max(12px, env(safe-area-inset-bottom, 0px));
   }
 
-  .fb-foot-actions {
+  .fb-foot-actions,
+  .ud-foot-actions {
     flex-direction: column-reverse;
     align-items: stretch;
     width: 100%;
+    margin-inline-start: 0;
   }
 
-  .fb-foot-actions > button {
+  .fb-foot-actions > button,
+  .ud-foot-actions > button {
     width: 100%;
+  }
+
+  .ud-ack-label {
+    flex: none;
   }
 
   .sms-prompt-dock {
@@ -692,13 +712,66 @@
     display: none;
   }
 
-  /* Team, Board, Mockups, and Doctor clear the fixed bottom nav cleanly */
+  /* Usage, Team, Board, Mockups, and Doctor clear the fixed bottom nav cleanly */
+  .usage-view,
   .team-view,
   .board-view,
   .doctor-view {
     padding: 10px max(10px, env(safe-area-inset-right, 0px))
       calc(var(--cover-nav-h) + 16px + env(safe-area-inset-bottom, 0px))
       max(10px, env(safe-area-inset-left, 0px));
+  }
+
+  .split-grid,
+  .split-grid-asym {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-filters-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .usage-filters-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .usage-view .ide-pills {
+    display: flex;
+    width: auto;
+    flex: none;
+    order: 0;
+  }
+
+  .insights-rail {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    padding-bottom: 4px;
+    gap: 8px;
+  }
+
+  .insights-rail .insight-card {
+    flex: 0 0 85%;
+    max-width: 310px;
+    scroll-snap-align: start;
+  }
+
+  .delta-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  dialog.retro-dialog {
+    inset: auto 0 0 0;
+    margin: auto 0 0 0;
+    width: 100%;
+    height: 90dvh;
+    max-height: 90dvh;
+    border-left: none;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 16px 16px 0 0;
   }
 
   .board-split {
@@ -720,8 +793,18 @@
   .model-catalog-grid,
   .model-add-grid,
   .mi-health-layers,
-  .roster-model-controls {
+  .roster-model-controls,
+  .woc-grid,
+  .ud-toggles {
     grid-template-columns: 1fr;
+  }
+
+  .workspace-onboarding-card {
+    padding: 14px 12px;
+  }
+
+  .woc-actions > button {
+    flex: 1 1 100%;
   }
 
   .mr-controls-row,
@@ -793,6 +876,14 @@
 @media (max-width: 639px) and (pointer: fine) {
   .feedback-trigger {
     min-inline-size: 36px;
+  }
+}
+
+@media (max-width: 420px) {
+  .cover-nav-btn {
+    font-size: 9px;
+    padding: 4px 1px;
+    letter-spacing: -0.015em;
   }
 }
 
@@ -954,6 +1045,14 @@
   .fb-diag-toggle,
   .fb-preview-summary,
   .fb-issue-link,
+  .woc-ide-toggle,
+  .woc-actions button,
+  .wob-actions button,
+  .ud-toggle-card,
+  .ud-ack-label,
+  .ud-section-summary,
+  .uninstall-dialog button,
+  .btn-danger-outline,
   .seg-btn,
   .btn-ghost,
   .msg-pill,
@@ -969,6 +1068,12 @@
   .subtle-toggle-pill,
   .tool-step-details summary,
   .cover-nav-btn,
+  .chip-toggle,
+  .ide-pill,
+  .usage-open-tab-btn,
+  .usage-report-action-btn,
+  .retro-dialog button,
+  .usage-scope-bar button,
   .kpi-btn,
   .run-pill,
   .jump-latest-btn,
@@ -1009,6 +1114,10 @@
   .sheet-close-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
+  }
+  .cover-nav-btn {
+    min-block-size: 44px;
+    min-inline-size: 0;
   }
   .usage-search-input,
   .usage-sort-select,
@@ -1209,7 +1318,11 @@
   .exec-step-btn:focus-visible,
   .milestone-diff summary:focus-visible,
   .open-thread-btn:focus-visible,
-  .sheet-close-btn:focus-visible {
+  .sheet-close-btn:focus-visible,
+  .woc-ide-toggle:focus-visible,
+  .ud-section-summary:focus-visible,
+  .uninstall-dialog button:focus-visible,
+  .btn-danger-outline:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }

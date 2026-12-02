@@ -60,4 +60,4 @@ Technical spec for **S1-77** across **Core Backend**, **Extension**, and **Web /
 ## 4. Verification & Edge-Case Matrix
 - **Invariants:** Off-queue MCP never blocks `app_answer_prompt`/`notifications/cancelled`; `hook-emit` fails open <=150ms when offline/no UI; `vscode.lm.registerTool` no-ops on Antigravity; `embed=1` stays workspace/IDE-isolated when `sessionId` omitted; `POST /api/prompts*` enforces Origin (`403`) & one-shot (`409`).
 - **Tests:** Core (`mcp-stdio.test.ts`, `server.test.ts`, `chat-and-prompts.test.ts`, `compiler.test.ts`); Extension (`extension.test.ts`); Frontend (`web-chat-prompts.test.ts`, `contract-parity.test.ts`).
-- **Gates:** `CP0` (`npm run check && npm --prefix extension run check && npm test`), `CP1` (`npm --prefix web run check && npm --prefix web run build`), `CP2` (`python tests/smoke_test.py`), `npx agent-studio sync --check`.
+- **Gates:** `CP0` (`npm run check && npm --prefix extension run check && npm test`), `CP1` (`npm --prefix web run check && npm --prefix web run build`), `npx agent-studio sync --check`.

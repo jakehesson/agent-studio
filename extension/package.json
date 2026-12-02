@@ -3,7 +3,7 @@
   "displayName": "Agent Studio — Multi-Agent Monitor & Agile Board",
   "description": "IDE-agnostic live multi-agent topology monitor, QA-gated Agile Board, Agent Team inspector, and Setup/Doctor studio for VS Code and Antigravity.",
   "publisher": "agent-studio",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "license": "MIT",
   "author": "Jake Hesson",
   "repository": {
@@ -60,6 +60,11 @@
         "category": "Agent Studio"
       },
       {
+        "command": "agentStudio.openUsage",
+        "title": "Open Usage & Efficiency Insights",
+        "category": "Agent Studio"
+      },
+      {
         "command": "agentStudio.openBoard",
         "title": "Open Agile Board",
         "category": "Agent Studio"
@@ -92,6 +97,11 @@
       {
         "command": "agentStudio.runDoctor",
         "title": "Run Doctor Check",
+        "category": "Agent Studio"
+      },
+      {
+        "command": "agentStudio.uninstallWorkspace",
+        "title": "Uninstall from Workspace...",
         "category": "Agent Studio"
       },
       {

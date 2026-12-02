@@ -13,5 +13,4 @@
   - [ ] `npm run build:all && npm --prefix extension run package && node antigravity-plugin/scripts/build-plugin.mjs`
   - [ ] `npm test`
   - [ ] `node dist/cli/index.js sync --check`
-  - [ ] `python tests/smoke_test.py`
   - [ ] `npm pack --dry-run`

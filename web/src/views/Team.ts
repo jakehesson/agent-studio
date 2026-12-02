@@ -1,10 +1,12 @@
 import {
   fetchModelIndex,
   fetchTeam,
+  fetchWorkspaceStatus,
   patchModelIndex,
   patchTeamRouting,
 } from "../api.js";
 import { ModelIndexDialog } from "../components/ModelIndexDialog.js";
+import { mountWorkspaceOnboardingCard } from "../components/WorkspaceOnboardingCard.js";
 import {
   buildDefaultModelIndex,
   synthesizeModelIndexViewFromTeam,
@@ -23,6 +25,7 @@ import type {
   TeamSkillEntry,
   TeamSourceIde,
   WorkflowModelRouting,
+  WorkspaceSetupStatus,
 } from "../types.js";
 import { escHtml, getIdeMeta, trunc } from "../utils.js";
 
@@ -321,6 +324,7 @@ function parseOverrideObject(raw: IdeModelOverride | undefined): {
 
 export class TeamView {
   private root: HTMLElement;
+  private onWorkspaceConfigured?: (status: WorkspaceSetupStatus) => void | Promise<void>;
   private currentProject = "";
   private currentWorkspace = "";
   private embedScope: EmbedScope = {
@@ -329,6 +333,7 @@ export class TeamView {
     lockedWorkspace: "",
   };
   private data: TeamDetailsResponse | null = null;
+  private workspaceStatus: WorkspaceSetupStatus | null = null;
   private modelIndex: ModelIndexView | null = null;
   private loading = false;
   private savingRouting = false;
@@ -346,8 +351,12 @@ export class TeamView {
   private modelIndexDialog: ModelIndexDialog;
   private modalCopyText = "";
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    opts?: { onWorkspaceConfigured?: (status: WorkspaceSetupStatus) => void | Promise<void> }
+  ) {
     this.root = root;
+    this.onWorkspaceConfigured = opts?.onWorkspaceConfigured;
 
     const dlg = document.createElement("dialog");
     dlg.className = "team-detail-dialog";
@@ -469,6 +478,20 @@ export class TeamView {
 
       if (teamRes.status === "fulfilled") {
         this.data = teamRes.value;
+        if (teamRes.value.workspaceStatus) {
+          this.workspaceStatus = teamRes.value.workspaceStatus;
+        } else if (!teamRes.value.hasManifest) {
+          try {
+            this.workspaceStatus = await fetchWorkspaceStatus({
+              project: projectId,
+              workspace: effectiveWorkspace,
+            });
+          } catch {
+            this.workspaceStatus = null;
+          }
+        } else {
+          this.workspaceStatus = null;
+        }
         if (miRes.status === "fulfilled") {
           this.modelIndex = miRes.value;
         } else {
@@ -485,6 +508,14 @@ export class TeamView {
       }
     } catch (err) {
       this.errorMsg = err instanceof Error ? err.message : String(err);
+      try {
+        this.workspaceStatus = await fetchWorkspaceStatus({
+          project: projectId,
+          workspace: effectiveWorkspace,
+        });
+      } catch {
+        this.workspaceStatus = null;
+      }
     } finally {
       this.loading = false;
       this.render(restoreFocusSelector);
@@ -1446,11 +1477,35 @@ export class TeamView {
     `;
   }
 
+  private renderOnboardingView(wsStatus: WorkspaceSetupStatus): void {
+    this.root.innerHTML = `<div class="view-empty-wrap" data-team-onboarding-slot></div>`;
+    const slot = this.root.querySelector<HTMLElement>("[data-team-onboarding-slot]");
+    if (!slot) return;
+    mountWorkspaceOnboardingCard(slot, {
+      status: wsStatus,
+      embedScope: this.embedScope,
+      contextLabel: "Agent Team",
+      onSetupComplete: async (nextStatus) => {
+        this.workspaceStatus = nextStatus;
+        this.data = null;
+        this.errorMsg = null;
+        await this.onWorkspaceConfigured?.(nextStatus);
+        await this.load(this.currentProject, this.currentWorkspace || undefined);
+      },
+      onRetry: () => this.load(this.currentProject, this.currentWorkspace || undefined),
+    });
+  }
+
   private render(restoreFocusSelector?: string): void {
     const prevScrollTop = this.root.querySelector<HTMLElement>(".team-view")?.scrollTop ?? 0;
 
     if (this.loading && !this.data) {
       this.root.innerHTML = `<div class="view-placeholder">Loading Agent Team manifest &amp; IDE definitions…</div>`;
+      return;
+    }
+
+    if (this.workspaceStatus && !this.workspaceStatus.configured) {
+      this.renderOnboardingView(this.workspaceStatus);
       return;
     }
 
@@ -1460,7 +1515,7 @@ export class TeamView {
           <div class="view-empty-card">
             <h2>Agent Team Details Unavailable</h2>
             <p>${escHtml(this.errorMsg)}</p>
-            <p class="muted">Run <code>agent-studio init</code> to create <code>.agent-team/team.yaml</code> and compile native IDE adapters.</p>
+            <p class="muted">Run <code>npx agent-studio init</code> to create <code>.agent-team/team.yaml</code> and compile native IDE adapters.</p>
             <button type="button" class="btn-primary" data-team-refresh>Retry</button>
           </div>
         </div>

@@ -42,7 +42,7 @@ Start any work session in **Antigravity**, **Claude Code**, or **VS Code Copilot
 3. **Implementation handoff (`dev -> test`):** Specialists run local checks, record an evidence note via `board { op: "note" }`, and move the item to `test`.
 4. **QA verification (`test -> done`):** `orchestrator` dispatches `qa-validator`, which:
    - Starts a testrun: `testrun { op: "start", suite: "smoke", items: ["S1-XX"] }`
-   - Executes each checkpoint defined in `.agent-team/team.yaml` (`CP0`, `CP1`, `CP2`)
+   - Executes each checkpoint defined in `.agent-team/team.yaml` (`CP0`, `CP1`, ...)
    - Records checkpoint outcomes: `testrun { op: "record", runId, checkpoint: "CP0", result: "pass", note: "..." }`
    - Closes the testrun: `testrun { op: "close", runId }`
    - Moves the item to `done` on pass, or files a bug (`board { op: "add", type: "bug" }`) and returns the item to `dev` on failure.

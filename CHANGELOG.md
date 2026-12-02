@@ -5,6 +5,28 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-01
+
+### Added
+- **Top-Level Usage Insights Tab & Session Retrospective Engine (`S1-97`, `S1-98`, `S1-99`):**
+  - Added the backend Usage Insights & Session Retrospective engine (`src/telemetry/insights.ts`, `src/schema/telemetry.ts`, `src/telemetry/index.ts`) computing cache savings & missed-cache potential, UTC hourly/daily `24h` / `7d` / `30d` / `all` trend buckets, role & model-tier benchmarks against `.agent-team/` & `DEFAULT_MODEL_INDEX`, tool churn & 2-strike rule-violation tracking, context & delegation health summaries, 9 deterministic efficiency anomaly rules, peer-baseline session retrospective packets, and path-contained `docs/retrospectives/*.md` discovery (`assertContainedPath`).
+  - Exposed `GET /api/usage/insights`, `GET /api/usage/retrospective`, and `GET /api/retrospectives` (`src/server/http-server.ts`), plus MCP `telemetry` (`op: "insights" | "retrospective"`), `app_get_usage_insights`, and `open_studio` `view: "usage"` (`src/mcp/server.ts`).
+  - Launched the top-level **Usage** tab (`web/src/views/Usage.ts`, `docs/specs/usage-insights-and-retrospective.md`, `docs/mockups/usage-insights-dashboard/mockup.html`) defaulting to `7d` + Credits with Scope Toolbar, KPI Strip, Actionable Insights, Trends & Composition, Role Leaderboard & Tool Churn, Context & Delegation Health, standalone IDE Comparison, Recent Sessions + Retrospective History, native `<dialog>` Retrospective Drawer, 7-tab cover navigation, Galaxy Z Fold 7 three-tier responsive ergonomics, and strict `embed=1` / MCP App scoping (`extension/src/scoping.ts`, `extension/src/extension.ts`, `web/src/mcp-app-entry.ts`), while trimming `UsageDashboard.ts` & `ActivityFeed.ts` in Live Studio to strictly session-only telemetry with deep links to the Usage tab.
+  - Authored and packaged the canonical `session-retrospective` skill (`.agent-team/skills/session-retrospective/SKILL.md`, `src/templates/skills.ts`, `src/templates/manifest.ts`, `src/compiler/copilot-vscode.ts` `retro.prompt.md`, and compiled IDE adapters) with automated unit coverage in `tests/unit/usage-insights.test.ts`, `tests/unit/usage-boundary.test.ts`, and `tests/unit/templates-retrospective.test.ts`.
+- **Friendly Unconfigured-Workspace Guard & Onboarding (`S1-100`):**
+  - Added unified workspace setup inspection (`inspectWorkspaceSetup`, `WorkspaceNotConfiguredError` in `src/board/workspace-status.ts`, `src/board/registry.ts`, `src/cli/commands/guard.ts`, `docs/specs/workspace-guard-and-uninstall.md`) replacing silent default-project fallbacks and cryptic `ENOENT` crashes across CLI commands, stdio MCP (`src/mcp/server.ts`), HTTP endpoints (`src/server/http-server.ts`), Web Studio (`web/src/components/WorkspaceOnboardingCard.ts`, `web/src/views/LiveStudio.ts`, `web/src/views/AgileBoard.ts`, `web/src/views/Team.ts`, `web/src/views/Doctor.ts`), and the VS Code / Antigravity extension (`extension/src/statusBar.ts`, `extension/src/webviewProvider.ts`, `extension/src/extension.ts`, `extension/src/serverManager.ts`), backed by `tests/unit/workspace-status-and-guard.test.ts`.
+- **Safe Uninstall Pathway with Pre-Existing AI Artifact Preservation (`S1-101`):**
+  - Added install-time provenance manifests (`.agent-team/.install-manifest.json` and `~/.agent-studio/.global-install-manifest.json` in `src/schema/install-manifest.ts`, `src/compiler/provenance.ts`, `src/compiler/index.ts`, `src/compiler/global-install.ts`, `antigravity-plugin/scripts/build-plugin.mjs`) and `.install-backups/` snapshots for `--force` overwrites.
+  - Implemented `planUninstall` & `executeUninstall` (`src/compiler/uninstall.ts`) with two-phase `planHash` confirmation, pre-manifest fallback classification, surgical unmerging of `CLAUDE.md`, `.mcp.json`, `.claude/settings.json`, `.github/copilot-instructions.md`, and `.github/hooks/agent-studio.json`, and itemized pre-execution review (`--dry-run`, `--yes`, `--keep-board`, `--delete-board`, `--global`, `--scope`) across `agent-studio uninstall` (`src/cli/commands/uninstall.ts`), HTTP APIs, Web Studio (`web/src/components/UninstallDialog.ts`), and the IDE extension (`extension/src/uninstallPreview.ts`, `extension/package.json`), backed by `tests/unit/uninstall-pathway.test.ts`.
+
+### Changed
+- **Documentation & SemVer Lockstep:**
+  - Updated `README.md` with third-party skill attributions (`skills-lock.json`, `retro`, `writing-for-agents`, `learn`, `grill-me`) and bumped `0.22.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.22.x`).
+
+### Removed
+- **Legacy Python Fallback (`agent_visualizer.py` & `tests/smoke_test.py`):**
+  - Removed the deprecated Python visualizer (`agent_visualizer.py`) and smoke suite (`tests/smoke_test.py`), along with Python setup/smoke steps in `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `CONTRIBUTING.md`, `README.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/USAGE.md`, `docs/TELEMETRY_SPEC.md`, and `docs/DIRECT_HUMAN_ANSWERING_SPEC.md`.
+
 ## [0.21.1] - 2026-11-29
 
 ### Changed

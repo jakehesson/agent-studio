@@ -9,9 +9,11 @@ import {
   LEGACY_COPILOT_HOOK_EVENTS,
 } from "../../compiler/copilot-vscode.js";
 import {
+  detectInstalledIdes,
   resolveCopilotHomeDir,
   resolveEffectiveHomeDir,
   resolveVsCodeUserDir,
+  type IdePresenceInfo,
 } from "../../compiler/global-install.js";
 import {
   checkTeamDrift,
@@ -23,7 +25,12 @@ import {
   isManagedHookEntry,
   type DriftReport,
 } from "../../compiler/merge.js";
-import { resolveProject } from "../../board/registry.js";
+import {
+  findProjectRootFromDir,
+  inspectWorkspaceSetup,
+  resolveProject,
+  type WorkspaceSetupStatus,
+} from "../../board/index.js";
 import { isLegacyCopilotPickerId } from "../../models/defaults.js";
 import { resolveRoleModel } from "../../models/resolve.js";
 import {
@@ -46,18 +53,12 @@ import {
 
 const ALL_IDES: IdeTarget[] = ["antigravity", "claude-code", "copilot-vscode"];
 
+export { detectInstalledIdes, type IdePresenceInfo };
+
 export interface NodeVersionCheck {
   current: string;
   required: string;
   ok: boolean;
-}
-
-export interface IdePresenceInfo {
-  ide: IdeTarget;
-  installed: boolean;
-  detectedPaths: string[];
-  telemetryDir: string;
-  telemetryDirExists: boolean;
 }
 
 export interface AdapterHealthInfo {
@@ -128,6 +129,7 @@ export interface DoctorMigrationWarning {
 
 export interface DoctorReport {
   ok: boolean;
+  workspaceStatus: WorkspaceSetupStatus;
   projectId: string | null;
   projectRoot: string;
   manifestValid: boolean;
@@ -152,80 +154,6 @@ function checkNodeVersion(): NodeVersionCheck {
     current,
     required: ">=20.0.0",
     ok: Number.isFinite(major) && major >= 20,
-  };
-}
-
-function getTelemetryPaths(homeDir: string, isOverridden: boolean): Record<IdeTarget, string> {
-  const agyBrain =
-    process.env.ANTIGRAVITY_BRAIN_DIR?.trim() ||
-    path.join(homeDir, ".gemini", "antigravity", "brain");
-  const claudeProjects =
-    process.env.CLAUDE_PROJECTS_DIR?.trim() ||
-    path.join(homeDir, ".claude", "projects");
-  const vscodeUserDir = resolveVsCodeUserDir(homeDir, isOverridden);
-  const vscodeStorage =
-    process.env.VSCODE_STORAGE_DIR?.trim() ||
-    path.join(vscodeUserDir, "workspaceStorage");
-
-  return {
-    antigravity: path.resolve(agyBrain),
-    "claude-code": path.resolve(claudeProjects),
-    "copilot-vscode": path.resolve(vscodeStorage),
-  };
-}
-
-export function detectInstalledIdes(options?: {
-  homeDir?: string;
-}): Record<IdeTarget, IdePresenceInfo> {
-  const { homeDir, isOverridden } = resolveEffectiveHomeDir(options?.homeDir);
-  const telemetryPaths = getTelemetryPaths(homeDir, isOverridden);
-  const vscodeUserDir = resolveVsCodeUserDir(homeDir, isOverridden);
-  const copilotHomeDir = resolveCopilotHomeDir(homeDir);
-
-  const agyCandidates = [
-    path.join(homeDir, ".gemini", "antigravity"),
-    path.join(homeDir, ".gemini", "config", "plugins"),
-    telemetryPaths.antigravity,
-  ];
-  const agyDetected = agyCandidates.filter((p) => fs.existsSync(p));
-
-  const claudeCandidates = [
-    path.join(homeDir, ".claude"),
-    telemetryPaths["claude-code"],
-  ];
-  const claudeDetected = claudeCandidates.filter((p) => fs.existsSync(p));
-
-  const vscodeCandidates = [
-    copilotHomeDir,
-    vscodeUserDir,
-    telemetryPaths["copilot-vscode"],
-  ];
-  const vscodeDetected = vscodeCandidates.filter((p) => fs.existsSync(p));
-
-  return {
-    antigravity: {
-      ide: "antigravity",
-      installed: agyDetected.length > 0,
-      detectedPaths: agyDetected,
-      telemetryDir: telemetryPaths.antigravity,
-      telemetryDirExists: fs.existsSync(telemetryPaths.antigravity),
-    },
-    "claude-code": {
-      ide: "claude-code",
-      installed: claudeDetected.length > 0,
-      detectedPaths: claudeDetected,
-      telemetryDir: telemetryPaths["claude-code"],
-      telemetryDirExists: fs.existsSync(telemetryPaths["claude-code"]),
-    },
-    "copilot-vscode": {
-      ide: "copilot-vscode",
-      installed: vscodeDetected.length > 0,
-      detectedPaths: vscodeDetected,
-      telemetryDir: telemetryPaths["copilot-vscode"],
-      telemetryDirExists:
-        fs.existsSync(telemetryPaths["copilot-vscode"]) ||
-        fs.existsSync(path.join(copilotHomeDir, "session-state")),
-    },
   };
 }
 
@@ -424,6 +352,7 @@ function extractCopilotOverrideIds(override: IdeModelOverride | undefined): stri
 
 export function buildDoctorReport(projectRoot: string): DoctorReport {
   const root = path.resolve(projectRoot);
+  const workspaceStatus = inspectWorkspaceSetup(root);
   const nodeVersion = checkNodeVersion();
   const ides = detectInstalledIdes();
 
@@ -871,6 +800,7 @@ export function buildDoctorReport(projectRoot: string): DoctorReport {
 
   return {
     ok,
+    workspaceStatus,
     projectId,
     projectRoot: root,
     manifestValid,
@@ -917,13 +847,16 @@ function parseDoctorArgs(args: string[]): {
 
 function resolveProjectRootArg(projectRef?: string): string {
   if (!projectRef) {
-    return path.resolve(process.cwd());
+    return findProjectRootFromDir(process.cwd()) ?? path.resolve(process.cwd());
   }
   const directPath = path.resolve(projectRef);
   if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
     return directPath;
   }
-  const resolved = resolveProject(projectRef);
+  const resolved = resolveProject(projectRef, undefined, {
+    allowDefaultFallback: false,
+    requireBoard: false,
+  });
   return resolved.root;
 }
 
@@ -937,7 +870,23 @@ function formatDoctorText(report: DoctorReport): string {
         ? "OK (customized)"
         : "PENDING DEEP RESEARCH (run team-setup)";
 
-  const lines: string[] = [
+  const lines: string[] = [];
+  if (
+    report.workspaceStatus.state === "unconfigured" ||
+    report.workspaceStatus.state === "board_only" ||
+    report.workspaceStatus.state === "manifest_invalid"
+  ) {
+    const label =
+      report.workspaceStatus.state === "manifest_invalid"
+        ? "Invalid Team Manifest"
+        : "Workspace Not Set Up";
+    lines.push(
+      `${label}: ${report.workspaceStatus.friendlyMessage}`,
+      `  Next: ${report.workspaceStatus.nextSteps[0] ?? report.workspaceStatus.initCommand}`,
+      "",
+    );
+  }
+  lines.push(
     `Agent Studio Doctor — ${report.projectId ?? path.basename(report.projectRoot)} (${report.ok ? "PASS" : "ISSUES FOUND"})`,
     `  Root:         ${report.projectRoot}`,
     `  Node:         v${report.nodeVersion.current} (${report.nodeVersion.ok ? "OK" : `requires ${report.nodeVersion.required}`})`,
@@ -947,7 +896,7 @@ function formatDoctorText(report: DoctorReport): string {
     `  IDE Hooks:    ${report.hooksStatus.ok ? "OK" : "MISSING/INCOMPLETE"}`,
     `  Model Index:  ${report.modelIndex.valid ? `OK (policy=${report.modelIndex.policy})` : `INVALID (${report.modelIndex.errors.length} error(s))`}`,
     `  Code Review:  ${archRevStatus}`,
-  ];
+  );
 
   for (const ide of ALL_IDES) {
     const presence = report.ides[ide];

@@ -45,7 +45,7 @@ async function bootMcpApp(): Promise<void> {
   const mountEl = document.getElementById("app");
   if (!mountEl) return;
 
-  const mcpApp = new App({ name: "Agent Studio", version: "0.21.1" }, {});
+  const mcpApp = new App({ name: "Agent Studio", version: "0.22.0" }, {});
   setMcpAppTransport(mcpApp as unknown as McpAppClientLike);
 
   let studioApp: AgentStudioApp | null = null;
@@ -127,6 +127,7 @@ async function bootMcpApp(): Promise<void> {
     initialWorkspace: pendingDirective.workspace,
     initialSession: pendingDirective.session,
     initialView:
+      pendingDirective.view === "usage" ||
       pendingDirective.view === "team" ||
       pendingDirective.view === "board" ||
       pendingDirective.view === "doctor" ||

@@ -7,9 +7,16 @@ import {
 import { initBoardFile } from "../../board/store.js";
 import {
   installGlobalSetupAgent,
+  detectInstalledIdes,
   type GlobalInstallResult,
 } from "../../compiler/global-install.js";
 import { compileTeam, type CompileResult } from "../../compiler/index.js";
+import {
+  assertSafeRelativeKey,
+  readInstallManifestSync,
+  sha256FileBytes,
+  writeInstallManifestSync,
+} from "../../schema/install-manifest.js";
 import { IdeTargetSchema, type IdeTarget } from "../../schema/team.js";
 import {
   scaffoldAgentTeam,
@@ -17,7 +24,6 @@ import {
 } from "../../templates/manifest.js";
 import {
   buildDoctorReport,
-  detectInstalledIdes,
   type DoctorReport,
 } from "./doctor.js";
 
@@ -122,7 +128,10 @@ function resolveAutoTargets(explicitIdes?: IdeTarget[]): IdeTarget[] {
   return installed.length > 0 ? installed : [...ALL_IDES];
 }
 
-export async function runInit(args: string[]): Promise<InitCommandResult> {
+export async function runInit(
+  args: string[],
+  options?: { setExitCode?: boolean },
+): Promise<InitCommandResult> {
   const parsed = parseInitArgs(args);
   const targets = resolveAutoTargets(parsed.ides);
 
@@ -160,10 +169,9 @@ export async function runInit(args: string[]): Promise<InitCommandResult> {
     force: parsed.force,
   });
 
-  const boardAbsPath = path.resolve(
-    projectRoot,
-    scaffold.manifest.workflow.boardPath,
-  );
+  const boardRelPath = assertSafeRelativeKey(scaffold.manifest.workflow.boardPath);
+  const boardAbsPath = path.resolve(projectRoot, boardRelPath);
+  const boardDirExistedBefore = fs.existsSync(path.dirname(boardAbsPath));
   let boardCreated = false;
   let boardPreserved = false;
 
@@ -178,6 +186,38 @@ export async function runInit(args: string[]): Promise<InitCommandResult> {
     boardCreated = true;
   }
 
+  try {
+    const installManifest = readInstallManifestSync(projectRoot);
+    if (installManifest) {
+      if (boardCreated) {
+        const boardBytes = fs.readFileSync(boardAbsPath);
+        installManifest.entries[boardRelPath] = {
+          relPath: boardRelPath,
+          ownership: "created-by-agent-studio",
+          source: "board",
+          lastWrittenSha256: sha256FileBytes(boardBytes),
+        };
+        if (!boardDirExistedBefore) {
+          const boardDirRel = path.posix.dirname(boardRelPath);
+          if (boardDirRel && boardDirRel !== ".") {
+            installManifest.createdDirs.push(boardDirRel);
+          }
+        }
+      } else if (!installManifest.entries[boardRelPath]) {
+        const boardBytes = fs.readFileSync(boardAbsPath);
+        installManifest.entries[boardRelPath] = {
+          relPath: boardRelPath,
+          ownership: "preserved-preexisting",
+          source: "board",
+          preExistingSha256: sha256FileBytes(boardBytes),
+        };
+      }
+      writeInstallManifestSync(projectRoot, installManifest);
+    }
+  } catch {
+    // Non-fatal if manifest update encounters an unexpected error
+  }
+
   const registeredProject = registerProject({
     id: scaffold.manifest.project.id,
     title: scaffold.manifest.project.title,
@@ -186,7 +226,10 @@ export async function runInit(args: string[]): Promise<InitCommandResult> {
     teamPath: ".agent-team/team.yaml",
   });
 
-  const compileResult = compileTeam(projectRoot, { ides: parsed.ides });
+  const compileResult = compileTeam(projectRoot, {
+    ides: parsed.ides,
+    force: parsed.force,
+  });
   const doctorReport = buildDoctorReport(projectRoot);
 
   const result: InitCommandResult = {
@@ -235,7 +278,7 @@ export async function runInit(args: string[]): Promise<InitCommandResult> {
     }
   }
 
-  if (!doctorReport.ok) {
+  if (!doctorReport.ok && options?.setExitCode !== false) {
     process.exitCode = 1;
   }
 
