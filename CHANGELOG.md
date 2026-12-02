@@ -5,6 +5,11 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added / Changed
+- **Agile Board UX Polish & Studio Lore (`S1-102`, `S1-103`):** Added Agile Board search/filtering, story-point velocity & QA Gate badges, Done-column compaction, focus preservation, WCAG AA light-mode/forced-colors contrast, Galaxy Z Fold 7 hinge-aligned dual-pane + Cover bottom-sheet ergonomics, and a classic controller-era secret somewhere in Web Studio (text inputs safely ignored; zero QA gates bypassed).
+
 ## [0.22.0] - 2026-12-01
 
 ### Added

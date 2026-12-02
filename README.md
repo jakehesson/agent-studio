@@ -26,6 +26,8 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Usage Insights Tab, Smart Zone Telemetry & Session Retrospective (`/session-retrospective`):** Split architecture pairing session-only Smart Zone context pressure meters and live breakdowns in Live Studio (with deep links) with the top-level **Usage** tab (`24h`/`7d`/`30d`/`all` windows, Credits/Tokens toggle, cache savings & missed-cache potential, trends & composition, role & model-tier leaderboard, tool churn & 2-strike violations, context & delegation health, standalone IDE comparison, and peer-baseline `/session-retrospective` packets + retrospective history drawer).
 
+> *P.S. Old-school gamers who remember how to earn 30 extra lives might uncover something waiting inside Web Studio — no, it still won't let you bypass the QA Gate.*
+
 ---
 
 ## Visual Walkthrough & Screenshots

@@ -188,6 +188,16 @@
   .mockups-view {
     padding-bottom: calc(var(--cover-nav-h) + 16px + env(safe-area-inset-bottom, 0px));
   }
+
+  .konami-hud {
+    bottom: calc(var(--cover-nav-h) + 10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell[data-active-view="studio"] .konami-hud {
+    bottom: calc(
+      var(--cover-nav-h) + var(--timeline-cover-h, 76px) + 10px + env(safe-area-inset-bottom, 0px)
+    );
+  }
 }
 
 /* ==========================================================================
@@ -258,10 +268,48 @@
     display: none;
   }
 
-  /* Agile Board 1fr 1fr: Kanban left / Detail + Bugs + Testruns right */
+  /* Agile Board 1fr 1fr: Kanban left / Segmented Inspector|Bugs|QA right */
   .board-split {
     grid-template-columns: minmax(220px, var(--board-left, 1fr)) 12px minmax(200px, 1fr);
     gap: 12px 0;
+  }
+
+  .board-main-col {
+    min-height: 0;
+  }
+
+  .board-side-col {
+    position: static;
+    max-height: none;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .side-sub-tabs {
+    display: flex;
+  }
+
+  .board-side-col[data-active-side-tab="inspector"] .side-pane-section:not([data-side-panel="inspector"]),
+  .board-side-col[data-active-side-tab="bugs"] .side-pane-section:not([data-side-panel="bugs"]),
+  .board-side-col[data-active-side-tab="qa"] .side-pane-section:not([data-side-panel="qa"]) {
+    display: none;
+  }
+
+  .lane-mode-toggle {
+    display: inline-flex;
+  }
+
+  .board-main-col[data-lane-mode="focus"] .kanban-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+    display: none;
+  }
+
+  .kanban-col-body {
+    max-height: 420px;
+    overflow-y: auto;
   }
 
   /* Mockups 1fr 1fr split */
@@ -350,6 +398,15 @@
     grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
     padding-inline: 0;
+  }
+
+  .board-view {
+    padding-inline: 0;
+  }
+
+  .board-header,
+  .cover-board-subtabs {
+    margin-inline: 12px;
   }
 
   .inspector-pane {
@@ -774,9 +831,74 @@
     border-radius: 16px 16px 0 0;
   }
 
+  .cover-board-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
+  }
+
+  .cover-subtab-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 7px;
+    padding: 6px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    min-block-size: 44px;
+    cursor: pointer;
+  }
+
+  .cover-subtab-btn[aria-selected="true"] {
+    background: var(--panel-3);
+    border-color: var(--cyan);
+    color: var(--text-strong);
+  }
+
   .board-split {
-    grid-template-columns: 1fr;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  /* On Cover screen, Item Inspector opens in the native Bottom Sheet dialog */
+  .board-view [data-side-panel="inspector"] {
+    display: none !important;
+  }
+
+  .board-view[data-cover-sub="board"] .board-side-col {
+    display: none;
+  }
+
+  .board-view[data-cover-sub="bugs"] .board-main-col,
+  .board-view[data-cover-sub="bugs"] [data-side-panel="qa"] {
+    display: none;
+  }
+
+  .board-view[data-cover-sub="qa"] .board-main-col,
+  .board-view[data-cover-sub="qa"] [data-side-panel="bugs"] {
+    display: none;
+  }
+
+  .board-side-col {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .kanban-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kanban-col:not(.is-focused-col) {
+    display: none;
+  }
+
+  .kanban-col-body {
+    max-height: none;
   }
 
   .panel-resizer {
@@ -890,6 +1012,10 @@
 @media (max-width: 400px) {
   .timeline-bar [data-tl="home"] {
     display: none;
+  }
+  .ctx-status-wrap {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }
 
@@ -1111,9 +1237,34 @@
   .exec-expand-sheet-btn,
   .milestone-diff summary,
   .open-thread-btn,
-  .sheet-close-btn {
+  .sheet-close-btn,
+  .k-card,
+  .bug-row,
+  .stage-jump-btn,
+  .board-filter-chip,
+  .board-search-input,
+  .board-role-select,
+  .board-sprint-select,
+  .qa-gate-pill,
+  .done-expand-btn,
+  .side-sub-btn,
+  .cover-subtab-btn,
+  .lane-mode-btn,
+  .board-search-clear,
+  .dep-link-btn,
+  .handoff-details summary,
+  .retro-chip-btn,
+  .konami-hud button {
     min-block-size: 44px;
     min-inline-size: 44px;
+  }
+  .board-search-input,
+  .board-role-select,
+  .board-sprint-select {
+    font-size: max(1rem, 1em);
+  }
+  .board-search-input {
+    padding-inline-end: 46px;
   }
   .cover-nav-btn {
     min-block-size: 44px;
@@ -1322,8 +1473,57 @@
   .woc-ide-toggle:focus-visible,
   .ud-section-summary:focus-visible,
   .uninstall-dialog button:focus-visible,
-  .btn-danger-outline:focus-visible {
+  .btn-danger-outline:focus-visible,
+  .k-card:focus-visible,
+  .bug-row:focus-visible,
+  .kpi-card:focus-visible,
+  .stage-jump-btn:focus-visible,
+  .board-filter-chip:focus-visible,
+  .qa-gate-pill:focus-visible,
+  .done-expand-btn:focus-visible,
+  .side-sub-btn:focus-visible,
+  .cover-subtab-btn:focus-visible,
+  .lane-mode-btn:focus-visible,
+  .dep-link-btn:focus-visible,
+  .handoff-details summary:focus-visible,
+  .retro-chip-btn:focus-visible,
+  .konami-hud button:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+
+  .kanban-col,
+  .board-header,
+  .board-toolbar,
+  .kpi-card,
+  .k-card,
+  .bug-row,
+  .stage-jump-btn,
+  .board-filter-chip,
+  .qa-gate-pill,
+  .done-expand-btn,
+  .side-sub-tabs,
+  .cover-board-subtabs,
+  .lane-mode-toggle,
+  .handoff-details,
+  dialog.board-sheet-dialog,
+  .konami-hud,
+  .retro-chip-btn {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .k-card[aria-pressed="true"],
+  .bug-row[aria-pressed="true"],
+  .kpi-card[aria-pressed="true"],
+  .board-filter-chip[aria-pressed="true"],
+  .qa-gate-pill[aria-pressed="true"],
+  .stage-jump-btn[aria-pressed="true"],
+  .lane-mode-btn[aria-pressed="true"],
+  .cover-subtab-btn[aria-selected="true"],
+  .side-sub-btn[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

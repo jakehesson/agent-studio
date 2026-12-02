@@ -14,6 +14,18 @@
   display: none !important;
 }
 
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
@@ -1765,5 +1777,163 @@ body[data-resizing="panels"] iframe {
   .usage-insight-agent-pill:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+}
+
+/* ==========================================================================
+   Konami Code Easter Egg (S1-103) — "Retro Swarm Overclock"
+   ========================================================================== */
+.retro-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.58);
+  color: #f3e8ff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+  white-space: nowrap;
+}
+
+.retro-chip-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(168, 85, 247, 0.28);
+}
+
+.app-shell[data-konami="on"] {
+  --cyan: #22d3ee;
+  --sky: #38bdf8;
+  --violet: #c084fc;
+  box-shadow: inset 0 0 42px rgba(6, 182, 212, 0.16);
+}
+
+.app-shell[data-konami="on"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 44;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(34, 211, 238, 0.03) 0px,
+    rgba(34, 211, 238, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  opacity: 0.7;
+}
+
+.app-shell[data-konami="on"] .k-card,
+.app-shell[data-konami="on"] .board-header,
+.app-shell[data-konami="on"] .kanban-col,
+.app-shell[data-konami="on"] .card {
+  border-color: rgba(34, 211, 238, 0.42);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.12);
+}
+
+.app-shell[data-konami="on"] .brand-mark {
+  background: linear-gradient(135deg, #f43f5e 0%, #a855f7 50%, #22d3ee 100%);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.55);
+}
+
+.konami-confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 57;
+}
+
+.konami-px {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  opacity: 0;
+}
+
+.konami-hud {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  z-index: 58;
+  width: min(360px, calc(100vw - 28px));
+  background: rgba(9, 13, 24, 0.96);
+  border: 1.5px solid #22d3ee;
+  border-radius: 12px;
+  padding: 11px 13px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.7), 0 0 22px rgba(168, 85, 247, 0.28);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.konami-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.konami-hud-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #67e8f9;
+}
+
+.konami-quip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.konami-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .konami-hud {
+    animation: konamiPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .konami-px {
+    animation: konamiBurst 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+@keyframes konamiPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes konamiBurst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx, 80px), var(--ty, -120px)) rotate(180deg) scale(0.4);
   }
 }

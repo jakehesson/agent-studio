@@ -1783,6 +1783,168 @@ body {
   background: rgba(168, 85, 247, 0.14);
 }
 
+:root[data-theme="light"] .kpi-ok {
+  color: #047857 !important;
+}
+
+:root[data-theme="light"] .kpi-err {
+  color: #be123c !important;
+}
+
+:root[data-theme="light"] .kpi-card {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .kpi-card:hover {
+  background: var(--panel-3);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .kpi-card[aria-pressed="true"],
+:root[data-theme="light"] .board-filter-chip[aria-pressed="true"],
+:root[data-theme="light"] .stage-jump-btn[aria-pressed="true"],
+:root[data-theme="light"] .lane-mode-btn[aria-pressed="true"],
+:root[data-theme="light"] .side-sub-btn[aria-selected="true"],
+:root[data-theme="light"] .cover-subtab-btn[aria-selected="true"],
+:root[data-theme="light"] .k-card.selected,
+:root[data-theme="light"] .k-card[aria-pressed="true"],
+:root[data-theme="light"] .bug-row[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .board-sprint-select,
+:root[data-theme="light"] .board-search-input,
+:root[data-theme="light"] .board-role-select,
+:root[data-theme="light"] .board-filter-chip,
+:root[data-theme="light"] .stage-jump-btn,
+:root[data-theme="light"] .k-card,
+:root[data-theme="light"] .bug-row,
+:root[data-theme="light"] dialog.board-sheet-dialog {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .board-toolbar,
+:root[data-theme="light"] .sprint-progress-track,
+:root[data-theme="light"] .side-sub-tabs,
+:root[data-theme="light"] .cover-board-subtabs,
+:root[data-theme="light"] .lane-mode-toggle,
+:root[data-theme="light"] .kanban-col-cnt,
+:root[data-theme="light"] .kanban-col-pts,
+:root[data-theme="light"] .k-pts,
+:root[data-theme="light"] .k-ac-chip,
+:root[data-theme="light"] .done-expand-btn,
+:root[data-theme="light"] .handoff-details {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .done-expand-btn {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .k-card:hover,
+:root[data-theme="light"] .bug-row:hover {
+  background: var(--panel-2);
+}
+
+:root[data-theme="light"] .qa-gate-pill,
+:root[data-theme="light"] .qa-chip.clear {
+  color: #065f46;
+  border-color: rgba(4, 120, 87, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+:root[data-theme="light"] .qa-gate-pill.has-blocked,
+:root[data-theme="light"] .qa-chip.blocked,
+:root[data-theme="light"] .handoff-details summary {
+  color: #92400e;
+  border-color: rgba(180, 83, 9, 0.45);
+}
+
+:root[data-theme="light"] .qa-gate-pill.has-blocked,
+:root[data-theme="light"] .qa-chip.blocked {
+  background: rgba(245, 158, 11, 0.16);
+}
+
+:root[data-theme="light"] .k-type-tag {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+:root[data-theme="light"] .k-owner {
+  color: #6b21a8;
+  background: rgba(126, 34, 206, 0.12);
+}
+
+:root[data-theme="light"] .sev-s1 {
+  background: rgba(244, 63, 94, 0.14);
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .sev-s2 {
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .sev-s3 {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .sev-s4 {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+:root[data-theme="light"] .bug-id {
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .cp-passed {
+  background: rgba(16, 185, 129, 0.16);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .cp-failed {
+  background: rgba(244, 63, 94, 0.14);
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .cp-running {
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .retro-chip-btn {
+  background: rgba(126, 34, 206, 0.12);
+  border-color: rgba(126, 34, 206, 0.45);
+  color: #6b21a8;
+}
+
+:root[data-theme="light"] .app-shell[data-konami="on"] {
+  --cyan: #0e7490;
+  --sky: #0369a1;
+  --violet: #7e22ce;
+}
+
+:root[data-theme="light"] .konami-hud {
+  background: rgba(255, 255, 255, 0.98);
+  color: #0f172a;
+  border-color: #0284c7;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
+}
+
+:root[data-theme="light"] .konami-hud-badge {
+  color: #0369a1;
+}
+
 :root[data-theme="light"] .insight-savings {
   color: #065f46;
 }
