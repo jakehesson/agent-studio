@@ -1427,6 +1427,11 @@ export function normalizePendingHumanPrompt(raw: unknown): PendingHumanPrompt | 
     ...(typeof r.sessionId === "string" ? { sessionId: r.sessionId } : {}),
     ...(typeof r.workspacePath === "string" ? { workspacePath: r.workspacePath } : {}),
     ...(typeof r.ide === "string" ? { ide: r.ide as IdeSource } : {}),
+    ...(typeof r.mockupId === "string" ? { mockupId: r.mockupId } : {}),
+    ...(typeof r.mockupSlug === "string" ? { mockupSlug: r.mockupSlug } : {}),
+    ...(Array.isArray(r.unreadFeedback)
+      ? { unreadFeedback: r.unreadFeedback as PendingHumanPrompt["unreadFeedback"] }
+      : {}),
   };
 }
 

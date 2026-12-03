@@ -312,15 +312,24 @@
     overflow-y: auto;
   }
 
-  /* Mockups 1fr 1fr split */
-  .mockups-view {
-    grid-template-columns: minmax(180px, var(--mockups-sidebar, 240px)) 12px minmax(300px, 1fr);
-    gap: 12px 0;
+  /* Mockups Tier 2 (640-1020px): 1fr 1fr Canvas Left + Session Chat Right */
+  .mockups-sidebar,
+  [data-resizer="mockups-sidebar"],
+  [data-resizer="mockups-chat"] {
+    display: none !important;
   }
 
-  .mockups-view:has(> .panel-resizer.is-no-room) {
-    grid-template-columns: 240px 1fr;
+  .mockups-gallery-trigger {
+    display: inline-flex;
+  }
+
+  .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
+    padding: 10px max(12px, env(safe-area-inset-right, 0px))
+      calc(var(--cover-nav-h) + 12px + env(safe-area-inset-bottom, 0px))
+      max(12px, env(safe-area-inset-left, 0px));
   }
 
   /* Doctor IDE cards, Usage split grids & Team grids: 2-col on nearly-square unfolded screen */
@@ -395,6 +404,7 @@
   .studio-workspace.has-behind-drawer,
   .board-split,
   .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"],
   .doctor-bottom-grid,
   .guide-two-col,
   .split-grid:not(.is-single-col),
@@ -402,6 +412,11 @@
     grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
     padding-inline: 0;
+  }
+
+  .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"] {
+    padding-bottom: calc(var(--cover-nav-h, 0px) + 12px + env(safe-area-inset-bottom, 0px));
   }
 
   .board-view {
@@ -970,27 +985,71 @@
     grid-column: 1 / -1;
   }
 
-  .mockups-view {
+  /* Mockups Tier 1 (< 640px Cover Screen): Single-screen 100dvh segmented switcher */
+  .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"] {
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    gap: 10px;
-    padding: 10px max(10px, env(safe-area-inset-right, 0px))
-      calc(var(--cover-nav-h) + 16px + env(safe-area-inset-bottom, 0px))
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    gap: 8px;
+    padding: 8px max(10px, env(safe-area-inset-right, 0px))
+      calc(var(--cover-nav-h) + 8px + env(safe-area-inset-bottom, 0px))
       max(10px, env(safe-area-inset-left, 0px));
   }
 
-  .mockups-view > * {
+  .mockups-cover-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
     flex-shrink: 0;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
   }
 
-  .mockups-sidebar {
-    max-height: 180px;
+  .mockups-view[data-cover-pane="canvas"] .mockups-sidebar,
+  .mockups-view[data-cover-pane="canvas"] .mockups-chat-pane,
+  .mockups-view[data-cover-pane="chat"] .mockups-sidebar,
+  .mockups-view[data-cover-pane="chat"] .mockups-stage,
+  .mockups-view[data-cover-pane="gallery"] .mockups-stage,
+  .mockups-view[data-cover-pane="gallery"] .mockups-chat-pane {
+    display: none;
+  }
+
+  .mockups-sidebar,
+  .mockups-stage,
+  .mockups-chat-pane {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .mockups-gallery-trigger,
+  [data-resizer="mockups-sidebar"],
+  [data-resizer="mockups-chat"] {
+    display: none !important;
   }
 
   .iframe-stage {
-    flex: none;
-    height: 360px;
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    padding: 8px;
+  }
+
+  .mockup-frame {
+    min-height: 100%;
+  }
+
+  .preset-bar {
+    width: 100%;
+  }
+
+  .msc-composer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
   }
 
   /* Shared Worker Context Pool (< 640px Cover Screen) */
@@ -1363,6 +1422,32 @@
   .ctxpool-budget-select {
     font-size: max(1rem, 1em);
   }
+  .mockup-item,
+  .mockups-sidebar-actions button,
+  .mockups-gallery-trigger,
+  .msc-rev-pill,
+  .preset-btn,
+  .mockups-stage-actions button,
+  .mockups-stage-actions a,
+  .msc-copy-btn,
+  .msc-target-btn,
+  .msc-chip-remove,
+  .msc-toolbar-btn,
+  .msc-send-btn,
+  .msc-mention-option,
+  dialog.mockups-gallery-dialog button,
+  dialog.msc-target-sheet button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .mockups-cover-tabs .cover-subtab-btn,
+  .msc-target-option {
+    min-block-size: 44px;
+    min-inline-size: 0;
+  }
+  .msc-textarea {
+    font-size: max(1rem, 1em);
+  }
 }
 
 @media (forced-colors: active) {
@@ -1620,6 +1705,48 @@
   .ctxpool-budget-select:focus-visible,
   dialog.ctxpool-sheet-dialog button:focus-visible,
   dialog.ctxpool-confirm-dialog button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .mockups-sidebar,
+  .mockups-stage,
+  .mockups-chat-pane,
+  .mockup-item,
+  .preset-bar,
+  .msc-msg,
+  .msc-composer,
+  .msc-chip,
+  .msc-address-pill,
+  .msc-target-btn,
+  .msc-target-popover,
+  .msc-target-option,
+  .msc-mention-menu,
+  .msc-status,
+  .msc-rev-pill,
+  dialog.mockups-gallery-dialog,
+  dialog.msc-target-sheet {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .mockup-item.active,
+  .preset-btn.active,
+  .mockups-cover-tabs .cover-subtab-btn[aria-selected="true"],
+  .msc-target-option.active,
+  .msc-mention-option.is-active,
+  .mockups-view [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .mockups-view button:focus-visible,
+  .mockups-view a:focus-visible,
+  .mockups-view textarea:focus-visible,
+  .mockups-view .iframe-stage:focus-visible,
+  dialog.mockups-gallery-dialog button:focus-visible,
+  dialog.msc-target-sheet button:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }

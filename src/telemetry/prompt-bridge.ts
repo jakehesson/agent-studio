@@ -3,6 +3,10 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { resolveProject } from "../board/registry.js";
 import {
+  deriveMockupSlug,
+  type MockupChatMessage,
+} from "../schema/mockup-chat.js";
+import {
   createDeterministicEventId,
   type IdeSource,
   type PendingHumanPrompt,
@@ -66,6 +70,9 @@ export interface PromptBridgeRecord {
   responder?: string;
   cancelReason?: string;
   blockingToolCall: false;
+  mockupId?: string;
+  mockupSlug?: string;
+  unreadFeedback?: MockupChatMessage[];
 }
 
 export interface PromptBridgeFilter {
@@ -73,6 +80,18 @@ export interface PromptBridgeFilter {
   ide?: string;
   project?: string;
   workspace?: string;
+  mockupId?: string;
+}
+
+export interface PromptBridgeCreateOptions {
+  resolvedMockupId?: string;
+  mockupSlug?: string;
+  unreadFeedback?: MockupChatMessage[];
+  mirrorToMockupChat?: boolean;
+}
+
+export interface PromptBridgeResolveOptions {
+  mirrorToMockupChat?: boolean;
 }
 
 export type CreatePromptResult =
@@ -127,7 +146,13 @@ function toPendingHumanPrompt(record: PromptBridgeRecord): PendingHumanPrompt {
     expiresAt: record.expiresAt,
     sessionId: record.sessionId,
     ...(record.workspacePath ? { workspacePath: record.workspacePath } : {}),
+    ...(record.projectId ? { projectId: record.projectId } : {}),
     ide: record.ide,
+    ...(record.mockupId ? { mockupId: record.mockupId } : {}),
+    ...(record.mockupSlug ? { mockupSlug: record.mockupSlug } : {}),
+    ...(record.unreadFeedback && record.unreadFeedback.length > 0
+      ? { unreadFeedback: record.unreadFeedback }
+      : {}),
   };
 }
 
@@ -374,11 +399,18 @@ export class PromptBridge extends EventEmitter {
     const sessionFilter = filter?.sessionId?.trim();
     const workspaceFilter = filter?.workspace?.trim();
     const projectFilter = filter?.project?.trim();
+    const mockupFilter = filter?.mockupId?.trim().toLowerCase();
 
     const out: PromptBridgeRecord[] = [];
     for (const rec of this.records.values()) {
       if (rec.status !== "pending") continue;
       if (sessionFilter && rec.sessionId !== sessionFilter) continue;
+      if (mockupFilter) {
+        const matchesMockup =
+          rec.mockupId?.toLowerCase() === mockupFilter ||
+          rec.mockupSlug?.toLowerCase() === mockupFilter;
+        if (!matchesMockup) continue;
+      }
       if (workspaceFilter) {
         if (
           !rec.workspacePath ||
@@ -411,7 +443,10 @@ export class PromptBridge extends EventEmitter {
     return this.listPendingRecords(filter).map(toPendingHumanPrompt);
   }
 
-  async createPrompt(input: PromptBridgeCreateInput): Promise<CreatePromptResult> {
+  async createPrompt(
+    input: PromptBridgeCreateInput,
+    createOpts?: PromptBridgeCreateOptions,
+  ): Promise<CreatePromptResult> {
     if (this.disposed) {
       return { ok: false, statusCode: 503, error: "Prompt bridge disposed" };
     }
@@ -431,7 +466,7 @@ export class PromptBridge extends EventEmitter {
     }
     this.pendingCreates++;
     try {
-      return await this.createPromptReserved(input);
+      return await this.createPromptReserved(input, createOpts);
     } finally {
       this.pendingCreates--;
     }
@@ -439,6 +474,7 @@ export class PromptBridge extends EventEmitter {
 
   private async createPromptReserved(
     input: PromptBridgeCreateInput,
+    createOpts?: PromptBridgeCreateOptions,
   ): Promise<CreatePromptResult> {
     const id = `pb_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const promptSource = input.promptSource ?? "studio-mcp";
@@ -537,6 +573,16 @@ export class PromptBridge extends EventEmitter {
     const ts = toIsoUtc(createdAtMs / 1000);
     const expiresAt = toIsoUtc(expiresAtMs / 1000);
 
+    const mockupId =
+      createOpts?.resolvedMockupId?.trim() || input.mockupId?.trim() || undefined;
+    const mockupSlug =
+      createOpts?.mockupSlug?.trim() ||
+      (mockupId ? deriveMockupSlug(mockupId) : undefined);
+    const unreadFeedback =
+      createOpts?.unreadFeedback && createOpts.unreadFeedback.length > 0
+        ? createOpts.unreadFeedback
+        : undefined;
+
     const record: PromptBridgeRecord = {
       id,
       status: "pending",
@@ -561,6 +607,9 @@ export class PromptBridge extends EventEmitter {
       expiresAtMs,
       expiresAt,
       blockingToolCall: false,
+      ...(mockupId ? { mockupId } : {}),
+      ...(mockupSlug ? { mockupSlug } : {}),
+      ...(unreadFeedback ? { unreadFeedback } : {}),
     };
 
     if (this.disposed) {
@@ -603,12 +652,18 @@ export class PromptBridge extends EventEmitter {
           promptTitle: record.title,
           ...(record.summary ? { promptSummary: record.summary } : {}),
           promptKind: record.kind,
+          ...(record.mockupId ? { mockupId: record.mockupId } : {}),
+          ...(record.mockupSlug ? { mockupSlug: record.mockupSlug } : {}),
         },
       },
     ]);
 
     const prompt = toPendingHumanPrompt(record);
-    this.emit("change", { type: "created", prompt });
+    this.emit("change", {
+      type: "created",
+      prompt,
+      mirrorToMockupChat: createOpts?.mirrorToMockupChat ?? true,
+    });
     return { ok: true, prompt, record };
   }
 
@@ -664,6 +719,7 @@ export class PromptBridge extends EventEmitter {
   answerPrompt(
     id: string,
     input: PromptBridgeAnswerInput,
+    resolveOpts?: PromptBridgeResolveOptions,
   ): ResolvePromptResult {
     const record = this.records.get(id);
     if (!record) {
@@ -756,11 +812,19 @@ export class PromptBridge extends EventEmitter {
 
     const prompt = toPendingHumanPrompt(record);
     this.notifyWaiters(record.id);
-    this.emit("change", { type: "answered", prompt });
+    this.emit("change", {
+      type: "answered",
+      prompt,
+      mirrorToMockupChat: resolveOpts?.mirrorToMockupChat ?? true,
+    });
     return { ok: true, prompt, record };
   }
 
-  cancelPrompt(id: string, reason?: string): ResolvePromptResult {
+  cancelPrompt(
+    id: string,
+    reason?: string,
+    resolveOpts?: PromptBridgeResolveOptions,
+  ): ResolvePromptResult {
     const record = this.records.get(id);
     if (!record) {
       return { ok: false, notFound: true };
@@ -785,7 +849,11 @@ export class PromptBridge extends EventEmitter {
 
     const prompt = toPendingHumanPrompt(record);
     this.notifyWaiters(record.id);
-    this.emit("change", { type: "canceled", prompt });
+    this.emit("change", {
+      type: "canceled",
+      prompt,
+      mirrorToMockupChat: resolveOpts?.mirrorToMockupChat ?? true,
+    });
     return { ok: true, prompt, record };
   }
 

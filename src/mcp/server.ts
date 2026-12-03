@@ -91,6 +91,21 @@ import {
   toIsoUtc,
   type EnrichedEvent,
 } from "../telemetry/index.js";
+import {
+  deriveMockupSlug,
+  type MockupChatMessage,
+} from "../schema/mockup-chat.js";
+import {
+  appendMockupChatMessage,
+  buildChatMessageRecord,
+  markMockupChatRead,
+  readMockupChatSummary,
+} from "../server/mockup-chat.js";
+import {
+  resolveMockupTarget,
+  scanMockupEntries,
+  type MockupEntry,
+} from "../server/mockups.js";
 import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
 
 declare const __AGENT_STUDIO_VERSION__: string | undefined;
@@ -131,7 +146,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.24.0";
+  return "0.25.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -600,8 +615,13 @@ export const MCP_TOOLS = [
       properties: {
         view: {
           type: "string",
-          enum: ["studio", "usage", "team", "board", "doctor"],
+          enum: ["studio", "usage", "team", "board", "mockups", "doctor"],
           description: "Initial view tab to focus (default studio).",
+        },
+        mockupId: {
+          type: "string",
+          description:
+            "Optional mockup ID, relative path, or slug to focus when view is 'mockups'.",
         },
         project: {
           type: "string",
@@ -695,6 +715,16 @@ export const MCP_TOOLS = [
         project: { type: "string" },
         workspace: { type: "string" },
         ide: { type: "string", enum: [...IDE_SOURCES] },
+        mockupId: {
+          type: "string",
+          description:
+            "Optional mockup ID, relative path, or slug (e.g. 'my-slug' matching docs/mockups/my-slug/mockup.html) to bind this prompt to a mockup chat thread, mirror Q&A to CHAT.jsonl, and surface queued unread feedback.",
+        },
+        autoConsumeQueued: {
+          type: "boolean",
+          description:
+            "Optional override for pre-existing unread human mockup chat notes (defaults to true for single free-text prompts, false for approval or multi-choice prompts).",
+        },
         timeoutSeconds: {
           type: "number",
           minimum: 5,
@@ -2236,6 +2266,7 @@ async function executeOpenStudioTool(
     rawView === "usage" ||
     rawView === "team" ||
     rawView === "board" ||
+    rawView === "mockups" ||
     rawView === "doctor"
       ? rawView
       : "studio";
@@ -2265,11 +2296,25 @@ async function executeOpenStudioTool(
   }
 
   const session = str(args.session);
+  const mockupId = str(args.mockupId);
+  let deepLinkPath: string | undefined;
+  if (view === "mockups") {
+    const sp = new URLSearchParams();
+    sp.set("tab", "mockups");
+    if (resolvedProjectId) sp.set("project", resolvedProjectId);
+    if (resolvedWorkspace) sp.set("workspace", resolvedWorkspace);
+    if (mockupId) sp.set("mockup", mockupId);
+    if (session) sp.set("session", session);
+    deepLinkPath = `/?${sp.toString()}`;
+  }
+
   const structuredContent: Record<string, unknown> = {
     view,
     project: resolvedProjectId ?? null,
     session: session ?? null,
     workspace: resolvedWorkspace ?? null,
+    mockupId: mockupId ?? null,
+    ...(deepLinkPath ? { deepLinkPath } : {}),
     ...(hasExplicitScope ? {} : { embed: false }),
     ide: "antigravity",
     version: MCP_SERVER_INFO.version,
@@ -2277,6 +2322,7 @@ async function executeOpenStudioTool(
 
   const parts = [`Opened Agent Studio (view=${view}`];
   if (resolvedProjectId) parts.push(`project=${resolvedProjectId}`);
+  if (mockupId) parts.push(`mockup=${mockupId}`);
   if (session) parts.push(`session=${session}`);
   const summaryText = `${parts.join(", ")}).`;
 
@@ -3309,6 +3355,10 @@ function formatResolvedAskHumanResult(
       promptId: prompt.id,
       answerText,
       ...(prompt.answers !== undefined ? { answers: prompt.answers } : {}),
+      ...(prompt.mockupId ? { mockupId: prompt.mockupId } : {}),
+      ...(prompt.unreadFeedback?.length
+        ? { unreadFeedback: prompt.unreadFeedback }
+        : {}),
     };
     return {
       content: [{ type: "text", text: answerText }],
@@ -3326,6 +3376,48 @@ function formatResolvedAskHumanResult(
       promptId: prompt.id,
     },
   };
+}
+
+function formatQueuedMockupFeedbackResult(opts: {
+  mockupId: string;
+  slug: string;
+  queuedMessages: MockupChatMessage[];
+}): McpToolCallResult {
+  const formattedQueuedSummary = opts.queuedMessages
+    .map((m) => {
+      const meta = [m.viewport, m.elementContext?.selector]
+        .filter(Boolean)
+        .join(", ");
+      return meta ? `[${meta}] ${m.text}` : m.text;
+    })
+    .join("\n\n");
+  return {
+    content: [{ type: "text", text: formattedQueuedSummary }],
+    structuredContent: {
+      ok: true,
+      status: "answered",
+      delivery: "queued_feedback",
+      mockupId: opts.mockupId,
+      slug: opts.slug,
+      answerText: formattedQueuedSummary,
+      queuedMessages: opts.queuedMessages,
+    },
+  };
+}
+
+async function resolveLocalMockupForAskHuman(
+  mockupId: string,
+  workspace: string | undefined,
+  projectId: string | undefined,
+): Promise<MockupEntry | null> {
+  const entries = await scanMockupEntries({
+    workspaceRoots: workspace ? [workspace] : undefined,
+    workspace,
+  });
+  return resolveMockupTarget(mockupId, entries, {
+    projectId,
+    workspacePath: workspace,
+  });
 }
 
 async function cancelHttpPromptBestEffort(
@@ -3578,6 +3670,36 @@ async function waitForLocalPromptLoop(opts: {
       structuredContent: { ok: false, status: "not_found", promptId },
     };
   }
+  if (latestPrompt.status === "answered" && latestPrompt.mockupId) {
+    const entry = await resolveLocalMockupForAskHuman(
+      latestPrompt.mockupId,
+      latestPrompt.workspacePath,
+      undefined,
+    ).catch(() => null);
+    if (entry) {
+      const msg = buildChatMessageRecord({
+        mockupId: entry.id,
+        slug: entry.slug,
+        role: "human",
+        authorId: "human",
+        authorLabel: "You",
+        targetAgentId: latestPrompt.agentId,
+        sessionId: latestPrompt.sessionId,
+        ide: latestPrompt.ide,
+        text: latestPrompt.answerText ?? "",
+        promptId: latestPrompt.id,
+        kind: "answer",
+        delivery: "answered_prompt",
+        unreadByAgent: false,
+        answers: latestPrompt.answers as Record<string, string | string[]> | undefined,
+      });
+      await appendMockupChatMessage(entry, msg, {
+        appendToFeedback: true,
+        markPriorHumanReadByAgentId: latestPrompt.agentId,
+        dedupeByPromptAndKind: { promptId: latestPrompt.id, kind: "answer" },
+      }).catch(() => undefined);
+    }
+  }
   return formatResolvedAskHumanResult(latestPrompt);
 }
 
@@ -3768,6 +3890,12 @@ async function executeAskHumanTool(
   const projectArg =
     explicitProject ?? inferLocalProjectId(resolvedWorkspace);
 
+  const mockupIdArg = str(args.mockupId);
+  const autoConsumeArg =
+    typeof args.autoConsumeQueued === "boolean"
+      ? args.autoConsumeQueued
+      : undefined;
+
   const parsedInput = PromptBridgeCreateSchema.safeParse({
     ...(str(args.title) ? { title: str(args.title) } : {}),
     ...(str(args.summary) ? { summary: str(args.summary) } : {}),
@@ -3788,6 +3916,10 @@ async function executeAskHumanTool(
       : options.clientIde
         ? { ide: options.clientIde }
         : {}),
+    ...(mockupIdArg ? { mockupId: mockupIdArg } : {}),
+    ...(autoConsumeArg !== undefined
+      ? { autoConsumeQueued: autoConsumeArg }
+      : {}),
     toolName: "ask_human",
     promptSource: "studio-mcp",
     timeoutMs: rawTimeoutMs,
@@ -3805,6 +3937,17 @@ async function executeAskHumanTool(
   }
 
   const input = parsedInput.data;
+  const firstQ = input.questions[0];
+  const isSingleFreeText =
+    input.kind !== "approval" &&
+    input.questions.length === 1 &&
+    firstQ !== undefined &&
+    (firstQ.type === undefined || firstQ.type === "text");
+  const effectiveAutoConsume =
+    input.autoConsumeQueued !== undefined
+      ? input.autoConsumeQueued
+      : isSingleFreeText;
+
   const callStartedAt = Date.now();
   const fallbackDeadlineMs = callStartedAt + input.timeoutMs;
   const useHttp =
@@ -3812,6 +3955,60 @@ async function executeAskHumanTool(
 
   if (useHttp) {
     const baseUrl = getStudioHttpBaseUrl();
+
+    if (input.mockupId && effectiveAutoConsume) {
+      const chatProbe = createCombinedSignal(options.signal, 500);
+      let chatRes: Response | null = null;
+      let chatHttpOffline = false;
+      try {
+        const qs = new URLSearchParams();
+        qs.set("id", input.mockupId);
+        qs.set("unreadOnly", "1");
+        if (resolvedWorkspace) qs.set("workspace", resolvedWorkspace);
+        if (projectArg) qs.set("project", projectArg);
+        chatRes = await fetch(`${baseUrl}/api/mockups/chat?${qs.toString()}`, {
+          signal: chatProbe.signal,
+        });
+      } catch {
+        chatHttpOffline = true;
+      } finally {
+        chatProbe.cleanup();
+      }
+
+      if (!chatHttpOffline && chatRes && chatRes.ok) {
+        const chatJson = (await chatRes.json().catch(() => ({}))) as {
+          mockup?: { id?: string; slug?: string };
+          messages?: MockupChatMessage[];
+        };
+        const unread = (chatJson.messages ?? []).filter(
+          (m) => m.role === "human" && m.unreadByAgent,
+        );
+        const resolvedId = chatJson.mockup?.id ?? input.mockupId;
+        const resolvedSlug =
+          chatJson.mockup?.slug ?? deriveMockupSlug(resolvedId);
+        if (unread.length > 0) {
+          const lastEpochMs = unread[unread.length - 1]!.epochMs;
+          await fetch(`${baseUrl}/api/mockups/chat/read`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: resolvedId,
+              ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
+              ...(projectArg ? { project: projectArg } : {}),
+              agentId: input.agentId ?? "agent",
+              upToEpochMs: lastEpochMs,
+            }),
+            signal: AbortSignal.timeout(1000),
+          }).catch(() => undefined);
+          return formatQueuedMockupFeedbackResult({
+            mockupId: resolvedId,
+            slug: resolvedSlug,
+            queuedMessages: unread,
+          });
+        }
+      }
+    }
+
     const createProbe = createCombinedSignal(options.signal, 250);
     let createRes: Response | null = null;
     let httpOffline = false;
@@ -3893,6 +4090,35 @@ async function executeAskHumanTool(
   }
 
   // HTTP offline (or AGENT_STUDIO_MCP_NO_HTTP=1 / injected aggregator)
+  let localMockupEntry: MockupEntry | null = null;
+  let localUnreadFeedback: MockupChatMessage[] = [];
+  if (input.mockupId) {
+    localMockupEntry = await resolveLocalMockupForAskHuman(
+      input.mockupId,
+      resolvedWorkspace,
+      projectArg,
+    ).catch(() => null);
+    if (localMockupEntry) {
+      const unreadSummary = await readMockupChatSummary(localMockupEntry, {
+        unreadOnly: true,
+      }).catch(() => null);
+      localUnreadFeedback = unreadSummary?.messages ?? [];
+      if (localUnreadFeedback.length > 0 && effectiveAutoConsume) {
+        const lastEpochMs =
+          localUnreadFeedback[localUnreadFeedback.length - 1]!.epochMs;
+        await markMockupChatRead(localMockupEntry, {
+          agentId: input.agentId ?? "agent",
+          upToEpochMs: lastEpochMs,
+        }).catch(() => undefined);
+        return formatQueuedMockupFeedbackResult({
+          mockupId: localMockupEntry.id,
+          slug: localMockupEntry.slug,
+          queuedMessages: localUnreadFeedback,
+        });
+      }
+    }
+  }
+
   const aggregator = options.aggregator ?? getMcpAggregator();
   if (!aggregator.hasRecentMcpAppClient(15_000)) {
     const reason =
@@ -3909,7 +4135,19 @@ async function executeAskHumanTool(
     };
   }
 
-  const created = await aggregator.promptBridge.createPrompt(input);
+  const created = await aggregator.promptBridge.createPrompt(
+    input,
+    input.mockupId
+      ? {
+          resolvedMockupId: localMockupEntry?.id ?? input.mockupId,
+          mockupSlug:
+            localMockupEntry?.slug ?? deriveMockupSlug(input.mockupId),
+          ...(localUnreadFeedback.length > 0
+            ? { unreadFeedback: localUnreadFeedback }
+            : {}),
+        }
+      : undefined,
+  );
   if (!created.ok) {
     return {
       isError: true,
@@ -3920,6 +4158,29 @@ async function executeAskHumanTool(
         error: created.error,
       },
     };
+  }
+
+  if (localMockupEntry) {
+    const promptMsg = buildChatMessageRecord({
+      mockupId: localMockupEntry.id,
+      slug: localMockupEntry.slug,
+      role: "agent",
+      authorId: created.prompt.agentId,
+      authorLabel: created.prompt.agentLabel,
+      sessionId: created.prompt.sessionId,
+      ide: created.prompt.ide,
+      text: created.prompt.summary
+        ? `${created.prompt.title}\n\n${created.prompt.summary}`
+        : created.prompt.title,
+      promptId: created.prompt.id,
+      kind: "prompt",
+      delivery: "logged",
+      unreadByAgent: false,
+      questions: created.prompt.questions,
+    });
+    await appendMockupChatMessage(localMockupEntry, promptMsg, {
+      dedupeByPromptAndKind: { promptId: created.prompt.id, kind: "prompt" },
+    }).catch(() => undefined);
   }
 
   const promptDeadlineMs = resolvePromptDeadlineMs(

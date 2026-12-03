@@ -31,6 +31,7 @@ export interface BuildScopedViewUrlInput {
   view?: StudioView;
   projectId?: string;
   sessionId?: string;
+  mockupId?: string;
   openWaiting?: boolean;
   embed?: boolean;
   hostIde?: HostIde;
@@ -51,6 +52,9 @@ export function buildScopedViewUrl(input: BuildScopedViewUrlInput): string {
   }
   if (input.view && input.view !== "studio") {
     params.set("view", input.view);
+    if (input.view === "mockups" && input.mockupId) {
+      params.set("mockup", input.mockupId);
+    }
   }
   if (input.projectId) {
     params.set("project", input.projectId);

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.24.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.25.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -26,6 +26,7 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Usage Insights Tab, Smart Zone Telemetry & Session Retrospective (`/session-retrospective`):** Split architecture pairing session-only Smart Zone context pressure meters and live breakdowns in Live Studio (with deep links) with the top-level **Usage** tab (`24h`/`7d`/`30d`/`all` windows, Credits/Tokens toggle, cache savings & missed-cache potential, trends & composition, role & model-tier leaderboard, tool churn & 2-strike violations, context & delegation health, standalone IDE comparison, and peer-baseline `/session-retrospective` packets + retrospective history drawer).
 8. **Shared Worker Context Pool & KV-Aligned Context Packs (`context_pool`):** Workspace-local, file-locked shared worker memory (`pipeline/context-pool.json`) with mtime+size+SHA-256 freshness tracking, regex secret rejection, deterministic KV-aligned `buildContextPack` prefix shaping (`stats`, `list`, `get`, `put`, `pack`, `invalidate`, `prune`), `PreToolUse` direct-edit guardrails, and a live **Context Pool** KPI & inspector panel inside Web Studio's **Usage** tab.
+9. **Addressable Mockup Session Chat & Live Iteration (`?tab=mockups&mockup=<id>&session=<sid>`):** Persistent per-mockup `CHAT.jsonl` threads bidirectionally synced with `FEEDBACK.md`, `ask_human` `mockupId` / `autoConsumeQueued` prompt binding, inline `QuestionCard` review prompts, `@agent/session` smart hybrid send, same-origin iframe element pinning, viewport presets (`390px` / `780px` / `100%`), and scoped SSE auto-reload across Web Studio and `embed=1` IDE extensions.
 
 > *P.S. Old-school gamers who remember how to earn 30 extra lives might uncover something waiting inside Web Studio — no, it still won't let you bypass the QA Gate.*
 
@@ -48,6 +49,10 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 ### Agent Team & 3-Layer Model Routing
 
 ![Agent Team Roster and Model Routing](docs/media/team-model-routing.png)
+
+### Mockups Gallery & Addressable Session Chat
+
+![Mockups Gallery and Addressable Session Chat](docs/media/mockups-session-chat.png)
 
 ### Galaxy Z Fold 7 Three-Tier Responsive UI
 
@@ -206,7 +211,9 @@ flowchart LR
 | [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
 | [Shared Context Pool Spec](docs/specs/shared-context-pool.md) | Technical specification for `pipeline/context-pool.json`, freshness checks, `context_pool` MCP/CLI/REST APIs, and KV-aligned Context Packs. |
 | [Shared Context Pool UX Spec](docs/specs/shared-context-pool-ux.md) | Web Studio `Usage` tab Context Pool KPI strip, live inspector, pack preview drawer, and Galaxy Z Fold 7 responsive spec. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.24.0`). |
+| [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
+| [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.25.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

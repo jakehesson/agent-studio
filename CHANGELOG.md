@@ -5,6 +5,25 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-02
+
+### Added
+- **Addressable Mockup Session Chat & Live Iteration (`S1-111`, `S1-112`):**
+  - Added persistent per-mockup chat thread storage (`CHAT.jsonl` with `.mockup-chat.lock` atomic file locking, 500-message / 2 MB compaction, `@agent` mention extraction, and bidirectional `FEEDBACK.md` sync + idempotent `mc_fb_*` legacy backfill) in `src/schema/mockup-chat.ts` and `src/server/mockup-chat.ts`, backed by `tests/unit/mockup-chat.test.ts` and `docs/specs/mockup-session-chat-api.md`.
+  - Extended `ask_human`, `open_studio` (`view: "mockups"`, `mockupId`, `deepLinkPath`), `PromptBridge`, and telemetry schemas (`src/schema/telemetry.ts`, `src/telemetry/prompt-bridge.ts`, `src/mcp/server.ts`) with `mockupId` / slug binding, `autoConsumeQueued` immediate `queued_feedback` delivery, and `unreadFeedback` attachments.
+  - Added `resolveMockupTarget` / `deriveMockupSlug` (`src/server/mockups.ts`), REST endpoints (`GET/POST /api/mockups/chat`, `POST /api/mockups/chat/read`, unified smart-delivery `POST /api/feedback`), `ide`-aware `collectAvailableMockupTargets`, and workspace/project-scoped SSE `event: mockup` live-reload broadcasts (`src/server/http-server.ts`).
+  - Launched the **Mockup Session Chat** workspace (`web/src/components/MockupSessionChat.ts`, `web/src/utils/mockupInspector.ts`, `web/src/views/Mockups.ts`, `web/src/utils/panelResizer.ts`, `docs/specs/mockup-session-chat-ux.md`) featuring URL deep-linking (`?tab=mockups&mockup=<id>&session=<sid>` + Copy Link), `@agent/session` target selection, inline `ask_human` `QuestionCard`s, viewport presets (`390px` / `780px` / `100%`), same-origin iframe element pinning, auto-reload revision detection, and Galaxy Z Fold 7 three-tier responsive layouts (`<640px` segmented tabs, `640px–1020px` `1fr 1fr` hinge-aligned split, `>=1021px` 3-pane resizable studio).
+
+### Changed
+- **Mockups Workspace Scoping, Templates & SemVer Lockstep:**
+  - Fixed `GET /api/mockups` workspace query forwarding and `scanMockupEntries` containment (`src/server/mockups.ts`, `src/server/http-server.ts`) and added `mockupId` deep-link support in `extension/src/scoping.ts` (`tests/unit/extension.test.ts`) while keeping `hideMockups: true` enforced in the SEP-1865 MCP App.
+  - Updated `.agent-team/agents/ux-designer.md`, `.agent-team/skills/ux-review/SKILL.md`, `src/compiler/shared.ts`, `src/templates/prompts.ts`, `src/templates/skills.ts`, and compiled IDE outputs to support addressable `mockupId` review loops.
+  - Bumped `0.25.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.25.x`), and added `docs/media/mockups-session-chat.png`.
+
+### Security
+- **Mockup Chat Containment & Origin Hardening (`S1-111`):**
+  - Enforced `lstat` symlink checks on `FEEDBACK.md` and `theme.json`, `realpath` directory containment on `CHAT.jsonl` / `FEEDBACK.md`, `checkPromptOrigin` on `OPTIONS` preflight for `/api/mockups/chat*`, and workspace-scoped SSE `event: mockup` frame filtering (`src/server/mockups.ts`, `src/server/http-server.ts`).
+
 ## [0.24.0] - 2026-12-02
 
 ### Added

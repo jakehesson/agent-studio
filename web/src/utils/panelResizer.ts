@@ -9,6 +9,7 @@ export type PanelSplitId =
   | "studio-behind"
   | "board-split"
   | "mockups-sidebar"
+  | "mockups-chat"
   | "reader-toc";
 
 export type PanelPersistMode = "ratio" | "px";
@@ -112,6 +113,488 @@ export interface TwoPaneResizerOptions {
   ariaLabel: string;
   paneLabel?: string;
   storage?: StorageLike;
+}
+
+export interface MockupThreePaneResizerOptions {
+  container: HTMLElement;
+  sidebarHandle: HTMLElement;
+  chatHandle: HTMLElement;
+  sidebarPane: HTMLElement;
+  chatPane: HTMLElement;
+  handleWidth?: number;
+  storage?: StorageLike;
+}
+
+export function attachMockupThreePaneResizers(
+  options: MockupThreePaneResizerOptions
+): PanelResizerHandle {
+  const {
+    container,
+    sidebarHandle,
+    chatHandle,
+    sidebarPane,
+    chatPane,
+    handleWidth = DEFAULT_HANDLE_WIDTH,
+    storage,
+  } = options;
+
+  ensureHandleDom(sidebarHandle, "Resize mockups gallery sidebar and preview stage");
+  ensureHandleDom(chatHandle, "Resize mockup preview stage and session chat panel");
+
+  const MIN_SIDEBAR = 180;
+  const MAX_SIDEBAR = 460;
+  const MIN_STAGE = 320;
+  const MIN_CHAT = 300;
+  const MAX_CHAT = 620;
+
+  let destroyed = false;
+  let activeKind: "sidebar" | "chat" | null = null;
+  let activePointerId: number | null = null;
+  let startX = 0;
+  let startSidebarPx = 0;
+  let startChatPx = 0;
+  let latestClientX = 0;
+  let lastAppliedSidebarPx: number | null = null;
+  let lastAppliedChatPx: number | null = null;
+  let rafId: number | null = null;
+
+  const isSidebarVisible = (): boolean => {
+    if (container.dataset.galleryCollapsed === "true") return false;
+    return !isHandleHiddenByCss(sidebarHandle);
+  };
+
+  const measureSidebarPx = (fallback: number): number => {
+    const w = sidebarPane.getBoundingClientRect().width;
+    return w > 0 ? Math.round(w) : fallback;
+  };
+
+  const measureChatPx = (fallback: number): number => {
+    const w = chatPane.getBoundingClientRect().width;
+    return w > 0 ? Math.round(w) : fallback;
+  };
+
+  const solveThreePane = (
+    containerWidth: number,
+    desiredSidebar: number,
+    desiredChat: number,
+    priority: "sidebar" | "chat" | "balanced"
+  ) => {
+    const usable = Math.max(0, Math.floor(containerWidth - handleWidth * 2));
+    let minSide = MIN_SIDEBAR;
+    let minStage = MIN_STAGE;
+    let minChat = MIN_CHAT;
+    const minSum = minSide + minStage + minChat;
+    if (minSum > usable && minSum > 0) {
+      const scale = usable / minSum;
+      minSide = Math.floor(minSide * scale);
+      minStage = Math.floor(minStage * scale);
+      minChat = Math.max(0, usable - minSide - minStage);
+    }
+    const maxChatCap = Math.min(MAX_CHAT, Math.max(minChat, usable - minSide - minStage));
+    const maxSideCap = Math.min(MAX_SIDEBAR, Math.max(minSide, usable - minChat - minStage));
+
+    let sidePx = clampNumber(Math.round(desiredSidebar), minSide, maxSideCap);
+    let chatPx = clampNumber(Math.round(desiredChat), minChat, maxChatCap);
+
+    if (priority === "sidebar") {
+      chatPx = clampNumber(chatPx, minChat, Math.max(minChat, Math.min(maxChatCap, usable - sidePx - minStage)));
+      sidePx = clampNumber(sidePx, minSide, Math.max(minSide, Math.min(maxSideCap, usable - chatPx - minStage)));
+    } else {
+      sidePx = clampNumber(sidePx, minSide, Math.max(minSide, Math.min(maxSideCap, usable - chatPx - minStage)));
+      chatPx = clampNumber(chatPx, minChat, Math.max(minChat, Math.min(maxChatCap, usable - sidePx - minStage)));
+    }
+
+    return {
+      sidePx,
+      chatPx,
+      minSide,
+      maxSide: Math.max(minSide, Math.min(maxSideCap, usable - chatPx - minStage)),
+      minChat,
+      maxChat: Math.max(minChat, Math.min(maxChatCap, usable - sidePx - minStage)),
+    };
+  };
+
+  const sync = (): void => {
+    if (destroyed) return;
+    const containerWidth = container.getBoundingClientRect().width;
+    if (containerWidth <= 0) return;
+
+    if (isHandleHiddenByCss(chatHandle)) {
+      container.style.removeProperty("--mockups-sidebar");
+      container.style.removeProperty("--mockups-chat");
+      return;
+    }
+
+    const persistedSide = loadPersistedSplit("mockups-sidebar", "px", storage);
+    const persistedChat = loadPersistedSplit("mockups-chat", "px", storage);
+
+    if (!isSidebarVisible()) {
+      container.style.removeProperty("--mockups-sidebar");
+      const bounds = computeTwoPaneBounds({
+        containerWidth,
+        minLeft: MIN_CHAT,
+        maxLeft: MAX_CHAT,
+        minRight: MIN_STAGE,
+        handleWidth,
+      });
+      if (persistedChat !== null) {
+        const clamped = clampTwoPanePx(persistedChat, bounds);
+        container.style.setProperty("--mockups-chat", `${clamped}px`);
+        applyAriaToHandle(
+          chatHandle,
+          computeSeparatorAria({
+            currentPx: clamped,
+            minPx: bounds.min,
+            maxPx: bounds.max,
+            containerWidth,
+            paneLabel: "Session chat panel",
+          })
+        );
+      } else {
+        container.style.removeProperty("--mockups-chat");
+        applyAriaToHandle(
+          chatHandle,
+          computeSeparatorAria({
+            currentPx: measureChatPx(380),
+            minPx: bounds.min,
+            maxPx: bounds.max,
+            containerWidth,
+            paneLabel: "Session chat panel",
+          })
+        );
+      }
+      return;
+    }
+
+    const desiredSide = persistedSide ?? measureSidebarPx(240);
+    const desiredChat = persistedChat ?? measureChatPx(380);
+    const solved = solveThreePane(containerWidth, desiredSide, desiredChat, "balanced");
+
+    if (persistedSide !== null || solved.sidePx < desiredSide) {
+      container.style.setProperty("--mockups-sidebar", `${solved.sidePx}px`);
+    } else {
+      container.style.removeProperty("--mockups-sidebar");
+    }
+
+    if (persistedChat !== null || solved.chatPx < desiredChat) {
+      container.style.setProperty("--mockups-chat", `${solved.chatPx}px`);
+    } else {
+      container.style.removeProperty("--mockups-chat");
+    }
+
+    applyAriaToHandle(
+      sidebarHandle,
+      computeSeparatorAria({
+        currentPx: solved.sidePx,
+        minPx: solved.minSide,
+        maxPx: solved.maxSide,
+        containerWidth,
+        paneLabel: "Mockups sidebar",
+      })
+    );
+    applyAriaToHandle(
+      chatHandle,
+      computeSeparatorAria({
+        currentPx: solved.chatPx,
+        minPx: solved.minChat,
+        maxPx: solved.maxChat,
+        containerWidth,
+        paneLabel: "Session chat panel",
+      })
+    );
+  };
+
+  const applyDragFrame = (): void => {
+    rafId = null;
+    if (!activeKind || destroyed) return;
+    const containerWidth = container.getBoundingClientRect().width;
+    if (containerWidth <= 0) return;
+
+    const deltaX = latestClientX - startX;
+    if (activeKind === "sidebar") {
+      const chatBase = loadPersistedSplit("mockups-chat", "px", storage) ?? startChatPx;
+      const solved = solveThreePane(containerWidth, startSidebarPx + deltaX, chatBase, "sidebar");
+      lastAppliedSidebarPx = solved.sidePx;
+      container.style.setProperty("--mockups-sidebar", `${solved.sidePx}px`);
+      applyAriaToHandle(
+        sidebarHandle,
+        computeSeparatorAria({
+          currentPx: solved.sidePx,
+          minPx: solved.minSide,
+          maxPx: solved.maxSide,
+          containerWidth,
+          paneLabel: "Mockups sidebar",
+        })
+      );
+      return;
+    }
+
+    if (!isSidebarVisible()) {
+      const bounds = computeTwoPaneBounds({
+        containerWidth,
+        minLeft: MIN_CHAT,
+        maxLeft: MAX_CHAT,
+        minRight: MIN_STAGE,
+        handleWidth,
+      });
+      const nextChat = clampTwoPanePx(startChatPx - deltaX, bounds);
+      lastAppliedChatPx = nextChat;
+      container.style.setProperty("--mockups-chat", `${nextChat}px`);
+      applyAriaToHandle(
+        chatHandle,
+        computeSeparatorAria({
+          currentPx: nextChat,
+          minPx: bounds.min,
+          maxPx: bounds.max,
+          containerWidth,
+          paneLabel: "Session chat panel",
+        })
+      );
+      return;
+    }
+
+    const sideBase = loadPersistedSplit("mockups-sidebar", "px", storage) ?? startSidebarPx;
+    const solved = solveThreePane(containerWidth, sideBase, startChatPx - deltaX, "chat");
+    lastAppliedChatPx = solved.chatPx;
+    container.style.setProperty("--mockups-chat", `${solved.chatPx}px`);
+    if (solved.sidePx < sideBase) {
+      container.style.setProperty("--mockups-sidebar", `${solved.sidePx}px`);
+    }
+    applyAriaToHandle(
+      chatHandle,
+      computeSeparatorAria({
+        currentPx: solved.chatPx,
+        minPx: solved.minChat,
+        maxPx: solved.maxChat,
+        containerWidth,
+        paneLabel: "Session chat panel",
+      })
+    );
+  };
+
+  const cleanupDragDom = (): void => {
+    delete sidebarHandle.dataset.dragging;
+    delete chatHandle.dataset.dragging;
+    if (document.body.dataset.resizing === "panels") {
+      delete document.body.dataset.resizing;
+    }
+  };
+
+  const finishDrag = (persist: boolean): void => {
+    if (!activeKind) return;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+      if (persist && !destroyed) applyDragFrame();
+    }
+    const kind = activeKind;
+    const pointerId = activePointerId;
+    const handle = kind === "sidebar" ? sidebarHandle : chatHandle;
+    activeKind = null;
+    activePointerId = null;
+    cleanupDragDom();
+
+    if (pointerId !== null) {
+      try {
+        if (handle.hasPointerCapture?.(pointerId)) {
+          handle.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (persist && !destroyed) {
+      if (kind === "sidebar" && lastAppliedSidebarPx !== null) {
+        savePersistedSplit("mockups-sidebar", "px", lastAppliedSidebarPx, storage);
+      } else if (kind === "chat" && lastAppliedChatPx !== null) {
+        savePersistedSplit("mockups-chat", "px", lastAppliedChatPx, storage);
+      }
+    }
+    lastAppliedSidebarPx = null;
+    lastAppliedChatPx = null;
+  };
+
+  const startDrag = (kind: "sidebar" | "chat", e: PointerEvent): void => {
+    const handle = kind === "sidebar" ? sidebarHandle : chatHandle;
+    if (destroyed || e.button !== 0 || isHandleHiddenByCss(handle)) return;
+    if (kind === "sidebar" && !isSidebarVisible()) return;
+    const containerWidth = container.getBoundingClientRect().width;
+    if (containerWidth <= 0) return;
+
+    e.preventDefault();
+    handle.focus({ preventScroll: true });
+
+    activeKind = kind;
+    activePointerId = e.pointerId;
+    startX = e.clientX;
+    latestClientX = e.clientX;
+    startSidebarPx = isSidebarVisible() ? measureSidebarPx(240) : 0;
+    startChatPx = measureChatPx(380);
+    lastAppliedSidebarPx = startSidebarPx;
+    lastAppliedChatPx = startChatPx;
+
+    document.body.dataset.resizing = "panels";
+    handle.dataset.dragging = "true";
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      // Fallback window listeners remain active
+    }
+  };
+
+  const onSidebarPointerDown = (e: PointerEvent): void => startDrag("sidebar", e);
+  const onChatPointerDown = (e: PointerEvent): void => startDrag("chat", e);
+
+  const onPointerMove = (e: PointerEvent): void => {
+    if (!activeKind || destroyed || e.pointerId !== activePointerId) return;
+    latestClientX = e.clientX;
+    if (rafId === null) rafId = requestAnimationFrame(applyDragFrame);
+  };
+
+  const onPointerUpOrCancel = (e: PointerEvent): void => {
+    if (!activeKind || e.pointerId !== activePointerId) return;
+    finishDrag(true);
+  };
+
+  const onWindowBlur = (): void => {
+    if (activeKind) finishDrag(true);
+  };
+
+  const resetKind = (kind: "sidebar" | "chat"): void => {
+    if (kind === "sidebar") {
+      clearPersistedSplit("mockups-sidebar", storage);
+      container.style.removeProperty("--mockups-sidebar");
+    } else {
+      clearPersistedSplit("mockups-chat", storage);
+      container.style.removeProperty("--mockups-chat");
+    }
+    sync();
+  };
+
+  const onSidebarDblClick = (): void => {
+    if (!destroyed && isSidebarVisible()) resetKind("sidebar");
+  };
+
+  const onChatDblClick = (): void => {
+    if (!destroyed && !isHandleHiddenByCss(chatHandle)) resetKind("chat");
+  };
+
+  const onSidebarKeyDown = (e: KeyboardEvent): void => {
+    if (destroyed || !isSidebarVisible()) return;
+    const containerWidth = container.getBoundingClientRect().width;
+    if (containerWidth <= 0) return;
+    const solved = solveThreePane(
+      containerWidth,
+      measureSidebarPx(240),
+      measureChatPx(380),
+      "sidebar"
+    );
+    const step = computeKeyboardStepPx({
+      key: e.key,
+      shiftKey: e.shiftKey,
+      currentPx: solved.sidePx,
+      minPx: solved.minSide,
+      maxPx: solved.maxSide,
+    });
+    if (!step) return;
+    e.preventDefault();
+    if (step.action === "reset") {
+      resetKind("sidebar");
+      return;
+    }
+    savePersistedSplit("mockups-sidebar", "px", step.nextPx, storage);
+    sync();
+  };
+
+  const onChatKeyDown = (e: KeyboardEvent): void => {
+    if (destroyed || isHandleHiddenByCss(chatHandle)) return;
+    const containerWidth = container.getBoundingClientRect().width;
+    if (containerWidth <= 0) return;
+
+    let minChat = MIN_CHAT;
+    let maxChat = MAX_CHAT;
+    let curChat = measureChatPx(380);
+    if (isSidebarVisible()) {
+      const solved = solveThreePane(containerWidth, measureSidebarPx(240), curChat, "chat");
+      minChat = solved.minChat;
+      maxChat = solved.maxChat;
+      curChat = solved.chatPx;
+    } else {
+      const bounds = computeTwoPaneBounds({
+        containerWidth,
+        minLeft: MIN_CHAT,
+        maxLeft: MAX_CHAT,
+        minRight: MIN_STAGE,
+        handleWidth,
+      });
+      minChat = bounds.min;
+      maxChat = bounds.max;
+      curChat = clampTwoPanePx(curChat, bounds);
+    }
+
+    const step = computeKeyboardStepPx({
+      key: e.key,
+      shiftKey: e.shiftKey,
+      currentPx: curChat,
+      minPx: minChat,
+      maxPx: maxChat,
+      invertDelta: true,
+    });
+    if (!step) return;
+    e.preventDefault();
+    if (step.action === "reset") {
+      resetKind("chat");
+      return;
+    }
+    savePersistedSplit("mockups-chat", "px", step.nextPx, storage);
+    sync();
+  };
+
+  sidebarHandle.addEventListener("pointerdown", onSidebarPointerDown);
+  sidebarHandle.addEventListener("dblclick", onSidebarDblClick);
+  sidebarHandle.addEventListener("keydown", onSidebarKeyDown);
+
+  chatHandle.addEventListener("pointerdown", onChatPointerDown);
+  chatHandle.addEventListener("dblclick", onChatDblClick);
+  chatHandle.addEventListener("keydown", onChatKeyDown);
+
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUpOrCancel);
+  window.addEventListener("pointercancel", onPointerUpOrCancel);
+  window.addEventListener("blur", onWindowBlur);
+
+  let ro: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => {
+      if (!activeKind) sync();
+    });
+    ro.observe(container);
+  }
+
+  sync();
+
+  return {
+    sync,
+    destroy(): void {
+      if (destroyed) return;
+      destroyed = true;
+      finishDrag(false);
+      cleanupDragDom();
+      ro?.disconnect();
+      ro = null;
+      sidebarHandle.removeEventListener("pointerdown", onSidebarPointerDown);
+      sidebarHandle.removeEventListener("dblclick", onSidebarDblClick);
+      sidebarHandle.removeEventListener("keydown", onSidebarKeyDown);
+      chatHandle.removeEventListener("pointerdown", onChatPointerDown);
+      chatHandle.removeEventListener("dblclick", onChatDblClick);
+      chatHandle.removeEventListener("keydown", onChatKeyDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUpOrCancel);
+      window.removeEventListener("pointercancel", onPointerUpOrCancel);
+      window.removeEventListener("blur", onWindowBlur);
+    },
+  };
 }
 
 export interface StudioWorkspaceResizerOptions {

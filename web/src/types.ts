@@ -383,6 +383,9 @@ export interface PendingHumanPrompt {
   sessionId?: string;
   workspacePath?: string;
   ide?: IdeSource;
+  mockupId?: string;
+  mockupSlug?: string;
+  unreadFeedback?: MockupChatMessage[];
 }
 
 export interface ReplyToHostRequest {
@@ -579,10 +582,72 @@ export interface BoardApiResponse {
   error?: string;
 }
 
-/* ---------- Mockups Types ---------- */
+/* ---------- Mockups & Addressable Session Chat Types ---------- */
+
+export interface MockupElementContext {
+  selector?: string;
+  tag?: string;
+  textPreview?: string;
+  rect?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+}
+
+export interface MockupChatMessage {
+  id: string;
+  ts: string;
+  epochMs: number;
+  mockupId: string;
+  slug: string;
+  role: "human" | "agent" | "system";
+  authorId: string;
+  authorLabel: string;
+  targetAgentId?: string;
+  sessionId?: string;
+  ide?: IdeSource;
+  text: string;
+  viewport?: string;
+  elementContext?: MockupElementContext;
+  promptId?: string;
+  kind: "chat" | "prompt" | "answer" | "feedback_note" | "system";
+  delivery?: "answered_prompt" | "queued" | "logged";
+  unreadByAgent?: boolean;
+  readAt?: string;
+  readByAgentId?: string;
+  questions?: PendingQuestionItem[];
+  answers?: Record<string, string | string[]>;
+}
+
+export interface MockupChatTarget {
+  agentId: string;
+  agentLabel: string;
+  sessionId?: string;
+  ide?: IdeSource;
+  status?: AgentStatus | string;
+  source?: string;
+}
+
+export type MockupSseReason = "asset" | "chat" | "feedback" | "prompt" | "list";
+
+export interface MockupSseEvent {
+  type: "mockup_update";
+  ts: string;
+  mockupId?: string;
+  slug?: string;
+  projectId?: string;
+  reasons: MockupSseReason[];
+  assetMtimeMs?: number;
+  chatMtimeMs?: number;
+  feedbackMtimeMs?: number;
+  unreadCount?: number;
+}
 
 export interface MockupEntry {
   id: string;
+  slug?: string;
   title: string;
   projectId?: string;
   fileName: string;
@@ -590,11 +655,49 @@ export interface MockupEntry {
   mtimeMs?: number;
   url?: string;
   feedback?: string;
+  has_chat?: boolean;
+  chat_mtime?: number;
+  chat_count?: number;
+  unread_count?: number;
+  last_agent_id?: string;
+  last_session_id?: string;
+  active_prompt?: PendingHumanPrompt | null;
+  chat_messages?: MockupChatMessage[];
 }
+
+export type HydratedMockup = MockupEntry;
 
 export interface MockupsApiResponse {
   mockups: MockupEntry[];
   projects?: RegisteredProject[];
+}
+
+export interface MockupChatResponse {
+  ok: boolean;
+  mockup?: MockupEntry;
+  messages: MockupChatMessage[];
+  unreadCount: number;
+  activePrompt: PendingHumanPrompt | null;
+  availableTargets: MockupChatTarget[];
+}
+
+export interface MockupChatPostResponse {
+  ok: boolean;
+  delivery?: "answered_prompt" | "queued" | "logged";
+  message?: MockupChatMessage;
+  resolvedPrompt?: PendingHumanPrompt | null;
+  unreadCount?: number;
+  feedback?: string;
+  conflict?: boolean;
+  notFound?: boolean;
+  status?: PromptStatus;
+  error?: string;
+}
+
+export interface MockupChatReadResponse {
+  ok: boolean;
+  markedCount: number;
+  unreadCount: number;
 }
 
 /* ---------- Doctor Types ---------- */

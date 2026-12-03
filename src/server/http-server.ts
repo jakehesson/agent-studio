@@ -56,6 +56,16 @@ import {
   type ContextPoolEntryKind,
 } from "../schema/context-pool.js";
 import {
+  MockupChatMarkReadSchema,
+  MockupChatPostSchema,
+  deriveMockupSlug,
+  type MockupChatDelivery,
+  type MockupChatMessage,
+  type MockupChatTarget,
+  type MockupSseEvent,
+  type MockupSseReason,
+} from "../schema/mockup-chat.js";
+import {
   ModelCapabilityTagSchema,
   ModelIndexOverlaySchema,
   ModelRoutingPolicySchema,
@@ -74,6 +84,7 @@ import {
   PromptBridgeCancelSchema,
   PromptBridgeCreateSchema,
   USAGE_INSIGHTS_WINDOWS,
+  type PendingHumanPrompt,
   type UsageInsightsWindow,
 } from "../schema/telemetry.js";
 import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
@@ -88,15 +99,26 @@ import {
   computeDeterministicEventId,
   discoverTeamDetailsCached,
   listRetrospectiveRecords,
+  prettifyAgentLabel,
   toIsoUtc,
   type EnrichedEvent,
   type IdeSource,
   type TelemetryAggregatorOptions,
 } from "../telemetry/index.js";
 import {
-  appendMockupFeedback,
+  MockupChatSecurityError,
+  appendMockupChatMessage,
+  assertMockupDirSafe,
+  buildChatMessageRecord,
+  extractMentionedAgentId,
+  markMockupChatRead,
+  readMockupChatSummary,
+} from "./mockup-chat.js";
+import {
   discoverMockups,
+  hydrateMockup,
   resolveMockupAsset,
+  resolveMockupTarget,
   scanMockupEntries,
   type MockupEntry,
 } from "./mockups.js";
@@ -302,6 +324,7 @@ export interface StudioServerHandle {
   aggregator: TelemetryAggregator;
   listen: (port?: number, host?: string) => Promise<{ host: string; port: number }>;
   close: () => Promise<void>;
+  getActiveMockupWatcherCount?: () => number;
 }
 
 interface SseClient {
@@ -758,13 +781,548 @@ export function createStudioServer(
 
   let debounceTimer: NodeJS.Timeout | null = null;
   let heartbeatTimer: NodeJS.Timeout | null = null;
+  let closed = false;
+
+  interface MockupFingerprint {
+    id: string;
+    slug: string;
+    project: string;
+    abs_dir: string;
+    assetMtimeMs: number;
+    assetSize: number;
+    chatMtimeMs: number;
+    feedbackMtimeMs: number;
+  }
+
+  const mockupWatchers = new Set<fsSync.FSWatcher>();
+  const mockupWatchedDirs = new Set<string>();
+  const mockupFingerprints = new Map<string, MockupFingerprint>();
+  const mockupNotifyPending = new Map<
+    string,
+    {
+      timer: NodeJS.Timeout;
+      reasons: Set<MockupSseReason>;
+      slug?: string;
+      projectId?: string;
+      absDir?: string;
+      workspace?: string;
+    }
+  >();
+  let mockupWatchDebounceTimer: NodeJS.Timeout | null = null;
+  let mockupPollInFlight = false;
+  let promptMirrorChain: Promise<void> = Promise.resolve();
+
+  const MAX_MOCKUP_WATCHERS = 32;
+  const RENDER_ASSET_EXTS = [".css", ".js", ".mjs", ".svg"];
+
+  const resolveMockupEntryByTarget = async (
+    target: string,
+    scope?: { project?: string; workspace?: string },
+  ): Promise<MockupEntry | null> => {
+    const entries = await scanMockupEntries({
+      extraMockupDirs,
+      workspaceRoots: options.extraWorkspaces,
+      workspace: scope?.workspace,
+    });
+    return resolveMockupTarget(target, entries, {
+      projectId: scope?.project,
+      workspacePath: scope?.workspace,
+    });
+  };
+
+  const computeEntryFingerprint = async (
+    entry: MockupEntry,
+  ): Promise<MockupFingerprint | null> => {
+    try {
+      const htmlSt = await fs.stat(entry.file_path);
+      if (!htmlSt.isFile()) return null;
+      let assetMtimeMs = htmlSt.mtimeMs;
+      let assetSize = htmlSt.size;
+      const siblings = await fs
+        .readdir(entry.abs_dir, { withFileTypes: true })
+        .catch(() => []);
+      for (const sib of siblings) {
+        if (!sib.isFile()) continue;
+        const low = sib.name.toLowerCase();
+        if (RENDER_ASSET_EXTS.some((ext) => low.endsWith(ext))) {
+          const sst = await fs
+            .stat(path.join(entry.abs_dir, sib.name))
+            .catch(() => null);
+          if (sst) {
+            assetMtimeMs = Math.max(assetMtimeMs, sst.mtimeMs);
+            assetSize += sst.size;
+          }
+        }
+      }
+      const chatSt = await fs
+        .stat(path.join(entry.abs_dir, "CHAT.jsonl"))
+        .catch(() => null);
+      const fbSt = await fs
+        .stat(path.join(entry.abs_dir, "FEEDBACK.md"))
+        .catch(() => null);
+      return {
+        id: entry.id,
+        slug: entry.slug,
+        project: entry.project,
+        abs_dir: entry.abs_dir,
+        assetMtimeMs,
+        assetSize,
+        chatMtimeMs: chatSt?.mtimeMs ?? 0,
+        feedbackMtimeMs: fbSt?.mtimeMs ?? 0,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const teardownMockupWatchers = (): void => {
+    if (mockupWatchDebounceTimer) {
+      clearTimeout(mockupWatchDebounceTimer);
+      mockupWatchDebounceTimer = null;
+    }
+    for (const pending of mockupNotifyPending.values()) {
+      clearTimeout(pending.timer);
+    }
+    mockupNotifyPending.clear();
+    for (const w of [...mockupWatchers]) {
+      try {
+        w.close();
+      } catch {
+        // ignore watcher close errors
+      }
+      mockupWatchers.delete(w);
+    }
+    mockupWatchedDirs.clear();
+    mockupFingerprints.clear();
+  };
+
+  const removeSseClient = (client: SseClient): void => {
+    sseClients.delete(client);
+    if (sseClients.size === 0) {
+      teardownMockupWatchers();
+    }
+  };
+
+  const emitMockupSseEvent = (
+    event: MockupSseEvent,
+    entryAbsDir?: string,
+    fallbackWorkspacePath?: string,
+  ): void => {
+    if (sseClients.size === 0) return;
+    const serialized = JSON.stringify(event);
+    const frame = `event: mockup\ndata: ${serialized}\n\n`;
+    for (const client of [...sseClients]) {
+      if (client.res.writableEnded || client.res.destroyed) {
+        removeSseClient(client);
+        continue;
+      }
+      if (client.workspace) {
+        const targetPath = entryAbsDir || fallbackWorkspacePath;
+        if (!targetPath || !pathMatchesRoot(targetPath, client.workspace)) {
+          continue;
+        }
+      }
+      if (
+        client.project &&
+        client.project.toLowerCase() !== "all" &&
+        event.projectId &&
+        event.projectId.toLowerCase() !== client.project.toLowerCase()
+      ) {
+        continue;
+      }
+      if (!safeWrite(client.res, frame)) {
+        removeSseClient(client);
+      }
+    }
+  };
+
+  const notifyMockupChanged = (
+    mockupId: string,
+    reasons: MockupSseReason[],
+    meta?: {
+      slug?: string;
+      projectId?: string;
+      absDir?: string;
+      workspace?: string;
+    },
+  ): void => {
+    if (sseClients.size === 0 || closed) return;
+    const existing = mockupNotifyPending.get(mockupId);
+    if (existing) {
+      for (const r of reasons) existing.reasons.add(r);
+      if (meta?.slug) existing.slug = meta.slug;
+      if (meta?.projectId) existing.projectId = meta.projectId;
+      if (meta?.absDir) existing.absDir = meta.absDir;
+      if (meta?.workspace) existing.workspace = meta.workspace;
+      return;
+    }
+
+    const reasonSet = new Set<MockupSseReason>(reasons);
+    const timer = setTimeout(() => {
+      const pending = mockupNotifyPending.get(mockupId);
+      mockupNotifyPending.delete(mockupId);
+      if (!pending || sseClients.size === 0 || closed) return;
+      void (async () => {
+        const entry =
+          (await resolveMockupEntryByTarget(mockupId, {
+            project: pending.projectId,
+            workspace: pending.workspace,
+          }).catch(() => null)) ?? null;
+        const fp = entry ? await computeEntryFingerprint(entry) : null;
+        if (fp) {
+          mockupFingerprints.set(fp.id, fp);
+        }
+        let unreadCount: number | undefined;
+        if (entry) {
+          const summary = await readMockupChatSummary(entry, { limit: 1 }).catch(
+            () => null,
+          );
+          if (summary) unreadCount = summary.unreadCount;
+        }
+        const ev: MockupSseEvent = {
+          type: "mockup_update",
+          ts: toIsoUtc(Date.now() / 1000),
+          mockupId: entry?.id ?? mockupId,
+          slug: entry?.slug ?? pending.slug ?? deriveMockupSlug(mockupId),
+          ...(entry?.project ?? pending.projectId
+            ? { projectId: entry?.project ?? pending.projectId }
+            : {}),
+          reasons: [...pending.reasons],
+          ...(fp
+            ? {
+                assetMtimeMs: Math.round(fp.assetMtimeMs),
+                chatMtimeMs: Math.round(fp.chatMtimeMs),
+                feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+              }
+            : {}),
+          ...(unreadCount !== undefined ? { unreadCount } : {}),
+        };
+        emitMockupSseEvent(
+          ev,
+          entry?.abs_dir ?? pending.absDir,
+          pending.workspace,
+        );
+      })();
+    }, SSE_DEBOUNCE_MS);
+    timer.unref();
+    mockupNotifyPending.set(mockupId, {
+      timer,
+      reasons: reasonSet,
+      slug: meta?.slug,
+      projectId: meta?.projectId,
+      absDir: meta?.absDir,
+      workspace: meta?.workspace,
+    });
+  };
+
+  const attachWatchersForDirs = (dirs: Iterable<string>): void => {
+    if (sseClients.size === 0 || closed) return;
+    for (const dir of dirs) {
+      if (mockupWatchers.size >= MAX_MOCKUP_WATCHERS) break;
+      const resolved = path.resolve(dir);
+      if (mockupWatchedDirs.has(resolved)) continue;
+      try {
+        const w = fsSync.watch(resolved, { persistent: false }, () => {
+          if (sseClients.size === 0 || closed) return;
+          if (mockupWatchDebounceTimer) return;
+          mockupWatchDebounceTimer = setTimeout(() => {
+            mockupWatchDebounceTimer = null;
+            void pollMockupChanges(false);
+          }, SSE_DEBOUNCE_MS);
+          mockupWatchDebounceTimer.unref();
+        });
+        w.on("error", () => {
+          try {
+            w.close();
+          } catch {
+            // ignore
+          }
+          mockupWatchers.delete(w);
+          mockupWatchedDirs.delete(resolved);
+        });
+        mockupWatchers.add(w);
+        mockupWatchedDirs.add(resolved);
+      } catch {
+        // Ignore unwatched directory
+      }
+    }
+  };
+
+  const pollMockupChanges = async (seedOnly: boolean): Promise<void> => {
+    if (sseClients.size === 0 || closed || mockupPollInFlight) return;
+    mockupPollInFlight = true;
+    try {
+      const entries = await scanMockupEntries({
+        extraMockupDirs,
+        workspaceRoots: options.extraWorkspaces,
+      });
+      if (sseClients.size === 0 || closed) return;
+
+      const watchCandidates = new Set<string>();
+      for (const e of entries) {
+        watchCandidates.add(e.abs_dir);
+        if (e.scan_root) watchCandidates.add(e.scan_root);
+      }
+      attachWatchersForDirs(watchCandidates);
+
+      const nextFingerprints = new Map<string, MockupFingerprint>();
+      for (const e of entries) {
+        const fp = await computeEntryFingerprint(e);
+        if (!fp) continue;
+        nextFingerprints.set(fp.id, fp);
+        const prev = mockupFingerprints.get(fp.id);
+        if (seedOnly) continue;
+        if (!prev) {
+          emitMockupSseEvent(
+            {
+              type: "mockup_update",
+              ts: toIsoUtc(Date.now() / 1000),
+              mockupId: fp.id,
+              slug: fp.slug,
+              projectId: fp.project,
+              reasons: ["list", "asset"],
+              assetMtimeMs: Math.round(fp.assetMtimeMs),
+              chatMtimeMs: Math.round(fp.chatMtimeMs),
+              feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+            },
+            fp.abs_dir,
+          );
+          continue;
+        }
+        const reasons: MockupSseReason[] = [];
+        if (
+          fp.assetMtimeMs !== prev.assetMtimeMs ||
+          fp.assetSize !== prev.assetSize
+        ) {
+          reasons.push("asset");
+        }
+        if (fp.chatMtimeMs !== prev.chatMtimeMs) {
+          reasons.push("chat");
+        }
+        if (fp.feedbackMtimeMs !== prev.feedbackMtimeMs) {
+          reasons.push("feedback");
+        }
+        if (reasons.length > 0) {
+          const summary = reasons.includes("chat")
+            ? await readMockupChatSummary(e, { limit: 1 }).catch(() => null)
+            : null;
+          emitMockupSseEvent(
+            {
+              type: "mockup_update",
+              ts: toIsoUtc(Date.now() / 1000),
+              mockupId: fp.id,
+              slug: fp.slug,
+              projectId: fp.project,
+              reasons,
+              assetMtimeMs: Math.round(fp.assetMtimeMs),
+              chatMtimeMs: Math.round(fp.chatMtimeMs),
+              feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+              ...(summary ? { unreadCount: summary.unreadCount } : {}),
+            },
+            fp.abs_dir,
+          );
+        }
+      }
+
+      if (!seedOnly) {
+        for (const [prevId, prevFp] of mockupFingerprints.entries()) {
+          if (!nextFingerprints.has(prevId)) {
+            emitMockupSseEvent(
+              {
+                type: "mockup_update",
+                ts: toIsoUtc(Date.now() / 1000),
+                mockupId: prevFp.id,
+                slug: prevFp.slug,
+                projectId: prevFp.project,
+                reasons: ["list"],
+              },
+              prevFp.abs_dir,
+            );
+          }
+        }
+      }
+
+      mockupFingerprints.clear();
+      for (const [k, v] of nextFingerprints.entries()) {
+        mockupFingerprints.set(k, v);
+      }
+    } catch {
+      // Non-fatal mockup poll error
+    } finally {
+      mockupPollInFlight = false;
+    }
+  };
+
+  const collectAvailableMockupTargets = async (
+    entry: MockupEntry,
+    chatMessages: ReadonlyArray<MockupChatMessage>,
+    workspaceScope?: string,
+    ideFilter?: string,
+  ): Promise<MockupChatTarget[]> => {
+    const normIde = ideFilter?.trim().toLowerCase();
+    const hasIdeFilter = Boolean(normIde && normIde !== "all");
+    const targets: MockupChatTarget[] = [];
+    const seenAgentIds = new Set<string>();
+    const seenAgentIdeKeys = new Set<string>();
+    const pushTarget = (t: MockupChatTarget): void => {
+      const agentKey = t.agentId.trim().toLowerCase();
+      if (!agentKey || agentKey === "human" || agentKey === "system") return;
+      if (t.source === "team_roster") {
+        if (seenAgentIds.has(agentKey)) return;
+        seenAgentIds.add(agentKey);
+        targets.push(t);
+        return;
+      }
+      const ideKey = `${agentKey}|${(t.ide ?? "").trim().toLowerCase()}`;
+      if (seenAgentIdeKeys.has(ideKey)) {
+        if (t.source === "active_session") {
+          const existingIdx = targets.findIndex(
+            (x) =>
+              x.agentId.trim().toLowerCase() === agentKey &&
+              (x.ide ?? "").trim().toLowerCase() ===
+                (t.ide ?? "").trim().toLowerCase(),
+          );
+          if (existingIdx >= 0 && targets[existingIdx]!.source === "chat_history") {
+            targets[existingIdx] = t;
+          }
+        }
+        return;
+      }
+      seenAgentIdeKeys.add(ideKey);
+      seenAgentIds.add(agentKey);
+      targets.push(t);
+    };
+
+    // 1. Active PromptBridge prompt bound to this mockup
+    const activePrompts = aggregator.promptBridge.listPending({
+      mockupId: entry.id,
+      workspace: workspaceScope,
+      ...(hasIdeFilter ? { ide: normIde } : {}),
+    });
+    for (const p of activePrompts) {
+      pushTarget({
+        agentId: p.agentId,
+        agentLabel: p.agentLabel,
+        ...(p.sessionId ? { sessionId: p.sessionId } : {}),
+        ...(p.ide ? { ide: p.ide } : {}),
+        status: "WAITING",
+        source: "pending_prompt",
+      });
+    }
+
+    // 2. Recent agents/sessions in CHAT.jsonl
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      const m = chatMessages[i]!;
+      if (hasIdeFilter && m.ide?.toLowerCase() !== normIde) continue;
+      if (m.role === "agent") {
+        pushTarget({
+          agentId: m.authorId,
+          agentLabel: m.authorLabel,
+          ...(m.sessionId ? { sessionId: m.sessionId } : {}),
+          ...(m.ide ? { ide: m.ide } : {}),
+          source: "chat_history",
+        });
+      } else if (m.role === "human" && m.targetAgentId) {
+        pushTarget({
+          agentId: m.targetAgentId,
+          agentLabel: prettifyAgentLabel(m.targetAgentId),
+          ...(m.sessionId ? { sessionId: m.sessionId } : {}),
+          ...(m.ide ? { ide: m.ide } : {}),
+          source: "chat_history",
+        });
+      }
+    }
+
+    // 3. Active workspace PushBus / discovered sessions
+    const wsRoot = workspaceScope?.trim() || entry.scan_root;
+    const pushSessions = aggregator.pushBus
+      .discoverPushSessions()
+      .filter((s) => {
+        if (s.sessionId.startsWith("prompt-")) return false;
+        if (hasIdeFilter && s.ide.toLowerCase() !== normIde) return false;
+        if (wsRoot) {
+          const allWs = [
+            ...(s.workspacePath ? [s.workspacePath] : []),
+            ...s.workspaces,
+          ];
+          const wsMatch = allWs.some(
+            (w) => pathMatchesRoot(w, wsRoot) || pathMatchesRoot(wsRoot, w),
+          );
+          if (wsMatch) return true;
+        }
+        return (
+          Boolean(s.projectId) &&
+          s.projectId!.toLowerCase() === entry.project.toLowerCase()
+        );
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    for (const s of pushSessions.slice(0, 8)) {
+      const events = aggregator.pushBus.getSessionEvents(s.sessionId);
+      let foundInSession = false;
+      for (let i = events.length - 1; i >= 0; i--) {
+        const ev = events[i]!;
+        if (
+          ev.agentId &&
+          ev.agentId !== "human" &&
+          ev.agentId !== "system" &&
+          ev.agentId !== "doctor"
+        ) {
+          foundInSession = true;
+          pushTarget({
+            agentId: ev.agentId,
+            agentLabel: ev.agentLabel || prettifyAgentLabel(ev.agentId),
+            sessionId: s.sessionId,
+            ide: s.ide,
+            ...(s.status ? { status: s.status } : {}),
+            source: "active_session",
+          });
+        }
+      }
+      if (!foundInSession) {
+        pushTarget({
+          agentId: "root",
+          agentLabel: s.title || "Main Agent",
+          sessionId: s.sessionId,
+          ide: s.ide,
+          ...(s.status ? { status: s.status } : {}),
+          source: "active_session",
+        });
+      }
+    }
+
+    // 4. .agent-team/team.yaml roster agents for that project/workspace
+    let teamRoot: string | undefined;
+    try {
+      teamRoot = resolveProject(entry.project, wsRoot, {
+        allowDefaultFallback: false,
+        requireBoard: false,
+      }).root;
+    } catch {
+      teamRoot = wsRoot;
+    }
+    if (teamRoot) {
+      const team = await discoverTeamDetailsCached([teamRoot], teamRoot, 15_000).catch(
+        () => null,
+      );
+      for (const r of team?.roster ?? []) {
+        pushTarget({
+          agentId: r.id,
+          agentLabel: r.name || prettifyAgentLabel(r.id),
+          source: "team_roster",
+        });
+      }
+    }
+
+    return targets;
+  };
 
   const pushStateToClient = async (
     client: SseClient,
     force = false,
   ): Promise<void> => {
     if (client.res.writableEnded || client.res.destroyed) {
-      sseClients.delete(client);
+      removeSseClient(client);
       return;
     }
     if (client.inFlight) return;
@@ -795,7 +1353,7 @@ export function createStudioServer(
       client.lastPayloadHash = payloadHash;
       const serialized = JSON.stringify(fullBody);
       if (!safeWrite(client.res, `event: state\ndata: ${serialized}\n\n`)) {
-        sseClients.delete(client);
+        removeSseClient(client);
       }
     } catch {
       // Non-fatal push error
@@ -818,17 +1376,119 @@ export function createStudioServer(
   aggregator.pushBus.on("ingest", () => {
     broadcastDebounced();
   });
-  const onPromptChange = (): void => {
+  const onPromptChange = (ev?: {
+    type?: string;
+    prompt?: PendingHumanPrompt;
+    mirrorToMockupChat?: boolean;
+  }): void => {
     broadcastDebounced();
+    const prompt = ev?.prompt;
+    if (!prompt?.mockupId) return;
+
+    notifyMockupChanged(prompt.mockupId, ["prompt"], {
+      slug: prompt.mockupSlug,
+      projectId: prompt.projectId,
+      workspace: prompt.workspacePath,
+    });
+    if (ev?.mirrorToMockupChat === false) return;
+
+    const evType = ev?.type;
+    promptMirrorChain = promptMirrorChain
+      .then(async () => {
+        const entry = await resolveMockupEntryByTarget(prompt.mockupId!, {
+          project: prompt.projectId,
+          workspace: prompt.workspacePath,
+        });
+        if (!entry) return;
+
+        if (evType === "created") {
+          const text = prompt.summary
+            ? `${prompt.title}\n\n${prompt.summary}`
+            : prompt.title;
+          const msg = buildChatMessageRecord({
+            mockupId: entry.id,
+            slug: entry.slug,
+            role: "agent",
+            authorId: prompt.agentId,
+            authorLabel: prompt.agentLabel,
+            sessionId: prompt.sessionId,
+            ide: prompt.ide,
+            text,
+            promptId: prompt.id,
+            kind: "prompt",
+            delivery: "logged",
+            unreadByAgent: false,
+            questions: prompt.questions,
+          });
+          await appendMockupChatMessage(entry, msg, {
+            dedupeByPromptAndKind: { promptId: prompt.id, kind: "prompt" },
+          });
+          notifyMockupChanged(entry.id, ["chat", "prompt"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+        } else if (evType === "answered") {
+          const msg = buildChatMessageRecord({
+            mockupId: entry.id,
+            slug: entry.slug,
+            role: "human",
+            authorId: "human",
+            authorLabel: "You",
+            targetAgentId: prompt.agentId,
+            sessionId: prompt.sessionId,
+            ide: prompt.ide,
+            text: prompt.answerText ?? "",
+            promptId: prompt.id,
+            kind: "answer",
+            delivery: "answered_prompt",
+            unreadByAgent: false,
+            answers: prompt.answers as Record<string, string | string[]> | undefined,
+          });
+          await appendMockupChatMessage(entry, msg, {
+            appendToFeedback: true,
+            markPriorHumanReadByAgentId: prompt.agentId,
+            dedupeByPromptAndKind: { promptId: prompt.id, kind: "answer" },
+          });
+          notifyMockupChanged(entry.id, ["chat", "feedback", "prompt"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+        } else if (evType === "canceled" || evType === "expired") {
+          const msg = buildChatMessageRecord({
+            mockupId: entry.id,
+            slug: entry.slug,
+            role: "system",
+            authorId: "system",
+            authorLabel: "System",
+            targetAgentId: prompt.agentId,
+            sessionId: prompt.sessionId,
+            ide: prompt.ide,
+            text: `Prompt ${evType}: ${prompt.title}`,
+            promptId: prompt.id,
+            kind: "system",
+            delivery: "logged",
+            unreadByAgent: false,
+          });
+          await appendMockupChatMessage(entry, msg, {
+            dedupeByPromptAndKind: { promptId: prompt.id, kind: "system" },
+          });
+          notifyMockupChanged(entry.id, ["chat", "prompt"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal mockup chat mirror error
+      });
   };
   aggregator.promptBridge.on("change", onPromptChange);
 
   const findMockupById = async (id: string): Promise<MockupEntry | null> => {
-    const entries = await scanMockupEntries({
-      extraMockupDirs,
-      workspaceRoots: options.extraWorkspaces,
-    });
-    return entries.find((e) => e.id === id) ?? null;
+    return resolveMockupEntryByTarget(id);
   };
 
   const serveMockupAssetOrHtml = async (
@@ -968,6 +1628,8 @@ export function createStudioServer(
       if (
         pathname === "/api/prompts" ||
         pathname.startsWith("/api/prompts/") ||
+        pathname === "/api/mockups/chat" ||
+        pathname.startsWith("/api/mockups/chat/") ||
         pathname === "/api/workspace/init" ||
         pathname.startsWith("/api/workspace/uninstall")
       ) {
@@ -1106,7 +1768,37 @@ export function createStudioServer(
         );
         return;
       }
-      const created = await aggregator.promptBridge.createPrompt(parsed.data);
+      let createOpts:
+        | {
+            resolvedMockupId?: string;
+            mockupSlug?: string;
+            unreadFeedback?: MockupChatMessage[];
+          }
+        | undefined;
+      if (parsed.data.mockupId) {
+        const entry = await resolveMockupEntryByTarget(parsed.data.mockupId, {
+          project: parsed.data.projectId,
+          workspace: parsed.data.workspacePath,
+        });
+        let unreadFeedback: MockupChatMessage[] | undefined;
+        if (entry) {
+          const unreadSummary = await readMockupChatSummary(entry, {
+            unreadOnly: true,
+          }).catch(() => null);
+          if (unreadSummary && unreadSummary.messages.length > 0) {
+            unreadFeedback = unreadSummary.messages;
+          }
+        }
+        createOpts = {
+          resolvedMockupId: entry?.id ?? parsed.data.mockupId,
+          mockupSlug: entry?.slug ?? deriveMockupSlug(parsed.data.mockupId),
+          ...(unreadFeedback ? { unreadFeedback } : {}),
+        };
+      }
+      const created = await aggregator.promptBridge.createPrompt(
+        parsed.data,
+        createOpts,
+      );
       if (!created.ok) {
         sendPromptJson(
           res,
@@ -1115,6 +1807,9 @@ export function createStudioServer(
           originCheck.origin,
         );
         return;
+      }
+      if (created.prompt.mockupId) {
+        await promptMirrorChain.catch(() => undefined);
       }
       sendPromptJson(
         res,
@@ -1219,6 +1914,9 @@ export function createStudioServer(
             );
             return;
           }
+          if (result.prompt.mockupId) {
+            await promptMirrorChain.catch(() => undefined);
+          }
           sendPromptJson(
             res,
             200,
@@ -1270,6 +1968,9 @@ export function createStudioServer(
             originCheck.origin,
           );
           return;
+        }
+        if (result.prompt.mockupId) {
+          await promptMirrorChain.catch(() => undefined);
         }
         sendPromptJson(
           res,
@@ -1620,11 +2321,16 @@ export function createStudioServer(
         multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
         lastPayloadHash: "",
       };
+      const wasEmpty = sseClients.size === 0;
       sseClients.add(client);
 
       req.on("close", () => {
-        sseClients.delete(client);
+        removeSseClient(client);
       });
+
+      if (wasEmpty) {
+        await pollMockupChanges(true);
+      }
 
       await pushStateToClient(client, true);
       return;
@@ -2787,13 +3493,649 @@ export function createStudioServer(
 
     // 7. GET /api/mockups
     if (method === "GET" && pathname === "/api/mockups") {
+      const workspaceParam = url.searchParams.get("workspace") ?? undefined;
+      const projectParam = url.searchParams.get("project") ?? undefined;
+      const activePrompts = aggregator.promptBridge.listPending({
+        workspace: workspaceParam,
+        project: projectParam,
+      });
       const result = await discoverMockups({
         extraMockupDirs,
         workspaceRoots: options.extraWorkspaces,
-        project: url.searchParams.get("project") ?? undefined,
+        workspace: workspaceParam,
+        project: projectParam,
         selectedId: url.searchParams.get("id") ?? undefined,
+        activePrompts,
       });
       sendJson(res, 200, result);
+      return;
+    }
+
+    // 7b. GET /api/mockups/chat
+    if (method === "GET" && pathname === "/api/mockups/chat") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+      const id = url.searchParams.get("id")?.trim() ?? "";
+      if (!id) {
+        sendPromptJson(
+          res,
+          400,
+          { ok: false, error: "Missing id query parameter" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (id.includes("..") || id.includes("\u0000")) {
+        sendPromptJson(
+          res,
+          403,
+          { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+      const project = url.searchParams.get("project")?.trim() || undefined;
+      const workspace = url.searchParams.get("workspace")?.trim() || undefined;
+      const ide = url.searchParams.get("ide")?.trim() || undefined;
+      const unreadOnly = parseBoolParam(url.searchParams.get("unreadOnly"));
+      const markRead = parseBoolParam(url.searchParams.get("markRead"));
+      const agentId = url.searchParams.get("agentId")?.trim() || undefined;
+      const rawLimit = url.searchParams.get("limit")?.trim();
+      let limit = 200;
+      if (rawLimit) {
+        const parsedLimit = Number.parseInt(rawLimit, 10);
+        if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+          sendPromptJson(
+            res,
+            400,
+            { ok: false, error: "Invalid limit parameter" },
+            originCheck.origin,
+          );
+          return;
+        }
+        limit = Math.min(500, parsedLimit);
+      }
+
+      const entry = await resolveMockupEntryByTarget(id, { project, workspace });
+      if (!entry) {
+        sendPromptJson(
+          res,
+          404,
+          { ok: false, error: "Mockup not found" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      try {
+        await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
+        if (markRead) {
+          const readRes = await markMockupChatRead(entry, { agentId });
+          if (readRes.markedCount > 0) {
+            notifyMockupChanged(entry.id, ["chat"], {
+              slug: entry.slug,
+              projectId: entry.project,
+              absDir: entry.abs_dir,
+            });
+          }
+        }
+        const summary = await readMockupChatSummary(entry, {
+          limit,
+          unreadOnly,
+        });
+        const hydrated = await hydrateMockup(entry, false);
+        const pending = aggregator.promptBridge.listPending({
+          mockupId: entry.id,
+          workspace,
+          project,
+        });
+        const activePrompt = pending[0] ?? null;
+        const availableTargets = await collectAvailableMockupTargets(
+          entry,
+          summary.messages,
+          workspace,
+          ide,
+        );
+        sendPromptJson(
+          res,
+          200,
+          {
+            ok: true,
+            mockup: {
+              id: entry.id,
+              slug: entry.slug,
+              name: hydrated?.name ?? entry.slug,
+              project: entry.project,
+              rel_path: entry.rel_path,
+              mtime: hydrated?.mtime ?? 0,
+              chat_mtime: summary.chatMtimeSec,
+              unread_count: summary.unreadCount,
+            },
+            messages: summary.messages,
+            unreadCount: summary.unreadCount,
+            activePrompt,
+            availableTargets,
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        if (err instanceof MockupChatSecurityError) {
+          sendPromptJson(
+            res,
+            err.statusCode,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
+    // 7c. POST /api/mockups/chat
+    if (method === "POST" && pathname === "/api/mockups/chat") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendPromptJson(
+            res,
+            413,
+            { ok: false, error: "Payload exceeds 64 KB limit" },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptJson(
+          res,
+          400,
+          { ok: false, error: "Invalid JSON payload" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const parsed = MockupChatPostSchema.safeParse(body);
+      if (!parsed.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsed.error.issues
+              .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+              .join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+      const data = parsed.data;
+      if (data.id.includes("..") || data.id.includes("\u0000")) {
+        sendPromptJson(
+          res,
+          403,
+          { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const entry = await resolveMockupEntryByTarget(data.id, {
+        project: data.project,
+        workspace: data.workspace,
+      });
+      if (!entry) {
+        sendPromptJson(
+          res,
+          404,
+          { ok: false, error: "Mockup not found" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      try {
+        await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
+        const existingSummary = await readMockupChatSummary(entry, {
+          limit: 200,
+        });
+        const availableTargets = await collectAvailableMockupTargets(
+          entry,
+          existingSummary.messages,
+          data.workspace,
+          data.ide,
+        );
+
+        const role = data.role ?? "human";
+        let targetAgentId = data.targetAgentId;
+        if (!targetAgentId && role === "human") {
+          targetAgentId = extractMentionedAgentId(data.text, availableTargets);
+        }
+
+        const pendingForMockup = aggregator.promptBridge.listPendingRecords({
+          mockupId: entry.id,
+          workspace: data.workspace,
+          project: data.project,
+        });
+
+        const normPostIde = data.ide?.trim().toLowerCase();
+        const hasPostIdeFilter = Boolean(normPostIde && normPostIde !== "all");
+        let resolvedSessionId = data.sessionId;
+        if (!resolvedSessionId) {
+          const matchingPending = targetAgentId
+            ? pendingForMockup.find(
+                (r) =>
+                  r.agentId.toLowerCase() === targetAgentId!.toLowerCase() &&
+                  (!hasPostIdeFilter ||
+                    r.ide.toLowerCase() === normPostIde ||
+                    r.ide === "mcp"),
+              )
+            : pendingForMockup.find(
+                (r) =>
+                  !hasPostIdeFilter ||
+                  r.ide.toLowerCase() === normPostIde ||
+                  r.ide === "mcp",
+              );
+          if (matchingPending?.sessionId) {
+            resolvedSessionId = matchingPending.sessionId;
+          }
+        }
+        if (!resolvedSessionId) {
+          for (let i = existingSummary.messages.length - 1; i >= 0; i--) {
+            const m = existingSummary.messages[i]!;
+            if (m.role !== "agent" || !m.sessionId) continue;
+            if (hasPostIdeFilter && m.ide?.toLowerCase() !== normPostIde) {
+              continue;
+            }
+            if (
+              !targetAgentId ||
+              m.authorId.toLowerCase() === targetAgentId.toLowerCase()
+            ) {
+              resolvedSessionId = m.sessionId;
+              break;
+            }
+          }
+        }
+        if (!resolvedSessionId) {
+          const targetSession = targetAgentId
+            ? availableTargets.find(
+                (t) =>
+                  t.agentId.toLowerCase() === targetAgentId!.toLowerCase() &&
+                  t.sessionId &&
+                  (!hasPostIdeFilter ||
+                    !t.ide ||
+                    t.ide.toLowerCase() === normPostIde),
+              )
+            : availableTargets.find(
+                (t) =>
+                  t.sessionId &&
+                  (!hasPostIdeFilter ||
+                    !t.ide ||
+                    t.ide.toLowerCase() === normPostIde),
+              );
+          if (targetSession?.sessionId) {
+            resolvedSessionId = targetSession.sessionId;
+          }
+        }
+
+        if (role === "human") {
+          let delivery: MockupChatDelivery = "queued";
+          let kind: MockupChatMessage["kind"] = "chat";
+          let unreadByAgent = true;
+          let promptId: string | undefined;
+          let resolvedPrompt: PendingHumanPrompt | undefined;
+          let effectiveTargetAgentId = targetAgentId;
+          let effectiveSessionId = resolvedSessionId;
+
+          if (data.answerPromptId) {
+            const rec = aggregator.promptBridge.getRecord(data.answerPromptId);
+            if (!rec) {
+              sendPromptJson(
+                res,
+                404,
+                { ok: false, error: "Prompt not found" },
+                originCheck.origin,
+              );
+              return;
+            }
+            if (
+              rec.mockupId &&
+              rec.mockupId.toLowerCase() !== entry.id.toLowerCase() &&
+              rec.mockupSlug?.toLowerCase() !== entry.slug.toLowerCase()
+            ) {
+              sendPromptJson(
+                res,
+                409,
+                { ok: false, error: "Prompt belongs to another mockup" },
+                originCheck.origin,
+              );
+              return;
+            }
+            if (
+              data.workspace &&
+              rec.workspacePath &&
+              !pathMatchesRoot(rec.workspacePath, data.workspace)
+            ) {
+              sendPromptJson(
+                res,
+                409,
+                { ok: false, error: "Prompt belongs to another workspace" },
+                originCheck.origin,
+              );
+              return;
+            }
+            if (rec.status !== "pending") {
+              sendPromptJson(
+                res,
+                409,
+                {
+                  ok: false,
+                  conflict: true,
+                  status: rec.status,
+                  error: `Prompt already ${rec.status}`,
+                },
+                originCheck.origin,
+              );
+              return;
+            }
+
+            const ansRes = aggregator.promptBridge.answerPrompt(
+              rec.id,
+              {
+                answerText: data.text,
+                ...(data.answers ? { answers: data.answers } : {}),
+                responder: data.authorLabel ?? "You",
+              },
+              { mirrorToMockupChat: false },
+            );
+            if (!ansRes.ok) {
+              sendPromptJson(
+                res,
+                ansRes.notFound ? 404 : 409,
+                {
+                  ok: false,
+                  error: ansRes.notFound
+                    ? "Prompt not found"
+                    : `Prompt already ${ansRes.status}`,
+                },
+                originCheck.origin,
+              );
+              return;
+            }
+            delivery = "answered_prompt";
+            kind = "answer";
+            unreadByAgent = false;
+            promptId = rec.id;
+            resolvedPrompt = ansRes.prompt;
+            effectiveTargetAgentId = effectiveTargetAgentId ?? rec.agentId;
+            effectiveSessionId = effectiveSessionId ?? rec.sessionId;
+          } else {
+            const candidates = targetAgentId
+              ? pendingForMockup.filter(
+                  (r) =>
+                    r.agentId.toLowerCase() === targetAgentId!.toLowerCase(),
+                )
+              : pendingForMockup;
+            const cand = candidates[0];
+            const firstQ = cand?.questions[0];
+            const isAutoResolvable = Boolean(
+              cand &&
+                cand.kind !== "approval" &&
+                cand.questions.length === 1 &&
+                firstQ &&
+                (firstQ.type === "text" || firstQ.allowCustomInput !== false),
+            );
+            if (cand && isAutoResolvable) {
+              const ansRes = aggregator.promptBridge.answerPrompt(
+                cand.id,
+                {
+                  answerText: data.text,
+                  ...(data.answers ? { answers: data.answers } : {}),
+                  responder: data.authorLabel ?? "You",
+                },
+                { mirrorToMockupChat: false },
+              );
+              if (ansRes.ok) {
+                delivery = "answered_prompt";
+                kind = "answer";
+                unreadByAgent = false;
+                promptId = cand.id;
+                resolvedPrompt = ansRes.prompt;
+                effectiveTargetAgentId = effectiveTargetAgentId ?? cand.agentId;
+                effectiveSessionId = effectiveSessionId ?? cand.sessionId;
+              }
+            }
+          }
+
+          const msg = buildChatMessageRecord({
+            mockupId: entry.id,
+            slug: entry.slug,
+            role: "human",
+            authorId: data.authorId ?? "human",
+            authorLabel: data.authorLabel ?? "You",
+            targetAgentId: effectiveTargetAgentId,
+            sessionId: effectiveSessionId,
+            ide: data.ide,
+            text: data.text,
+            viewport: data.viewport,
+            elementContext: data.elementContext,
+            promptId,
+            kind,
+            delivery,
+            unreadByAgent,
+            answers: data.answers,
+          });
+
+          const saved = await appendMockupChatMessage(entry, msg, {
+            appendToFeedback: true,
+            ...(delivery === "answered_prompt"
+              ? {
+                  markPriorHumanReadByAgentId:
+                    effectiveTargetAgentId ?? "agent",
+                }
+              : {}),
+          });
+
+          notifyMockupChanged(
+            entry.id,
+            delivery === "answered_prompt"
+              ? ["chat", "feedback", "prompt"]
+              : ["chat", "feedback"],
+            {
+              slug: entry.slug,
+              projectId: entry.project,
+              absDir: entry.abs_dir,
+            },
+          );
+
+          sendPromptJson(
+            res,
+            201,
+            {
+              ok: true,
+              delivery,
+              message: saved.message,
+              ...(resolvedPrompt ? { resolvedPrompt } : {}),
+              unreadCount: saved.unreadCount,
+              ...(saved.feedback !== undefined
+                ? { feedback: saved.feedback }
+                : {}),
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+
+        // Agent message
+        const agentAuthorId = data.authorId ?? "agent";
+        const msg = buildChatMessageRecord({
+          mockupId: entry.id,
+          slug: entry.slug,
+          role: "agent",
+          authorId: agentAuthorId,
+          authorLabel:
+            data.authorLabel ?? prettifyAgentLabel(agentAuthorId),
+          targetAgentId,
+          sessionId: resolvedSessionId,
+          ide: data.ide,
+          text: data.text,
+          viewport: data.viewport,
+          elementContext: data.elementContext,
+          kind: "chat",
+          delivery: "logged",
+          unreadByAgent: false,
+        });
+        const saved = await appendMockupChatMessage(entry, msg, {
+          appendToFeedback: false,
+          ...(data.markRead !== false
+            ? { markPriorHumanReadByAgentId: agentAuthorId }
+            : {}),
+        });
+        notifyMockupChanged(entry.id, ["chat"], {
+          slug: entry.slug,
+          projectId: entry.project,
+          absDir: entry.abs_dir,
+        });
+        sendPromptJson(
+          res,
+          201,
+          {
+            ok: true,
+            delivery: "logged",
+            message: saved.message,
+            unreadCount: saved.unreadCount,
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        if (err instanceof MockupChatSecurityError) {
+          sendPromptJson(
+            res,
+            err.statusCode,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
+    // 7d. POST /api/mockups/chat/read
+    if (method === "POST" && pathname === "/api/mockups/chat/read") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendPromptJson(
+            res,
+            413,
+            { ok: false, error: "Payload exceeds 64 KB limit" },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptJson(
+          res,
+          400,
+          { ok: false, error: "Invalid JSON payload" },
+          originCheck.origin,
+        );
+        return;
+      }
+      const parsed = MockupChatMarkReadSchema.safeParse(body);
+      if (!parsed.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsed.error.issues
+              .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+              .join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+      const data = parsed.data;
+      if (data.id.includes("..") || data.id.includes("\u0000")) {
+        sendPromptJson(
+          res,
+          403,
+          { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+      const entry = await resolveMockupEntryByTarget(data.id, {
+        project: data.project,
+        workspace: data.workspace,
+      });
+      if (!entry) {
+        sendPromptJson(
+          res,
+          404,
+          { ok: false, error: "Mockup not found" },
+          originCheck.origin,
+        );
+        return;
+      }
+      try {
+        const readRes = await markMockupChatRead(entry, {
+          agentId: data.agentId,
+          upToId: data.upToId,
+          upToEpochMs: data.upToEpochMs,
+        });
+        if (readRes.markedCount > 0) {
+          notifyMockupChanged(entry.id, ["chat"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+        }
+        sendPromptJson(
+          res,
+          200,
+          {
+            ok: true,
+            markedCount: readRes.markedCount,
+            unreadCount: readRes.unreadCount,
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        if (err instanceof MockupChatSecurityError) {
+          sendPromptJson(
+            res,
+            err.statusCode,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        throw err;
+      }
       return;
     }
 
@@ -2853,7 +4195,12 @@ export function createStudioServer(
       let body: unknown;
       try {
         body = await readJsonBody(req, MAX_INGEST_BODY_BYTES);
-      } catch {
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendJson(res, 413, { ok: false, error: "Payload exceeds limit" });
+          return;
+        }
         sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
@@ -2862,17 +4209,114 @@ export function createStudioServer(
       const id = typeof rec.id === "string" ? rec.id.trim() : "";
       const note = typeof rec.note === "string" ? rec.note.trim() : "";
       const view = typeof rec.view === "string" ? rec.view : "default";
+      const workspace =
+        typeof rec.workspace === "string" && rec.workspace.trim()
+          ? rec.workspace.trim()
+          : undefined;
+      const project =
+        typeof rec.project === "string" && rec.project.trim()
+          ? rec.project.trim()
+          : undefined;
       if (!id || !note) {
         sendJson(res, 400, { ok: false, error: "id and note are required" });
         return;
       }
-      const entry = await findMockupById(id);
+      if (id.includes("..") || id.includes("\u0000")) {
+        sendJson(res, 403, { ok: false, error: "Forbidden mockup target" });
+        return;
+      }
+      const entry = await resolveMockupEntryByTarget(id, { project, workspace });
       if (!entry) {
         sendJson(res, 404, { ok: false, error: "Mockup not found" });
         return;
       }
-      const saved = await appendMockupFeedback(entry.abs_dir, { note, view });
-      sendJson(res, 200, { ok: true, id, feedback: saved.feedback });
+
+      try {
+        await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
+        const pendingForMockup = aggregator.promptBridge.listPendingRecords({
+          mockupId: entry.id,
+          workspace,
+          project,
+        });
+        const cand = pendingForMockup[0];
+        const firstQ = cand?.questions[0];
+        const isAutoResolvable = Boolean(
+          cand &&
+            cand.kind !== "approval" &&
+            cand.questions.length === 1 &&
+            firstQ &&
+            (firstQ.type === "text" || firstQ.allowCustomInput !== false),
+        );
+
+        let delivery: MockupChatDelivery = "queued";
+        let kind: MockupChatMessage["kind"] = "feedback_note";
+        let unreadByAgent = true;
+        let promptId: string | undefined;
+        let targetAgentId: string | undefined;
+        let sessionId: string | undefined;
+
+        if (cand && isAutoResolvable) {
+          const ansRes = aggregator.promptBridge.answerPrompt(
+            cand.id,
+            { answerText: note, responder: "You" },
+            { mirrorToMockupChat: false },
+          );
+          if (ansRes.ok) {
+            delivery = "answered_prompt";
+            kind = "answer";
+            unreadByAgent = false;
+            promptId = cand.id;
+            targetAgentId = cand.agentId;
+            sessionId = cand.sessionId;
+          }
+        }
+
+        const msg = buildChatMessageRecord({
+          mockupId: entry.id,
+          slug: entry.slug,
+          role: "human",
+          authorId: "human",
+          authorLabel: "You",
+          targetAgentId,
+          sessionId,
+          text: note,
+          viewport: view,
+          promptId,
+          kind,
+          delivery,
+          unreadByAgent,
+        });
+        const saved = await appendMockupChatMessage(entry, msg, {
+          appendToFeedback: true,
+          ...(delivery === "answered_prompt"
+            ? { markPriorHumanReadByAgentId: targetAgentId ?? "agent" }
+            : {}),
+        });
+        notifyMockupChanged(
+          entry.id,
+          delivery === "answered_prompt"
+            ? ["chat", "feedback", "prompt"]
+            : ["chat", "feedback"],
+          {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          },
+        );
+        sendJson(res, 200, {
+          ok: true,
+          id,
+          feedback: saved.feedback ?? "",
+          delivery,
+          message: saved.message,
+        });
+      } catch (err) {
+        if (err instanceof MockupChatSecurityError) {
+          sendJson(res, err.statusCode, { ok: false, error: err.message });
+          return;
+        }
+        throw err;
+      }
       return;
     }
 
@@ -3072,9 +4516,12 @@ export function createStudioServer(
     heartbeatTimer = setInterval(() => {
       void (async () => {
         await aggregator.pollPushFiles().catch(() => undefined);
+        if (sseClients.size > 0) {
+          await pollMockupChanges(false).catch(() => undefined);
+        }
         for (const client of [...sseClients]) {
           if (!safeWrite(client.res, ": keepalive\n\n")) {
-            sseClients.delete(client);
+            removeSseClient(client);
             continue;
           }
           void pushStateToClient(client, false);
@@ -3090,7 +4537,9 @@ export function createStudioServer(
   };
 
   const close = async (): Promise<void> => {
+    closed = true;
     aggregator.promptBridge.off("change", onPromptChange);
+    teardownMockupWatchers();
     aggregator.dispose();
     if (debounceTimer) {
       clearTimeout(debounceTimer);
@@ -3108,11 +4557,18 @@ export function createStudioServer(
       }
       sseClients.delete(client);
     }
+    await promptMirrorChain.catch(() => undefined);
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeIdleConnections?.();
     });
   };
 
-  return { server, aggregator, listen, close };
+  return {
+    server,
+    aggregator,
+    listen,
+    close,
+    getActiveMockupWatcherCount: () => mockupWatchers.size,
+  };
 }

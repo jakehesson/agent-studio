@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import type { MockupChatMessage } from "./mockup-chat.js";
 import { ModelTierSchema } from "./model-index.js";
 
 export const IDE_SOURCES = [
@@ -391,7 +392,17 @@ export const PendingHumanPromptSchema = z.object({
   expiresAt: z.string().optional(),
   sessionId: z.string().optional(),
   workspacePath: z.string().optional(),
+  projectId: z.string().optional(),
   ide: IdeSourceSchema.optional(),
+  mockupId: z.string().optional(),
+  mockupSlug: z.string().optional(),
+  unreadFeedback: z
+    .array(
+      z.custom<MockupChatMessage>(
+        (v) => Boolean(v && typeof v === "object"),
+      ),
+    )
+    .optional(),
 });
 export type PendingHumanPrompt = z.infer<typeof PendingHumanPromptSchema>;
 
@@ -419,6 +430,8 @@ export const PromptBridgeCreateSchema = z.object({
   toolName: z.string().min(1).max(120).optional(),
   toolCallId: z.string().min(1).max(200).optional(),
   promptSource: z.enum(["studio-mcp", "studio-vscode-lm"]).optional(),
+  mockupId: z.string().trim().min(1).max(260).optional(),
+  autoConsumeQueued: z.boolean().optional(),
   timeoutMs: z.number().int().min(5000).max(1_800_000).default(600_000),
 });
 export type PromptBridgeCreateInput = z.input<typeof PromptBridgeCreateSchema>;

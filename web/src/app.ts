@@ -69,6 +69,7 @@ export interface StudioExternalDirective {
   project?: string;
   workspace?: string;
   session?: string;
+  mockupId?: string;
   snapshot?: unknown;
 }
 
@@ -78,6 +79,8 @@ export class AgentStudioApp {
   private ideFilter: IdeFilter = "all";
   private sessions: DiscoveredSessionSummary[] = [];
   private selectedSessionId = "";
+  private selectedMockupId = "";
+  private mockupSessionId = "";
   private multiOnly = false;
   private embedMode = false;
   private mcpAppMode = false;
@@ -306,7 +309,19 @@ export class AgentStudioApp {
         this.handleWorkspaceLifecycleChanged(nextStatus),
     });
 
-    this.mockupsView = new MockupsView(this.panels.mockups);
+    this.mockupsView = new MockupsView(this.panels.mockups, {
+      getReplyCapabilities: () => this.getReplyCapabilities(),
+      onReplyToHost: (req) => this.sendReplyToHost(req),
+      onCancelPrompt: (promptId, reason) =>
+        this.cancelPendingPromptFromUi(promptId, reason),
+      onSelectionChange: (mockupId, sessionId) => {
+        this.selectedMockupId = mockupId;
+        this.mockupSessionId = sessionId ?? "";
+        if (this.activeView === "mockups") {
+          this.syncUrlState();
+        }
+      },
+    });
     this.doctorView = new DoctorView(this.panels.doctor, {
       onOpenTeam: () => this.setView("team"),
       onWorkspaceLifecycleChanged: (nextStatus) =>
@@ -317,7 +332,11 @@ export class AgentStudioApp {
       onState: (snap) => this.handleIncomingSnapshot(snap),
       onStatus: (status) => {
         this.connection = status;
+        this.mockupsView.setLiveContext({ connection: status });
         this.refreshContextBar();
+      },
+      onMockup: (ev) => {
+        this.mockupsView.handleMockupSseEvent(ev);
       },
     });
 
@@ -341,6 +360,7 @@ export class AgentStudioApp {
     this.konamiEgg.dispose();
     this.contextBar.dispose();
     this.boardView.dispose();
+    this.mockupsView.dispose();
   }
 
   private propagateEmbedScope(): void {
@@ -352,6 +372,7 @@ export class AgentStudioApp {
     this.usageView.setEmbedScope(scope);
     this.teamView.setEmbedScope(scope);
     this.boardView.setEmbedScope(scope);
+    this.mockupsView.setEmbedScope(scope);
     this.doctorView.setEmbedScope(scope);
     this.studioView.setRuntimeScope({
       embedMode: this.embedMode,
@@ -410,6 +431,15 @@ export class AgentStudioApp {
       const nextSession = directive.session.trim();
       if (nextSession !== this.selectedSessionId) {
         this.selectedSessionId = nextSession;
+        this.mockupSessionId = nextSession;
+        scopeChanged = true;
+      }
+    }
+
+    if (typeof directive.mockupId === "string" && directive.mockupId.trim()) {
+      const nextMockup = directive.mockupId.trim();
+      if (nextMockup !== this.selectedMockupId) {
+        this.selectedMockupId = nextMockup;
         scopeChanged = true;
       }
     }
@@ -512,6 +542,9 @@ export class AgentStudioApp {
     (Object.keys(this.panels) as PrimaryView[]).forEach((k) => {
       this.panels[k].hidden = k !== allowedView;
     });
+    if (allowedView !== "mockups") {
+      this.mockupsView.onDeactivate();
+    }
 
     this.bottomNav.querySelectorAll<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
       const active = btn.dataset.coverTarget === this.coverPane;
@@ -535,7 +568,12 @@ export class AgentStudioApp {
     } else if (this.activeView === "board") {
       void this.boardView.load(this.selectedProject, ws);
     } else if (this.activeView === "mockups" && !this.hideMockups) {
-      void this.mockupsView.load(this.selectedProject, undefined, ws);
+      void this.mockupsView.load(
+        this.selectedProject,
+        this.selectedMockupId || undefined,
+        ws,
+        this.mockupSessionId || undefined
+      );
     } else if (this.activeView === "doctor") {
       void this.doctorView.load(this.selectedProject, ws);
     }
@@ -699,6 +737,11 @@ export class AgentStudioApp {
     }
 
     this.studioView.setSnapshot(snap);
+    this.mockupsView.setLiveContext({
+      snapshot: snap,
+      sessions: this.sessions,
+      connection: this.connection,
+    });
     this.doctorView.notifyLiveSnapshot(snap);
     this.updateDocumentTitleAlert(snap);
     this.refreshContextBar();
@@ -1162,6 +1205,10 @@ export class AgentStudioApp {
         }
       }
       this.refreshContextBar();
+      this.mockupsView.setLiveContext({
+        sessions: this.sessions,
+        connection: this.connection,
+      });
     } catch {
       // Server/host may be temporarily busy; stream/poller handles reconnect status
     }
@@ -1304,16 +1351,18 @@ export class AgentStudioApp {
     const embedRaw = (sp.get("embed") ?? "").trim().toLowerCase();
     this.embedMode = this.embedMode || embedRaw === "1" || embedRaw === "true";
 
-    const v = sp.get("view") as PrimaryView | null;
+    const v = (sp.get("tab") ?? sp.get("view")) as PrimaryView | null;
     const rawP = (sp.get("project") ?? "").trim();
     const p = rawP === "*" ? "" : rawP;
     const ws = (sp.get("workspace") ?? "").trim();
     const ide = (sp.get("ide") ?? "").trim() as IdeFilter;
     const sess = (sp.get("session") ?? "").trim();
+    const mk = (sp.get("mockup") ?? sp.get("mockupId") ?? "").trim();
     const openWaiting = sp.get("openWaiting");
 
     if (p) this.selectedProject = p;
     if (ws) this.lockedWorkspace = ws;
+    if (mk) this.selectedMockupId = mk;
     if (openWaiting === "1" || openWaiting === "true") {
       this.pendingOpenWaiting = true;
     }
@@ -1325,7 +1374,10 @@ export class AgentStudioApp {
       this.ideFilter = "all";
     }
 
-    if (sess) this.selectedSessionId = sess;
+    if (sess) {
+      this.selectedSessionId = sess;
+      this.mockupSessionId = sess;
+    }
 
     this.applyShellAttributes();
     this.propagateEmbedScope();
@@ -1353,7 +1405,12 @@ export class AgentStudioApp {
       if (this.lockedWorkspace) sp.set("workspace", this.lockedWorkspace);
       const effectiveIde = this.lockedIde ?? this.ideFilter;
       if (effectiveIde !== "all") sp.set("ide", effectiveIde);
-      if (this.selectedSessionId) sp.set("session", this.selectedSessionId);
+      if (this.activeView === "mockups" && this.selectedMockupId) {
+        sp.set("mockup", this.selectedMockupId);
+        if (this.mockupSessionId) sp.set("session", this.mockupSessionId);
+      } else if (this.selectedSessionId) {
+        sp.set("session", this.selectedSessionId);
+      }
       const qs = sp.toString();
       const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
       window.history.replaceState(null, "", nextUrl);

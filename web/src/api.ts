@@ -21,7 +21,15 @@ import type {
   IdeHealthCard,
   IdeModelOverride,
   IdeSource,
+  MockupChatMessage,
+  MockupChatPostResponse,
+  MockupChatReadResponse,
+  MockupChatResponse,
+  MockupChatTarget,
+  MockupElementContext,
   MockupEntry,
+  MockupSseEvent,
+  MockupSseReason,
   MockupsApiResponse,
   ModelCapabilityTag,
   ModelIndex,
@@ -1472,6 +1480,126 @@ export async function fetchBoard(opts: {
   };
 }
 
+function deriveClientMockupSlug(relOrFile: string): string {
+  const norm = relOrFile.replace(/\\/g, "/").trim();
+  const parts = norm.split("/").filter(Boolean);
+  const base = parts[parts.length - 1] ?? "";
+  if (base.toLowerCase() === "mockup.html" && parts.length >= 2) {
+    return parts[parts.length - 2] ?? base;
+  }
+  return base.replace(/\.html$/i, "") || norm || "mockup";
+}
+
+function normalizeMockupElementContext(raw: unknown): MockupElementContext | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const selector = typeof r.selector === "string" && r.selector.trim() ? r.selector.trim() : undefined;
+  const tag = typeof r.tag === "string" && r.tag.trim() ? r.tag.trim() : undefined;
+  const textPreview =
+    typeof r.textPreview === "string" && r.textPreview.trim() ? r.textPreview.trim() : undefined;
+  let rect: MockupElementContext["rect"];
+  if (r.rect && typeof r.rect === "object" && !Array.isArray(r.rect)) {
+    const rc = r.rect as Record<string, unknown>;
+    if (
+      typeof rc.x === "number" &&
+      Number.isFinite(rc.x) &&
+      typeof rc.y === "number" &&
+      Number.isFinite(rc.y) &&
+      typeof rc.width === "number" &&
+      Number.isFinite(rc.width) &&
+      typeof rc.height === "number" &&
+      Number.isFinite(rc.height)
+    ) {
+      rect = {
+        x: rc.x,
+        y: rc.y,
+        width: Math.max(0, rc.width),
+        height: Math.max(0, rc.height),
+      };
+    }
+  }
+  if (!selector && !tag && !textPreview && !rect) return undefined;
+  return {
+    ...(selector ? { selector } : {}),
+    ...(tag ? { tag } : {}),
+    ...(textPreview ? { textPreview } : {}),
+    ...(rect ? { rect } : {}),
+  };
+}
+
+function normalizeMockupChatMessage(raw: unknown): MockupChatMessage | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === "string" ? r.id : "";
+  const text = typeof r.text === "string" ? r.text : "";
+  if (!id || !text) return null;
+  const role: MockupChatMessage["role"] =
+    r.role === "agent" || r.role === "system" ? r.role : "human";
+  const kind: MockupChatMessage["kind"] =
+    r.kind === "prompt" ||
+    r.kind === "answer" ||
+    r.kind === "feedback_note" ||
+    r.kind === "system"
+      ? r.kind
+      : "chat";
+  const delivery: MockupChatMessage["delivery"] =
+    r.delivery === "answered_prompt" || r.delivery === "queued" || r.delivery === "logged"
+      ? r.delivery
+      : undefined;
+  const epochMs =
+    typeof r.epochMs === "number" && Number.isFinite(r.epochMs)
+      ? Math.max(0, Math.round(r.epochMs))
+      : typeof r.ts === "string"
+        ? Date.parse(r.ts) || 0
+        : 0;
+  return {
+    id,
+    ts: typeof r.ts === "string" ? r.ts : new Date(epochMs).toISOString(),
+    epochMs,
+    mockupId: typeof r.mockupId === "string" ? r.mockupId : "",
+    slug: typeof r.slug === "string" ? r.slug : "",
+    role,
+    authorId: typeof r.authorId === "string" ? r.authorId : role,
+    authorLabel: typeof r.authorLabel === "string" ? r.authorLabel : role === "human" ? "You" : "Agent",
+    ...(typeof r.targetAgentId === "string" && r.targetAgentId
+      ? { targetAgentId: r.targetAgentId }
+      : {}),
+    ...(typeof r.sessionId === "string" && r.sessionId ? { sessionId: r.sessionId } : {}),
+    ...(typeof r.ide === "string" && r.ide ? { ide: r.ide as IdeSource } : {}),
+    text,
+    ...(typeof r.viewport === "string" && r.viewport ? { viewport: r.viewport } : {}),
+    ...(normalizeMockupElementContext(r.elementContext)
+      ? { elementContext: normalizeMockupElementContext(r.elementContext) }
+      : {}),
+    ...(typeof r.promptId === "string" && r.promptId ? { promptId: r.promptId } : {}),
+    kind,
+    ...(delivery ? { delivery } : {}),
+    unreadByAgent: Boolean(r.unreadByAgent),
+    ...(typeof r.readAt === "string" ? { readAt: r.readAt } : {}),
+    ...(typeof r.readByAgentId === "string" ? { readByAgentId: r.readByAgentId } : {}),
+    ...(Array.isArray(r.questions) ? { questions: r.questions as MockupChatMessage["questions"] } : {}),
+    ...(r.answers && typeof r.answers === "object" && !Array.isArray(r.answers)
+      ? { answers: r.answers as Record<string, string | string[]> }
+      : {}),
+  };
+}
+
+function normalizeMockupChatTarget(raw: unknown): MockupChatTarget | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const agentId = typeof r.agentId === "string" ? r.agentId.trim() : "";
+  if (!agentId) return null;
+  return {
+    agentId,
+    agentLabel:
+      typeof r.agentLabel === "string" && r.agentLabel.trim() ? r.agentLabel.trim() : agentId,
+    ...(typeof r.sessionId === "string" && r.sessionId ? { sessionId: r.sessionId } : {}),
+    ...(typeof r.ide === "string" && r.ide ? { ide: r.ide as IdeSource } : {}),
+    ...(typeof r.status === "string" && r.status ? { status: r.status } : {}),
+    ...(typeof r.source === "string" && r.source ? { source: r.source } : {}),
+  };
+}
+
 function normalizeMockupEntry(raw: unknown): MockupEntry | null {
   const r = asRecord(raw);
   const id = typeof r.id === "string" ? r.id : "";
@@ -1507,16 +1635,40 @@ function normalizeMockupEntry(raw: unknown): MockupEntry | null {
           ? r.mtime
           : Math.round(r.mtime * 1000)
         : undefined;
+  const slug =
+    typeof r.slug === "string" && r.slug.trim()
+      ? r.slug.trim()
+      : deriveClientMockupSlug(relPath || fileName);
+  const activePrompt =
+    r.active_prompt === null
+      ? null
+      : r.active_prompt !== undefined
+        ? normalizePendingHumanPrompt(r.active_prompt)
+        : undefined;
+  const chatMessages = Array.isArray(r.chat_messages)
+    ? r.chat_messages
+        .map(normalizeMockupChatMessage)
+        .filter((m): m is MockupChatMessage => m !== null)
+    : undefined;
 
   return {
     id,
+    slug,
     title,
     projectId,
     fileName,
     relPath: relPath || undefined,
     mtimeMs,
-    url: typeof r.url === "string" ? r.url : undefined,
-    feedback: typeof r.feedback === "string" ? r.feedback : undefined,
+    ...(typeof r.url === "string" ? { url: r.url } : {}),
+    ...(typeof r.feedback === "string" ? { feedback: r.feedback } : {}),
+    ...(typeof r.has_chat === "boolean" ? { has_chat: r.has_chat } : {}),
+    ...(typeof r.chat_mtime === "number" ? { chat_mtime: r.chat_mtime } : {}),
+    ...(typeof r.chat_count === "number" ? { chat_count: r.chat_count } : {}),
+    ...(typeof r.unread_count === "number" ? { unread_count: r.unread_count } : {}),
+    ...(typeof r.last_agent_id === "string" ? { last_agent_id: r.last_agent_id } : {}),
+    ...(typeof r.last_session_id === "string" ? { last_session_id: r.last_session_id } : {}),
+    ...(activePrompt !== undefined ? { active_prompt: activePrompt } : {}),
+    ...(chatMessages !== undefined ? { chat_messages: chatMessages } : {}),
   };
 }
 
@@ -1539,8 +1691,8 @@ export async function fetchMockups(
     .map(normalizeMockupEntry)
     .filter((m): m is MockupEntry => m !== null)
     .map((m) =>
-      selectedRec && m.id === selectedRec.id && selectedRec.feedback !== undefined
-        ? { ...m, feedback: selectedRec.feedback }
+      selectedRec && m.id === selectedRec.id
+        ? { ...m, ...selectedRec }
         : m
     );
 
@@ -1556,12 +1708,137 @@ export async function postMockupFeedback(payload: {
   id: string;
   note: string;
   view?: string;
-}): Promise<{ ok: boolean; feedback?: string }> {
-  return fetchJson<{ ok: boolean; feedback?: string }>("/api/feedback", {
+}): Promise<{
+  ok: boolean;
+  id?: string;
+  feedback?: string;
+  delivery?: string;
+  message?: MockupChatMessage;
+}> {
+  return fetchJson("/api/feedback", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export async function fetchMockupChat(params: {
+  id: string;
+  project?: string;
+  workspace?: string;
+  ide?: IdeSource;
+  limit?: number;
+  unreadOnly?: boolean;
+  markRead?: boolean;
+  agentId?: string;
+}): Promise<MockupChatResponse> {
+  const data = await fetchJson<Record<string, unknown>>(
+    `/api/mockups/chat${qs({
+      id: params.id,
+      project: params.project || undefined,
+      workspace: params.workspace || undefined,
+      ide: params.ide || undefined,
+      limit: params.limit !== undefined ? String(params.limit) : undefined,
+      unreadOnly: params.unreadOnly ? "1" : undefined,
+      markRead: params.markRead ? "1" : undefined,
+      agentId: params.agentId || undefined,
+    })}`
+  );
+
+  const messages = Array.isArray(data.messages)
+    ? data.messages
+        .map(normalizeMockupChatMessage)
+        .filter((m): m is MockupChatMessage => m !== null)
+    : [];
+  const availableTargets = Array.isArray(data.availableTargets)
+    ? data.availableTargets
+        .map(normalizeMockupChatTarget)
+        .filter((t): t is MockupChatTarget => t !== null)
+    : [];
+  const activePrompt = data.activePrompt
+    ? normalizePendingHumanPrompt(data.activePrompt)
+    : null;
+  const mockup = data.mockup ? normalizeMockupEntry(data.mockup) ?? undefined : undefined;
+
+  return {
+    ok: data.ok !== false,
+    mockup,
+    messages,
+    unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : 0,
+    activePrompt,
+    availableTargets,
+  };
+}
+
+export async function postMockupChat(body: {
+  id: string;
+  text: string;
+  project?: string;
+  workspace?: string;
+  ide?: IdeSource;
+  role?: "human" | "agent";
+  targetAgentId?: string;
+  sessionId?: string;
+  viewport?: string;
+  elementContext?: MockupElementContext;
+  answerPromptId?: string;
+  answers?: Record<string, string | string[]>;
+}): Promise<MockupChatPostResponse> {
+  const { status, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    "/api/mockups/chat",
+    [404, 409],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
+  if (status === 404 || status === 409 || data.ok === false) {
+    return {
+      ok: false,
+      conflict: status === 409,
+      notFound: status === 404,
+      status: normalizePromptStatusValue(data.status),
+      error: typeof data.error === "string" ? data.error : `HTTP ${status}`,
+    };
+  }
+  const delivery: MockupChatPostResponse["delivery"] =
+    data.delivery === "answered_prompt" || data.delivery === "queued" || data.delivery === "logged"
+      ? data.delivery
+      : undefined;
+  return {
+    ok: true,
+    delivery,
+    message: data.message ? normalizeMockupChatMessage(data.message) ?? undefined : undefined,
+    resolvedPrompt:
+      data.resolvedPrompt === null
+        ? null
+        : data.resolvedPrompt
+          ? normalizePendingHumanPrompt(data.resolvedPrompt)
+          : undefined,
+    unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : undefined,
+    feedback: typeof data.feedback === "string" ? data.feedback : undefined,
+  };
+}
+
+export async function markMockupChatRead(body: {
+  id: string;
+  project?: string;
+  workspace?: string;
+  agentId?: string;
+  upToId?: string;
+  upToEpochMs?: number;
+}): Promise<MockupChatReadResponse> {
+  const data = await fetchJson<Record<string, unknown>>("/api/mockups/chat/read", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return {
+    ok: data.ok !== false,
+    markedCount: typeof data.markedCount === "number" ? data.markedCount : 0,
+    unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : 0,
+  };
 }
 
 const KNOWN_IDES: Array<{ id: IdeSource; name: string }> = [
@@ -2679,6 +2956,31 @@ export interface StreamOptions {
   workspace?: string;
   onState: (snapshot: SessionSnapshot) => void;
   onStatus: (state: ConnectionState) => void;
+  onMockup?: (event: MockupSseEvent) => void;
+}
+
+function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const validReasons = new Set<MockupSseReason>(["asset", "chat", "feedback", "prompt", "list"]);
+  const reasons = Array.isArray(r.reasons)
+    ? r.reasons.filter(
+        (x): x is MockupSseReason => typeof x === "string" && validReasons.has(x as MockupSseReason)
+      )
+    : [];
+  if (reasons.length === 0) return null;
+  return {
+    type: "mockup_update",
+    ts: typeof r.ts === "string" ? r.ts : new Date().toISOString(),
+    ...(typeof r.mockupId === "string" ? { mockupId: r.mockupId } : {}),
+    ...(typeof r.slug === "string" ? { slug: r.slug } : {}),
+    ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
+    reasons,
+    ...(typeof r.assetMtimeMs === "number" ? { assetMtimeMs: r.assetMtimeMs } : {}),
+    ...(typeof r.chatMtimeMs === "number" ? { chatMtimeMs: r.chatMtimeMs } : {}),
+    ...(typeof r.feedbackMtimeMs === "number" ? { feedbackMtimeMs: r.feedbackMtimeMs } : {}),
+    ...(typeof r.unreadCount === "number" ? { unreadCount: r.unreadCount } : {}),
+  };
 }
 
 export class StudioStreamClient {
@@ -2838,6 +3140,17 @@ export class StudioStreamClient {
     es.addEventListener("state", (ev) => {
       if (ev instanceof MessageEvent && typeof ev.data === "string") {
         handlePayload(ev.data);
+      }
+    });
+
+    es.addEventListener("mockup", (ev) => {
+      if (ev instanceof MessageEvent && typeof ev.data === "string" && this.opts.onMockup) {
+        try {
+          const parsed = normalizeMockupSseEvent(JSON.parse(ev.data));
+          if (parsed) this.opts.onMockup(parsed);
+        } catch {
+          // Ignore malformed mockup SSE frame
+        }
       }
     });
 

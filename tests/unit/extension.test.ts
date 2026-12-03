@@ -672,6 +672,22 @@ describe("VS Code / Antigravity IDE Extension (.vsix)", () => {
     assert.equal(embeddedUrl.searchParams.get("project"), "agent-studio");
     assert.equal(embeddedUrl.searchParams.get("session"), "sess-123");
 
+    const mockupScopedUrl = new URL(
+      buildScopedViewUrl({
+        baseUrl: "http://127.0.0.1:8767/",
+        view: "mockups",
+        projectId: "agent-studio",
+        sessionId: "sess-mock",
+        mockupId: "session-chat-v1",
+        embed: true,
+        hostIde: "antigravity",
+        workspaceRoot: "C:\\Projects\\DemoRepo",
+      }),
+    );
+    assert.equal(mockupScopedUrl.searchParams.get("view"), "mockups");
+    assert.equal(mockupScopedUrl.searchParams.get("mockup"), "session-chat-v1");
+    assert.equal(mockupScopedUrl.searchParams.get("session"), "sess-mock");
+
     // Standalone Open in Browser URL omits embed, ide, workspace, and session when unset
     const standaloneUrl = new URL(
       buildScopedViewUrl({

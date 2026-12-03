@@ -256,7 +256,7 @@ export function renderSharedTeamRules(
   }
   const primaryMockupDir = manifest.project.mockupsDirs?.[0] ?? "docs/mockups";
   guardrails.push(
-    `- **Mockups Gallery & 10-Minute Feedback Wait:** All UI/UX mockups and interactive HTML prototypes MUST be written into \`${primaryMockupDir}/<slug>/mockup.html\` (isolating each mockup's \`FEEDBACK.md\`) so they appear automatically in Agent Studio's **Mockups** tab — never solely in conversation artifacts. Designers must call \`ask_human\` with \`timeoutSeconds: 600\` (wait up to 10 minutes) after publishing a mockup; if \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately call \`ask_human({ promptId })\` to keep waiting without duplicating the prompt, and incorporate feedback from \`ask_human\` or \`FEEDBACK.md\` before finishing.`,
+    `- **Mockups Gallery & 10-Minute Feedback Wait:** All UI/UX mockups and interactive HTML prototypes MUST be written into \`${primaryMockupDir}/<slug>/mockup.html\` (isolating each mockup's \`FEEDBACK.md\` and \`CHAT.jsonl\`) so they appear automatically in Agent Studio's **Mockups** tab — never solely in conversation artifacts. Designers must call \`ask_human\` with \`mockupId: "<slug>"\` and \`timeoutSeconds: 600\` (wait up to 10 minutes) after publishing a mockup (queued chat notes are delivered automatically without polling); if \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately call \`ask_human({ promptId })\` to keep waiting without duplicating the prompt, and incorporate feedback from \`ask_human\` or \`FEEDBACK.md\` before finishing.`,
   );
 
   return [
