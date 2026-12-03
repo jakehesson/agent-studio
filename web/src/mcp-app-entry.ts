@@ -45,7 +45,7 @@ async function bootMcpApp(): Promise<void> {
   const mountEl = document.getElementById("app");
   if (!mountEl) return;
 
-  const mcpApp = new App({ name: "Agent Studio", version: "0.23.1" }, {});
+  const mcpApp = new App({ name: "Agent Studio", version: "0.24.0" }, {});
   setMcpAppTransport(mcpApp as unknown as McpAppClientLike);
 
   let studioApp: AgentStudioApp | null = null;

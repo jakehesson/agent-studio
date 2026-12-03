@@ -133,6 +133,7 @@ const BOARD_MCP_TOOLS = new Set([
   "testrun",
   "projects",
   "telemetry",
+  "context_pool",
   "call_mcp_tool",
   "read_resource",
   "list_resources",

@@ -339,6 +339,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .ctxpool-workspace {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .cluster-grid {
     grid-template-columns: 1fr;
   }
@@ -426,7 +430,8 @@
   .mi-health-layers,
   .woc-grid,
   .ud-toggles,
-  .ud-summary-strip {
+  .ud-summary-strip,
+  .ctxpool-workspace {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
   }
@@ -987,6 +992,50 @@
     flex: none;
     height: 360px;
   }
+
+  /* Shared Worker Context Pool (< 640px Cover Screen) */
+  .ctxpool-search-wrap {
+    flex: 1 0 100%;
+  }
+
+  .ctxpool-filter-strip {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    padding-bottom: 2px;
+  }
+
+  .ctxpool-filter-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ctxpool-filter-strip > * {
+    flex: none;
+    scroll-snap-align: start;
+  }
+
+  .ctxpool-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ctxpool-detail-pane {
+    display: none !important;
+  }
+
+  .ctxpool-entry-list {
+    max-block-size: none;
+    overflow-y: visible;
+  }
+
+  dialog.ctxpool-sheet-dialog .sheet-body {
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .ctxpool-confirm-actions {
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 639px) and (pointer: coarse) {
@@ -1294,6 +1343,26 @@
   .rm-select {
     font-size: max(1rem, 1em);
   }
+  .ctxpool-head-actions button,
+  .ctxpool-pack-bar button,
+  .ctxpool-detail-actions button,
+  .ctxpool-filter-strip button,
+  .ctxpool-entry-btn,
+  .ctxpool-pack-check,
+  .ctxpool-search-input,
+  .ctxpool-search-clear,
+  .ctxpool-budget-select,
+  .ctxpool-empty button,
+  .ctxpool-banner button,
+  dialog.ctxpool-sheet-dialog button,
+  dialog.ctxpool-confirm-dialog button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .ctxpool-search-input,
+  .ctxpool-budget-select {
+    font-size: max(1rem, 1em);
+  }
 }
 
 @media (forced-colors: active) {
@@ -1525,5 +1594,33 @@
   .side-sub-btn[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+
+  .ctxpool-kpi-card,
+  .ctxpool-list-pane,
+  .ctxpool-detail-pane,
+  .ctxpool-entry-btn,
+  .ctxpool-file-item,
+  .ctxpool-empty,
+  .ctxpool-status-box,
+  dialog.ctxpool-sheet-dialog,
+  dialog.ctxpool-confirm-dialog {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .ctxpool-entry-btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .ctxpool-entry-btn:focus-visible,
+  .ctxpool-search-input:focus-visible,
+  .ctxpool-budget-select:focus-visible,
+  dialog.ctxpool-sheet-dialog button:focus-visible,
+  dialog.ctxpool-confirm-dialog button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

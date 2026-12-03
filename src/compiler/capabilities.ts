@@ -109,6 +109,7 @@ export function mapCapabilitiesToAntigravity(
         break;
       case "mcp_board":
       case "mcp_testrun":
+      case "mcp_context_pool":
         inheritMcp = true;
         break;
     }
@@ -151,10 +152,17 @@ export function mapCapabilitiesToClaudeCode(
         tools.push("AskUserQuestion", "mcp__agent-studio__ask_human");
         break;
       case "mcp_board":
-        tools.push("mcp__agent-studio__board", "mcp__agent-studio__projects");
+        tools.push(
+          "mcp__agent-studio__board",
+          "mcp__agent-studio__projects",
+          "mcp__agent-studio__context_pool",
+        );
         break;
       case "mcp_testrun":
         tools.push("mcp__agent-studio__testrun");
+        break;
+      case "mcp_context_pool":
+        tools.push("mcp__agent-studio__context_pool");
         break;
     }
   }
@@ -216,6 +224,9 @@ export function mapCapabilitiesToCopilotVsCode(
         break;
       case "mcp_testrun":
         tools.push("agent-studio/testrun");
+        break;
+      case "mcp_context_pool":
+        tools.push("agent-studio/context_pool");
         break;
     }
   }

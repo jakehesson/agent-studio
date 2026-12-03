@@ -6,6 +6,11 @@ import ts from "typescript";
 import type * as ScopingModule from "../../extension/src/scoping.js";
 import type {
   AgentNodeSnapshot,
+  ContextPackRequest,
+  ContextPackResult,
+  ContextPoolInvalidateRequest,
+  ContextPoolInvalidateResult,
+  ContextPoolResponse,
   EmbedScope,
   NormalizedEvent,
   RetrospectiveHistoryResponse,
@@ -67,6 +72,11 @@ const webApi = loadTranspiledTsModule<{
   fetchUsageInsights(opts: Record<string, unknown>): Promise<UsageInsightsResponse>;
   fetchSessionRetrospective(opts: Record<string, unknown>): Promise<SessionRetrospectivePacket>;
   fetchRetrospectives(opts: Record<string, unknown>): Promise<RetrospectiveHistoryResponse>;
+  fetchContextPool(opts: Record<string, unknown>): Promise<ContextPoolResponse>;
+  buildContextPoolPack(payload: ContextPackRequest): Promise<ContextPackResult>;
+  invalidateContextPool(
+    payload: ContextPoolInvalidateRequest
+  ): Promise<ContextPoolInvalidateResult>;
 }>("web/src/api.ts", (specifier) => {
   if (specifier === "./state/snapshot.js") return webSnapshot;
   if (specifier === "./state/modelIndex.js") return webModelIndex;
@@ -84,6 +94,20 @@ const webUsageDashboard = loadTranspiledTsModule<{
   if (specifier === "../utils.js") return webUtils;
   throw new Error(`Unexpected import ${specifier}`);
 });
+const webContextPoolPanel = loadTranspiledTsModule<{
+  ContextPoolPanel: new () => {
+    getElement(): { innerHTML: string };
+    mountInto(placeholder: unknown): void;
+    setEmbedScope(scope: EmbedScope): void;
+    load(projectId: string, workspace?: string): Promise<void>;
+    refresh(): Promise<void>;
+    dispose(): void;
+  };
+}>("web/src/components/ContextPoolPanel.ts", (specifier) => {
+  if (specifier === "../api.js") return webApi;
+  if (specifier === "../utils.js") return webUtils;
+  throw new Error(`Unexpected import ${specifier}`);
+});
 const webUsageView = loadTranspiledTsModule<{
   UsageView: new (root: unknown, cb?: Record<string, unknown>) => {
     setEmbedScope(scope: EmbedScope): void;
@@ -96,6 +120,7 @@ const webUsageView = loadTranspiledTsModule<{
   };
 }>("web/src/views/Usage.ts", (specifier) => {
   if (specifier === "../api.js") return webApi;
+  if (specifier === "../components/ContextPoolPanel.js") return webContextPoolPanel;
   if (specifier === "../utils.js") return webUtils;
   throw new Error(`Unexpected import ${specifier}`);
 });
@@ -851,5 +876,345 @@ describe("S1-98 Live Studio boundary, Usage tab, and extension scoping", () => {
     assert.match(rootEmpty.innerHTML, /&lt;script&gt;evilTitle\(\)&lt;\/script&gt;/);
     assert.match(rootEmpty.innerHTML, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
     assert.match(rootEmpty.innerHTML, /&lt;svg onload=&quot;alert\(2\)&quot;&gt;/);
+  });
+});
+
+function makeSampleContextPool(overrides?: Partial<ContextPoolResponse>): ContextPoolResponse {
+  return {
+    ok: true,
+    projectId: "agent-studio",
+    workspaceRoot: "d:/Work/Personal/AgentVisualizer",
+    poolPath: "pipeline/context-pool.json",
+    stats: {
+      puts: 4,
+      hits: 6,
+      misses: 2,
+      staleInvalidations: 1,
+      packBuilds: 2,
+      estimatedTokensSaved: 4800,
+      lastUpdatedAt: "2026-12-03T02:45:00Z",
+    },
+    hitRate: 0.75,
+    counts: { total: 1, fresh: 1, stale: 0, expired: 0 },
+    entries: [
+      {
+        key: "arch/context-pool",
+        kind: "architecture_note",
+        title: "Context Pool Contract",
+        summary: "Deterministic KV-aligned context pack contract.",
+        tags: ["s1-106", "kv-cache"],
+        files: [
+          {
+            path: "docs/specs/shared-context-pool.md",
+            mtimeMs: 1700000000000,
+            size: 2048,
+            sha256: "a".repeat(64),
+          },
+        ],
+        sprint: "S1",
+        itemId: "S1-109",
+        createdBy: {
+          agentId: "frontend-1",
+          role: "frontend-engineer",
+          ide: "antigravity",
+        },
+        createdAt: "2026-12-03T02:00:00Z",
+        updatedAt: "2026-12-03T02:40:00Z",
+        expiresAt: "2026-12-04T02:40:00Z",
+        tokenEstimate: 320,
+        sourceTokensEstimate: 1200,
+        hitCount: 3,
+        freshness: "fresh",
+        savedTokensPerHit: 880,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("S1-109 Shared Worker Context Pool API, MCP App parity & embed=1 scoping", () => {
+  const origFetch = globalThis.fetch;
+  const origDocument = (globalThis as { document?: unknown }).document;
+  const origWindow = (globalThis as { window?: unknown }).window;
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+    (globalThis as { document?: unknown }).document = origDocument;
+    (globalThis as { window?: unknown }).window = origWindow;
+    webApi.setMcpAppTransport(null);
+  });
+
+  it("1. fetchContextPool, buildContextPoolPack, and invalidateContextPool pass project & workspace over HTTP and MCP App", async () => {
+    const httpCalls: Array<{ url: string; method: string; body?: unknown }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      httpCalls.push({ url: String(url), method, body });
+
+      if (String(url).startsWith("/api/context-pool/pack")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          text: async () =>
+            JSON.stringify({
+              ok: true,
+              schemaVersion: 1,
+              sha256: "b".repeat(64),
+              packMarkdown: "## Shared Workspace Context Pack",
+              entryKeys: ["arch/context-pool"],
+              entryCount: 1,
+              skippedStaleKeys: [],
+              omittedOverBudgetKeys: [],
+              tokenEstimate: 4200,
+              maxTokens: 4096,
+              meetsGeminiImplicitCacheFloor: true,
+            }),
+        } as unknown as Response;
+      }
+
+      if (String(url).startsWith("/api/context-pool/invalidate")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          text: async () =>
+            JSON.stringify({
+              ok: true,
+              mode: "stale",
+              removedKeys: ["old/digest"],
+              removedCount: 1,
+              remainingCount: 1,
+            }),
+        } as unknown as Response;
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: async () => makeSampleContextPool(),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const getRes = await webApi.fetchContextPool({
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+      includeStale: true,
+    });
+    assert.equal(getRes.ok, true);
+    assert.equal(getRes.counts.total, 1);
+
+    const packRes = await webApi.buildContextPoolPack({
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+      keys: ["arch/context-pool"],
+      maxTokens: 4096,
+    });
+    assert.equal(packRes.meetsGeminiImplicitCacheFloor, true);
+
+    const invRes = await webApi.invalidateContextPool({
+      mode: "stale",
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+    });
+    assert.equal(invRes.removedCount, 1);
+
+    assert.equal(httpCalls.length, 3);
+    assert.match(httpCalls[0]!.url, /^\/api\/context-pool\?/);
+    assert.match(httpCalls[0]!.url, /project=agent-studio/);
+    assert.match(httpCalls[0]!.url, /workspace=d%3A%2FWork%2FPersonal%2FAgentVisualizer/);
+    assert.equal(httpCalls[1]!.method, "POST");
+    assert.deepEqual(httpCalls[1]!.body, {
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+      keys: ["arch/context-pool"],
+      maxTokens: 4096,
+      trackHit: false,
+    });
+    assert.equal(httpCalls[2]!.method, "POST");
+    assert.deepEqual(httpCalls[2]!.body, {
+      mode: "stale",
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+    });
+
+    // MCP App parity
+    const mcpCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    webApi.setMcpAppTransport({
+      callServerTool: async (params: { name: string; arguments?: Record<string, unknown> }) => {
+        mcpCalls.push({ name: params.name, args: params.arguments ?? {} });
+        if (params.name === "app_pack_context_pool") {
+          return {
+            structuredContent: {
+              ok: true,
+              schemaVersion: 1,
+              sha256: "c".repeat(64),
+              packMarkdown: "## Pack",
+              entryKeys: ["arch/context-pool"],
+              entryCount: 1,
+              skippedStaleKeys: [],
+              omittedOverBudgetKeys: [],
+              tokenEstimate: 512,
+              maxTokens: 4096,
+              meetsGeminiImplicitCacheFloor: false,
+            },
+          };
+        }
+        if (params.name === "app_invalidate_context_pool") {
+          return {
+            structuredContent: {
+              ok: true,
+              mode: "key",
+              removedKeys: ["arch/context-pool"],
+              removedCount: 1,
+              remainingCount: 0,
+            },
+          };
+        }
+        return { structuredContent: makeSampleContextPool() };
+      },
+    });
+
+    await webApi.fetchContextPool({
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+    });
+    await webApi.buildContextPoolPack({
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+      maxTokens: 4096,
+    });
+    await webApi.invalidateContextPool({
+      mode: "key",
+      key: "arch/context-pool",
+      project: "agent-studio",
+      workspace: "d:/Work/Personal/AgentVisualizer",
+    });
+
+    assert.deepEqual(
+      mcpCalls.map((c) => c.name),
+      ["app_get_context_pool", "app_pack_context_pool", "app_invalidate_context_pool"]
+    );
+    assert.equal(mcpCalls[0]!.args.workspace, "d:/Work/Personal/AgentVisualizer");
+    assert.equal(mcpCalls[1]!.args.trackHit, false);
+    assert.equal(mcpCalls[2]!.args.key, "arch/context-pool");
+  });
+
+  it("2. UsageView & ContextPoolPanel scope context-pool fetches to lockedWorkspace under embed=1 and render no cross-project/IDE switchers", async () => {
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      requestedUrls.push(String(url));
+      if (String(url).startsWith("/api/context-pool")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: async () => makeSampleContextPool(),
+        } as unknown as Response;
+      }
+      if (String(url).startsWith("/api/retrospectives")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: async () => ({ ok: true, retrospectives: [] }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: async () => makeSampleInsights(),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    // Minimal DOM slot container supporting querySelector/innerHTML for ContextPoolPanel
+    const slots = new Map<string, { innerHTML: string; hidden: boolean; textContent: string }>();
+    const makeSlot = (name: string) => {
+      const s = {
+        innerHTML: "",
+        hidden: false,
+        textContent: "",
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      };
+      slots.set(name, s);
+      return s;
+    };
+    const headSlot = makeSlot("head");
+    const bannerSlot = makeSlot("banner");
+    const kpiSlot = makeSlot("kpi");
+    const toolbarSlot = makeSlot("toolbar");
+    const filterStripSlot = makeSlot("filter-strip");
+    const workspaceSlot = makeSlot("workspace");
+    const liveSlot = makeSlot("live");
+
+    const sectionEl = {
+      className: "",
+      innerHTML: "",
+      setAttribute() {},
+      addEventListener() {},
+      querySelector: (sel: string) => {
+        if (sel === "[data-pool-head-slot]") return headSlot;
+        if (sel === "[data-pool-banner-slot]") return bannerSlot;
+        if (sel === "[data-pool-kpi-slot]") return kpiSlot;
+        if (sel === "[data-pool-toolbar]") return toolbarSlot;
+        if (sel === "[data-pool-filter-strip]") return filterStripSlot;
+        if (sel === "[data-pool-workspace-slot]") return workspaceSlot;
+        if (sel === "[data-pool-live]") return liveSlot;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+
+    const fakeDialog = {
+      className: "",
+      open: false,
+      innerHTML: "",
+      setAttribute() {},
+      addEventListener() {},
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+      remove() {},
+      querySelector: () => null,
+    };
+
+    (globalThis as { document?: unknown }).document = {
+      activeElement: null,
+      createElement: (tag: string) =>
+        tag === "section" ? sectionEl : tag === "dialog" ? fakeDialog : {},
+      body: { appendChild: () => {} },
+    };
+
+    const root = makeFakeContainer(1200);
+    const view = new webUsageView.UsageView(root);
+    view.setEmbedScope({
+      embedMode: true,
+      lockedIde: "antigravity",
+      lockedWorkspace: "d:/Work/Personal/AgentVisualizer",
+    });
+    await view.load("agent-studio");
+    await new Promise((r) => setTimeout(r, 0));
+
+    const poolReq = requestedUrls.find((u) => u.startsWith("/api/context-pool?"));
+    assert.ok(poolReq);
+    assert.match(poolReq, /project=agent-studio/);
+    assert.match(poolReq, /workspace=d%3A%2FWork%2FPersonal%2FAgentVisualizer/);
+
+    assert.match(headSlot.innerHTML, /data-ctxpool-scoped-badge/);
+    assert.match(headSlot.innerHTML, /Locked to Antigravity/);
+    assert.equal(headSlot.innerHTML.includes("data-usage-ide"), false);
+    assert.equal(filterStripSlot.innerHTML.includes("data-usage-ide"), false);
+
+    assert.match(workspaceSlot.innerHTML, /frontend-1 · frontend-engineer · Antigravity/);
+    assert.match(workspaceSlot.innerHTML, /docs\/specs\/shared-context-pool\.md/);
+    assert.equal(workspaceSlot.innerHTML.includes("[object Object]"), false);
+
+    view.dispose();
   });
 });

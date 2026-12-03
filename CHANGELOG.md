@@ -5,6 +5,20 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-02
+
+### Added
+- **Shared Worker Context Pool & KV-Aligned Context Packs (`S1-106`, `S1-107`, `S1-108`, `S1-109`):**
+  - Added workspace-local shared memory schema, secret rejection guards, key normalization, and token/savings estimators (`src/schema/context-pool.ts`, `docs/specs/shared-context-pool.md`) plus atomic file-locked storage (`pipeline/context-pool.json`), mtime+size+SHA-256 freshness evaluation, deterministic KV-aligned `buildContextPack` rendering, and pool operations (`src/context-pool/`).
+  - Added the `context_pool` stdio MCP tool (`stats`, `list`, `get`, `put`, `pack`, `invalidate`, `prune`) and MCP App bridges (`app_get_context_pool`, `app_pack_context_pool`, `app_invalidate_context_pool`) in `src/mcp/server.ts`, the `agent-studio context-pool` CLI (`src/cli/commands/context-pool.ts`, `src/cli/index.ts`), and `/api/context-pool`, `/api/context-pool/pack`, and `/api/context-pool/invalidate` REST endpoints (`src/server/http-server.ts`).
+  - Extended `PreToolUse` guardrails (`src/cli/commands/hook-emit.ts`) to block direct edits to `pipeline/context-pool.json`, scaffolded `pipeline/context-pool.json` in `init` `.gitignore` rules (`src/cli/commands/init.ts`), and updated multi-IDE compiler permissions, KV-aligned prefix-shaping rules, templates, Antigravity plugin rules, and `.agent-team/` outputs (`src/compiler/`, `src/templates/`, `antigravity-plugin/scripts/build-plugin.mjs`, `.agent-team/`), backed by `tests/unit/context-pool.test.ts` and `tests/unit/compiler-context-pool.test.ts`.
+  - Added the **Shared Worker Context Pool** KPI strip, live pool inspector, KV-aligned pack preview drawer, freshness filtering, and invalidation controls (`web/src/components/ContextPoolPanel.ts`, `docs/specs/shared-context-pool-ux.md`) inside Web Studio's **Usage** tab (`web/src/views/Usage.ts`) with strict `embed=1` and MCP App scoping.
+
+### Changed
+- **Documentation & SemVer Lockstep:**
+  - Bumped `0.24.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.24.x`).
+  - Refreshed `README.md` and `docs/media/smart-zone-usage.png` to document and showcase the Shared Worker Context Pool.
+
 ## [0.23.1] - 2026-12-02
 
 ### Changed

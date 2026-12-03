@@ -1949,6 +1949,56 @@ body {
   color: #065f46;
 }
 
+/* Light theme adaptation for Shared Worker Context Pool (S1-106 / S1-109) */
+:root[data-theme="light"] .ctxpool-kpi-card,
+:root[data-theme="light"] .ctxpool-status-box,
+:root[data-theme="light"] .ctxpool-empty {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .ctxpool-list-pane,
+:root[data-theme="light"] .ctxpool-detail-pane,
+:root[data-theme="light"] .ctxpool-pack-empty {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .ctxpool-search-input,
+:root[data-theme="light"] .ctxpool-budget-select,
+:root[data-theme="light"] .ctxpool-entry-btn,
+:root[data-theme="light"] .ctxpool-file-item,
+:root[data-theme="light"] dialog.ctxpool-sheet-dialog,
+:root[data-theme="light"] dialog.ctxpool-confirm-dialog {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .ctxpool-entry-btn:hover {
+  background: var(--panel-2);
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .ctxpool-entry-btn[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: inset 3px 0 0 #0284c7;
+}
+
+:root[data-theme="light"] .ctxpool-entry-key,
+:root[data-theme="light"] .ctxpool-file-path {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .ctxpool-file-item.is-stale {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(180, 83, 9, 0.45);
+}
+
 @media (hover: hover) {
   :root[data-theme="light"] .usage-seg-btn:hover,
   :root[data-theme="light"] .usage-window-back-btn:hover,

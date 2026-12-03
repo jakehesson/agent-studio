@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.23.1-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.24.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -25,6 +25,7 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 5. **VS Code & Antigravity `.vsix` Extension:** Embedded Activity Bar sidebar, Status Bar telemetry pill, Command Palette onboarding, live `vscode.lm` model discovery, and full-bleed Webview Studio panel with automatic host-IDE and workspace scoping (`?embed=1`) plus daemon-friendly coexistence.
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Usage Insights Tab, Smart Zone Telemetry & Session Retrospective (`/session-retrospective`):** Split architecture pairing session-only Smart Zone context pressure meters and live breakdowns in Live Studio (with deep links) with the top-level **Usage** tab (`24h`/`7d`/`30d`/`all` windows, Credits/Tokens toggle, cache savings & missed-cache potential, trends & composition, role & model-tier leaderboard, tool churn & 2-strike violations, context & delegation health, standalone IDE comparison, and peer-baseline `/session-retrospective` packets + retrospective history drawer).
+8. **Shared Worker Context Pool & KV-Aligned Context Packs (`context_pool`):** Workspace-local, file-locked shared worker memory (`pipeline/context-pool.json`) with mtime+size+SHA-256 freshness tracking, regex secret rejection, deterministic KV-aligned `buildContextPack` prefix shaping (`stats`, `list`, `get`, `put`, `pack`, `invalidate`, `prune`), `PreToolUse` direct-edit guardrails, and a live **Context Pool** KPI & inspector panel inside Web Studio's **Usage** tab.
 
 > *P.S. Old-school gamers who remember how to earn 30 extra lives might uncover something waiting inside Web Studio — no, it still won't let you bypass the QA Gate.*
 
@@ -162,7 +163,7 @@ flowchart LR
 
 ### Core Invariants
 - **Single Canonical Source (`.agent-team/`):** Edit roles (`orchestrator`, `architect`, `ux-designer`, `backend-engineer`, `frontend-engineer`, `code-reviewer`, `qa-validator`, `team-setup`), skills, and checkpoints once; `agent-studio sync` preserves user Markdown outside `<!-- agent-studio:begin/end -->` fences and existing MCP/hook JSON keys.
-- **Defense-in-Depth Guardrails:** Read-only `orchestrator` tool allowlists (`orchestratorReadOnly: true`), sub-200ms `PreToolUse` hooks blocking raw edits to `pipeline/board.json` (exit code `2`), and server-side MCP QA Gate checks on `test -> done`.
+- **Defense-in-Depth Guardrails:** Read-only `orchestrator` tool allowlists (`orchestratorReadOnly: true`), sub-200ms `PreToolUse` hooks blocking raw edits to `pipeline/board.json` and `pipeline/context-pool.json` (exit code `2`), and server-side MCP QA Gate checks on `test -> done`.
 - **Zero External Network Dependencies:** Local Node.js (`>= 20.0.0`) runtime, locked atomic `pipeline/board.json` storage, and pre-bundled static Web Studio assets (`dist/web/`).
 
 ---
@@ -177,8 +178,9 @@ flowchart LR
 | `agent-studio uninstall` | Plan and execute safe, provenance-tracked removal of Agent Studio artifacts while preserving pre-existing IDE files | `--project <id\|dir>`, `--dry-run`, `--yes`, `--keep-board`, `--delete-board`, `--global`, `--scope <workspace\|global\|all>`, `--json` |
 | `agent-studio doctor` | Validate Node version, `team.yaml`, adapter drift hashes, MCP configs, IDE hooks, migration advisories, and telemetry directories | `--project <id\|dir>`, `--json` |
 | `agent-studio serve` | Launch the unified single-port Web Studio (REST + SSE + static UI) | `--port 8767`, `--host 127.0.0.1`, `--open`, `--brain-dir`, `--claude-dir`, `--vscode-dir`, `--mockup-dir` |
-| `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `telemetry`, `open_studio`, `ask_human`) | `--project <id\|path>`, `--session-id <uuid>` |
-| `agent-studio hook-emit` | Fast IDE hook telemetry emitter & `PreToolUse` board-edit guardrail (`< 200ms` offline fallback) | `--ide <claude-code\|copilot-vscode>`, `--event <PreToolUse\|PostToolUse\|PostToolUseFailure\|UserPromptSubmit\|UserPromptSubmitted\|UserPromptTransformed\|PreCompact\|SubagentStart\|SubagentStop\|AgentStop\|Stop>`, `--port <N>` |
+| `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `context_pool`, `telemetry`, `open_studio`, `ask_human`) | `--project <id\|path>`, `--session-id <uuid>` |
+| `agent-studio context-pool <op>` | Inspect, write, pack, invalidate, and prune the Shared Worker Context Pool (`stats`, `list`, `get`, `put`, `pack`, `invalidate`, `prune`) | `--project <id\|path>`, `--workspace <dir>`, `--budget <tokens>`, `--include-stale`, `--json` |
+| `agent-studio hook-emit` | Fast IDE hook telemetry emitter & `PreToolUse` board/context-pool guardrail (`< 200ms` offline fallback) | `--ide <claude-code\|copilot-vscode>`, `--event <PreToolUse\|PostToolUse\|PostToolUseFailure\|UserPromptSubmit\|UserPromptSubmitted\|UserPromptTransformed\|PreCompact\|SubagentStart\|SubagentStop\|AgentStop\|Stop>`, `--port <N>` |
 | `agent-studio board <op>` | Manage sprint backlog & lifecycle (`status`, `next`, `show`, `add`, `move`, `note`, `owner`, `handoff`, `split`, `plan`, `gate`, `report`) | `--project <id\|path>`, `--actor <role>`, `--json` |
 | `agent-studio testrun <op>` | Run and record QA verification checkpoints (`start`, `record`, `step`, `close`, `list`) | `--project <id\|path>`, `--suite <name>`, `--json` |
 | `agent-studio models <op>` | Inspect and update the 3-layer Model Index & per-role routing (`show`, `set-tier`, `set-role`, `set-policy`, `set-questions`, `upsert`, `discover`, `adopt`, `reset`) | `--project <id\|dir>`, `--ide <ide>`, `--tier <tier>`, `--sync`, `--json` |
@@ -202,7 +204,9 @@ flowchart LR
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
 | [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
 | [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.23.1`). |
+| [Shared Context Pool Spec](docs/specs/shared-context-pool.md) | Technical specification for `pipeline/context-pool.json`, freshness checks, `context_pool` MCP/CLI/REST APIs, and KV-aligned Context Packs. |
+| [Shared Context Pool UX Spec](docs/specs/shared-context-pool-ux.md) | Web Studio `Usage` tab Context Pool KPI strip, live inspector, pack preview drawer, and Galaxy Z Fold 7 responsive spec. |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.24.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

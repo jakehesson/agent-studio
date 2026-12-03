@@ -54,3 +54,8 @@ description: Core playbook for minimizing token and context usage across all age
 - **Thresholds:** `45%` warn -> `55%` handoff (`15%` margin before `70%` Compact).
 - **Fresh-Context Handoff (`kind: "fresh_context"`):** When remaining work is cohesive and fits in one fresh Smart Zone (`<= 40%`), checkpoint verified state via `board { op: "handoff", ... }`, return `ITEM <ID> | HANDOFF_PENDING`, and stop so `orchestrator` dispatches a fresh subagent from `board { op: "show", itemId }`.
 - **Orchestrator Task-Split (`kind: "task_split"`):** When remaining work spans multiple modules/roles, attach `splitProposals` (exclusive file scopes + ACs) via `board { op: "handoff", kind: "task_split", ... }` and stop so `orchestrator` runs `board { op: "split", itemId }`.
+
+## 8. Shared Worker Context Pool & KV-Aligned Packs (`context_pool`)
+- **Read-first (`pack` / `get`):** Before scanning 3+ files or re-running builds/tests, fetch the shared KV-aligned digest via `context_pool { op: "pack", sprint, itemId, maxTokens: 4096 }` (or `op: "get"`).
+- **Publish verified artifacts (`put`):** Publish reusable file digests, symbol maps, architecture notes, and check results via `context_pool { op: "put", kind, key, summary, files[] }` so `files[]` receive automatic SHA-256 freshness hashing. **Never store secrets or credentials** and **never hand-edit `pipeline/context-pool.json`**.
+- **Warm-then-fanout (`1–2s`):** When a lead/priming call crosses the ~4,096-token implicit KV cache floor, wait `1–2s` before dispatching parallel specialist waves and place verbatim `packMarkdown` at the top of each brief ahead of item-unique instructions.

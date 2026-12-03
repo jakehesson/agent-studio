@@ -4,6 +4,7 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.24.x  | :white_check_mark: |
 | 0.23.x  | :white_check_mark: |
 | 0.22.x  | :white_check_mark: |
 | 0.21.x  | :white_check_mark: |
@@ -25,7 +26,7 @@
 ## Data & Privacy Model
 
 Agent Studio runs **100% locally** on your machine:
-- Session transcripts, hooks, and Agile Board state (`pipeline/board.json`, `~/.agent-studio/`) are read and stored locally and are **never** transmitted to external servers.
+- Session transcripts, hooks, Shared Worker Context Pool state, and Agile Board state (`pipeline/board.json`, `pipeline/context-pool.json`, `~/.agent-studio/`) are read and stored locally and are **never** transmitted to external servers.
 - Compiled IDE MCP configurations (`.mcp.json`, `.vscode/mcp.json`, `.agents/plugins/*/mcp_config.json`) invoke `npx -y agent-studio mcp` over local stdio using `cwd` without embedding machine paths.
 - When exposing `agent-studio serve` over a LAN or private overlay network (such as Tailscale), bind to `127.0.0.1` unless remote access over an authenticated tunnel is intentionally configured.
 

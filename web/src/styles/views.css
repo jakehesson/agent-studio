@@ -5146,3 +5146,585 @@ dialog.uninstall-dialog::backdrop {
     outline-offset: -2px;
   }
 }
+
+/* ==========================================================================
+   Shared Worker Context Pool (S1-106 / S1-109)
+   ========================================================================== */
+.ctxpool-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ctxpool-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ctxpool-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-banner {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.ctxpool-banner-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.ctxpool-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ctxpool-status-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ctxpool-progress {
+  width: 120px;
+  height: 8px;
+  accent-color: var(--cyan);
+}
+
+.ctxpool-kpi-wrap {
+  container: ctxpool-kpis / inline-size;
+}
+
+.ctxpool-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container ctxpool-kpis (inline-size < 720px) {
+  .ctxpool-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container ctxpool-kpis (inline-size < 300px) {
+  .ctxpool-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ctxpool-kpi-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 0;
+  cursor: default;
+}
+
+.ctxpool-kpi-card.is-warn {
+  border-color: rgba(245, 158, 11, 0.48);
+}
+
+.ctxpool-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctxpool-toolbar[hidden] {
+  display: none;
+}
+
+.ctxpool-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.ctxpool-search-input {
+  width: 100%;
+  min-width: 0;
+  min-block-size: var(--target-size);
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #080c15;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ctxpool-search-input:focus {
+  border-color: var(--sky);
+}
+
+.ctxpool-search-clear[hidden] {
+  display: none;
+}
+
+.ctxpool-filter-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ctxpool-kind-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.ctxpool-empty {
+  background: var(--panel-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ctxpool-empty h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.ctxpool-empty p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.ctxpool-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.ctxpool-list-pane,
+.ctxpool-detail-pane {
+  background: #090e19;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ctxpool-detail-pane {
+  container: ctxpool-detail / inline-size;
+}
+
+.ctxpool-pack-bar,
+.ctxpool-detail-head,
+.ctxpool-pack-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-pack-status,
+.ctxpool-pack-scope {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ctxpool-pack-bar-actions,
+.ctxpool-pack-control-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ctxpool-budget-label {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ctxpool-budget-select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+  min-block-size: var(--target-size);
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #080c15;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ctxpool-entry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-block-size: min(500px, 56dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ctxpool-entry-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ctxpool-pack-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ctxpool-entry-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+}
+
+.ctxpool-entry-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+
+.ctxpool-entry-btn[aria-pressed="true"] {
+  border-color: var(--cyan);
+  background: #132038;
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+
+.ctxpool-entry-top,
+.ctxpool-entry-meta,
+.ctxpool-entry-tags,
+.ctxpool-detail-title-row,
+.ctxpool-detail-actions,
+.ctxpool-pack-metrics {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ctxpool-entry-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ctxpool-entry-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+  margin-inline-end: auto;
+}
+
+.ctxpool-entry-key,
+.ctxpool-file-path {
+  font-size: 11px;
+  color: var(--sky);
+  overflow-wrap: anywhere;
+}
+
+.ctxpool-detail-empty {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ctxpool-detail-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ctxpool-detail-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--text-strong);
+  margin-inline-end: auto;
+  overflow-wrap: break-word;
+}
+
+.ctxpool-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@container ctxpool-detail (inline-size < 360px) {
+  .ctxpool-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ctxpool-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ctxpool-section-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.ctxpool-detail-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.ctxpool-chip-list,
+.ctxpool-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ctxpool-file-list {
+  flex-direction: column;
+}
+
+.ctxpool-file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.ctxpool-file-item.is-stale {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.ctxpool-file-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.ctxpool-pack-empty {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ctxpool-pack-empty p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ctxpool-copy-pack-btn {
+  margin-inline-start: auto;
+}
+
+.ctxpool-pack-pre {
+  max-block-size: min(360px, 46dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Native <dialog> Bottom Sheet (< 640px) & Destructive Confirmation Modal */
+dialog.ctxpool-sheet-dialog,
+dialog.ctxpool-confirm-dialog {
+  display: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: #0c1220;
+  color: var(--text);
+  box-shadow: var(--shadow-elevated);
+}
+
+dialog.ctxpool-sheet-dialog {
+  margin: auto 0 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88dvh;
+  border-inline: none;
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  flex-direction: column;
+}
+
+dialog.ctxpool-sheet-dialog .sheet-head h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+}
+
+dialog.ctxpool-sheet-dialog .sheet-body {
+  container: ctxpool-detail / inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px max(18px, env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+dialog.ctxpool-confirm-dialog {
+  margin: auto;
+  width: min(440px, calc(100vw - 24px));
+  max-width: 100%;
+  border-radius: 12px;
+  flex-direction: column;
+}
+
+.ctxpool-confirm-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ctxpool-confirm-body h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--text-strong);
+}
+
+.ctxpool-confirm-copy {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.ctxpool-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+dialog.ctxpool-sheet-dialog[open],
+dialog.ctxpool-confirm-dialog[open] {
+  display: flex;
+}
+
+dialog.ctxpool-sheet-dialog:modal,
+dialog.ctxpool-confirm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.ctxpool-sheet-dialog::backdrop,
+dialog.ctxpool-confirm-dialog::backdrop {
+  background: rgba(2, 6, 16, 0.76);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

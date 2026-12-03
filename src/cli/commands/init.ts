@@ -19,6 +19,7 @@ import {
 } from "../../schema/install-manifest.js";
 import { IdeTargetSchema, type IdeTarget } from "../../schema/team.js";
 import {
+  ensureWorkspaceGitignore,
   scaffoldAgentTeam,
   type ScaffoldTeamResult,
 } from "../../templates/manifest.js";
@@ -186,9 +187,20 @@ export async function runInit(
     boardCreated = true;
   }
 
+  const gitignoreResult = ensureWorkspaceGitignore(projectRoot);
+
   try {
     const installManifest = readInstallManifestSync(projectRoot);
     if (installManifest) {
+      if (gitignoreResult.created && !installManifest.entries[".gitignore"]) {
+        const gitignoreBytes = fs.readFileSync(gitignoreResult.path);
+        installManifest.entries[".gitignore"] = {
+          relPath: ".gitignore",
+          ownership: "created-by-agent-studio",
+          source: "scaffold",
+          lastWrittenSha256: sha256FileBytes(gitignoreBytes),
+        };
+      }
       if (boardCreated) {
         const boardBytes = fs.readFileSync(boardAbsPath);
         installManifest.entries[boardRelPath] = {

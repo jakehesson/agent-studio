@@ -459,19 +459,19 @@ function normalizeForBoardCompare(p: string): string {
   return path.normalize(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
-function matchesBoardPath(
+function matchesRelPath(
   rawCandidate: string,
-  boardRelPath: string,
+  relPath: string,
   cwd: string,
 ): boolean {
   const cleaned = stripFileUri(rawCandidate);
   if (!cleaned) return false;
-  const resolvedBoard = normalizeForBoardCompare(path.resolve(cwd, boardRelPath));
+  const resolvedTarget = normalizeForBoardCompare(path.resolve(cwd, relPath));
   const resolvedCandidate = normalizeForBoardCompare(path.resolve(cwd, cleaned));
-  if (resolvedCandidate === resolvedBoard) {
+  if (resolvedCandidate === resolvedTarget) {
     return true;
   }
-  const normRelBoard = boardRelPath
+  const normRelTarget = relPath
     .replace(/\\/g, "/")
     .replace(/^\.\//, "")
     .replace(/\/+$/, "")
@@ -481,7 +481,7 @@ function matchesBoardPath(
     .replace(/^\.\//, "")
     .replace(/\/+$/, "")
     .toLowerCase();
-  return normPosixCand === normRelBoard;
+  return normPosixCand === normRelTarget;
 }
 
 function extractPathsFromPatchText(patchText: string): string[] {
@@ -572,22 +572,26 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function looksLikeShellBoardWrite(rawCmd: string, boardRelPath: string): boolean {
+function looksLikeShellFileWrite(
+  rawCmd: string,
+  targetRelPath: string,
+  extraLiteralMatches: readonly string[] = [],
+): boolean {
   const cmdNorm = rawCmd.replace(/\\/g, "/").toLowerCase();
-  const normBoard = boardRelPath
+  const normTarget = targetRelPath
     .replace(/\\/g, "/")
     .replace(/^\.\//, "")
     .toLowerCase();
-  const boardBase = path.posix.basename(normBoard);
-  const boardBaseRe = new RegExp(
-    `(?:^|[\\s/"'\`=,(])${escapeRegExp(boardBase)}(?:$|[\\s"'\`,);&|])`,
+  const targetBase = path.posix.basename(normTarget);
+  const targetBaseRe = new RegExp(
+    `(?:^|[\\s/"'\`=,(])${escapeRegExp(targetBase)}(?:$|[\\s"'\`,);&|])`,
     "i",
   );
-  const mentionsBoard =
-    cmdNorm.includes(normBoard) ||
-    cmdNorm.includes("pipeline/board.json") ||
-    boardBaseRe.test(cmdNorm);
-  if (!mentionsBoard) return false;
+  const mentionsTarget =
+    cmdNorm.includes(normTarget) ||
+    extraLiteralMatches.some((alias) => cmdNorm.includes(alias.toLowerCase())) ||
+    targetBaseRe.test(cmdNorm);
+  if (!mentionsTarget) return false;
 
   const cmdNoDevNull = cmdNorm
     .replace(/\b\d*>&\d+\b/g, " ")
@@ -614,17 +618,18 @@ function looksLikeShellBoardWrite(rawCmd: string, boardRelPath: string): boolean
   return hasRedirect || hasScriptRuntime || hasFileOp || hasPowerShellWrite;
 }
 
-function targetsBoardFile(
+function targetsProtectedFile(
   toolName: string,
   toolInput: Record<string, unknown>,
-  boardRelPath: string,
+  targetRelPath: string,
   cwd: string,
+  extraShellAliases: readonly string[] = [],
 ): boolean {
   const lowTool = toolName.toLowerCase();
 
   if (isEditOrWriteToolCall(toolName, toolInput)) {
     const candidates = collectCandidatePathsFromInput(toolInput, lowTool);
-    return candidates.some((cand) => matchesBoardPath(cand, boardRelPath, cwd));
+    return candidates.some((cand) => matchesRelPath(cand, targetRelPath, cwd));
   }
 
   if (SHELL_TOOLS.has(lowTool)) {
@@ -639,7 +644,7 @@ function targetsBoardFile(
       "Script",
     );
     if (!cmd) return false;
-    return looksLikeShellBoardWrite(cmd, boardRelPath);
+    return looksLikeShellFileWrite(cmd, targetRelPath, extraShellAliases);
   }
 
   return false;
@@ -696,9 +701,24 @@ function evaluatePreToolUseGuardrail(params: {
 
   if (
     blockDirectBoardEdits &&
-    targetsBoardFile(params.toolName, params.toolInput, boardPath, params.cwd)
+    targetsProtectedFile(params.toolName, params.toolInput, boardPath, params.cwd, [
+      "pipeline/board.json",
+    ])
   ) {
     return `Direct edits to ${boardPath} are blocked by Agent Studio. Use the agent-studio MCP \`board\` tool instead.`;
+  }
+
+  if (
+    blockDirectBoardEdits &&
+    targetsProtectedFile(
+      params.toolName,
+      params.toolInput,
+      "pipeline/context-pool.json",
+      params.cwd,
+      ["pipeline/context-pool.json"],
+    )
+  ) {
+    return "Direct edits to pipeline/context-pool.json are blocked by Agent Studio. Use the context_pool MCP tool or agent-studio context-pool CLI instead.";
   }
 
   if (

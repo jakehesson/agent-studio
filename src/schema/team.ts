@@ -35,6 +35,7 @@ export const CapabilitySchema = z.enum([
   "ask_user",
   "mcp_board",
   "mcp_testrun",
+  "mcp_context_pool",
 ]);
 export type Capability = z.infer<typeof CapabilitySchema>;
 

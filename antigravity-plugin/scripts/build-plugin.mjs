@@ -85,6 +85,7 @@ const TOKEN_EFFICIENCY_RULES = `# Agent Studio — Token & Context Discipline (C
 10. **Reuse subagent read-only checks:** Pass verified diagnostic/read-only findings forward into follow-on agent briefs instead of re-running redundant checks.
 11. **Zero redundant calls & error-churn breaker:** Reuse prior session tool results—never repeat identical reads, searches, diffs, or \`board\`/\`status\` polls when state has not changed. If any tool call, edit, or command fails twice with the same error, STOP retrying blindly: inspect the root cause (surrounding lines, tool schema, quoting, or stderr) and change approach before a 3rd attempt; escalate after 3 failed attempts.
 12. **No reasoning tier on routine work:** Reserve \`reasoning\` (\`pro\`/\`opus\`) for architecture, UX, code review, and hard exceptions; route deterministic QA checkpoints, board/MCP checks, bulk read/search exploration, and mechanical shell/build tasks to \`balanced\` (\`flash\`/\`sonnet\`) or \`fast\` (\`flash_lite\`/\`haiku\`) rather than inheriting a Coordinator's reasoning model.
+13. **Shared Worker Context Pool (\`context_pool\`):** Never hand-edit \`pipeline/context-pool.json\`. Check \`context_pool { op: "pack" }\` (or \`op: "get"\`) before scanning 3+ files or re-running builds/tests, and publish reusable digests, symbol maps, architecture notes, and verified check results via \`context_pool { op: "put", ... }\` with \`files[]\` (never store secrets).
 `;
 
 const TEAM_SETUP_AGENT_MD = `---

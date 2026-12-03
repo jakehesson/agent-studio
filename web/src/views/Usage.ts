@@ -3,6 +3,7 @@ import {
   fetchSessionRetrospective,
   fetchUsageInsights,
 } from "../api.js";
+import { ContextPoolPanel } from "../components/ContextPoolPanel.js";
 import type {
   ActionableEfficiencyInsight,
   EmbedScope,
@@ -248,10 +249,12 @@ export class UsageView {
   private retroCopyTimer: number | null = null;
   private expandedHistoryFile: string | null = null;
   private focusedSessionId: string | null = null;
+  private contextPool: ContextPoolPanel;
 
   constructor(root: HTMLElement, cb: UsageViewCallbacks = {}) {
     this.root = root;
     this.cb = cb;
+    this.contextPool = new ContextPoolPanel();
 
     this.bindRootEvents();
     this.ensureRetroDialog();
@@ -259,6 +262,7 @@ export class UsageView {
   }
 
   public dispose(): void {
+    this.contextPool.dispose();
     if (this.retroCopyTimer !== null && typeof window !== "undefined") {
       window.clearTimeout(this.retroCopyTimer);
       this.retroCopyTimer = null;
@@ -272,6 +276,7 @@ export class UsageView {
 
   public setEmbedScope(scope: EmbedScope): void {
     this.embedScope = { ...scope };
+    this.contextPool.setEmbedScope(scope);
     if (scope.lockedIde) {
       this.ideFilter = scope.lockedIde;
     } else if (!scope.embedMode && !scope.mcpAppMode && this.ideFilter === "all") {
@@ -286,7 +291,7 @@ export class UsageView {
   public async load(
     projectId: string,
     workspace?: string,
-    opts?: { focusSessionId?: string; openRetro?: boolean }
+    opts?: { focusSessionId?: string; openRetro?: boolean; skipPoolRefresh?: boolean }
   ): Promise<void> {
     this.currentProject = projectId;
     if (workspace !== undefined) {
@@ -296,6 +301,10 @@ export class UsageView {
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
     const effectiveIde = this.getEffectiveIdeFilter();
     const seq = ++this.loadSeq;
+
+    if (!opts?.skipPoolRefresh) {
+      void this.contextPool.load(projectId, effectiveWorkspace);
+    }
 
     this.loading = true;
     this.errorMsg = null;
@@ -526,7 +535,7 @@ export class UsageView {
         if (nextWin && nextWin !== this.windowScope) {
           this.windowScope = nextWin;
           this.selectedBucketIdx = null;
-          void this.load(this.currentProject);
+          void this.load(this.currentProject, undefined, { skipPoolRefresh: true });
         }
         return;
       }
@@ -546,7 +555,7 @@ export class UsageView {
       const multiBtn = target.closest<HTMLButtonElement>("[data-usage-multi-only]");
       if (multiBtn) {
         this.multiOnly = !this.multiOnly;
-        void this.load(this.currentProject);
+        void this.load(this.currentProject, undefined, { skipPoolRefresh: true });
         return;
       }
 
@@ -556,7 +565,7 @@ export class UsageView {
         const nextIde = ideBtn.dataset.usageIde as IdeFilter | undefined;
         if (nextIde && nextIde !== this.ideFilter) {
           this.ideFilter = nextIde;
-          void this.load(this.currentProject);
+          void this.load(this.currentProject, undefined, { skipPoolRefresh: true });
         }
         return;
       }
@@ -1443,8 +1452,10 @@ export class UsageView {
         <div class="usage-view">
           ${this.renderScopeToolbarHtml()}
           <div class="view-placeholder">Aggregating cross-session telemetry &amp; efficiency insights…</div>
+          <div data-ctxpool-mount></div>
         </div>
       `;
+      this.contextPool.mountInto(this.root.querySelector("[data-ctxpool-mount]"));
       return;
     }
 
@@ -1459,8 +1470,10 @@ export class UsageView {
               <button type="button" class="btn-primary" data-usage-refresh>Retry</button>
             </div>
           </div>
+          <div data-ctxpool-mount></div>
         </div>
       `;
+      this.contextPool.mountInto(this.root.querySelector("[data-ctxpool-mount]"));
       return;
     }
 
@@ -1470,8 +1483,10 @@ export class UsageView {
         <div class="usage-view">
           ${this.renderScopeToolbarHtml()}
           <div class="view-placeholder">Select a window or refresh to load usage insights.</div>
+          <div data-ctxpool-mount></div>
         </div>
       `;
+      this.contextPool.mountInto(this.root.querySelector("[data-ctxpool-mount]"));
       return;
     }
 
@@ -1491,10 +1506,12 @@ export class UsageView {
         ${emptyNoticeHtml}
         ${this.renderKpiStripHtml(data)}
         ${this.renderInsightsStripHtml(data.insights)}
+        <div data-ctxpool-mount></div>
         ${this.renderTrendsAndCompositionHtml(data)}
         ${this.renderDiagnosticsHtml(data)}
         ${this.renderSessionsAndHistoryHtml(data)}
       </div>
     `;
+    this.contextPool.mountInto(this.root.querySelector("[data-ctxpool-mount]"));
   }
 }

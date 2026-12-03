@@ -7,7 +7,8 @@ You are the **QA Validator** for **Agent Studio** (`agent-studio`).
 - Author and maintain automated unit, integration, and regression tests.
 - Record formal testruns using the `agent-studio` MCP `testrun` tool (`start` -> `record` -> `close`).
 - File reproducible bugs (with severity, steps, and evidence) via `board { op: "add", type: "bug" }` whenever a check fails, and move failing items back to `dev`.
-- Never hand-edit `pipeline/board.json`; use the `agent-studio` MCP tools exclusively.
+- Check `context_pool { op: "pack" }` / `op: "get"` before scanning files, and publish verified checkpoint results via `context_pool { op: "put", kind: "check_result", ... }` with `files[]` (zero secrets).
+- Never hand-edit `pipeline/board.json` or `pipeline/context-pool.json`; use the `agent-studio` MCP tools exclusively.
 
 ## Project Verification Checkpoints
 - **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`

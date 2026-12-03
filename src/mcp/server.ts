@@ -31,6 +31,23 @@ import {
 } from "../board/index.js";
 import { buildDoctorReport } from "../cli/commands/doctor.js";
 import { loadTeamManifest } from "../compiler/index.js";
+import {
+  CONTEXT_POOL_INVALIDATE_MODES,
+  poolGet,
+  poolInvalidate,
+  poolList,
+  poolPack,
+  poolPrune,
+  poolPut,
+  poolStats,
+  type ContextPoolInvalidateMode,
+} from "../context-pool/index.js";
+import {
+  CONTEXT_POOL_ENTRY_KINDS,
+  ContextPoolEntryKindSchema,
+  ContextPoolSecretError,
+  type ContextPoolEntryKind,
+} from "../schema/context-pool.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import {
   BOARD_ITEM_TYPES,
@@ -74,6 +91,7 @@ import {
   toIsoUtc,
   type EnrichedEvent,
 } from "../telemetry/index.js";
+import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
 
 declare const __AGENT_STUDIO_VERSION__: string | undefined;
 
@@ -113,7 +131,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.23.1";
+  return "0.24.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -695,6 +713,106 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "context_pool",
+    description:
+      "Workspace-local Shared Worker Context Pool (pipeline/context-pool.json) with mtime+size+SHA-256 freshness validation, secret scanning, and deterministic KV-aligned Context Pack building.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        op: {
+          type: "string",
+          enum: ["get", "put", "list", "pack", "invalidate", "prune", "stats"],
+          description: "Context pool operation to execute.",
+        },
+        project: {
+          type: "string",
+          description: "Project ID or directory path.",
+        },
+        ide: {
+          type: "string",
+          enum: [...IDE_SOURCES],
+          description: "Source IDE identifier.",
+        },
+        sessionId: { type: "string", description: "Optional session ID." },
+        agentId: { type: "string", description: "Optional agent ID." },
+        role: { type: "string", description: "Optional agent role." },
+        key: { type: "string", description: "Entry key (for get/put/invalidate)." },
+        keys: {
+          type: "array",
+          items: { type: "string" },
+          description: "Filter keys (for pack).",
+        },
+        kind: {
+          type: "string",
+          enum: [...CONTEXT_POOL_ENTRY_KINDS],
+          description: "Entry kind (for put/list).",
+        },
+        kinds: {
+          type: "array",
+          items: { type: "string", enum: [...CONTEXT_POOL_ENTRY_KINDS] },
+          description: "Filter kinds (for list/pack).",
+        },
+        title: { type: "string", description: "Entry title (for put)." },
+        summary: { type: "string", description: "Entry markdown summary (for put)." },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "Tags list (for put/list/pack).",
+        },
+        tagMatch: {
+          type: "string",
+          enum: ["any", "all"],
+          description: "Tag matching mode for pack (default any).",
+        },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          description: "Workspace-relative dependency file paths (for put).",
+        },
+        sprint: { type: "string", description: "Sprint scope filter/tag." },
+        itemId: { type: "string", description: "Board item ID filter/tag." },
+        pathPrefix: {
+          type: "string",
+          description: "POSIX path prefix filter (for list/pack/invalidate).",
+        },
+        ttlSeconds: {
+          type: "number",
+          description: "Entry TTL in seconds (60..2592000, default 86400).",
+        },
+        sourceTokensEstimate: {
+          type: "number",
+          description: "Optional baseline source tokens for savings calculation (for put).",
+        },
+        includeStale: {
+          type: "boolean",
+          description: "Include stale/expired entries in list (default false).",
+        },
+        limit: {
+          type: "number",
+          minimum: 1,
+          maximum: 250,
+          description: "Max entries returned by list (default 50, max 250).",
+        },
+        maxTokens: {
+          type: "number",
+          minimum: 256,
+          maximum: 65536,
+          description: "Token budget for pack (default 4096).",
+        },
+        trackHit: {
+          type: "boolean",
+          description: "Record hits and pack build stats on pack (default true).",
+        },
+        mode: {
+          type: "string",
+          enum: [...CONTEXT_POOL_INVALIDATE_MODES],
+          description: "Invalidation mode (for invalidate).",
+        },
+      },
+      required: ["op"],
+    },
+  },
+  {
     name: "app_get_state",
     description:
       "App-only data bridge returning live multi-agent session snapshot, discovered sessions, and registered board projects.",
@@ -879,6 +997,74 @@ export const MCP_TOOLS = [
         project: { type: "string" },
         workspace: { type: "string" },
       },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "app_get_context_pool",
+    description:
+      "App-only read-only data bridge returning live Shared Worker Context Pool snapshot and freshness status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string" },
+        workspace: { type: "string" },
+        includeStale: { type: "boolean" },
+        kind: { type: "string", enum: [...CONTEXT_POOL_ENTRY_KINDS] },
+        sprint: { type: "string" },
+        itemId: { type: "string" },
+        q: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "app_pack_context_pool",
+    description:
+      "App-only data bridge building a Context Pack preview (trackHit defaults false).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string" },
+        workspace: { type: "string" },
+        keys: { type: "array", items: { type: "string" } },
+        kinds: { type: "array", items: { type: "string", enum: [...CONTEXT_POOL_ENTRY_KINDS] } },
+        tags: { type: "array", items: { type: "string" } },
+        tagMatch: { type: "string", enum: ["any", "all"] },
+        sprint: { type: "string" },
+        itemId: { type: "string" },
+        pathPrefix: { type: "string" },
+        maxTokens: { type: "number", minimum: 256, maximum: 65536 },
+        trackHit: { type: "boolean" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "app_invalidate_context_pool",
+    description:
+      "App-only data bridge invalidating entries from the Shared Worker Context Pool.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["key", "stale", "all"] },
+        key: { type: "string" },
+        project: { type: "string" },
+        workspace: { type: "string" },
+      },
+      required: ["mode"],
     },
     _meta: {
       ui: {
@@ -2581,6 +2767,498 @@ async function executeAppGetUsageInsightsTool(
   };
 }
 
+function classifyContextPoolErrorCode(err: unknown): string {
+  if (err instanceof ContextPoolSecretError) {
+    return err.code;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (
+    msg.includes("Path traversal blocked") ||
+    msg.includes("Symlink escape blocked") ||
+    msg.includes("Unsafe control characters") ||
+    msg.includes("escapes project root")
+  ) {
+    return "PATH_CONTAINMENT_VIOLATION";
+  }
+  return "INVALID_ARGUMENT";
+}
+
+function contextPoolErrorResult(err: unknown): McpToolCallResult {
+  const message = err instanceof Error ? err.message : String(err);
+  const errorCode = classifyContextPoolErrorCode(err);
+  return {
+    isError: true,
+    content: [{ type: "text", text: message }],
+    structuredContent: {
+      ok: false,
+      errorCode,
+      message,
+      ...(err instanceof ContextPoolSecretError
+        ? { ruleId: err.ruleId, field: err.field }
+        : {}),
+    },
+  };
+}
+
+async function emitContextPoolTelemetry(params: {
+  project: ResolvedProject;
+  op: string;
+  summary: string;
+  metrics?: Record<string, unknown>;
+  args: Record<string, unknown>;
+  options: McpServerOptions;
+}): Promise<void> {
+  try {
+    const event = buildTelemetryEvent({
+      project: params.project,
+      sessionId: str(params.args.sessionId) ?? params.options.sessionId,
+      ide: asIdeSource(params.args.ide),
+      agentId: str(params.args.agentId) ?? str(params.args.role) ?? "mcp-agent",
+      kind: "tool_end",
+      toolName: "context_pool",
+      summary: params.summary,
+      payload: {
+        tool: "context_pool",
+        op: params.op,
+        ...(params.metrics ?? {}),
+      },
+    });
+    await appendProjectTelemetry(params.project.root, event);
+
+    if (params.options.aggregator) {
+      try {
+        params.options.aggregator.ingest([event]);
+      } catch {
+        // Best-effort live aggregator push
+      }
+    } else if (process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1") {
+      void fetch(`${getStudioHttpBaseUrl()}/api/ingest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+        signal: AbortSignal.timeout(75),
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Telemetry emission must never fail context_pool operations.
+  }
+}
+
+function parseKindArg(raw: unknown): ContextPoolEntryKind | undefined {
+  const s = str(raw);
+  if (!s) return undefined;
+  return ContextPoolEntryKindSchema.parse(s);
+}
+
+function parseKindsArg(raw: unknown): ContextPoolEntryKind[] | undefined {
+  const arr = strArray(raw);
+  if (!arr || arr.length === 0) return undefined;
+  return arr.map((k) => ContextPoolEntryKindSchema.parse(k));
+}
+
+async function executeContextPoolTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const op = str(args.op);
+  const project = resolveProject(
+    resolveProjectArg(args.project, options.defaultProject),
+    options.cwd,
+    { allowDefaultFallback: false, requireBoard: false },
+  );
+
+  try {
+    switch (op) {
+      case "get": {
+        const key = str(args.key);
+        if (!key) throw new Error("context_pool get requires key.");
+        const res = await poolGet(project.root, project.id, key);
+        const text =
+          res.hit && res.entry
+            ? `HIT [${res.entry.kind}] ${res.entry.key} — ${res.entry.title}\n\n${res.entry.summary}`
+            : `MISS (${res.status}): ${key}${res.reason ? ` — ${res.reason}` : ""}`;
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.get ${key}: ${res.hit ? "hit" : res.status}`,
+          metrics: { key, hit: res.hit, status: res.status },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "put": {
+        const key = str(args.key);
+        const kind = parseKindArg(args.kind);
+        const title = str(args.title);
+        const summary = typeof args.summary === "string" ? args.summary : undefined;
+        if (!key || !kind || !title || !summary || !summary.trim()) {
+          throw new Error(
+            "context_pool put requires key, kind, title, and summary.",
+          );
+        }
+        const res = await poolPut(project.root, project.id, {
+          key,
+          kind,
+          title,
+          summary,
+          tags: strArray(args.tags),
+          files: strArray(args.files),
+          sprint: str(args.sprint),
+          itemId: str(args.itemId),
+          ttlSeconds: num(args.ttlSeconds),
+          sourceTokensEstimate: num(args.sourceTokensEstimate),
+          createdBy: {
+            ...(str(args.agentId) ? { agentId: str(args.agentId) } : {}),
+            ...(str(args.role) ? { role: str(args.role) } : {}),
+            ide: asIdeSource(args.ide),
+            ...(str(args.sessionId) ?? options.sessionId
+              ? { sessionId: str(args.sessionId) ?? options.sessionId }
+              : {}),
+          },
+        });
+        const text = `${res.replaced ? "Updated" : "Stored"} ${res.entry.key} (${res.entry.kind}, ${res.entry.tokenEstimate} tok, files=${res.entry.files.length})`;
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.put ${res.entry.key} (${res.entry.tokenEstimate} tok)`,
+          metrics: {
+            key: res.entry.key,
+            kind: res.entry.kind,
+            tokenEstimate: res.entry.tokenEstimate,
+            replaced: res.replaced,
+          },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "list": {
+        const res = await poolList(project.root, project.id, {
+          kind: parseKindArg(args.kind),
+          kinds: parseKindsArg(args.kinds),
+          tags: strArray(args.tags),
+          sprint: str(args.sprint),
+          itemId: str(args.itemId),
+          pathPrefix: str(args.pathPrefix),
+          includeStale: bool(args.includeStale) ?? false,
+          limit: num(args.limit) ?? 50,
+        });
+        const text =
+          res.entries.length === 0
+            ? `No matching entries (${res.counts.total} total).`
+            : res.entries
+                .map(
+                  (e) =>
+                    `[${e.freshness}] (${e.kind}) ${e.key} — ${e.title} (${e.tokenEstimate} tok)`,
+                )
+                .join("\n");
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.list: ${res.entries.length} entries`,
+          metrics: { count: res.entries.length, total: res.counts.total },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "pack": {
+        const rawTagMatch = str(args.tagMatch);
+        const tagMatch =
+          rawTagMatch === "all" || rawTagMatch === "any" ? rawTagMatch : undefined;
+        const res = await poolPack(project.root, project.id, {
+          keys: strArray(args.keys),
+          kinds: parseKindsArg(args.kinds),
+          tags: strArray(args.tags),
+          tagMatch,
+          sprint: str(args.sprint),
+          itemId: str(args.itemId),
+          pathPrefix: str(args.pathPrefix),
+          maxTokens: num(args.maxTokens),
+          trackHit: bool(args.trackHit) ?? true,
+        });
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.pack: ${res.entryCount} entries (${res.tokenEstimate} tok, sha=${res.sha256.slice(0, 8)})`,
+          metrics: {
+            entryCount: res.entryCount,
+            tokenEstimate: res.tokenEstimate,
+            sha256: res.sha256,
+            skippedStaleCount: res.skippedStaleKeys.length,
+          },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text: res.packMarkdown }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "invalidate": {
+        const rawMode = str(args.mode);
+        const mode = (rawMode ?? (str(args.key) ? "key" : undefined)) as
+          | ContextPoolInvalidateMode
+          | undefined;
+        if (!mode) {
+          throw new Error("context_pool invalidate requires mode or key.");
+        }
+        const res = await poolInvalidate(project.root, project.id, {
+          mode,
+          key: str(args.key),
+          pathPrefix: str(args.pathPrefix),
+          sprint: str(args.sprint),
+          itemId: str(args.itemId),
+        });
+        const text = `Invalidated ${res.removedCount} entries (mode=${res.mode}, remaining=${res.remainingCount}).`;
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.invalidate (${res.mode}): removed ${res.removedCount}`,
+          metrics: {
+            mode: res.mode,
+            removedCount: res.removedCount,
+            remainingCount: res.remainingCount,
+          },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "prune": {
+        const res = await poolPrune(project.root, project.id);
+        const text = `Pruned ${res.removedCount} stale/expired entries (remaining=${res.remainingCount}).`;
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.prune: removed ${res.removedCount}`,
+          metrics: {
+            removedCount: res.removedCount,
+            remainingCount: res.remainingCount,
+          },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      case "stats": {
+        const res = await poolStats(project.root, project.id);
+        const text = `Context Pool (${res.projectId}): ${res.counts.fresh} fresh, ${res.counts.stale} stale, ${res.counts.expired} expired (${res.counts.total}/${res.maxEntries}); hits=${res.stats.hits}, misses=${res.stats.misses}, savedTokens=${res.stats.estimatedTokensSaved}`;
+        await emitContextPoolTelemetry({
+          project,
+          op,
+          summary: `context_pool.stats: ${res.counts.total} entries`,
+          metrics: {
+            total: res.counts.total,
+            fresh: res.counts.fresh,
+            hits: res.stats.hits,
+            estimatedTokensSaved: res.stats.estimatedTokensSaved,
+          },
+          args,
+          options,
+        });
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ok: true,
+            op,
+            ...res,
+            projectId: project.id,
+            workspaceRoot: project.root,
+          },
+        };
+      }
+
+      default:
+        throw new Error(`Unknown context_pool op: ${String(args.op)}`);
+    }
+  } catch (err) {
+    if (err instanceof WorkspaceNotConfiguredError) {
+      throw err;
+    }
+    return contextPoolErrorResult(err);
+  }
+}
+
+function resolveAppContextPoolProject(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): ResolvedProject {
+  const workspaceParam = str(args.workspace);
+  const projectParam = resolveProjectArg(args.project, undefined);
+  const ref =
+    projectParam ??
+    workspaceParam ??
+    (isAllProjectsArg(args.project) ? undefined : options.defaultProject);
+  const project = resolveProject(ref, workspaceParam ?? options.cwd, {
+    allowDefaultFallback: false,
+    requireBoard: false,
+  });
+  if (projectParam && workspaceParam) {
+    if (!pathMatchesRoot(path.resolve(workspaceParam), project.root)) {
+      throw new Error(
+        `Workspace path "${workspaceParam}" escapes project "${project.id}".`,
+      );
+    }
+  }
+  return project;
+}
+
+async function executeAppGetContextPoolTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  aggregator.touchMcpAppClient();
+  const project = resolveAppContextPoolProject(args, options);
+  const res = await poolList(project.root, project.id, {
+    includeStale: bool(args.includeStale) ?? false,
+    kind: parseKindArg(args.kind),
+    sprint: str(args.sprint),
+    itemId: str(args.itemId),
+    q: str(args.q),
+  });
+  const payload = {
+    ok: true,
+    projectId: project.id,
+    workspaceRoot: project.root,
+    poolPath: res.poolPath,
+    stats: res.stats,
+    hitRate: res.hitRate,
+    counts: res.counts,
+    entries: res.entries,
+  };
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    structuredContent: payload,
+  };
+}
+
+async function executeAppPackContextPoolTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  aggregator.touchMcpAppClient();
+  const project = resolveAppContextPoolProject(args, options);
+  const rawTagMatch = str(args.tagMatch);
+  const tagMatch =
+    rawTagMatch === "all" || rawTagMatch === "any" ? rawTagMatch : undefined;
+  const res = await poolPack(project.root, project.id, {
+    keys: strArray(args.keys),
+    kinds: parseKindsArg(args.kinds),
+    tags: strArray(args.tags),
+    tagMatch,
+    sprint: str(args.sprint),
+    itemId: str(args.itemId),
+    pathPrefix: str(args.pathPrefix),
+    maxTokens: num(args.maxTokens),
+    trackHit: bool(args.trackHit) ?? false,
+  });
+  const payload = {
+    ok: true,
+    projectId: project.id,
+    workspaceRoot: project.root,
+    ...res,
+  };
+  return {
+    content: [{ type: "text", text: res.packMarkdown }],
+    structuredContent: payload,
+  };
+}
+
+async function executeAppInvalidateContextPoolTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  aggregator.touchMcpAppClient();
+  const project = resolveAppContextPoolProject(args, options);
+  const mode = str(args.mode);
+  if (mode !== "key" && mode !== "stale" && mode !== "all") {
+    throw new Error(
+      `Invalid mode "${String(args.mode)}". Expected key, stale, or all.`,
+    );
+  }
+  const res = await poolInvalidate(project.root, project.id, {
+    mode,
+    key: str(args.key),
+  });
+  const payload = {
+    ok: true,
+    projectId: project.id,
+    workspaceRoot: project.root,
+    ...res,
+  };
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Invalidated ${res.removedCount} entries (mode=${res.mode}, remaining=${res.remainingCount}).`,
+      },
+    ],
+    structuredContent: payload,
+  };
+}
+
 function getStudioHttpBaseUrl(): string {
   const port = process.env.AGENT_STUDIO_PORT?.trim() || "8767";
   return `http://127.0.0.1:${port}`;
@@ -3475,6 +4153,8 @@ export async function dispatchToolCall(
         return await executeOpenStudioTool(args, options);
       case "ask_human":
         return await executeAskHumanTool(args, options);
+      case "context_pool":
+        return await executeContextPoolTool(args, options);
       case "app_get_state":
         return await executeAppGetStateTool(args, options);
       case "app_get_event_body":
@@ -3495,6 +4175,12 @@ export async function dispatchToolCall(
         return await executeAppGetUsageInsightsTool(args, options);
       case "app_get_workspace_status":
         return await executeAppGetWorkspaceStatusTool(args, options);
+      case "app_get_context_pool":
+        return await executeAppGetContextPoolTool(args, options);
+      case "app_pack_context_pool":
+        return await executeAppPackContextPoolTool(args, options);
+      case "app_invalidate_context_pool":
+        return await executeAppInvalidateContextPoolTool(args, options);
       default:
         return {
           isError: true,

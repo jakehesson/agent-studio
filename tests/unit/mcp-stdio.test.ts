@@ -222,6 +222,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           "telemetry",
           "open_studio",
           "ask_human",
+          "context_pool",
           "app_get_state",
           "app_get_event_body",
           "app_get_board",
@@ -232,6 +233,9 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           "app_cancel_prompt",
           "app_get_usage_insights",
           "app_get_workspace_status",
+          "app_get_context_pool",
+          "app_pack_context_pool",
+          "app_invalidate_context_pool",
         ],
       );
 

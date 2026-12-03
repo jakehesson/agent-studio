@@ -21,5 +21,6 @@ Thumbs.db
 .env
 .env.*
 pipeline/board.json
+pipeline/context-pool.json
 docs/retrospectives/
 .agent-team/.install-manifest.json

@@ -31,6 +31,7 @@ import type {
 } from "../schema/board.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import { buildDoctorReport, runDoctor } from "./commands/doctor.js";
+import { runContextPoolCli } from "./commands/context-pool.js";
 import { emitWorkspaceGuardError } from "./commands/guard.js";
 import { runHookEmit } from "./commands/hook-emit.js";
 import { runInit } from "./commands/init.js";
@@ -150,6 +151,7 @@ function printHelp(): void {
       "  hook-emit --ide <ide> --event <type> [--port N]  Fast IDE hook telemetry & PreToolUse guardrail bridge",
       "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|split|plan|gate|report)",
       "  testrun <op> [--project <id|path>] [...]         QA Testruns (start|record|step|close|list)",
+      "  context-pool <op> [--project <id|path>] [...]    Shared Worker Context Pool (stats|list|get|put|pack|invalidate|prune)",
       "  projects <list|register|info> [options]          Manage ~/.agent-studio/projects.json",
       "",
     ].join("\n"),
@@ -636,6 +638,11 @@ async function main(): Promise<void> {
 
   if (cmd === "testrun") {
     await runTestrunCli(rest);
+    return;
+  }
+
+  if (cmd === "context-pool") {
+    await runContextPoolCli(rest);
     return;
   }
 

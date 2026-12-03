@@ -46,6 +46,16 @@ import {
   type ResolvedRoleModel,
 } from "../models/index.js";
 import {
+  poolInvalidate,
+  poolList,
+  poolPack,
+} from "../context-pool/index.js";
+import {
+  CONTEXT_POOL_ENTRY_KINDS,
+  ContextPoolEntryKindSchema,
+  type ContextPoolEntryKind,
+} from "../schema/context-pool.js";
+import {
   ModelCapabilityTagSchema,
   ModelIndexOverlaySchema,
   ModelRoutingPolicySchema,
@@ -101,8 +111,36 @@ const MAX_INGEST_BODY_BYTES = 512 * 1024;
 const MAX_PROMPT_ANSWER_BYTES = 64 * 1024;
 const MAX_PROMPT_CANCEL_BYTES = 8 * 1024;
 const MAX_MODEL_BODY_BYTES = 512 * 1024;
+const MAX_CONTEXT_POOL_PACK_BYTES = 64 * 1024;
+const MAX_CONTEXT_POOL_INVALIDATE_BYTES = 16 * 1024;
 const SSE_DEBOUNCE_MS = 150;
 const SSE_HEARTBEAT_MS = 1500;
+
+const ContextPoolPackBodySchema = z.object({
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  keys: z.array(z.string()).optional(),
+  kinds: z.array(ContextPoolEntryKindSchema).optional(),
+  tags: z.array(z.string()).optional(),
+  tagMatch: z.enum(["any", "all"]).optional(),
+  sprint: z.string().optional(),
+  itemId: z.string().optional(),
+  pathPrefix: z.string().optional(),
+  maxTokens: z.number().int().min(256).max(65536).optional(),
+  trackHit: z.boolean().optional(),
+});
+
+const ContextPoolInvalidateBodySchema = z
+  .object({
+    mode: z.enum(["key", "stale", "all"]),
+    key: z.string().optional(),
+    project: z.string().optional(),
+    workspace: z.string().optional(),
+  })
+  .refine(
+    (v) => v.mode !== "key" || (typeof v.key === "string" && v.key.trim().length > 0),
+    { message: 'mode="key" requires a non-empty key.', path: ["key"] },
+  );
 
 const ALL_IDES: IdeTarget[] = ["antigravity", "claude-code", "copilot-vscode"];
 
@@ -2037,6 +2075,269 @@ export function createStudioServer(
             error: err instanceof Error ? err.message : String(err),
           });
         }
+      }
+      return;
+    }
+
+    // 6a. Context Pool REST API (GET /api/context-pool, POST /api/context-pool/pack, POST /api/context-pool/invalidate)
+    const resolveContextPoolHttpProject = (
+      projectRaw?: string | null,
+      workspaceRaw?: string | null,
+    ) => {
+      const workspaceParam = workspaceRaw?.trim() || undefined;
+      const projectParam = projectRaw?.trim() || undefined;
+      const projectIsAll =
+        !projectParam || projectParam.toLowerCase() === "all";
+      const ref = !projectIsAll ? projectParam : workspaceParam;
+      const allowDefaultFallback = !workspaceParam && projectIsAll;
+      try {
+        const project = resolveProject(ref, workspaceParam, {
+          allowDefaultFallback,
+          requireBoard: false,
+        });
+        if (!projectIsAll && workspaceParam) {
+          if (!pathMatchesRoot(path.resolve(workspaceParam), project.root)) {
+            sendJson(res, 403, {
+              ok: false,
+              error: `Workspace path "${workspaceParam}" escapes project "${project.id}".`,
+            });
+            return null;
+          }
+        }
+        return project;
+      } catch (err) {
+        if (err instanceof WorkspaceNotConfiguredError) {
+          sendJson(res, 404, {
+            ok: false,
+            errorCode: err.code,
+            error: err.status.friendlyMessage,
+            workspaceStatus: err.status,
+          });
+        } else {
+          sendJson(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return null;
+      }
+    };
+
+    if (method === "GET" && pathname === "/api/context-pool") {
+      const project = resolveContextPoolHttpProject(
+        url.searchParams.get("project"),
+        url.searchParams.get("workspace"),
+      );
+      if (!project) return;
+
+      const rawKind = url.searchParams.get("kind")?.trim() || undefined;
+      let kind: ContextPoolEntryKind | undefined;
+      if (rawKind) {
+        if (!(CONTEXT_POOL_ENTRY_KINDS as readonly string[]).includes(rawKind)) {
+          sendJson(res, 400, {
+            ok: false,
+            error: `Invalid kind "${rawKind}". Expected one of: ${CONTEXT_POOL_ENTRY_KINDS.join(", ")}.`,
+          });
+          return;
+        }
+        kind = rawKind as ContextPoolEntryKind;
+      }
+
+      const listRes = await poolList(project.root, project.id, {
+        includeStale: parseBoolParam(url.searchParams.get("includeStale")),
+        kind,
+        sprint: url.searchParams.get("sprint")?.trim() || undefined,
+        itemId: url.searchParams.get("itemId")?.trim() || undefined,
+        q: url.searchParams.get("q")?.trim() || undefined,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        projectId: project.id,
+        workspaceRoot: project.root,
+        poolPath: listRes.poolPath,
+        stats: listRes.stats,
+        hitRate: listRes.hitRate,
+        counts: listRes.counts,
+        entries: listRes.entries,
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/context-pool/pack") {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_CONTEXT_POOL_PACK_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendJson(res, 413, {
+            ok: false,
+            error: "Payload exceeds 64 KB limit",
+          });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        return;
+      }
+
+      const parsed = ContextPoolPackBodySchema.safeParse(rawBody);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          ok: false,
+          error: parsed.error.issues
+            .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+            .join("; "),
+        });
+        return;
+      }
+
+      const project = resolveContextPoolHttpProject(
+        parsed.data.project ?? url.searchParams.get("project"),
+        parsed.data.workspace ?? url.searchParams.get("workspace"),
+      );
+      if (!project) return;
+
+      try {
+        const packRes = await poolPack(project.root, project.id, {
+          keys: parsed.data.keys,
+          kinds: parsed.data.kinds,
+          tags: parsed.data.tags,
+          tagMatch: parsed.data.tagMatch,
+          sprint: parsed.data.sprint,
+          itemId: parsed.data.itemId,
+          pathPrefix: parsed.data.pathPrefix,
+          maxTokens: parsed.data.maxTokens,
+          trackHit: parsed.data.trackHit ?? false,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          projectId: project.id,
+          workspaceRoot: project.root,
+          ...packRes,
+        });
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/context-pool/invalidate") {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_CONTEXT_POOL_INVALIDATE_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendJson(res, 413, {
+            ok: false,
+            error: "Payload exceeds 16 KB limit",
+          });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        return;
+      }
+
+      const parsed = ContextPoolInvalidateBodySchema.safeParse(rawBody);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          ok: false,
+          error: parsed.error.issues
+            .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+            .join("; "),
+        });
+        return;
+      }
+
+      const project = resolveContextPoolHttpProject(
+        parsed.data.project ?? url.searchParams.get("project"),
+        parsed.data.workspace ?? url.searchParams.get("workspace"),
+      );
+      if (!project) return;
+
+      try {
+        const invRes = await poolInvalidate(project.root, project.id, {
+          mode: parsed.data.mode,
+          key: parsed.data.key,
+        });
+
+        const ssePayload = JSON.stringify({
+          projectId: project.id,
+          workspaceRoot: project.root,
+          mode: invRes.mode,
+          removedKeys: invRes.removedKeys,
+          removedCount: invRes.removedCount,
+          remainingCount: invRes.remainingCount,
+        });
+        for (const client of [...sseClients]) {
+          const matchesWs =
+            !client.workspace ||
+            pathMatchesRoot(client.workspace, project.root) ||
+            pathMatchesRoot(project.root, client.workspace);
+          const matchesProj =
+            !client.project ||
+            client.project.toLowerCase() === "all" ||
+            client.project === project.id ||
+            pathMatchesRoot(project.root, client.project);
+          if (matchesWs && matchesProj) {
+            if (!safeWrite(client.res, `event: context_pool\ndata: ${ssePayload}\n\n`)) {
+              sseClients.delete(client);
+            }
+          }
+        }
+
+        const epoch = Date.now() / 1000;
+        const summary = `context_pool.invalidate (${invRes.mode}): removed ${invRes.removedCount}`;
+        const ev: EnrichedEvent = {
+          id: computeDeterministicEventId({
+            ide: "mcp",
+            sessionId: "studio-ui",
+            agentId: "studio-ui",
+            kind: "tool_end",
+            toolName: "context_pool",
+            epoch,
+            summary,
+          }),
+          ts: toIsoUtc(epoch),
+          epoch,
+          ide: "mcp",
+          channel: "mcp",
+          sessionId: "studio-ui",
+          projectId: project.id,
+          workspacePath: project.root,
+          agentId: "studio-ui",
+          kind: "tool_end",
+          toolName: "context_pool",
+          summary,
+          payload: {
+            tool: "context_pool",
+            op: "invalidate",
+            mode: invRes.mode,
+            removedCount: invRes.removedCount,
+            remainingCount: invRes.remainingCount,
+          },
+        };
+        aggregator.ingest([ev]);
+
+        sendJson(res, 200, {
+          ok: true,
+          projectId: project.id,
+          workspaceRoot: project.root,
+          mode: invRes.mode,
+          removedKeys: invRes.removedKeys,
+          removedCount: invRes.removedCount,
+          remainingCount: invRes.remainingCount,
+          stats: invRes.stats,
+        });
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
       return;
     }

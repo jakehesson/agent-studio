@@ -5,6 +5,11 @@ import type {
   BoardUninstallHandling,
   CheckStatus,
   ConnectionState,
+  ContextPackRequest,
+  ContextPackResult,
+  ContextPoolInvalidateRequest,
+  ContextPoolInvalidateResult,
+  ContextPoolResponse,
   DoctorApiResponse,
   DoctorCheckItem,
   DoctorMigrationWarning,
@@ -827,6 +832,199 @@ export async function fetchRetrospectives(opts: {
       error: err instanceof Error ? err.message : "Failed to load retrospective history",
     };
   }
+}
+
+/* ---------- Shared Worker Context Pool API (S1-106 / S1-109) ---------- */
+
+function emptyContextPoolResponse(
+  opts: { project?: string; workspace?: string },
+  error: string,
+  unavailable = false
+): ContextPoolResponse {
+  return {
+    ok: false,
+    unavailable,
+    error,
+    projectId: opts.project || "",
+    workspaceRoot: opts.workspace || "",
+    poolPath: "pipeline/context-pool.json",
+    stats: {
+      puts: 0,
+      hits: 0,
+      misses: 0,
+      staleInvalidations: 0,
+      packBuilds: 0,
+      estimatedTokensSaved: 0,
+      lastUpdatedAt: "",
+    },
+    hitRate: 0,
+    counts: { total: 0, fresh: 0, stale: 0, expired: 0 },
+    entries: [],
+  };
+}
+
+export async function fetchContextPool(opts: {
+  project?: string;
+  workspace?: string;
+  includeStale?: boolean;
+  kind?: string;
+  sprint?: string;
+  itemId?: string;
+  q?: string;
+}): Promise<ContextPoolResponse> {
+  const includeStale = opts.includeStale !== false;
+  try {
+    const raw = mcpTransport
+      ? await callMcpToolJson<ContextPoolResponse>("app_get_context_pool", {
+          project: mcpProjectArg(opts.project),
+          workspace: opts.workspace,
+          includeStale,
+          kind: opts.kind && opts.kind !== "all" ? opts.kind : undefined,
+          sprint: opts.sprint,
+          itemId: opts.itemId,
+          q: opts.q,
+        })
+      : await fetchJson<ContextPoolResponse>(
+          `/api/context-pool${qs({
+            project: opts.project || undefined,
+            workspace: opts.workspace || undefined,
+            includeStale: includeStale ? "1" : "0",
+            kind: opts.kind && opts.kind !== "all" ? opts.kind : undefined,
+            sprint: opts.sprint || undefined,
+            itemId: opts.itemId || undefined,
+            q: opts.q || undefined,
+          })}`
+        );
+
+    if (!raw || typeof raw !== "object" || raw.ok === false) {
+      return emptyContextPoolResponse(
+        opts,
+        (raw && typeof raw.error === "string" && raw.error) ||
+          "Shared context pool endpoint returned an error.",
+        Boolean(raw?.unavailable)
+      );
+    }
+
+    const entries = Array.isArray(raw.entries) ? raw.entries : [];
+    const counts = raw.counts ?? {
+      total: entries.length,
+      fresh: entries.filter((e) => e.freshness === "fresh").length,
+      stale: entries.filter((e) => e.freshness === "stale").length,
+      expired: entries.filter((e) => e.freshness === "expired").length,
+    };
+    const stats = raw.stats ?? {
+      puts: 0,
+      hits: 0,
+      misses: 0,
+      staleInvalidations: 0,
+      packBuilds: 0,
+      estimatedTokensSaved: 0,
+      lastUpdatedAt: "",
+    };
+    return {
+      ...raw,
+      ok: true,
+      projectId: typeof raw.projectId === "string" ? raw.projectId : opts.project || "",
+      workspaceRoot:
+        typeof raw.workspaceRoot === "string" ? raw.workspaceRoot : opts.workspace || "",
+      poolPath: typeof raw.poolPath === "string" ? raw.poolPath : "pipeline/context-pool.json",
+      stats,
+      hitRate: typeof raw.hitRate === "number" && Number.isFinite(raw.hitRate) ? raw.hitRate : 0,
+      counts,
+      entries,
+    };
+  } catch (err) {
+    return emptyContextPoolResponse(
+      opts,
+      err instanceof Error ? err.message : "Failed to load shared context pool"
+    );
+  }
+}
+
+export async function buildContextPoolPack(
+  payload: ContextPackRequest
+): Promise<ContextPackResult> {
+  const trackHit = payload.trackHit ?? false;
+  if (mcpTransport) {
+    const raw = await callMcpToolAllowStructuredError<ContextPackResult>(
+      "app_pack_context_pool",
+      {
+        project: mcpProjectArg(payload.project),
+        workspace: payload.workspace,
+        keys: payload.keys,
+        kinds: payload.kinds,
+        tags: payload.tags,
+        tagMatch: payload.tagMatch,
+        sprint: payload.sprint,
+        itemId: payload.itemId,
+        pathPrefix: payload.pathPrefix,
+        maxTokens: payload.maxTokens,
+        trackHit,
+      }
+    );
+    if (!raw || raw.ok === false) {
+      throw new Error(raw?.error || "Failed to build context pack.");
+    }
+    return raw;
+  }
+
+  const { status, data } = await fetchJsonAllowStatuses<ContextPackResult>(
+    "/api/context-pool/pack",
+    [400, 403, 404],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        project: payload.project || undefined,
+        workspace: payload.workspace || undefined,
+        trackHit,
+      }),
+    }
+  );
+  if (status >= 400 || data.ok === false) {
+    throw new Error(data.error || `Failed to build context pack (HTTP ${status}).`);
+  }
+  return data;
+}
+
+export async function invalidateContextPool(
+  payload: ContextPoolInvalidateRequest
+): Promise<ContextPoolInvalidateResult> {
+  if (mcpTransport) {
+    const raw = await callMcpToolAllowStructuredError<ContextPoolInvalidateResult>(
+      "app_invalidate_context_pool",
+      {
+        mode: payload.mode,
+        key: payload.key,
+        project: mcpProjectArg(payload.project),
+        workspace: payload.workspace,
+      }
+    );
+    if (!raw || raw.ok === false) {
+      throw new Error(raw?.error || "Failed to update shared context pool.");
+    }
+    return raw;
+  }
+
+  const { status, data } = await fetchJsonAllowStatuses<ContextPoolInvalidateResult>(
+    "/api/context-pool/invalidate",
+    [400, 403, 404],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: payload.mode,
+        ...(payload.key ? { key: payload.key } : {}),
+        ...(payload.project ? { project: payload.project } : {}),
+        ...(payload.workspace ? { workspace: payload.workspace } : {}),
+      }),
+    }
+  );
+  if (status >= 400 || data.ok === false) {
+    throw new Error(data.error || `Failed to update shared context pool (HTTP ${status}).`);
+  }
+  return data;
 }
 
 export function extractMcpResultPayload<T>(

@@ -1375,3 +1375,137 @@ export interface UninstallExecuteResponse {
   plan?: UninstallPlan;
   error?: string;
 }
+
+/* ---------- Shared Worker Context Pool Types (S1-106 / S1-109) ---------- */
+
+export type ContextPoolEntryKind =
+  | "architecture_note"
+  | "fact"
+  | "symbol_map"
+  | "file_digest"
+  | "check_result";
+
+export type ContextPoolFreshnessStatus = "fresh" | "stale" | "expired";
+
+export interface ContextPoolFileRef {
+  path: string;
+  mtimeMs: number;
+  size: number;
+  sha256: string;
+}
+
+export interface ContextPoolAuthor {
+  agentId?: string;
+  role?: string;
+  ide?: IdeSource;
+  sessionId?: string;
+}
+
+export interface ContextPoolEntry {
+  key: string;
+  kind: ContextPoolEntryKind | (string & {});
+  title: string;
+  summary: string;
+  tags: string[];
+  files: ContextPoolFileRef[];
+  sprint?: string;
+  itemId?: string;
+  createdBy: ContextPoolAuthor | string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  tokenEstimate: number;
+  sourceTokensEstimate?: number;
+  hitCount: number;
+  lastHitAt?: string;
+}
+
+export interface ContextPoolEntryView extends ContextPoolEntry {
+  freshness: ContextPoolFreshnessStatus;
+  freshnessReason?: string;
+  stalePaths?: string[];
+  savedTokensPerHit: number;
+}
+
+export interface ContextPoolStats {
+  puts: number;
+  hits: number;
+  misses: number;
+  staleInvalidations: number;
+  packBuilds: number;
+  estimatedTokensSaved: number;
+  lastUpdatedAt: string;
+}
+
+export interface ContextPoolCounts {
+  total: number;
+  fresh: number;
+  stale: number;
+  expired: number;
+}
+
+export interface ContextPoolResponse {
+  ok: boolean;
+  projectId: string;
+  workspaceRoot: string;
+  poolPath: string;
+  stats: ContextPoolStats;
+  hitRate: number;
+  counts: ContextPoolCounts;
+  entries: ContextPoolEntryView[];
+  unavailable?: boolean;
+  error?: string;
+}
+
+export interface ContextPackRequest {
+  project?: string;
+  workspace?: string;
+  keys?: string[];
+  kinds?: string[];
+  tags?: string[];
+  tagMatch?: "any" | "all";
+  sprint?: string;
+  itemId?: string;
+  pathPrefix?: string;
+  maxTokens?: number;
+  trackHit?: boolean;
+}
+
+export interface ContextPackResult {
+  ok?: boolean;
+  projectId?: string;
+  workspaceRoot?: string;
+  schemaVersion: 1;
+  sha256: string;
+  packMarkdown: string;
+  entryKeys: string[];
+  entryCount: number;
+  skippedStaleKeys: string[];
+  omittedOverBudgetKeys: string[];
+  tokenEstimate: number;
+  maxTokens: number;
+  meetsGeminiImplicitCacheFloor: boolean;
+  stats?: ContextPoolStats;
+  error?: string;
+}
+
+export type ContextPoolInvalidateMode = "key" | "stale" | "all";
+
+export interface ContextPoolInvalidateRequest {
+  mode: ContextPoolInvalidateMode;
+  key?: string;
+  project?: string;
+  workspace?: string;
+}
+
+export interface ContextPoolInvalidateResult {
+  ok: boolean;
+  projectId?: string;
+  workspaceRoot?: string;
+  mode: ContextPoolInvalidateMode;
+  removedKeys: string[];
+  removedCount: number;
+  remainingCount: number;
+  stats?: ContextPoolStats;
+  error?: string;
+}

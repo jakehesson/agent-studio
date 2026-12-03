@@ -240,6 +240,9 @@ export function renderSharedTeamRules(
       `- **Protected Board File:** Never hand-edit \`${manifest.workflow.boardPath}\`; use the \`agent-studio\` MCP \`board\` and \`testrun\` tools exclusively.`,
     );
   }
+  guardrails.push(
+    "- **Shared Worker Context Pool (`context_pool`):** Never hand-edit `pipeline/context-pool.json` directly. Check `context_pool { op: \"pack\" }` (or `op: \"get\"`) before broad 3+ file scans or repeat builds/tests, and publish reusable digests, symbol maps, architecture notes, and check results via `context_pool { op: \"put\", ... }` with `files[]` for automatic freshness hashing (never store secrets).",
+  );
   if (manifest.workflow?.humanQuestions === "native-ide") {
     guardrails.push(
       "- **Human Questions:** Use your host IDE's native question dialog (`ask_question`, `vscode_askQuestions`, `AskUserQuestion`). Native dialogs will be answered in your host chat.",
@@ -299,5 +302,6 @@ export function renderSharedTeamRules(
     "10. **Reuse subagent read-only checks:** Pass verified diagnostic/read-only findings forward into follow-on agent briefs instead of re-running redundant checks.",
     "11. **Zero redundant calls & error-churn breaker:** Reuse prior session tool results—never repeat identical reads, searches, diffs, or `board`/`status` polls when state has not changed. If any tool call, edit, or command fails twice with the same error, STOP retrying blindly: inspect the root cause (surrounding lines, tool schema, quoting, or stderr) and change approach before a 3rd attempt; escalate after 3 failed attempts.",
     "12. **Context-budget handoff (`>= 55%` / `PreCompact`):** When context hits `55%` (or `PreCompact` fires), pause new exploration and run `board { op: \"handoff\", kind: \"fresh_context\" | \"task_split\", ... }`; `orchestrator` dispatches a fresh subagent via `board { op: \"show\", itemId }` or splits via `board { op: \"split\", itemId }`.",
+    "13. **Shared Worker Context Pool (`context_pool`):** Never hand-edit `pipeline/context-pool.json`. Check `context_pool { op: \"pack\" }` (or `op: \"get\"`) before scanning 3+ files or re-running builds/tests, and publish reusable digests, symbol maps, architecture notes, and verified check results via `context_pool { op: \"put\", ... }` with `files[]` (never store secrets).",
   ].join("\n");
 }

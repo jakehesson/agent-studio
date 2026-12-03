@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sha256Hex } from "../compiler/merge.js";
+import { assertContainedPath } from "../compiler/shared.js";
 import {
   backupPreExistingFileSync,
   collectNewParentDirsSync,
@@ -291,6 +292,78 @@ function writeIfAllowed(
     ...(preExistingSha256 ? { preExistingSha256 } : {}),
     lastWrittenSha256: sha256FileBytes(Buffer.from(content, "utf8")),
     ...(backupRelPath ? { backupRelPath } : {}),
+  };
+}
+
+export const DEFAULT_WORKSPACE_GITIGNORE_ENTRIES = [
+  "pipeline/board.json",
+  "pipeline/context-pool.json",
+  ".agent-studio/",
+  ".agent-team/.install-manifest.json",
+] as const;
+
+export interface EnsureGitignoreResult {
+  path: string;
+  created: boolean;
+  updated: boolean;
+  addedEntries: string[];
+}
+
+/**
+ * Idempotently ensures Agent Studio runtime files are listed in `.gitignore`
+ * without clobbering existing user entries. Creates `.gitignore` only if absent.
+ */
+export function ensureWorkspaceGitignore(
+  projectRoot: string,
+  entries: readonly string[] = DEFAULT_WORKSPACE_GITIGNORE_ENTRIES,
+): EnsureGitignoreResult {
+  const root = path.resolve(projectRoot);
+  const gitignorePath = assertContainedPath(root, ".gitignore", ".gitignore");
+  const targetEntries = entries.map((e) => e.trim()).filter(Boolean);
+  const existed = fs.existsSync(gitignorePath);
+  const raw = existed ? fs.readFileSync(gitignorePath, "utf8") : "";
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+
+  const existingLines = new Set(
+    raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#")),
+  );
+  const missing = targetEntries.filter((entry) => !existingLines.has(entry));
+  if (existed && missing.length === 0) {
+    return {
+      path: gitignorePath,
+      created: false,
+      updated: false,
+      addedEntries: [],
+    };
+  }
+
+  const blockHeader = "# Agent Studio runtime state";
+  const hasHeader = raw
+    .split(/\r?\n/)
+    .some((line) => line.trim() === blockHeader);
+  const blockLines = hasHeader ? missing : [blockHeader, ...missing];
+
+  let nextContent: string;
+  if (!existed || raw.length === 0) {
+    nextContent = `${blockLines.join(eol)}${eol}`;
+  } else {
+    const separator = raw.endsWith("\n")
+      ? raw.endsWith("\n\n") || raw.endsWith("\r\n\r\n") || hasHeader
+        ? ""
+        : eol
+      : `${eol}${eol}`;
+    nextContent = `${raw}${separator}${blockLines.join(eol)}${eol}`;
+  }
+
+  fs.writeFileSync(gitignorePath, nextContent, "utf8");
+  return {
+    path: gitignorePath,
+    created: !existed,
+    updated: true,
+    addedEntries: missing,
   };
 }
 
