@@ -223,6 +223,111 @@ async function readHeadChunk(
   }
 }
 
+async function readTailLines(
+  filePath: string,
+  sizeBytes: number,
+  bytes = 32_768,
+): Promise<string[]> {
+  const start = Math.max(0, sizeBytes - bytes);
+  const toRead = Math.max(0, sizeBytes - start);
+  if (toRead === 0) return [];
+  const fh = await fs.open(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(toRead);
+    const { bytesRead } = await fh.read(buf, 0, toRead, start);
+    const chunk = buf.toString("utf8", 0, bytesRead);
+    const lines = chunk.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    // Drop possibly truncated first line when reading from mid-file
+    return start > 0 && lines.length > 1 ? lines.slice(1) : lines;
+  } finally {
+    await fh.close();
+  }
+}
+
+interface TailMeta {
+  tailStatus?: AgentStatus;
+  isCompleted?: boolean;
+  waitingOn: "user" | "tool_approval" | "subagent" | null;
+  pendingQuestionCount: number;
+  waitingSummary?: string;
+}
+
+function detectTailMeta(lines: ReadonlyArray<string>): TailMeta {
+  let tailStatus: AgentStatus | undefined;
+  let isCompleted: boolean | undefined;
+  let waitingOn: "user" | "tool_approval" | "subagent" | null = null;
+  let pendingQuestionCount = 0;
+  let waitingSummary: string | undefined;
+
+  for (let li = lines.length - 1; li >= 0; li--) {
+    try {
+      const tailRow = JSON.parse(lines[li]!) as AntigravityRow;
+      if (tailRow.type === "PLANNER_RESPONSE") {
+        const tcs = Array.isArray(tailRow.tool_calls) ? tailRow.tool_calls : [];
+        const askTc = tcs.find((tc) => tc.name === "ask_question");
+        const notifyBlockedTc = tcs.find(
+          (tc) =>
+            tc.name === "notify_user" &&
+            (tc.args?.BlockedOnUser === true ||
+              unquoteArg(tc.args?.BlockedOnUser).toLowerCase() === "true"),
+        );
+        if (askTc) {
+          const qs = normalizePendingQuestions(
+            askTc.args?.questions ?? askTc.args,
+            { defaultAllowCustomInput: true },
+          );
+          tailStatus = "WAITING";
+          isCompleted = false;
+          waitingOn = "user";
+          pendingQuestionCount = Math.max(1, qs.length);
+          waitingSummary =
+            cleanHumanSummary(
+              qs[0]?.header ?? qs[0]?.question ?? "Asked user a question",
+              80,
+            ) || "Asked user a question";
+        } else if (notifyBlockedTc) {
+          const msg = unquoteArg(notifyBlockedTc.args?.Message).trim();
+          tailStatus = "WAITING";
+          isCompleted = false;
+          waitingOn = "user";
+          pendingQuestionCount = 1;
+          waitingSummary =
+            cleanHumanSummary(msg || "Waiting for user response", 80) ||
+            "Waiting for user response";
+        } else if (tcs.length === 0 && tailRow.content?.trim()) {
+          tailStatus = "DONE";
+          isCompleted = true;
+        } else if (tcs.length > 0) {
+          tailStatus = "WORKING";
+          isCompleted = false;
+        }
+      } else if (tailRow.type === "GENERIC") {
+        if (tailRow.status === "RUNNING") {
+          tailStatus = "WORKING";
+          isCompleted = false;
+        } else if (tailRow.status === "ERROR") {
+          tailStatus = "BLOCKED";
+          isCompleted = false;
+        }
+      } else if (tailRow.type === "USER_INPUT") {
+        tailStatus = "THINKING";
+        isCompleted = false;
+      }
+      break;
+    } catch {
+      // Skip partial trailing line
+    }
+  }
+
+  return {
+    tailStatus,
+    isCompleted,
+    waitingOn,
+    pendingQuestionCount,
+    waitingSummary,
+  };
+}
+
 function unescapeTranscriptPaths(sampleText: string): string {
   return sampleText
     .replace(/\\(r\\n|n|t|"|\\)/g, (_, esc: string) => {
@@ -430,6 +535,7 @@ interface CachedDiscoveryMeta {
   mtimeMs: number;
   sizeBytes: number;
   isChild: boolean;
+  parentCid?: string;
   spawnedChildren: string[];
   explicitWorkspaces: string[];
   fallbackWorkspaces: string[];
@@ -539,13 +645,24 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       .filter(Boolean);
     const childIds = new Set<string>();
     const inspectedIds = new Set<string>();
+    const rawMtimeByCid = new Map<string, number>();
+    for (const cand of rawCandidates) {
+      rawMtimeByCid.set(cand.cid, cand.mtimeMs);
+    }
+    const inspectedMetaByCid = new Map<string, CachedDiscoveryMeta>();
     const inspected: Array<{
       session: DiscoveredSession;
       spawnedChildren: string[];
     }> = [];
     let activeTopLevel = 0;
+    let capReached = false;
+    const pendingParentCids = new Set<string>();
 
     for (const cand of rawCandidates) {
+      if (capReached) {
+        if (pendingParentCids.size === 0) break;
+        if (!pendingParentCids.has(cand.cid)) continue;
+      }
       let meta = this.discoveryCache.get(cand.cid);
       if (
         !meta ||
@@ -564,15 +681,27 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               firstLine.includes("sender=") &&
               !head.includes('"USER_INPUT"');
             if (looksLikeChild) {
+              const senderMatch = /\bsender=([a-zA-Z0-9._-]{4,})/i.exec(firstLine);
+              const tailLines = await readTailLines(
+                cand.filePath,
+                cand.sizeBytes,
+              ).catch(() => [] as string[]);
+              const tail = detectTailMeta(tailLines);
               meta = {
                 mtimeMs: cand.mtimeMs,
                 sizeBytes: cand.sizeBytes,
                 isChild: true,
+                ...(senderMatch?.[1] ? { parentCid: senderMatch[1] } : {}),
                 spawnedChildren: [],
                 explicitWorkspaces: [],
                 fallbackWorkspaces: [],
                 isMultiAgent: false,
                 title: `Antigravity ${cand.cid.slice(0, 8)}`,
+                tailStatus: tail.tailStatus,
+                isCompleted: tail.isCompleted,
+                waitingOn: tail.waitingOn,
+                pendingQuestionCount: tail.pendingQuestionCount,
+                waitingSummary: tail.waitingSummary,
               };
               this.discoveryCache.set(cand.cid, meta);
             }
@@ -595,6 +724,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               firstLine.includes('"type": "SYSTEM_MESSAGE"')) &&
             firstLine.includes("sender=") &&
             !fullText.includes('"USER_INPUT"');
+          const senderMatch = isChild
+            ? /\bsender=([a-zA-Z0-9._-]{4,})/i.exec(firstLine)
+            : null;
 
           const spawnedChildren: string[] = [];
           const unescapedText = fullText.replace(/\\"/g, '"');
@@ -636,92 +768,37 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
           }
 
           // Inspect tail row for accurate discovery status & waiting state
-          let tailStatus: AgentStatus | undefined;
-          let isCompleted: boolean | undefined;
-          let waitingOn: "user" | "tool_approval" | "subagent" | null = null;
-          let pendingQuestionCount = 0;
-          let waitingSummary: string | undefined;
-          for (let li = lines.length - 1; li >= 0; li--) {
-            try {
-              const tailRow = JSON.parse(lines[li]!) as AntigravityRow;
-              if (tailRow.type === "PLANNER_RESPONSE") {
-                const tcs = Array.isArray(tailRow.tool_calls)
-                  ? tailRow.tool_calls
-                  : [];
-                const askTc = tcs.find((tc) => tc.name === "ask_question");
-                const notifyBlockedTc = tcs.find(
-                  (tc) =>
-                    tc.name === "notify_user" &&
-                    (tc.args?.BlockedOnUser === true ||
-                      unquoteArg(tc.args?.BlockedOnUser).toLowerCase() === "true"),
-                );
-                if (askTc) {
-                  const qs = normalizePendingQuestions(
-                    askTc.args?.questions ?? askTc.args,
-                    { defaultAllowCustomInput: true },
-                  );
-                  tailStatus = "WAITING";
-                  isCompleted = false;
-                  waitingOn = "user";
-                  pendingQuestionCount = Math.max(1, qs.length);
-                  waitingSummary =
-                    cleanHumanSummary(
-                      qs[0]?.header ?? qs[0]?.question ?? "Asked user a question",
-                      80,
-                    ) || "Asked user a question";
-                } else if (notifyBlockedTc) {
-                  const msg = unquoteArg(notifyBlockedTc.args?.Message).trim();
-                  tailStatus = "WAITING";
-                  isCompleted = false;
-                  waitingOn = "user";
-                  pendingQuestionCount = 1;
-                  waitingSummary =
-                    cleanHumanSummary(msg || "Waiting for user response", 80) ||
-                    "Waiting for user response";
-                } else if (tcs.length === 0 && tailRow.content?.trim()) {
-                  tailStatus = "DONE";
-                  isCompleted = true;
-                } else if (tcs.length > 0) {
-                  tailStatus = "WORKING";
-                  isCompleted = false;
-                }
-              } else if (tailRow.type === "GENERIC") {
-                if (tailRow.status === "RUNNING") {
-                  tailStatus = "WORKING";
-                  isCompleted = false;
-                } else if (tailRow.status === "ERROR") {
-                  tailStatus = "BLOCKED";
-                  isCompleted = false;
-                }
-              } else if (tailRow.type === "USER_INPUT") {
-                tailStatus = "THINKING";
-                isCompleted = false;
-              }
-              break;
-            } catch {
-              // Skip partial trailing line
-            }
-          }
+          const tail = detectTailMeta(lines);
 
           meta = {
             mtimeMs: cand.mtimeMs,
             sizeBytes: cand.sizeBytes,
             isChild,
+            ...(senderMatch?.[1] ? { parentCid: senderMatch[1] } : {}),
             spawnedChildren,
             explicitWorkspaces,
             fallbackWorkspaces,
             isMultiAgent,
             title,
-            tailStatus,
-            isCompleted,
-            waitingOn,
-            pendingQuestionCount,
-            waitingSummary,
+            tailStatus: tail.tailStatus,
+            isCompleted: tail.isCompleted,
+            waitingOn: tail.waitingOn,
+            pendingQuestionCount: tail.pendingQuestionCount,
+            waitingSummary: tail.waitingSummary,
           };
           this.discoveryCache.set(cand.cid, meta);
         }
       }
 
+      pendingParentCids.delete(cand.cid);
+      inspectedMetaByCid.set(cand.cid, meta);
+      if (
+        meta.isChild &&
+        meta.parentCid &&
+        !inspectedMetaByCid.has(meta.parentCid)
+      ) {
+        pendingParentCids.add(meta.parentCid);
+      }
       for (const spawnedId of meta.spawnedChildren) {
         if (!childIds.has(spawnedId)) {
           childIds.add(spawnedId);
@@ -779,14 +856,88 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       });
       activeTopLevel += 1;
       if (activeTopLevel >= limit + 10) {
-        break;
+        capReached = true;
+        if (pendingParentCids.size === 0) {
+          break;
+        }
       }
     }
 
+    const nowMs = Date.now();
+    const ACTIVE_CHILD_FRESH_MS = 5 * 60_000;
     const topLevel = inspected
       .filter((item) => !childIds.has(item.session.sessionId))
-      .map((item) => item.session);
+      .map((item) => {
+        const sess = item.session;
+        const rootMtime = sess.mtimeMs;
+        let maxMtimeMs = rootMtime;
+        let activeChildStatus: AgentStatus | undefined;
+        let activeChildMtimeMs = 0;
 
+        if (item.spawnedChildren.length > 0) {
+          const queue = [...item.spawnedChildren];
+          const visited = new Set<string>([sess.sessionId]);
+          while (queue.length > 0) {
+            const childCid = queue.shift()!;
+            if (visited.has(childCid)) continue;
+            visited.add(childCid);
+            const childMeta =
+              inspectedMetaByCid.get(childCid) ??
+              this.discoveryCache.get(childCid);
+            const childMtime =
+              childMeta?.mtimeMs ?? rawMtimeByCid.get(childCid) ?? 0;
+            if (childMtime > maxMtimeMs) {
+              maxMtimeMs = childMtime;
+            }
+            if (
+              childMeta &&
+              (childMeta.tailStatus === "WORKING" ||
+                childMeta.tailStatus === "THINKING" ||
+                childMeta.tailStatus === "BLOCKED") &&
+              (childMtime >= rootMtime ||
+                nowMs - childMtime <= ACTIVE_CHILD_FRESH_MS)
+            ) {
+              const childRank =
+                childMeta.tailStatus === "WORKING"
+                  ? 3
+                  : childMeta.tailStatus === "THINKING"
+                    ? 2
+                    : 1;
+              const curRank =
+                activeChildStatus === "WORKING"
+                  ? 3
+                  : activeChildStatus === "THINKING"
+                    ? 2
+                    : activeChildStatus === "BLOCKED"
+                      ? 1
+                      : 0;
+              if (childRank > curRank) {
+                activeChildStatus = childMeta.tailStatus;
+                activeChildMtimeMs = Math.max(activeChildMtimeMs, childMtime);
+              }
+            }
+            if (childMeta?.spawnedChildren.length) {
+              for (const grand of childMeta.spawnedChildren) {
+                if (!visited.has(grand)) queue.push(grand);
+              }
+            }
+          }
+        }
+
+        if (maxMtimeMs > sess.mtimeMs) {
+          sess.mtimeMs = maxMtimeMs;
+        }
+        if (
+          activeChildStatus &&
+          !(sess.waitingOn === "user" && rootMtime > activeChildMtimeMs)
+        ) {
+          sess.status = activeChildStatus;
+          sess.isCompleted = false;
+        }
+        return sess;
+      });
+
+    topLevel.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return topLevel.slice(0, limit);
   }
 

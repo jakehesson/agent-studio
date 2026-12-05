@@ -199,6 +199,9 @@ export class AgentStudioApp {
         this.syncUrlState();
         this.refreshContextBar();
         void this.refreshSessionsAndState();
+        if (this.activeView === "mockups") {
+          this.refreshActiveSecondaryView();
+        }
       },
       onSelectSession: (sessionId) => {
         this.selectedSessionId = sessionId;
@@ -568,11 +571,13 @@ export class AgentStudioApp {
     } else if (this.activeView === "board") {
       void this.boardView.load(this.selectedProject, ws);
     } else if (this.activeView === "mockups" && !this.hideMockups) {
+      const effectiveIde = this.lockedIde ?? (this.ideFilter !== "all" ? this.ideFilter : undefined);
       void this.mockupsView.load(
         this.selectedProject,
         this.selectedMockupId || undefined,
         ws,
-        this.mockupSessionId || undefined
+        this.mockupSessionId || undefined,
+        effectiveIde
       );
     } else if (this.activeView === "doctor") {
       void this.doctorView.load(this.selectedProject, ws);

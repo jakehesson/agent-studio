@@ -1,9 +1,15 @@
 import { fetchMockups } from "../api.js";
-import { MockupSessionChat, type ViewportPreset } from "../components/MockupSessionChat.js";
+import {
+  MockupSessionChat,
+  isIdeAllowedInEmbed,
+  type ViewportPreset,
+} from "../components/MockupSessionChat.js";
 import type {
   ConnectionState,
   DiscoveredSessionSummary,
   EmbedScope,
+  IdeFilter,
+  IdeSource,
   MockupElementContext,
   MockupEntry,
   MockupSseEvent,
@@ -39,6 +45,37 @@ export interface MockupsViewOptions {
   onSelectionChange?: (mockupId: string, sessionId: string) => void;
 }
 
+const ASSET_RELOAD_DEBOUNCE_MS = 400;
+
+export function resolveNewDraftNotification(
+  prevIds: Set<string>,
+  nextMockups: MockupEntry[],
+  activeMockupId: string | null
+): { autoSelectId: string | null; bannerMockup: MockupEntry | null } {
+  const newDrafts = nextMockups.filter(
+    (m) => !prevIds.has(m.id) && (m.is_stub === true || m.activity?.active === true)
+  );
+  if (newDrafts.length === 0) {
+    return { autoSelectId: null, bannerMockup: null };
+  }
+  const newest = [...newDrafts].sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0))[0]!;
+  if (!activeMockupId) {
+    return { autoSelectId: newest.id, bannerMockup: null };
+  }
+  if (newest.id.toLowerCase() === activeMockupId.toLowerCase()) {
+    return { autoSelectId: null, bannerMockup: null };
+  }
+  return { autoSelectId: null, bannerMockup: newest };
+}
+
+export function shouldAutoReloadAsset(opts: {
+  autoReload: boolean;
+  pinMode: boolean;
+  isSameMockup: boolean;
+}): boolean {
+  return Boolean(opts.autoReload && !opts.pinMode && opts.isSameMockup);
+}
+
 function buildIframeSrc(mockup: MockupEntry, mtimeMs?: number): string {
   const base = mockup.url || `/api/mockup?id=${encodeURIComponent(mockup.id)}`;
   const sep = base.includes("?") ? "&" : "?";
@@ -63,6 +100,7 @@ export class MockupsView {
 
   private currentProject = "";
   private currentWorkspace = "";
+  private currentIde?: IdeSource | IdeFilter;
   private embedScope: EmbedScope = {
     embedMode: false,
     lockedIde: null,
@@ -82,15 +120,23 @@ export class MockupsView {
   private autoReload = true;
   private pinMode = false;
   private pendingRevisionMtimeMs: number | null = null;
+  private pendingDebouncedAssetMtimeMs: number | null = null;
   private lastRenderedIframeId: string | null = null;
   private lastRenderedAssetMtimeMs = 0;
+  private bannerMockupId: string | null = null;
+  private dismissedStubBannerIds = new Set<string>();
+  private justFinishedStub = false;
 
   private loading = false;
   private loadSeq = 0;
   private errorMsg: string | null = null;
   private shellMounted = false;
   private flashTimer: number | null = null;
+  private assetReloadTimer: number | null = null;
   private savedScrollPos: { x: number; y: number } | null = null;
+  private savedChatFocusEl: HTMLElement | null = null;
+  private savedChatSelection: { start: number | null; end: number | null } | null = null;
+  private savedChatScrollTop: number | null = null;
 
   private resizers: PanelResizerHandle | null = null;
   private inspector: MockupInspectorHandle | null = null;
@@ -98,6 +144,10 @@ export class MockupsView {
 
   private viewEl: HTMLElement | null = null;
   private liveEl: HTMLElement | null = null;
+  private stubBannerEl: HTMLElement | null = null;
+  private stubBannerTextEl: HTMLElement | null = null;
+  private stubBannerJumpEl: HTMLButtonElement | null = null;
+  private stubBannerDismissEl: HTMLButtonElement | null = null;
   private sidebarListEl: HTMLElement | null = null;
   private galleryDialogEl: HTMLDialogElement | null = null;
   private galleryDialogListEl: HTMLElement | null = null;
@@ -110,6 +160,8 @@ export class MockupsView {
   private pinBtnEl: HTMLButtonElement | null = null;
   private pinBannerEl: HTMLElement | null = null;
   private unreadBadgeEl: HTMLElement | null = null;
+  private workingDotEl: HTMLElement | null = null;
+  private workingSrEl: HTMLElement | null = null;
   private galleryCountBadgeEl: HTMLElement | null = null;
 
   constructor(root: HTMLElement, opts: MockupsViewOptions = {}) {
@@ -119,11 +171,24 @@ export class MockupsView {
   }
 
   public dispose(): void {
+    this.clearFlashTimer();
+    this.clearAssetReloadTimer();
+    this.teardownWorkspace();
+  }
+
+  private clearFlashTimer(): void {
     if (this.flashTimer !== null) {
       window.clearTimeout(this.flashTimer);
       this.flashTimer = null;
     }
-    this.teardownWorkspace();
+  }
+
+  private clearAssetReloadTimer(): void {
+    if (this.assetReloadTimer !== null) {
+      window.clearTimeout(this.assetReloadTimer);
+      this.assetReloadTimer = null;
+    }
+    this.pendingDebouncedAssetMtimeMs = null;
   }
 
   public onDeactivate(): void {
@@ -134,6 +199,8 @@ export class MockupsView {
   }
 
   private teardownWorkspace(): void {
+    this.clearFlashTimer();
+    this.clearAssetReloadTimer();
     this.resizers?.destroy();
     this.resizers = null;
     this.inspector?.destroy();
@@ -142,7 +209,13 @@ export class MockupsView {
     this.sessionChat = null;
     this.shellMounted = false;
     this.viewEl = null;
+    this.stubBannerEl = null;
+    this.stubBannerTextEl = null;
+    this.stubBannerJumpEl = null;
+    this.stubBannerDismissEl = null;
     this.iframeEl = null;
+    this.workingDotEl = null;
+    this.workingSrEl = null;
   }
 
   public setEmbedScope(scope: EmbedScope): void {
@@ -160,6 +233,7 @@ export class MockupsView {
     });
     if (this.shellMounted) {
       this.renderGalleryLists();
+      this.syncCoverWorkingIndicator();
     }
   }
 
@@ -181,20 +255,30 @@ export class MockupsView {
     });
     if (this.shellMounted) {
       this.renderGalleryLists();
+      this.syncCoverWorkingIndicator();
     }
+  }
+
+  private getEffectiveIde(): IdeSource | IdeFilter | undefined {
+    if (this.embedScope.embedMode && this.embedScope.lockedIde) {
+      return this.embedScope.lockedIde;
+    }
+    return this.currentIde;
   }
 
   public async load(
     projectId: string,
     selectedId?: string,
     workspace?: string,
-    urlSessionId?: string
+    urlSessionId?: string,
+    ide?: IdeSource | IdeFilter
   ): Promise<void> {
     const seq = ++this.loadSeq;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
     if (selectedId !== undefined) this.selectedId = selectedId || null;
     if (urlSessionId !== undefined) this.pendingUrlSessionId = urlSessionId;
+    if (ide !== undefined) this.currentIde = ide;
 
     this.loading = true;
     this.errorMsg = null;
@@ -204,11 +288,17 @@ export class MockupsView {
       this.syncRefreshButtonsDisabled(true);
     }
 
+    const prevActive = this.getActiveMockup();
+    const prevSelectedId = this.selectedId;
+    const prevActiveWasStub = Boolean(prevActive?.is_stub);
+
+    const effectiveIde = this.getEffectiveIde();
     try {
       const res = await fetchMockups(
         projectId || undefined,
         this.selectedId || undefined,
-        this.currentWorkspace || undefined
+        this.currentWorkspace || undefined,
+        effectiveIde
       );
       if (seq !== this.loadSeq) return;
       this.mockups = res.mockups;
@@ -221,11 +311,29 @@ export class MockupsView {
           const hydrated = await fetchMockups(
             projectId || undefined,
             this.selectedId,
-            this.currentWorkspace || undefined
+            this.currentWorkspace || undefined,
+            effectiveIde
           );
           if (seq !== this.loadSeq) return;
           this.mockups = hydrated.mockups;
         }
+      }
+      const nextActive = this.getActiveMockup();
+      if (
+        prevSelectedId &&
+        nextActive &&
+        prevSelectedId.toLowerCase() === nextActive.id.toLowerCase() &&
+        prevActiveWasStub &&
+        !nextActive.is_stub
+      ) {
+        this.justFinishedStub = true;
+      }
+      if (
+        this.bannerMockupId &&
+        this.selectedId &&
+        this.bannerMockupId.toLowerCase() === this.selectedId.toLowerCase()
+      ) {
+        this.bannerMockupId = null;
       }
     } catch (err) {
       if (seq !== this.loadSeq) return;
@@ -247,27 +355,111 @@ export class MockupsView {
       return;
     }
 
+    const effIde = this.getEffectiveIde();
+    if (
+      this.embedScope.embedMode &&
+      !isIdeAllowedInEmbed(ev.activity?.ide, effIde)
+    ) {
+      return;
+    }
+
     if (ev.reasons.includes("list")) {
       void this.refreshGalleryOnly();
+    }
+
+    if (
+      ev.reasons.includes("activity") ||
+      ev.reasons.includes("prompt") ||
+      ev.is_stub !== undefined
+    ) {
+      const targetId = ev.mockupId || ev.activity?.mockupId;
+      const targetSlug = (ev.slug || ev.activity?.slug || "").toLowerCase();
+      let updatedAny = false;
+      for (const m of this.mockups) {
+        const matches =
+          (targetId && m.id.toLowerCase() === targetId.toLowerCase()) ||
+          (targetSlug && (m.slug ?? "").toLowerCase() === targetSlug);
+        if (!matches) continue;
+        if (ev.is_stub !== undefined && m.is_stub !== ev.is_stub) {
+          if (
+            this.selectedId &&
+            m.id.toLowerCase() === this.selectedId.toLowerCase() &&
+            Boolean(m.is_stub) &&
+            !ev.is_stub
+          ) {
+            this.justFinishedStub = true;
+          }
+          m.is_stub = ev.is_stub;
+          updatedAny = true;
+        }
+        if (ev.reasons.includes("activity") || ev.reasons.includes("prompt")) {
+          if (ev.activity !== undefined) {
+            m.activity = ev.activity;
+            if (!ev.activity || ev.activity.phase !== "waiting") {
+              m.active_prompt = null;
+            }
+            updatedAny = true;
+          } else if (ev.reasons.includes("prompt")) {
+            m.active_prompt = null;
+            updatedAny = true;
+          }
+        }
+        if (typeof ev.unreadCount === "number") {
+          m.unread_count = ev.unreadCount;
+          updatedAny = true;
+        }
+      }
+      if (updatedAny && this.shellMounted) {
+        this.renderGalleryLists();
+      }
     }
 
     const active = this.getActiveMockup();
     if (!active) return;
 
+    const evMockupId = ev.mockupId || ev.activity?.mockupId;
+    const evSlug = ev.slug || ev.activity?.slug;
     const matchesActive =
-      !ev.mockupId ||
-      ev.mockupId === active.id ||
-      (ev.slug && active.slug && ev.slug.toLowerCase() === active.slug.toLowerCase());
+      !evMockupId ||
+      evMockupId.toLowerCase() === active.id.toLowerCase() ||
+      (evSlug && active.slug && evSlug.toLowerCase() === active.slug.toLowerCase());
     if (!matchesActive) return;
+
+    if (ev.is_stub !== undefined) {
+      const wasStub = Boolean(active.is_stub);
+      active.is_stub = ev.is_stub;
+      if (wasStub && !ev.is_stub) {
+        this.justFinishedStub = true;
+      }
+      this.sessionChat?.setIsStub(ev.is_stub);
+      this.syncRevisionPills();
+      this.syncCoverWorkingIndicator();
+      if (this.justFinishedStub && !ev.reasons.includes("asset")) {
+        this.justFinishedStub = false;
+        this.flashUpdatedStatus("Live preview ready");
+      }
+    }
+
+    if (ev.reasons.includes("activity")) {
+      this.sessionChat?.setLiveActivity(ev.activity ?? null);
+      this.syncCoverWorkingIndicator();
+    } else if (ev.reasons.includes("prompt") && (!ev.activity || ev.activity.phase !== "waiting")) {
+      this.sessionChat?.clearServerActivePrompt();
+      this.syncCoverWorkingIndicator();
+    }
 
     if (ev.reasons.includes("asset")) {
       const nextMtime = ev.assetMtimeMs ?? Date.now();
       if (nextMtime !== this.lastRenderedAssetMtimeMs) {
         active.mtimeMs = nextMtime;
-        if (this.autoReload && !this.pinMode) {
-          this.reloadIframe(nextMtime, true);
-          this.flashUpdatedStatus();
-          this.announce(`Updated preview for ${active.title || active.fileName}`);
+        if (
+          shouldAutoReloadAsset({
+            autoReload: this.autoReload,
+            pinMode: this.pinMode,
+            isSameMockup: matchesActive,
+          })
+        ) {
+          this.scheduleDebouncedAssetReload(active.id, nextMtime);
         } else {
           this.pendingRevisionMtimeMs = nextMtime;
           this.syncRevisionPills();
@@ -285,25 +477,77 @@ export class MockupsView {
   }
 
   private async refreshGalleryOnly(): Promise<void> {
+    const seq = this.loadSeq;
     try {
       const res = await fetchMockups(
         this.currentProject || undefined,
         this.selectedId || undefined,
-        this.currentWorkspace || undefined
+        this.currentWorkspace || undefined,
+        this.getEffectiveIde()
       );
+      if (seq !== this.loadSeq) return;
+      const prevIds = new Set(this.mockups.map((m) => m.id));
+      const prevActive = this.getActiveMockup();
+      const prevActiveWasStub = Boolean(prevActive?.is_stub);
+
       this.mockups = res.mockups;
       if (this.mockups.length === 0) {
         this.selectedId = null;
+        this.bannerMockupId = null;
         this.render();
         return;
       }
+
+      const { autoSelectId, bannerMockup } = resolveNewDraftNotification(
+        prevIds,
+        this.mockups,
+        this.selectedId
+      );
+      if (autoSelectId) {
+        this.selectedId = autoSelectId;
+        this.bannerMockupId = null;
+        this.render();
+        return;
+      }
+
       if (!matchMockupByTarget(this.mockups, this.selectedId)) {
         this.selectedId = this.mockups[0]?.id ?? null;
+        if (
+          this.bannerMockupId &&
+          this.selectedId &&
+          this.bannerMockupId.toLowerCase() === this.selectedId.toLowerCase()
+        ) {
+          this.bannerMockupId = null;
+        }
         this.render();
         return;
       }
+
+      const nextActive = this.getActiveMockup();
+      if (nextActive && prevActiveWasStub && !nextActive.is_stub) {
+        this.justFinishedStub = true;
+        this.sessionChat?.setIsStub(false);
+        this.syncRevisionPills();
+      } else if (nextActive && nextActive.is_stub !== undefined) {
+        this.sessionChat?.setIsStub(Boolean(nextActive.is_stub));
+        this.syncRevisionPills();
+      }
+
+      if (bannerMockup && !this.dismissedStubBannerIds.has(bannerMockup.id)) {
+        this.bannerMockupId = bannerMockup.id;
+        this.announce(
+          `New draft '${bannerMockup.title || bannerMockup.fileName}' started`
+        );
+      } else if (
+        this.bannerMockupId &&
+        !matchMockupByTarget(this.mockups, this.bannerMockupId)
+      ) {
+        this.bannerMockupId = null;
+      }
+
       if (this.shellMounted) {
         this.renderGalleryLists();
+        this.syncStubBanner();
       } else {
         this.render();
       }
@@ -382,6 +626,7 @@ export class MockupsView {
 
     this.syncRefreshButtonsDisabled(this.loading);
     this.renderGalleryLists();
+    this.syncStubBanner();
     this.syncStageHeaderAndIframe(active);
     this.syncCoverTabStates();
 
@@ -407,6 +652,7 @@ export class MockupsView {
         data-cover-pane="${escHtml(this.coverPane)}"
         data-gallery-collapsed="${this.galleryCollapsed ? "true" : "false"}"
         data-pin-mode="false"
+        data-has-stub-banner="false"
       >
         <div class="sr-only" aria-live="polite" aria-atomic="true" data-mockups-live></div>
 
@@ -418,8 +664,10 @@ export class MockupsView {
           <button type="button" role="tab" class="cover-subtab-btn" id="mk-tab-chat"
             data-mockups-cover-tab="chat" aria-selected="false" aria-controls="mk-pane-chat">
             <span>Chat</span>
+            <span class="msc-tab-working-dot" data-msc-working-dot hidden aria-hidden="true"></span>
+            <span class="sr-only" data-msc-working-sr hidden></span>
             <span class="msc-tab-badge is-urgent" data-msc-unread-badge hidden>
-              <span data-msc-unread-count>0</span><span class="sr-only"> pending replies</span>
+              <span data-msc-unread-count>0</span><span class="sr-only" data-msc-unread-sr> pending replies</span>
             </span>
           </button>
           <button type="button" role="tab" class="cover-subtab-btn" id="mk-tab-gallery"
@@ -427,6 +675,22 @@ export class MockupsView {
             <span>Gallery</span>
             <span class="msc-tab-badge" data-mk-gallery-count>0</span>
           </button>
+        </div>
+
+        <div class="mk-stub-banner" role="status" aria-live="polite" hidden data-mk-stub-banner>
+          <div class="mk-stub-banner-msg">
+            <span class="mk-dot is-working" aria-hidden="true"></span>
+            <span data-mk-stub-banner-text></span>
+          </div>
+          <div class="mk-stub-banner-actions">
+            <button type="button" class="btn-primary btn-sm mk-stub-jump-btn" data-mk-stub-jump>
+              Jump to draft
+            </button>
+            <button type="button" class="btn-secondary btn-sm mk-stub-dismiss-btn" data-mk-stub-dismiss
+              aria-label="Dismiss new draft notification">
+              Dismiss
+            </button>
+          </div>
         </div>
 
         <aside class="card mockups-sidebar" id="mk-pane-gallery" aria-label="Mockup gallery">
@@ -539,6 +803,10 @@ export class MockupsView {
     this.shellMounted = true;
     this.viewEl = this.root.querySelector(".mockups-view");
     this.liveEl = this.root.querySelector("[data-mockups-live]");
+    this.stubBannerEl = this.root.querySelector("[data-mk-stub-banner]");
+    this.stubBannerTextEl = this.root.querySelector("[data-mk-stub-banner-text]");
+    this.stubBannerJumpEl = this.root.querySelector("[data-mk-stub-jump]");
+    this.stubBannerDismissEl = this.root.querySelector("[data-mk-stub-dismiss]");
     this.sidebarListEl = this.root.querySelector("[data-mk-sidebar-list]");
     this.galleryDialogEl = this.root.querySelector("[data-mockups-gallery-dialog]");
     this.galleryDialogListEl = this.root.querySelector("[data-mk-gallery-dlg-list]");
@@ -551,6 +819,8 @@ export class MockupsView {
     this.pinBtnEl = this.root.querySelector("[data-mockup-pin-btn]");
     this.pinBannerEl = this.root.querySelector("[data-mockup-pin-banner]");
     this.unreadBadgeEl = this.root.querySelector("[data-msc-unread-badge]");
+    this.workingDotEl = this.root.querySelector("[data-msc-working-dot]");
+    this.workingSrEl = this.root.querySelector("[data-msc-working-sr]");
     this.galleryCountBadgeEl = this.root.querySelector("[data-mk-gallery-count]");
 
     const chatHost = this.root.querySelector<HTMLElement>("#mk-pane-chat")!;
@@ -561,11 +831,21 @@ export class MockupsView {
         const active = this.getActiveMockup();
         if (active) this.opts.onSelectionChange?.(active.id, sid);
       },
-      onAfterSend: () => {
+      onAfterSend: (res) => {
+        const active = this.getActiveMockup();
+        if (
+          active &&
+          (res.delivery === "answered_prompt" ||
+            (res.resolvedPrompt && res.resolvedPrompt.status !== "pending"))
+        ) {
+          active.active_prompt = null;
+        }
         this.renderGalleryLists();
+        this.syncCoverWorkingIndicator();
       },
       onUnreadCountChange: (count) => {
         this.updateUnreadBadge(count);
+        this.syncCoverWorkingIndicator();
       },
       onAnnounce: (msg) => this.announce(msg),
       getReplyCapabilities:
@@ -600,6 +880,7 @@ export class MockupsView {
       sessions: this.sessions,
     });
     this.sessionChat.setViewportPreset(this.preset);
+    this.sessionChat.setVisible(!isNarrowCoverViewportMockup() || this.coverPane === "chat");
 
     this.inspector = createMockupInspector({
       iframe: this.iframeEl,
@@ -688,6 +969,29 @@ export class MockupsView {
       });
     }
 
+    // Stub jump banner actions
+    this.stubBannerJumpEl?.addEventListener("click", () => {
+      const targetId = this.bannerMockupId;
+      if (!targetId) return;
+      this.bannerMockupId = null;
+      this.syncStubBanner();
+      this.exitPinMode(false);
+      if (isNarrowCoverViewportMockup()) {
+        this.setCoverPane("chat");
+      }
+      if (targetId !== this.selectedId) {
+        void this.load(this.currentProject, targetId, this.currentWorkspace);
+      }
+    });
+
+    this.stubBannerDismissEl?.addEventListener("click", () => {
+      if (this.bannerMockupId) {
+        this.dismissedStubBannerIds.add(this.bannerMockupId);
+      }
+      this.bannerMockupId = null;
+      this.syncStubBanner();
+    });
+
     // Gallery selection from either sidebar or modal dialog
     const bindGalleryClick = (container: HTMLElement | null) => {
       container?.addEventListener("click", (e) => {
@@ -699,6 +1003,13 @@ export class MockupsView {
         if (!nextId) return;
         if (this.galleryDialogEl?.open) {
           this.galleryDialogEl.close();
+        }
+        if (
+          this.bannerMockupId &&
+          this.bannerMockupId.toLowerCase() === nextId.toLowerCase()
+        ) {
+          this.bannerMockupId = null;
+          this.syncStubBanner();
         }
         if (this.coverPane === "gallery") {
           this.setCoverPane("canvas");
@@ -759,7 +1070,7 @@ export class MockupsView {
       this.exitPinMode(true);
     });
 
-    // Restore scroll position after iframe reload
+    // Restore scroll position & chat composer focus/scroll after iframe reload
     this.iframeEl?.addEventListener("load", () => {
       if (this.savedScrollPos && this.iframeEl) {
         const { x, y } = this.savedScrollPos;
@@ -768,6 +1079,32 @@ export class MockupsView {
           this.iframeEl.contentWindow?.scrollTo(x, y);
         } catch {
           // Cross-origin or empty document
+        }
+      }
+      if (this.savedChatScrollTop !== null) {
+        this.sessionChat?.setStreamScrollTop(this.savedChatScrollTop);
+        this.savedChatScrollTop = null;
+      }
+      if (this.savedChatFocusEl) {
+        const focusEl = this.savedChatFocusEl;
+        const sel = this.savedChatSelection;
+        this.savedChatFocusEl = null;
+        this.savedChatSelection = null;
+        try {
+          if (focusEl.isConnected && document.activeElement !== focusEl) {
+            focusEl.focus({ preventScroll: true });
+            if (
+              sel &&
+              sel.start !== null &&
+              sel.end !== null &&
+              "setSelectionRange" in focusEl &&
+              typeof (focusEl as HTMLTextAreaElement).setSelectionRange === "function"
+            ) {
+              (focusEl as HTMLTextAreaElement).setSelectionRange(sel.start, sel.end);
+            }
+          }
+        } catch {
+          // Non-fatal
         }
       }
       if (this.pinMode) {
@@ -806,11 +1143,18 @@ export class MockupsView {
   }
 
   private setCoverPane(pane: CoverMockupPane): void {
+    const prevPane = this.coverPane;
+    if (prevPane === "chat" && pane !== "chat") {
+      this.sessionChat?.onBeforeHide();
+    }
     this.coverPane = pane;
     if (this.viewEl) {
       this.viewEl.setAttribute("data-cover-pane", pane);
     }
     this.syncCoverTabStates();
+    if (pane === "chat" && prevPane !== "chat") {
+      this.sessionChat?.onAfterShow();
+    }
   }
 
   private syncCoverTabStates(): void {
@@ -856,11 +1200,17 @@ export class MockupsView {
                 (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
           );
         const unread = m.unread_count ?? 0;
+        const isWorking = Boolean(m.activity?.active || m.is_stub);
+        const draftingBadgeHtml = m.is_stub
+          ? `<span class="mk-drafting-badge">${escHtml("Drafting")}</span>`
+          : "";
         const dotHtml = hasPendingPrompt
           ? `<span class="mk-dot is-waiting" title="Waiting for reply" aria-label="Pending prompt"></span>`
-          : unread > 0
-            ? `<span class="mk-dot is-unread" title="${unread} unread feedback note(s)" aria-label="${unread} unread"></span>`
-            : "";
+          : isWorking
+            ? `<span class="mk-dot is-working" title="${escHtml(m.activity?.headline || (m.is_stub ? "Drafting mockup" : "Agent working"))}" aria-label="${m.is_stub ? "Drafting mockup" : "Agent working"}"></span>`
+            : unread > 0
+              ? `<span class="mk-dot is-unread" title="${unread} unread feedback note(s)" aria-label="${unread} unread"></span>`
+              : "";
 
         const projPill =
           !this.embedScope.embedMode && m.projectId
@@ -877,7 +1227,7 @@ export class MockupsView {
           >
             <div class="mockup-item-top">
               <span class="mockup-item-title">${escHtml(m.title || m.fileName)}</span>
-              ${dotHtml}
+              ${draftingBadgeHtml || dotHtml ? `<span class="mockup-item-badges">${draftingBadgeHtml}${dotHtml}</span>` : ""}
             </div>
             <div class="mockup-item-meta">
               ${projPill}
@@ -890,6 +1240,7 @@ export class MockupsView {
 
     if (this.sidebarListEl) this.sidebarListEl.innerHTML = html;
     if (this.galleryDialogListEl) this.galleryDialogListEl.innerHTML = html;
+    this.syncCoverWorkingIndicator();
   }
 
   private syncStageHeaderAndIframe(active: MockupEntry): void {
@@ -906,6 +1257,8 @@ export class MockupsView {
 
       const assetMtime = active.mtimeMs ?? 0;
       if (this.lastRenderedIframeId !== active.id) {
+        this.clearFlashTimer();
+        this.clearAssetReloadTimer();
         this.lastRenderedIframeId = active.id;
         this.lastRenderedAssetMtimeMs = assetMtime;
         this.pendingRevisionMtimeMs = null;
@@ -913,6 +1266,10 @@ export class MockupsView {
       } else if (assetMtime > 0 && assetMtime !== this.lastRenderedAssetMtimeMs) {
         if (this.autoReload && !this.pinMode) {
           this.reloadIframe(assetMtime, true);
+          if (this.justFinishedStub) {
+            this.justFinishedStub = false;
+            this.flashUpdatedStatus("Live preview ready");
+          }
         } else {
           this.pendingRevisionMtimeMs = assetMtime;
         }
@@ -921,9 +1278,66 @@ export class MockupsView {
     this.syncRevisionPills();
   }
 
+  private scheduleDebouncedAssetReload(mockupId: string, mtimeMs: number): void {
+    if (this.assetReloadTimer !== null) {
+      window.clearTimeout(this.assetReloadTimer);
+    }
+    this.pendingDebouncedAssetMtimeMs = mtimeMs;
+    this.assetReloadTimer = window.setTimeout(() => {
+      this.assetReloadTimer = null;
+      const targetMtime = this.pendingDebouncedAssetMtimeMs ?? mtimeMs;
+      this.pendingDebouncedAssetMtimeMs = null;
+      const current = this.getActiveMockup();
+      if (!current || current.id !== mockupId) return;
+      if (
+        !shouldAutoReloadAsset({
+          autoReload: this.autoReload,
+          pinMode: this.pinMode,
+          isSameMockup: true,
+        })
+      ) {
+        this.pendingRevisionMtimeMs = targetMtime;
+        this.syncRevisionPills();
+        return;
+      }
+      this.reloadIframe(targetMtime, true);
+      if (this.justFinishedStub) {
+        this.justFinishedStub = false;
+        this.flashUpdatedStatus("Live preview ready");
+      } else {
+        this.flashUpdatedStatus();
+      }
+      this.announce(`Updated preview for ${current.title || current.fileName}`);
+    }, ASSET_RELOAD_DEBOUNCE_MS);
+  }
+
   private reloadIframe(mtimeMs: number, preserveScroll: boolean): void {
+    this.clearAssetReloadTimer();
     const active = this.getActiveMockup();
     if (!active || !this.iframeEl) return;
+
+    const chatPaneEl = this.root.querySelector("#mk-pane-chat");
+    const activeEl =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    if (activeEl && (activeEl.id === "mscComposerInput" || chatPaneEl?.contains(activeEl))) {
+      this.savedChatFocusEl = activeEl;
+      if (
+        "selectionStart" in activeEl &&
+        typeof (activeEl as HTMLTextAreaElement).selectionStart === "number"
+      ) {
+        this.savedChatSelection = {
+          start: (activeEl as HTMLTextAreaElement).selectionStart,
+          end: (activeEl as HTMLTextAreaElement).selectionEnd,
+        };
+      } else {
+        this.savedChatSelection = null;
+      }
+    } else {
+      this.savedChatFocusEl = null;
+      this.savedChatSelection = null;
+    }
+    this.savedChatScrollTop = this.sessionChat ? this.sessionChat.getStreamScrollTop() : null;
+
     if (preserveScroll) {
       try {
         const win = this.iframeEl.contentWindow;
@@ -937,28 +1351,59 @@ export class MockupsView {
     this.lastRenderedAssetMtimeMs = mtimeMs;
     this.pendingRevisionMtimeMs = null;
     this.iframeEl.src = buildIframeSrc(active, mtimeMs);
+    if (this.savedChatScrollTop !== null) {
+      this.sessionChat?.setStreamScrollTop(this.savedChatScrollTop);
+    }
     this.syncRevisionPills();
   }
 
+  private syncStubBanner(): void {
+    if (!this.stubBannerEl) return;
+    const target = this.bannerMockupId
+      ? matchMockupByTarget(this.mockups, this.bannerMockupId)
+      : undefined;
+    if (
+      !target ||
+      (this.selectedId && target.id.toLowerCase() === this.selectedId.toLowerCase())
+    ) {
+      this.bannerMockupId = null;
+      this.stubBannerEl.hidden = true;
+      this.viewEl?.setAttribute("data-has-stub-banner", "false");
+      return;
+    }
+    const title = target.title || target.fileName;
+    if (this.stubBannerTextEl) {
+      this.stubBannerTextEl.textContent = `New draft '${title}' started`;
+    }
+    this.stubBannerEl.hidden = false;
+    this.viewEl?.setAttribute("data-has-stub-banner", "true");
+  }
+
   private syncRevisionPills(): void {
+    const isStub = Boolean(this.getActiveMockup()?.is_stub);
     if (this.autoReloadBtnEl) {
       this.autoReloadBtnEl.setAttribute("aria-pressed", this.autoReload ? "true" : "false");
       this.autoReloadBtnEl.classList.toggle("is-auto", this.autoReload);
+      this.autoReloadBtnEl.classList.toggle("is-drafting", this.autoReload && isStub);
     }
     if (this.autoReloadLabelEl && this.flashTimer === null) {
-      this.autoReloadLabelEl.textContent = this.autoReload ? "Auto-reload" : "Manual";
+      this.autoReloadLabelEl.textContent = this.autoReload
+        ? isStub
+          ? "Drafting live…"
+          : "Auto-reload"
+        : "Manual";
     }
     if (this.reloadUpdateBtnEl) {
       this.reloadUpdateBtnEl.hidden = this.pendingRevisionMtimeMs === null;
     }
   }
 
-  private flashUpdatedStatus(): void {
+  private flashUpdatedStatus(label = "Updated just now"): void {
     if (!this.autoReloadLabelEl) return;
     if (this.flashTimer !== null) {
       window.clearTimeout(this.flashTimer);
     }
-    this.autoReloadLabelEl.textContent = "Updated just now";
+    this.autoReloadLabelEl.textContent = label;
     this.flashTimer = window.setTimeout(() => {
       this.flashTimer = null;
       this.syncRevisionPills();
@@ -1016,14 +1461,64 @@ export class MockupsView {
     this.announce(`Pinned ${label} to Chat`);
   }
 
+  private hasActivePendingPrompt(): boolean {
+    if (this.sessionChat?.hasPendingPrompts()) return true;
+    const active = this.getActiveMockup();
+    if (!active) return false;
+    const effIde = this.getEffectiveIde();
+    if (
+      active.active_prompt &&
+      (!active.active_prompt.status || active.active_prompt.status === "pending") &&
+      (!this.embedScope.embedMode || isIdeAllowedInEmbed(active.active_prompt.ide, effIde))
+    ) {
+      return true;
+    }
+    const slugLow = (active.slug ?? "").toLowerCase();
+    return (this.snapshot?.pendingPrompts ?? []).some(
+      (p) =>
+        (!p.status || p.status === "pending") &&
+        (!this.embedScope.embedMode || isIdeAllowedInEmbed(p.ide, effIde)) &&
+        ((p.mockupId && p.mockupId.toLowerCase() === active.id.toLowerCase()) ||
+          (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
+    );
+  }
+
   private updateUnreadBadge(count: number): void {
     if (!this.unreadBadgeEl) return;
     const countSpan = this.unreadBadgeEl.querySelector("[data-msc-unread-count]");
+    const srSpan = this.unreadBadgeEl.querySelector("[data-msc-unread-sr]");
+    const hasPending = this.hasActivePendingPrompt();
     if (count > 0) {
       this.unreadBadgeEl.hidden = false;
+      this.unreadBadgeEl.classList.toggle("is-urgent", hasPending);
       if (countSpan) countSpan.textContent = String(count);
+      if (srSpan) {
+        srSpan.textContent = hasPending
+          ? count === 1
+            ? " pending reply"
+            : " pending replies"
+          : count === 1
+            ? " unread note"
+            : " unread notes";
+      }
     } else {
       this.unreadBadgeEl.hidden = true;
+    }
+    this.syncCoverWorkingIndicator();
+  }
+
+  private syncCoverWorkingIndicator(): void {
+    if (!this.workingDotEl) return;
+    const active = this.getActiveMockup();
+    const isWorking = Boolean(
+      this.sessionChat?.isAgentActivelyWorking() || active?.activity?.active || active?.is_stub
+    );
+    const hasPendingPrompt = this.hasActivePendingPrompt();
+    const showDot = isWorking && !hasPendingPrompt;
+    this.workingDotEl.hidden = !showDot;
+    if (this.workingSrEl) {
+      this.workingSrEl.hidden = !showDot;
+      this.workingSrEl.textContent = showDot ? " Agent working" : "";
     }
   }
 

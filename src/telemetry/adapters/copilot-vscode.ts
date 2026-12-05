@@ -3818,6 +3818,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             toolName: "copilot_edit",
             toolCallId: callId,
             summary: fileBase ? `Edit ${fileBase}` : "Edit workspace files",
+            ...(item.uri ? { payload: { uri: item.uri } } : {}),
           });
           emit({
             epoch: stepEpoch + 0.002,

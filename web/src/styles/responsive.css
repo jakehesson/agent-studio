@@ -419,6 +419,10 @@
     padding-bottom: calc(var(--cover-nav-h, 0px) + 12px + env(safe-area-inset-bottom, 0px));
   }
 
+  .mk-stub-banner {
+    margin-inline: 12px;
+  }
+
   .board-view {
     padding-inline: 0;
   }
@@ -1010,6 +1014,29 @@
     padding: 3px;
   }
 
+  .mockups-cover-tabs .cover-subtab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .mk-stub-banner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .mk-stub-banner-msg > span:last-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mk-stub-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .mockups-view[data-cover-pane="canvas"] .mockups-sidebar,
   .mockups-view[data-cover-pane="canvas"] .mockups-chat-pane,
   .mockups-view[data-cover-pane="chat"] .mockups-sidebar,
@@ -1046,10 +1073,6 @@
 
   .preset-bar {
     width: 100%;
-  }
-
-  .msc-composer {
-    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
   }
 
   /* Shared Worker Context Pool (< 640px Cover Screen) */
@@ -1425,6 +1448,7 @@
   .mockup-item,
   .mockups-sidebar-actions button,
   .mockups-gallery-trigger,
+  .mk-stub-banner button,
   .msc-rev-pill,
   .preset-btn,
   .mockups-stage-actions button,
@@ -1435,6 +1459,11 @@
   .msc-toolbar-btn,
   .msc-send-btn,
   .msc-mention-option,
+  .msc-working-dismiss,
+  .msc-working-steps summary,
+  .msc-raw-feedback summary,
+  .msc-composer-error button,
+  [data-msc-retry-send],
   dialog.mockups-gallery-dialog button,
   dialog.msc-target-sheet button {
     min-block-size: 44px;
@@ -1712,6 +1741,8 @@
   .mockups-sidebar,
   .mockups-stage,
   .mockups-chat-pane,
+  .mk-stub-banner,
+  .mk-drafting-badge,
   .mockup-item,
   .preset-bar,
   .msc-msg,
@@ -1724,11 +1755,31 @@
   .msc-mention-menu,
   .msc-status,
   .msc-rev-pill,
+  .msc-working-card,
+  .msc-working-phase-badge,
+  .msc-working-dismiss,
+  .msc-working-step-tool,
   dialog.mockups-gallery-dialog,
   dialog.msc-target-sheet {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
+  }
+
+  .mk-dot.is-working,
+  .mk-dot.is-waiting,
+  .mk-dot.is-unread,
+  .msc-tab-working-dot,
+  .msc-working-pulse,
+  .msc-status-dot {
+    background: Highlight;
+    border: 1px solid CanvasText;
+  }
+
+  .msc-working-check,
+  .msc-working-warn-dot,
+  .msc-tab-badge {
+    border: 1px solid CanvasText;
   }
 
   .mockup-item.active,
@@ -1744,6 +1795,7 @@
   .mockups-view button:focus-visible,
   .mockups-view a:focus-visible,
   .mockups-view textarea:focus-visible,
+  .mockups-view summary:focus-visible,
   .mockups-view .iframe-stage:focus-visible,
   dialog.mockups-gallery-dialog button:focus-visible,
   dialog.msc-target-sheet button:focus-visible {

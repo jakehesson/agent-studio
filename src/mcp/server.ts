@@ -102,6 +102,8 @@ import {
   readMockupChatSummary,
 } from "../server/mockup-chat.js";
 import {
+  MockupStubError,
+  createMockupStub,
   resolveMockupTarget,
   scanMockupEntries,
   type MockupEntry,
@@ -146,7 +148,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.25.0";
+  return "0.26.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -634,6 +636,36 @@ export const MCP_TOOLS = [
         workspace: {
           type: "string",
           description: "Optional workspace root path.",
+        },
+        createStub: {
+          type: "boolean",
+          description:
+            "When true and mockupId is provided, idempotently create a live drafting stub at <primaryMockupsDir>/<slug>/mockup.html before focusing Mockups (never overwrites existing files).",
+        },
+        title: {
+          type: "string",
+          description: "Optional display title for the drafting stub (used when createStub=true).",
+        },
+        summary: {
+          type: "string",
+          description: "Optional short summary for the drafting stub (used when createStub=true).",
+        },
+        agentId: {
+          type: "string",
+          description: "Optional agent ID creating the stub (e.g. 'ux-designer').",
+        },
+        agentLabel: {
+          type: "string",
+          description: "Optional human-readable label for the agent creating the stub.",
+        },
+        sessionId: {
+          type: "string",
+          description: "Optional session ID to associate with stub activity.",
+        },
+        ide: {
+          type: "string",
+          enum: [...IDE_SOURCES],
+          description: "Optional caller IDE source.",
         },
       },
     },
@@ -2297,34 +2329,189 @@ async function executeOpenStudioTool(
 
   const session = str(args.session);
   const mockupId = str(args.mockupId);
+  const createStub = bool(args.createStub) ?? false;
+  const explicitIde = args.ide !== undefined ? asIdeSource(args.ide) : undefined;
+  const effectiveIde = explicitIde ?? options.clientIde;
+  const effectiveSessionId = session ?? str(args.sessionId) ?? options.sessionId;
+
+  let stubMeta:
+    | {
+        stubCreated: boolean;
+        mockupPath: string;
+        isStub: boolean;
+      }
+    | undefined;
+  let effectiveMockupId = mockupId;
+
+  if (createStub && mockupId) {
+    if (!resolvedWorkspace) {
+      try {
+        const proj = resolveProject(
+          resolvedProjectId,
+          options.cwd,
+        );
+        resolvedProjectId = resolvedProjectId ?? proj.id;
+        resolvedWorkspace = proj.root;
+      } catch {
+        resolvedWorkspace = options.cwd ?? process.cwd();
+      }
+    }
+
+    const title = str(args.title);
+    const summary = str(args.summary);
+    const agentId = str(args.agentId);
+    const agentLabel = str(args.agentLabel);
+    const useHttp =
+      process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1" && !options.aggregator;
+
+    let handledByHttp = false;
+    if (useHttp) {
+      const probe = createCombinedSignal(options.signal, 1500);
+      try {
+        const res = await fetch(`${getStudioHttpBaseUrl()}/api/mockups/stub`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
+            ...(resolvedProjectId ? { project: resolvedProjectId } : {}),
+            mockupId,
+            ...(title ? { title } : {}),
+            ...(summary ? { summary } : {}),
+            ...(agentId ? { agentId } : {}),
+            ...(agentLabel ? { agentLabel } : {}),
+            ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
+            ...(effectiveIde ? { ide: effectiveIde } : {}),
+          }),
+          signal: probe.signal,
+        });
+        if (res.status === 400 || res.status === 403) {
+          const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: errJson.error ?? `Stub creation rejected (${res.status})`,
+              },
+            ],
+          };
+        }
+        if (res.ok) {
+          const json = (await res.json().catch(() => ({}))) as {
+            created?: boolean;
+            mockup?: { id?: string; rel_path?: string; is_stub?: boolean };
+          };
+          const relPath =
+            json.mockup?.rel_path ??
+            `docs/mockups/${deriveMockupSlug(mockupId)}/mockup.html`;
+          if (json.mockup?.id) {
+            effectiveMockupId = json.mockup.id;
+          }
+          stubMeta = {
+            stubCreated: Boolean(json.created),
+            mockupPath: relPath,
+            isStub: Boolean(json.mockup?.is_stub ?? json.created),
+          };
+          handledByHttp = true;
+        }
+      } catch {
+        // HTTP offline -> fall back to local stub creation
+      } finally {
+        probe.cleanup();
+      }
+    }
+
+    if (!handledByHttp) {
+      const targetWorkspace = resolvedWorkspace ?? options.cwd ?? process.cwd();
+      let mockupsDirs: string[] | undefined;
+      try {
+        mockupsDirs = loadTeamManifest(targetWorkspace).project.mockupsDirs;
+      } catch {
+        mockupsDirs = undefined;
+      }
+      try {
+        if (!mockupId.includes("..") && !mockupId.includes("\u0000")) {
+          const entries = await scanMockupEntries({
+            workspace: targetWorkspace,
+          }).catch(() => []);
+          const existingEntry = resolveMockupTarget(mockupId, entries, {
+            projectId: resolvedProjectId,
+            workspacePath: targetWorkspace,
+          });
+          if (existingEntry) {
+            effectiveMockupId = existingEntry.id;
+            stubMeta = {
+              stubCreated: false,
+              mockupPath: existingEntry.rel_path,
+              isStub: Boolean(existingEntry.is_stub),
+            };
+          }
+        }
+        if (!stubMeta) {
+          const stubRes = await createMockupStub(targetWorkspace, {
+            slug: mockupId,
+            ...(title ? { title } : {}),
+            ...(summary ? { summary } : {}),
+            mockupsDirs,
+          });
+          stubMeta = {
+            stubCreated: stubRes.created,
+            mockupPath: stubRes.relPath,
+            isStub: stubRes.isStub,
+          };
+        }
+      } catch (err) {
+        if (err instanceof MockupStubError) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: err.message }],
+          };
+        }
+        throw err;
+      }
+    }
+  }
+
   let deepLinkPath: string | undefined;
   if (view === "mockups") {
     const sp = new URLSearchParams();
     sp.set("tab", "mockups");
     if (resolvedProjectId) sp.set("project", resolvedProjectId);
     if (resolvedWorkspace) sp.set("workspace", resolvedWorkspace);
-    if (mockupId) sp.set("mockup", mockupId);
+    if (effectiveMockupId) sp.set("mockup", effectiveMockupId);
     if (session) sp.set("session", session);
     deepLinkPath = `/?${sp.toString()}`;
   }
+
+  const deepLinkUrl = deepLinkPath
+    ? `${getStudioHttpBaseUrl()}${deepLinkPath}`
+    : undefined;
 
   const structuredContent: Record<string, unknown> = {
     view,
     project: resolvedProjectId ?? null,
     session: session ?? null,
     workspace: resolvedWorkspace ?? null,
-    mockupId: mockupId ?? null,
-    ...(deepLinkPath ? { deepLinkPath } : {}),
+    mockupId: effectiveMockupId ?? null,
+    ...(deepLinkPath ? { deepLinkPath, url: deepLinkUrl } : {}),
+    ...(stubMeta ? stubMeta : {}),
     ...(hasExplicitScope ? {} : { embed: false }),
-    ide: "antigravity",
+    ide: explicitIde ?? "antigravity",
     version: MCP_SERVER_INFO.version,
   };
 
   const parts = [`Opened Agent Studio (view=${view}`];
   if (resolvedProjectId) parts.push(`project=${resolvedProjectId}`);
-  if (mockupId) parts.push(`mockup=${mockupId}`);
+  if (effectiveMockupId) parts.push(`mockup=${effectiveMockupId}`);
   if (session) parts.push(`session=${session}`);
-  const summaryText = `${parts.join(", ")}).`;
+  if (stubMeta) {
+    parts.push(`stubCreated=${stubMeta.stubCreated}`);
+    parts.push(`mockupPath=${stubMeta.mockupPath}`);
+    parts.push(`isStub=${stubMeta.isStub}`);
+  }
+  const summaryText = deepLinkUrl
+    ? `${parts.join(", ")}) -> ${deepLinkUrl}`
+    : `${parts.join(", ")}).`;
 
   return {
     content: [{ type: "text", text: summaryText }],
@@ -3996,6 +4183,9 @@ async function executeAskHumanTool(
               ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
               ...(projectArg ? { project: projectArg } : {}),
               agentId: input.agentId ?? "agent",
+              ...(input.agentLabel ? { agentLabel: input.agentLabel } : {}),
+              ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+              ...(input.ide ? { ide: input.ide } : {}),
               upToEpochMs: lastEpochMs,
             }),
             signal: AbortSignal.timeout(1000),

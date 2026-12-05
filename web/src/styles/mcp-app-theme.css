@@ -2057,6 +2057,24 @@ body {
   background: rgba(16, 185, 129, 0.12);
 }
 
+:root[data-theme="light"] .msc-rev-pill.is-drafting {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.45);
+  background: rgba(2, 132, 199, 0.12);
+}
+
+:root[data-theme="light"] .mk-stub-banner {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.42);
+  color: #0c4a6e;
+}
+
+:root[data-theme="light"] .mk-drafting-badge {
+  color: #0e7490;
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(14, 116, 144, 0.42);
+}
+
 :root[data-theme="light"] .msc-rev-pill.is-stale {
   color: #92400e;
   border-color: rgba(180, 83, 9, 0.45);
@@ -2090,6 +2108,24 @@ body {
   color: #0369a1;
   border-color: rgba(2, 132, 199, 0.42);
   background: rgba(2, 132, 199, 0.12);
+}
+
+:root[data-theme="light"] .msc-status.is-updated {
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+:root[data-theme="light"] .msc-status.is-blocked {
+  color: #9f1239;
+  border-color: rgba(190, 18, 60, 0.45);
+  background: rgba(244, 63, 94, 0.12);
+}
+
+:root[data-theme="light"] .msc-status.is-stale {
+  color: #92400e;
+  border-color: rgba(180, 83, 9, 0.45);
+  background: rgba(245, 158, 11, 0.14);
 }
 
 :root[data-theme="light"] .msc-status.is-queued {
@@ -2194,6 +2230,86 @@ body {
   background: rgba(245, 158, 11, 0.18);
   border-color: rgba(180, 83, 9, 0.45);
   color: #92400e;
+}
+
+:root[data-theme="light"] .msc-tab-working-dot,
+:root[data-theme="light"] .mk-dot.is-working,
+:root[data-theme="light"] .msc-working-pulse {
+  background: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.22);
+}
+
+:root[data-theme="light"] .msc-working-card {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .msc-working-card.is-active {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.45);
+}
+
+:root[data-theme="light"] .msc-working-card.is-completed {
+  background: rgba(4, 120, 87, 0.09);
+  border-color: rgba(4, 120, 87, 0.42);
+}
+
+:root[data-theme="light"] .msc-working-card.is-warning {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(180, 83, 9, 0.45);
+}
+
+:root[data-theme="light"] .msc-working-card.is-warning[data-phase="blocked"] {
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(190, 18, 60, 0.45);
+}
+
+:root[data-theme="light"] .msc-working-check {
+  background: rgba(4, 120, 87, 0.18);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .msc-working-warn-dot {
+  background: rgba(245, 158, 11, 0.2);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .msc-working-card.is-warning[data-phase="blocked"] .msc-working-warn-dot {
+  background: rgba(244, 63, 94, 0.18);
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .msc-working-phase-badge {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.4);
+  background: rgba(2, 132, 199, 0.1);
+}
+
+:root[data-theme="light"] .msc-working-phase-badge.is-warning {
+  color: #92400e;
+  border-color: rgba(180, 83, 9, 0.42);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+:root[data-theme="light"] .msc-working-card.is-warning[data-phase="blocked"] .msc-working-phase-badge.is-warning {
+  color: #9f1239;
+  border-color: rgba(190, 18, 60, 0.42);
+  background: rgba(244, 63, 94, 0.14);
+}
+
+:root[data-theme="light"] .msc-working-elapsed {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .msc-working-step-tool {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .msc-working-step.is-error {
+  color: #9f1239;
 }
 
 @media (hover: hover) {

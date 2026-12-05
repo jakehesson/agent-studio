@@ -5,6 +5,28 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-05
+
+### Added
+- **Live UX Agent Working Feedback in Mockup Chat (`S1-114`, `S1-116`, `BUG-41`–`BUG-43`):**
+  - Added `MockupActivityTracker` (`src/server/mockup-activity.ts`) and typed activity contracts (`src/schema/mockup-chat.ts`) delivering real-time working, thinking, tool-progress, waiting-for-approval, and elapsed-time updates over SSE `event: mockup` and `GET /api/mockups` / `GET /api/mockups/chat` across **Antigravity**, **Claude Code**, and **VS Code Copilot** (with child transcript rollup in `src/telemetry/adapters/antigravity.ts`, `toolSpecificData`/`uri` path extraction in `src/telemetry/adapters/copilot-vscode.ts`, and host-prefixed `ask_human` / `subagent_done` normalization).
+  - Added the live working activity card in **Mockup Chat** (`web/src/components/MockupSessionChat.ts`, `web/src/views/Mockups.ts`, `web/src/api.ts`, `web/src/types.ts`) with accessible `aria-live` announcements, Cover-screen working indicator, `.msc-prompts-slot` positioning directly above the working card, and Galaxy Z Fold 7 three-tier responsive, `forced-colors`, and `prefers-reduced-motion` styling (`web/src/styles/views.css`, `web/src/styles/responsive.css`, `web/src/styles/mcp-app-theme.css`).
+  - Added `mockupId` and `autoConsumeQueued` schema/handler parity to VS Code's `agent_studio_ask_human` tool (`extension/package.json`, `extension/src/askHumanTool.ts`), backed by `tests/unit/extension-ask-human-mockup.test.ts`, `tests/unit/mockup-activity.test.ts`, and `tests/unit/web-mockup-chat.test.ts` (`docs/specs/mockup-chat-working-feedback.md`).
+- **Stub-First Live Mockup Drafting & Incremental Preview (`S1-115`, `BUG-44`):**
+  - Added instant idempotent stub creation (`POST /api/mockups/stub`, `open_studio({ view: "mockups", mockupId, createStub: true })`, and `<!-- agent-studio:stub -->` / `data-agent-studio-stub="true"` detection) with ancestor symlink containment, `is_stub` propagation on `GET /api/mockups` and `GET /api/mockups/chat`, and pre-seeded empty `mockupsDirs` watchers (`src/server/mockups.ts`, `src/server/http-server.ts`, `src/mcp/server.ts`).
+  - Added Gallery `"Drafting"` badges, non-disruptive `"New draft started · Jump"` banners, and 400ms debounced incremental preview reloads paused during element pin placement while preserving `#mscComposerInput` focus and scroll position (`web/src/views/Mockups.ts`, `web/src/components/MockupSessionChat.ts`).
+  - Updated `.agent-team/agents/ux-designer.md`, `.agent-team/skills/ux-review/SKILL.md`, `src/templates/prompts.ts`, `src/templates/skills.ts`, and compiled IDE outputs to document the Stub-First Live Drafting workflow.
+
+### Fixed
+- **Mockup Chat Scoping, Reconciliation & Stub State (`BUG-41`–`BUG-44`):**
+  - Prevented `MockupActivityTracker.reconcileFromSnapshots` from overwriting `queued` or `updated` mockup states with stale `DONE`/`WAITING`/`BLOCKED` snapshots (`BUG-41`).
+  - Cleared sticky `autoAttributed` flags on concrete host IDE bindings and enforced strict `embed=1` IDE/workspace scoping across REST endpoints, `PromptBridge.listPending()`, `serverActivePrompt`, and `MockupSessionChat` SSE updates (`BUG-42`, `BUG-43`).
+  - Preserved newer `WORKING`/`THINKING` target status over older `DONE` sessions in `collectAvailableMockupTargets` and `mergeScopedTargets`, and included `mockup.is_stub` in `GET /api/mockups/chat` responses (`BUG-43`, `BUG-44`).
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.26.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.26.x`).
+
 ## [0.25.0] - 2026-12-02
 
 ### Added

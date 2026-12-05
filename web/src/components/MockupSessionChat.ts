@@ -1,9 +1,12 @@
 import { fetchMockupChat, postMockupChat } from "../api.js";
 import type {
-  AgentStatus,
   ConnectionState,
   DiscoveredSessionSummary,
   EmbedScope,
+  IdeSource,
+  MockupActivityPhase,
+  MockupActivityStep,
+  MockupAgentActivity,
   MockupChatMessage,
   MockupChatPostResponse,
   MockupChatTarget,
@@ -135,6 +138,513 @@ function isNarrowCoverViewport(): boolean {
   }
 }
 
+function prefersReducedMotion(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+function toEpochMs(raw: number | undefined): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return 0;
+  return raw >= 1e9 && raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw);
+}
+
+export function isIdeAllowedInEmbed(
+  itemIde: string | undefined | null,
+  scopedIde: string | undefined | null
+): boolean {
+  if (!scopedIde || scopedIde === "all") return true;
+  if (!itemIde || itemIde === "mcp") return true;
+  return itemIde === scopedIde;
+}
+
+export function isPromptAllowedInEmbed(
+  prompt: PendingHumanPrompt,
+  embedScope: EmbedScope
+): boolean {
+  if (!embedScope.embedMode) return true;
+  if (!isIdeAllowedInEmbed(prompt.ide, embedScope.lockedIde)) return false;
+  if (
+    embedScope.lockedWorkspace &&
+    prompt.workspacePath &&
+    !workspaceContains(prompt.workspacePath, embedScope.lockedWorkspace)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getCompletedWorkingCardCopy(effective: MockupAgentActivity): {
+  title: string;
+  headline: string | null;
+} {
+  const rawHeadline = (effective.headline ?? "").trim();
+  const title =
+    effective.phase === "updated"
+      ? "✓ Updated mockup preview · Ready for review"
+      : rawHeadline.startsWith("Updated mockup")
+        ? "✓ Updated mockup · Ready for review"
+        : "✓ Finished turn";
+  const cleanTitle = title.replace(/^✓\s*/, "");
+  const showHeadline =
+    Boolean(rawHeadline) &&
+    rawHeadline !== cleanTitle &&
+    rawHeadline !== title &&
+    !rawHeadline.startsWith("Updated mockup preview") &&
+    rawHeadline !== "Updated mockup";
+  return {
+    title: cleanTitle,
+    headline: showHeadline ? rawHeadline : null,
+  };
+}
+
+export function resolvePostSendActivity(params: {
+  serverActivity: MockupAgentActivity | null | undefined;
+  delivery?: MockupChatPostResponse["delivery"];
+  hostDelivered: boolean;
+  mockupId: string;
+  slug: string;
+  agentId: string;
+  sessionId?: string;
+  ide?: IdeSource;
+  nowMs?: number;
+}): MockupAgentActivity | null {
+  const {
+    serverActivity,
+    delivery,
+    hostDelivered,
+    mockupId,
+    slug,
+    agentId,
+    sessionId,
+    ide,
+    nowMs = Date.now(),
+  } = params;
+
+  const isQueuedOrEmpty =
+    !serverActivity ||
+    serverActivity.phase === "queued" ||
+    serverActivity.phase === "idle";
+
+  if ((delivery === "answered_prompt" || hostDelivered) && isQueuedOrEmpty) {
+    return {
+      mockupId,
+      slug,
+      phase: "resumed",
+      active: true,
+      agentId,
+      agentLabel: agentId,
+      ...(sessionId ? { sessionId } : {}),
+      ...(ide ? { ide } : {}),
+      headline:
+        delivery === "answered_prompt"
+          ? "Reply received · Resuming turn…"
+          : `Sent to @${agentId} · Waiting for turn…`,
+      startedAtMs: nowMs,
+      updatedAtMs: nowMs,
+      lastTrigger: delivery === "answered_prompt" ? "prompt_answered" : "human_message",
+    };
+  }
+
+  return serverActivity !== undefined ? serverActivity : null;
+}
+
+export function shouldKeepOptimisticResumed(
+  current: MockupAgentActivity | null,
+  incoming: MockupAgentActivity | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!current || current.phase !== "resumed") return false;
+  if (
+    current.lastTrigger !== "prompt_answered" &&
+    current.lastTrigger !== "human_message"
+  ) {
+    return false;
+  }
+  if (nowMs - current.updatedAtMs >= 3000) return false;
+  return (
+    incoming === null ||
+    incoming === undefined ||
+    incoming.phase === "queued" ||
+    incoming.phase === "idle"
+  );
+}
+
+export function formatElapsedDuration(ms: number): string {
+  const safeMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
+  const totalSec = Math.floor(safeMs / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function mergeScopedTargets(params: {
+  availableTargets: MockupChatTarget[];
+  sessions: DiscoveredSessionSummary[];
+  snapshot: SessionSnapshot | null;
+  embedScope: EmbedScope;
+}): MockupChatTarget[] {
+  const { availableTargets, sessions, snapshot, embedScope } = params;
+  const map = new Map<string, MockupChatTarget>();
+
+  const allowSession = (ide?: string, ws?: string): boolean => {
+    if (!embedScope.embedMode) return true;
+    if (!isIdeAllowedInEmbed(ide, embedScope.lockedIde)) {
+      return false;
+    }
+    if (
+      embedScope.lockedWorkspace &&
+      ws &&
+      !workspaceContains(ws, embedScope.lockedWorkspace)
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  for (const t of availableTargets) {
+    if (!allowSession(t.ide, undefined)) continue;
+    map.set(t.agentId.toLowerCase(), { ...t });
+  }
+
+  const mergeAgentsFromSnapshot = (snap: SessionSnapshot, sessionId: string) => {
+    for (const a of snap.agents) {
+      if ((a.nodeType ?? "agent") !== "agent") continue;
+      if (!allowSession(a.ide, snap.workspacePath)) continue;
+      const key = a.id.toLowerCase();
+      const liveAction = a.activeTool
+        ? `Running ${a.activeTool}`
+        : a.summary || a.recentActions?.[0]?.text || undefined;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          agentId: a.id,
+          agentLabel: a.label || a.id,
+          sessionId,
+          ide: a.ide,
+          status: a.status,
+          ...(liveAction ? { action: liveAction } : {}),
+          source: "live_session",
+        });
+      } else {
+        const isExistingActive =
+          existing.status === "WORKING" || existing.status === "THINKING";
+        const isIncomingActive =
+          a.status === "WORKING" || a.status === "THINKING";
+        const isHistoryOrRoster =
+          !existing.sessionId ||
+          existing.source === "chat_history" ||
+          existing.source === "team_roster";
+
+        if (isHistoryOrRoster) {
+          map.set(key, {
+            ...existing,
+            agentLabel: existing.agentLabel || a.label || a.id,
+            sessionId,
+            ide: a.ide || existing.ide,
+            status: a.status || existing.status,
+            ...(liveAction ? { action: liveAction } : {}),
+            source: "live_session",
+          });
+        } else if (
+          existing.sessionId &&
+          existing.sessionId !== sessionId &&
+          isExistingActive &&
+          !isIncomingActive
+        ) {
+          continue;
+        } else if (existing.sessionId === sessionId || isIncomingActive) {
+          map.set(key, {
+            ...existing,
+            agentLabel: existing.agentLabel || a.label || a.id,
+            sessionId,
+            ide: a.ide || existing.ide,
+            status: a.status || existing.status,
+            ...(liveAction ? { action: liveAction } : {}),
+            source: "live_session",
+          });
+        }
+      }
+    }
+  };
+
+  let mergedSnapshot = false;
+  for (const s of sessions) {
+    if (!allowSession(s.ide, s.workspacePath)) continue;
+    if (snapshot && s.sessionId === snapshot.sessionId) {
+      mergeAgentsFromSnapshot(snapshot, s.sessionId);
+      mergedSnapshot = true;
+    }
+  }
+
+  if (
+    !mergedSnapshot &&
+    snapshot &&
+    allowSession(snapshot.ide, snapshot.workspacePath)
+  ) {
+    mergeAgentsFromSnapshot(snapshot, snapshot.sessionId);
+  }
+
+  const roster = snapshot?.teamRoster ?? [];
+  for (const r of roster) {
+    const key = r.id.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        agentId: r.id,
+        agentLabel: r.name || r.id,
+        source: "team_roster",
+      });
+    }
+  }
+
+  const all = Array.from(map.values());
+  if (embedScope.embedMode) return all;
+
+  return all.sort((a, b) => {
+    const aLive = a.sessionId ? 0 : 1;
+    const bLive = b.sessionId ? 0 : 1;
+    return aLive - bLive;
+  });
+}
+
+export function resolveEffectiveActivity(
+  serverActivity: MockupAgentActivity | null,
+  snapshot: SessionSnapshot | null,
+  activePrompt: PendingHumanPrompt | null,
+  targetAgentId?: string | null,
+  nowMs = Date.now(),
+  stubContext?: {
+    isStub?: boolean;
+    mockupId?: string;
+    slug?: string;
+    startedAtMs?: number;
+    sessionId?: string;
+    ide?: IdeSource;
+  }
+): MockupAgentActivity | null {
+  if (activePrompt && (!activePrompt.status || activePrompt.status === "pending")) {
+    const promptTsMs = activePrompt.ts ? Date.parse(activePrompt.ts) || 0 : 0;
+    const fallbackAgentId =
+      activePrompt.agentId ||
+      serverActivity?.agentId ||
+      (targetAgentId && targetAgentId !== "__feedback__" ? targetAgentId : "ux-designer");
+    return {
+      mockupId: serverActivity?.mockupId || activePrompt.mockupId || "",
+      slug: serverActivity?.slug || activePrompt.mockupSlug || "",
+      phase: "waiting",
+      active: false,
+      agentId: fallbackAgentId,
+      agentLabel: activePrompt.agentLabel || serverActivity?.agentLabel || fallbackAgentId,
+      ...(activePrompt.sessionId || serverActivity?.sessionId
+        ? { sessionId: activePrompt.sessionId || serverActivity?.sessionId }
+        : {}),
+      ...(activePrompt.ide || serverActivity?.ide
+        ? { ide: activePrompt.ide || serverActivity?.ide }
+        : {}),
+      headline: activePrompt.title || serverActivity?.headline || "Waiting for your reply",
+      ...(activePrompt.summary || serverActivity?.detail
+        ? { detail: activePrompt.summary || serverActivity?.detail }
+        : {}),
+      startedAtMs: serverActivity?.startedAtMs || promptTsMs || nowMs,
+      updatedAtMs: Math.max(serverActivity?.updatedAtMs || 0, promptTsMs) || nowMs,
+      ...(serverActivity?.recentSteps ? { recentSteps: serverActivity.recentSteps } : {}),
+      ...(typeof serverActivity?.unreadCount === "number"
+        ? { unreadCount: serverActivity.unreadCount }
+        : {}),
+      ...(typeof serverActivity?.assetUpdatedAtMs === "number"
+        ? { assetUpdatedAtMs: serverActivity.assetUpdatedAtMs }
+        : {}),
+    };
+  }
+
+  const lookupAgentId =
+    targetAgentId && targetAgentId !== "__feedback__"
+      ? targetAgentId
+      : serverActivity?.agentId;
+
+  const liveAgent =
+    lookupAgentId && snapshot?.agents
+      ? snapshot.agents.find(
+          (a) =>
+            (a.nodeType ?? "agent") === "agent" &&
+            a.id.toLowerCase() === lookupAgentId.toLowerCase() &&
+            (a.status === "WORKING" || a.status === "THINKING")
+        )
+      : undefined;
+
+  if (liveAgent) {
+    const livePhase: MockupActivityPhase =
+      liveAgent.status === "THINKING" ? "thinking" : "working";
+    const liveUpdatedMs =
+      toEpochMs(liveAgent.lastEpoch) ||
+      (liveAgent.lastEventAt ? Date.parse(liveAgent.lastEventAt) || 0 : 0) ||
+      nowMs;
+    const liveStartedMs =
+      toEpochMs(liveAgent.thinkingEpoch) ||
+      (liveAgent.thinkingSince ? Date.parse(liveAgent.thinkingSince) || 0 : 0) ||
+      liveUpdatedMs ||
+      nowMs;
+    const liveHeadline = liveAgent.activeTool
+      ? `Running ${liveAgent.activeTool}`
+      : liveAgent.summary ||
+        liveAgent.recentActions?.[0]?.text ||
+        (livePhase === "thinking" ? "Thinking through changes…" : "Working on mockup…");
+
+    const sessionCompatible =
+      !serverActivity?.sessionId ||
+      !snapshot?.sessionId ||
+      serverActivity.sessionId === snapshot.sessionId;
+
+    if (!serverActivity) {
+      return {
+        mockupId: "",
+        slug: "",
+        phase: livePhase,
+        active: true,
+        agentId: liveAgent.id,
+        agentLabel: liveAgent.label || liveAgent.id,
+        ...(snapshot?.sessionId ? { sessionId: snapshot.sessionId } : {}),
+        ...(liveAgent.ide ? { ide: liveAgent.ide } : {}),
+        headline: liveHeadline,
+        startedAtMs: liveStartedMs,
+        updatedAtMs: liveUpdatedMs,
+        lastTrigger: "telemetry",
+      };
+    }
+
+    if (
+      sessionCompatible &&
+      !serverActivity.active &&
+      (liveUpdatedMs > serverActivity.updatedAtMs ||
+        serverActivity.phase === "idle" ||
+        serverActivity.phase === "queued")
+    ) {
+      return {
+        ...serverActivity,
+        phase: livePhase,
+        active: true,
+        agentId: liveAgent.id,
+        agentLabel: liveAgent.label || serverActivity.agentLabel || liveAgent.id,
+        ...(snapshot?.sessionId ? { sessionId: snapshot.sessionId } : {}),
+        ...(liveAgent.ide ? { ide: liveAgent.ide } : {}),
+        headline: liveHeadline,
+        startedAtMs:
+          serverActivity.phase === "idle" || serverActivity.phase === "queued"
+            ? liveStartedMs
+            : Math.min(serverActivity.startedAtMs || liveStartedMs, liveStartedMs),
+        updatedAtMs: Math.max(serverActivity.updatedAtMs, liveUpdatedMs),
+        isStale: false,
+      };
+    }
+
+    if (sessionCompatible && serverActivity.active && liveUpdatedMs > serverActivity.updatedAtMs) {
+      return {
+        ...serverActivity,
+        phase:
+          serverActivity.phase === "resumed" || liveAgent.activeTool
+            ? livePhase
+            : serverActivity.phase,
+        headline: liveAgent.activeTool ? liveHeadline : serverActivity.headline,
+        updatedAtMs: liveUpdatedMs,
+      };
+    }
+  }
+
+  if (
+    stubContext?.isStub &&
+    (!serverActivity || serverActivity.phase === "idle" || serverActivity.phase === "queued")
+  ) {
+    const fallbackAgentId =
+      serverActivity?.agentId ||
+      (targetAgentId && targetAgentId !== "__feedback__" ? targetAgentId : "ux-designer");
+    const startedAtMs =
+      (serverActivity?.startedAtMs && serverActivity.startedAtMs > 0
+        ? serverActivity.startedAtMs
+        : stubContext.startedAtMs) || nowMs;
+    return {
+      mockupId: serverActivity?.mockupId || stubContext.mockupId || "",
+      slug: serverActivity?.slug || stubContext.slug || "",
+      phase: "working",
+      active: true,
+      agentId: fallbackAgentId,
+      agentLabel: serverActivity?.agentLabel || fallbackAgentId,
+      ...(serverActivity?.sessionId || stubContext.sessionId
+        ? { sessionId: serverActivity?.sessionId || stubContext.sessionId }
+        : {}),
+      ...(serverActivity?.ide || stubContext.ide
+        ? { ide: serverActivity?.ide || stubContext.ide }
+        : {}),
+      headline: "Drafting initial mockup…",
+      detail: "Updates will stream here live as the mockup is built.",
+      startedAtMs,
+      updatedAtMs: serverActivity?.updatedAtMs || nowMs,
+      lastTrigger: "telemetry",
+    };
+  }
+
+  return serverActivity;
+}
+
+export function mapActivityToStatusPill(
+  effectiveActivity: MockupAgentActivity | null,
+  connection: ConnectionState,
+  targetAgentId?: string | null,
+  nowMs = Date.now()
+): { cls: string; label: string; prefix?: string; elapsed?: string } {
+  if (connection === "offline") {
+    return { cls: "is-offline", label: "Offline · saves to FEEDBACK.md" };
+  }
+  if (!effectiveActivity) {
+    return { cls: "is-queued", label: "Queued for next turn" };
+  }
+  switch (effectiveActivity.phase) {
+    case "waiting":
+      return { cls: "is-waiting", label: "Waiting for your reply" };
+    case "resumed":
+    case "thinking":
+    case "working": {
+      const verb =
+        effectiveActivity.phase === "resumed"
+          ? "resuming"
+          : effectiveActivity.phase === "thinking"
+            ? "thinking"
+            : "working";
+      const agentId =
+        effectiveActivity.agentId ||
+        (targetAgentId && targetAgentId !== "__feedback__" ? targetAgentId : "ux-designer");
+      const elapsed = formatElapsedDuration(Math.max(0, nowMs - effectiveActivity.startedAtMs));
+      const prefix = `@${agentId} ${verb} · `;
+      return {
+        cls: "is-working",
+        prefix,
+        elapsed,
+        label: `${prefix}${elapsed}`,
+      };
+    }
+    case "updated":
+      return { cls: "is-updated", label: "Updated · Ready for review" };
+    case "completed":
+      return { cls: "is-updated", label: "Finished turn" };
+    case "blocked":
+      return { cls: "is-blocked", label: "Needs attention" };
+    case "stale":
+      return { cls: "is-stale", label: "No recent activity" };
+    case "queued":
+    case "idle":
+    default:
+      return { cls: "is-queued", label: "Queued for next turn" };
+  }
+}
+
+function getCompletionKey(act: MockupAgentActivity): string {
+  return `${act.mockupId}:${act.phase}:${act.startedAtMs}:${act.assetUpdatedAtMs ?? act.updatedAtMs}`;
+}
+
 export class MockupSessionChat {
   private host: HTMLElement;
   private opts: MockupSessionChatOptions;
@@ -159,6 +669,10 @@ export class MockupSessionChat {
   private messages: MockupChatMessage[] = [];
   private availableTargets: MockupChatTarget[] = [];
   private serverActivePrompt: PendingHumanPrompt | null = null;
+  private serverActivity: MockupAgentActivity | null = null;
+  private isStub = false;
+  private stubStartedAtMs = 0;
+  private dismissedCompletionKey: string | null = null;
   private unreadCount = 0;
 
   private selectedTargetAgentId: string | null = null; // null = auto, "__feedback__" = FEEDBACK.md only
@@ -181,8 +695,14 @@ export class MockupSessionChat {
   private inlineCards = new Map<string, MountedQuestionCard>();
   private lastMessagesRenderKey = "";
   private lastTargetsRenderKey = "";
+  private lastWorkingRenderKey = "";
+  private workingStepsOpen: boolean | null = null;
+  private isPaneVisible = true;
+  private savedScrollState: { scrollTop: number; wasNearBottom: boolean } | null = null;
+  private lastAnnouncedBucket = "";
   private lastRawFeedback = "";
   private copyFlashTimer: number | null = null;
+  private elapsedTimer: number | null = null;
   private fetchSeq = 0;
 
   // Cached DOM refs inside .msc-shell
@@ -190,6 +710,7 @@ export class MockupSessionChat {
   private copyBtn!: HTMLButtonElement;
   private statusEl!: HTMLElement;
   private statusTextEl!: HTMLElement;
+  private statusElapsedEl!: HTMLElement;
   private targetTriggerEl!: HTMLButtonElement;
   private targetLabelEl!: HTMLElement;
   private targetPopoverEl!: HTMLElement;
@@ -199,6 +720,7 @@ export class MockupSessionChat {
   private emptyEl!: HTMLElement;
   private promptsSlotEl!: HTMLElement;
   private messagesListEl!: HTMLElement;
+  private workingSlotEl!: HTMLElement;
   private rawDetailsEl!: HTMLDetailsElement;
   private rawPreEl!: HTMLElement;
   private formEl!: HTMLFormElement;
@@ -224,7 +746,15 @@ export class MockupSessionChat {
       window.clearTimeout(this.copyFlashTimer);
       this.copyFlashTimer = null;
     }
+    this.stopElapsedTimer();
     this.disposeQuestionCards();
+  }
+
+  private stopElapsedTimer(): void {
+    if (this.elapsedTimer !== null) {
+      window.clearInterval(this.elapsedTimer);
+      this.elapsedTimer = null;
+    }
   }
 
   private disposeQuestionCards(): void {
@@ -249,7 +779,9 @@ export class MockupSessionChat {
             </div>
             <span class="msc-status is-queued" data-msc-status>
               <span class="msc-status-dot" aria-hidden="true"></span>
-              <span data-msc-status-text>Queued for next turn</span>
+              <span class="msc-status-label">
+                <span data-msc-status-text>Queued for next turn</span><span class="msc-status-elapsed" data-msc-status-elapsed hidden></span>
+              </span>
             </span>
           </div>
 
@@ -273,8 +805,9 @@ export class MockupSessionChat {
             <p class="muted">Pin an element from the preview or attach a viewport tag, then message an agent or queue notes in <code>FEEDBACK.md</code>.</p>
           </div>
 
-          <div class="msc-prompts-slot" data-msc-prompts-slot></div>
           <div class="msc-messages-list" data-msc-messages></div>
+          <div class="msc-prompts-slot" data-msc-prompts-slot></div>
+          <div class="msc-working-slot" data-msc-working-slot aria-live="off"></div>
 
           <details class="msc-raw-feedback" data-msc-raw-details hidden>
             <summary>View raw FEEDBACK.md</summary>
@@ -344,6 +877,7 @@ export class MockupSessionChat {
     this.copyBtn = this.host.querySelector("[data-msc-copy-link]")!;
     this.statusEl = this.host.querySelector("[data-msc-status]")!;
     this.statusTextEl = this.host.querySelector("[data-msc-status-text]")!;
+    this.statusElapsedEl = this.host.querySelector("[data-msc-status-elapsed]")!;
     this.targetTriggerEl = this.host.querySelector("[data-msc-target-trigger]")!;
     this.targetLabelEl = this.host.querySelector("[data-msc-target-label]")!;
     this.targetPopoverEl = this.host.querySelector("#msc-target-popover")!;
@@ -353,6 +887,7 @@ export class MockupSessionChat {
     this.emptyEl = this.host.querySelector("[data-msc-empty]")!;
     this.promptsSlotEl = this.host.querySelector("[data-msc-prompts-slot]")!;
     this.messagesListEl = this.host.querySelector("[data-msc-messages]")!;
+    this.workingSlotEl = this.host.querySelector("[data-msc-working-slot]")!;
     this.rawDetailsEl = this.host.querySelector("[data-msc-raw-details]")!;
     this.rawPreEl = this.host.querySelector("[data-msc-raw-pre]")!;
     this.formEl = this.host.querySelector("[data-msc-composer]")!;
@@ -598,13 +1133,127 @@ export class MockupSessionChat {
     this.textareaEl.focus();
   }
 
+  public getStreamScrollTop(): number {
+    return this.streamEl?.scrollTop ?? 0;
+  }
+
+  public setStreamScrollTop(top: number): void {
+    if (this.streamEl && Number.isFinite(top) && top >= 0) {
+      this.streamEl.scrollTop = top;
+    }
+  }
+
+  public onBeforeHide(): void {
+    if (!this.isPaneVisible) return;
+    const hasLayout =
+      this.streamEl.clientHeight > 0 ||
+      this.streamEl.scrollHeight > 0 ||
+      this.streamEl.scrollTop > 0;
+    const wasNearBottom = hasLayout
+      ? this.streamEl.scrollHeight - this.streamEl.scrollTop - this.streamEl.clientHeight < 72
+      : true;
+    this.savedScrollState = {
+      scrollTop: this.streamEl.scrollTop,
+      wasNearBottom,
+    };
+    this.isPaneVisible = false;
+  }
+
+  public onAfterShow(): void {
+    this.isPaneVisible = true;
+    const saved = this.savedScrollState;
+    this.savedScrollState = null;
+    if (!saved) return;
+    const applyRestore = () => {
+      if (!this.isPaneVisible || !this.streamEl) return;
+      this.streamEl.scrollTop = saved.wasNearBottom
+        ? this.streamEl.scrollHeight
+        : saved.scrollTop;
+    };
+    applyRestore();
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(applyRestore);
+    }
+  }
+
+  public setVisible(visible: boolean): void {
+    if (visible) {
+      this.onAfterShow();
+    } else {
+      this.onBeforeHide();
+    }
+  }
+
+  private isStreamNearBottom(threshold = 72): boolean {
+    if (!this.isPaneVisible) {
+      return this.savedScrollState?.wasNearBottom ?? true;
+    }
+    return (
+      this.streamEl.scrollHeight - this.streamEl.scrollTop - this.streamEl.clientHeight < threshold
+    );
+  }
+
+  public hasPendingPrompts(): boolean {
+    return this.getMatchingPrompts().length > 0;
+  }
+
+  public setLiveActivity(activity: MockupAgentActivity | null): void {
+    this.serverActivity = activity;
+    if (this.activeMockup) {
+      this.activeMockup.activity = activity;
+    }
+    if (activity?.active) {
+      this.dismissedCompletionKey = null;
+    }
+    if (activity && activity.phase !== "waiting" && this.serverActivePrompt) {
+      this.serverActivePrompt = null;
+      if (this.activeMockup) {
+        this.activeMockup.active_prompt = null;
+      }
+      this.reconcilePrompts();
+      this.opts.onUnreadCountChange(this.getUnreadOrPendingCount());
+    }
+    this.refreshLiveActivityUi(true);
+  }
+
+  public clearServerActivePrompt(): void {
+    if (!this.serverActivePrompt) return;
+    this.serverActivePrompt = null;
+    if (this.activeMockup) {
+      this.activeMockup.active_prompt = null;
+    }
+    this.reconcilePrompts();
+    this.refreshLiveActivityUi(false);
+    this.opts.onUnreadCountChange(this.getUnreadOrPendingCount());
+  }
+
+  public setIsStub(isStub: boolean): void {
+    const next = Boolean(isStub);
+    const prev = this.isStub;
+    this.isStub = next;
+    if (this.activeMockup) {
+      this.activeMockup.is_stub = next;
+    }
+    if (next && !prev) {
+      this.stubStartedAtMs = Date.now();
+    } else if (!next) {
+      this.stubStartedAtMs = 0;
+    }
+    this.refreshLiveActivityUi(false);
+  }
+
+  public isAgentActivelyWorking(): boolean {
+    return Boolean(this.getEffectiveActivity()?.active);
+  }
+
   public async setActiveMockup(
     mockup: MockupEntry | null,
-    opts?: { urlSessionId?: string; skipFetch?: boolean }
+    opts?: { urlSessionId?: string; skipFetch?: boolean; isStub?: boolean }
   ): Promise<void> {
     const changed = mockup?.id !== this.activeMockup?.id;
     this.activeMockup = mockup;
     if (changed) {
+      this.stopElapsedTimer();
       this.lastError = null;
       this.errorEl.hidden = true;
       this.userLockedTarget = false;
@@ -613,9 +1262,18 @@ export class MockupSessionChat {
       this.selectedSessionId = this.preferredSessionId;
       this.messages = mockup?.chat_messages ?? [];
       this.serverActivePrompt = mockup?.active_prompt ?? null;
+      this.serverActivity = mockup?.activity ?? null;
+      this.isStub = opts?.isStub !== undefined ? Boolean(opts.isStub) : Boolean(mockup?.is_stub);
+      this.stubStartedAtMs = this.isStub ? Date.now() : 0;
+      this.dismissedCompletionKey = null;
       this.unreadCount = mockup?.unread_count ?? 0;
       this.lastMessagesRenderKey = "";
       this.lastTargetsRenderKey = "";
+      this.lastWorkingRenderKey = "";
+      this.workingStepsOpen = null;
+      this.savedScrollState = this.isPaneVisible
+        ? null
+        : { scrollTop: 0, wasNearBottom: true };
       this.disposeQuestionCards();
     } else if (mockup) {
       if (opts?.urlSessionId?.trim()) {
@@ -625,11 +1283,21 @@ export class MockupSessionChat {
       }
       if (mockup.chat_messages) this.messages = mockup.chat_messages;
       if (mockup.active_prompt !== undefined) this.serverActivePrompt = mockup.active_prompt;
+      if (mockup.activity !== undefined) this.serverActivity = mockup.activity;
+      if (opts?.isStub !== undefined || mockup.is_stub !== undefined) {
+        const nextStub = opts?.isStub !== undefined ? Boolean(opts.isStub) : Boolean(mockup.is_stub);
+        if (nextStub && !this.isStub) this.stubStartedAtMs = Date.now();
+        else if (!nextStub) this.stubStartedAtMs = 0;
+        this.isStub = nextStub;
+      }
       if (typeof mockup.unread_count === "number") this.unreadCount = mockup.unread_count;
     }
 
     this.resolveAutoTarget();
-    this.refreshAllUi();
+    if (changed) {
+      this.lastAnnouncedBucket = this.getAnnouncementBucket(this.getEffectiveActivity());
+    }
+    this.refreshAllUi(false);
 
     if (mockup && !opts?.skipFetch) {
       await this.refreshChatFromServer();
@@ -656,78 +1324,39 @@ export class MockupSessionChat {
       this.availableTargets = res.availableTargets;
       this.serverActivePrompt = res.activePrompt;
       this.unreadCount = res.unreadCount;
+      if (res.activity !== undefined) {
+        if (!shouldKeepOptimisticResumed(this.serverActivity, res.activity)) {
+          this.serverActivity = res.activity;
+        }
+      }
       if (res.mockup) {
         this.activeMockup = { ...active, ...res.mockup };
+        if (res.activity === undefined && res.mockup.activity !== undefined) {
+          this.serverActivity = res.mockup.activity;
+        }
+        if (res.mockup.is_stub !== undefined) {
+          const nextStub = Boolean(res.mockup.is_stub);
+          if (nextStub && !this.isStub) this.stubStartedAtMs = Date.now();
+          else if (!nextStub) this.stubStartedAtMs = 0;
+          this.isStub = nextStub;
+        }
+      }
+      if (this.activeMockup) {
+        this.activeMockup.activity = this.serverActivity;
       }
       this.resolveAutoTarget();
-      this.refreshAllUi();
+      this.refreshAllUi(true);
     } catch {
       // Non-fatal: keep existing messages + fallback FEEDBACK.md parsing
     }
   }
 
   private getScopedTargets(): MockupChatTarget[] {
-    const map = new Map<string, MockupChatTarget>();
-    const allowSession = (ide?: string, ws?: string): boolean => {
-      if (!this.embedScope.embedMode) return true;
-      if (this.embedScope.lockedIde && ide && ide !== this.embedScope.lockedIde) {
-        return false;
-      }
-      if (
-        this.embedScope.lockedWorkspace &&
-        ws &&
-        !workspaceContains(ws, this.embedScope.lockedWorkspace)
-      ) {
-        return false;
-      }
-      return true;
-    };
-
-    for (const t of this.availableTargets) {
-      if (!allowSession(t.ide, undefined)) continue;
-      map.set(t.agentId.toLowerCase(), t);
-    }
-
-    for (const s of this.sessions) {
-      if (!allowSession(s.ide, s.workspacePath)) continue;
-      if (s.sessionId === this.snapshot?.sessionId) {
-        for (const a of this.snapshot.agents) {
-          if ((a.nodeType ?? "agent") !== "agent") continue;
-          const key = a.id.toLowerCase();
-          if (!map.has(key)) {
-            map.set(key, {
-              agentId: a.id,
-              agentLabel: a.label || a.id,
-              sessionId: s.sessionId,
-              ide: a.ide,
-              status: a.status,
-              source: "live_session",
-            });
-          }
-        }
-      }
-    }
-
-    const roster = this.snapshot?.teamRoster ?? [];
-    for (const r of roster) {
-      const key = r.id.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, {
-          agentId: r.id,
-          agentLabel: r.name || r.id,
-          source: "team_roster",
-        });
-      }
-    }
-
-    const all = Array.from(map.values());
-    if (this.embedScope.embedMode) return all;
-
-    // Standalone: prioritize targets matching current workspace/project first
-    return all.sort((a, b) => {
-      const aLive = a.sessionId ? 0 : 1;
-      const bLive = b.sessionId ? 0 : 1;
-      return aLive - bLive;
+    return mergeScopedTargets({
+      availableTargets: this.availableTargets,
+      sessions: this.sessions,
+      snapshot: this.snapshot,
+      embedScope: this.embedScope,
     });
   }
 
@@ -746,7 +1375,8 @@ export class MockupSessionChat {
     if (
       this.serverActivePrompt &&
       (!this.serverActivePrompt.status || this.serverActivePrompt.status === "pending") &&
-      !this.recentlyResolvedPrompts.has(this.serverActivePrompt.id)
+      !this.recentlyResolvedPrompts.has(this.serverActivePrompt.id) &&
+      isPromptAllowedInEmbed(this.serverActivePrompt, this.embedScope)
     ) {
       out.set(this.serverActivePrompt.id, this.serverActivePrompt);
     }
@@ -755,16 +1385,7 @@ export class MockupSessionChat {
     for (const p of snapPrompts) {
       if (p.status && p.status !== "pending") continue;
       if (this.recentlyResolvedPrompts.has(p.id)) continue;
-      if (this.embedScope.embedMode) {
-        if (this.embedScope.lockedIde && p.ide && p.ide !== this.embedScope.lockedIde) continue;
-        if (
-          this.embedScope.lockedWorkspace &&
-          p.workspacePath &&
-          !workspaceContains(p.workspacePath, this.embedScope.lockedWorkspace)
-        ) {
-          continue;
-        }
-      }
+      if (!isPromptAllowedInEmbed(p, this.embedScope)) continue;
       const pMockId = (p.mockupId ?? "").toLowerCase();
       const pSlug = (p.mockupSlug ?? "").toLowerCase();
       const hay = `${p.title} ${p.summary ?? ""}`.toLowerCase();
@@ -827,7 +1448,30 @@ export class MockupSessionChat {
       return;
     }
 
-    // 3. Most recent active session / UX or Frontend agent
+    // 3. Active worker from serverActivity before heuristic role guesses
+    if (this.serverActivity?.active && this.serverActivity.agentId) {
+      const actId = this.serverActivity.agentId;
+      const actTarget = targets.find(
+        (t) => t.agentId.toLowerCase() === actId.toLowerCase()
+      );
+      if (actTarget) {
+        this.selectedTargetAgentId = actTarget.agentId;
+        this.selectedSessionId =
+          actTarget.sessionId || this.serverActivity.sessionId || this.selectedSessionId;
+        return;
+      }
+      if (
+        !this.embedScope.embedMode ||
+        isIdeAllowedInEmbed(this.serverActivity.ide, this.embedScope.lockedIde)
+      ) {
+        this.selectedTargetAgentId = actId;
+        this.selectedSessionId =
+          this.serverActivity.sessionId || this.selectedSessionId;
+        return;
+      }
+    }
+
+    // 4. Most recent active session / UX or Frontend agent
     const liveDesigner = targets.find(
       (t) =>
         t.sessionId &&
@@ -857,24 +1501,111 @@ export class MockupSessionChat {
     this.selectedSessionId = "";
   }
 
-  private getEffectiveStatus(): { cls: string; label: string } {
-    if (this.connection === "offline") {
-      return { cls: "is-offline", label: "Offline · saves to FEEDBACK.md" };
-    }
+  private getEffectiveActivity(): MockupAgentActivity | null {
     const prompts = this.getMatchingPrompts();
-    if (prompts.length > 0) {
-      return { cls: "is-waiting", label: "Waiting for your reply" };
-    }
-    const targets = this.getScopedTargets();
-    const target = targets.find((t) => t.agentId === this.selectedTargetAgentId);
-    const st = (target?.status ?? "") as AgentStatus | string;
-    if (st === "WORKING" || st === "THINKING") {
-      return { cls: "is-working", label: "Agent iterating…" };
-    }
-    return { cls: "is-queued", label: "Queued for next turn" };
+    return resolveEffectiveActivity(
+      this.serverActivity,
+      this.snapshot,
+      prompts[0] ?? null,
+      this.selectedTargetAgentId,
+      Date.now(),
+      this.isStub
+        ? {
+            isStub: true,
+            mockupId: this.activeMockup?.id,
+            slug: this.activeMockup?.slug || this.activeMockup?.fileName,
+            startedAtMs: this.stubStartedAtMs || undefined,
+            sessionId: this.selectedSessionId || undefined,
+            ide:
+              this.embedScope.embedMode && this.embedScope.lockedIde
+                ? this.embedScope.lockedIde
+                : undefined,
+          }
+        : undefined
+    );
   }
 
-  private refreshAllUi(): void {
+  private getAnnouncementBucket(effective: MockupAgentActivity | null): string {
+    if (!effective) return "";
+    switch (effective.phase) {
+      case "resumed":
+      case "thinking":
+      case "working":
+        return "working";
+      case "updated":
+        return "updated";
+      case "completed":
+        return "completed";
+      case "waiting":
+        return "waiting";
+      case "blocked":
+        return "blocked";
+      case "stale":
+        return "stale";
+      default:
+        return "";
+    }
+  }
+
+  private maybeAnnouncePhaseTransition(effective: MockupAgentActivity | null): void {
+    const bucket = this.getAnnouncementBucket(effective);
+    if (!bucket || bucket === this.lastAnnouncedBucket) {
+      if (!bucket) this.lastAnnouncedBucket = "";
+      return;
+    }
+    this.lastAnnouncedBucket = bucket;
+    const slug =
+      effective?.slug || this.activeMockup?.slug || this.activeMockup?.fileName || "mockup";
+    const agent = effective?.agentId ? `@${effective.agentId}` : "Agent";
+    if (bucket === "working") {
+      this.opts.onAnnounce(`${agent} started working on ${slug}`);
+    } else if (bucket === "updated") {
+      this.opts.onAnnounce(`Updated preview for ${slug}. Ready for review.`);
+    } else if (bucket === "completed") {
+      this.opts.onAnnounce(`${agent} finished turn on ${slug}`);
+    } else if (bucket === "waiting") {
+      this.opts.onAnnounce(`${agent} is waiting for your reply on ${slug}`);
+    } else if (bucket === "blocked") {
+      this.opts.onAnnounce(`${agent} needs attention on ${slug}`);
+    } else if (bucket === "stale") {
+      this.opts.onAnnounce(`No recent activity from ${agent} on ${slug}`);
+    }
+  }
+
+  private hasVisibleWorkingCard(): boolean {
+    const effective = this.getEffectiveActivity();
+    if (!effective) return false;
+    if (
+      effective.phase === "idle" ||
+      effective.phase === "queued" ||
+      effective.phase === "waiting" ||
+      this.getMatchingPrompts().length > 0
+    ) {
+      return false;
+    }
+    if (
+      (effective.phase === "completed" || effective.phase === "updated") &&
+      this.dismissedCompletionKey === getCompletionKey(effective)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private refreshLiveActivityUi(announce = true): void {
+    const effective = this.getEffectiveActivity();
+    if (effective?.active || effective?.phase === "waiting" || this.getMatchingPrompts().length > 0) {
+      this.dismissedCompletionKey = null;
+    }
+    this.refreshStatusPill(effective);
+    this.renderWorkingCard(effective);
+    this.syncEmptyStateVisibility();
+    if (announce) {
+      this.maybeAnnouncePhaseTransition(effective);
+    }
+  }
+
+  private refreshAllUi(announce = true): void {
     const active = this.activeMockup;
     const slug = active?.slug || active?.fileName || "preview";
     this.addressEl.textContent = `#mockup/${slug}`;
@@ -885,19 +1616,319 @@ export class MockupSessionChat {
         : "@agent";
     this.textareaEl.placeholder = `Message ${placeholderAgent} or leave critique (type @ to target)…`;
 
-    this.refreshStatusPill();
+    const wasNearBottom = this.isStreamNearBottom(140);
+    const prevPromptIds = new Set(this.inlineCards.keys());
+
     this.refreshTargetUi();
     this.refreshToolbarState();
     this.reconcilePrompts();
     this.renderMessages();
+    this.refreshLiveActivityUi(announce);
     this.renderRawFeedback();
     this.opts.onUnreadCountChange(this.getUnreadOrPendingCount());
+
+    const hasNewPrompt = Array.from(this.inlineCards.keys()).some(
+      (id) => !prevPromptIds.has(id)
+    );
+    if (hasNewPrompt && wasNearBottom && this.isPaneVisible) {
+      if (typeof this.promptsSlotEl.scrollIntoView === "function") {
+        this.promptsSlotEl.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+          block: "nearest",
+        });
+      } else {
+        this.streamEl.scrollTop = this.streamEl.scrollHeight;
+      }
+    }
   }
 
-  private refreshStatusPill(): void {
-    const st = this.getEffectiveStatus();
+  private refreshStatusPill(effective?: MockupAgentActivity | null): void {
+    const eff = effective !== undefined ? effective : this.getEffectiveActivity();
+    const st = mapActivityToStatusPill(eff, this.connection, this.selectedTargetAgentId);
     this.statusEl.className = `msc-status ${st.cls}`;
-    this.statusTextEl.textContent = st.label;
+    if (st.prefix !== undefined && st.elapsed !== undefined) {
+      this.statusTextEl.textContent = st.prefix;
+      this.statusElapsedEl.textContent = st.elapsed;
+      this.statusElapsedEl.hidden = false;
+    } else {
+      this.statusTextEl.textContent = st.label;
+      this.statusElapsedEl.textContent = "";
+      this.statusElapsedEl.hidden = true;
+    }
+  }
+
+  private syncElapsedTimer(effective: MockupAgentActivity | null): void {
+    if (effective?.active && this.connection !== "offline") {
+      if (this.elapsedTimer === null && typeof window !== "undefined") {
+        this.elapsedTimer = window.setInterval(() => {
+          this.updateElapsedDisplays();
+        }, 1000);
+      }
+      this.updateElapsedDisplays(effective);
+    } else {
+      this.stopElapsedTimer();
+    }
+  }
+
+  private updateElapsedDisplays(prefetched?: MockupAgentActivity | null): void {
+    const effective = prefetched !== undefined ? prefetched : this.getEffectiveActivity();
+    if (!effective || !effective.active || this.connection === "offline") {
+      this.stopElapsedTimer();
+      return;
+    }
+    const elapsedText = formatElapsedDuration(Math.max(0, Date.now() - effective.startedAtMs));
+    if (!this.statusElapsedEl.hidden) {
+      this.statusElapsedEl.textContent = elapsedText;
+    }
+    this.workingSlotEl
+      .querySelectorAll<HTMLElement>("[data-msc-working-elapsed]")
+      .forEach((el) => {
+        el.textContent = elapsedText;
+      });
+  }
+
+  private formatWorkingPhaseBadge(phase: MockupActivityPhase): string {
+    switch (phase) {
+      case "resumed":
+        return "Resuming";
+      case "thinking":
+        return "Thinking";
+      case "working":
+        return "Working";
+      case "updated":
+        return "Preview Updated";
+      case "completed":
+        return "Completed";
+      case "blocked":
+        return "Needs Attention";
+      case "stale":
+        return "Idle / Stale";
+      default:
+        return phase;
+    }
+  }
+
+  private renderWorkingStepHtml(step: MockupActivityStep): string {
+    const icon =
+      step.kind === "thought"
+        ? "💭"
+        : step.kind === "asset"
+          ? "◈"
+          : step.kind === "status"
+            ? "•"
+            : step.status === "error"
+              ? "!"
+              : step.status === "running"
+                ? "⋯"
+                : "✓";
+    const statusCls = step.status ? `is-${step.status}` : "";
+    const toolTag = step.toolName
+      ? `<code class="msc-working-step-tool">${escHtml(step.toolName)}</code>`
+      : "";
+    return `
+      <li class="msc-working-step ${statusCls}">
+        <span class="msc-working-step-ico" aria-hidden="true">${icon}</span>
+        ${toolTag}
+        <span class="msc-working-step-sum">${escHtml(step.summary)}</span>
+      </li>
+    `;
+  }
+
+  private renderWorkingCard(prefetched?: MockupAgentActivity | null): void {
+    const effective = prefetched !== undefined ? prefetched : this.getEffectiveActivity();
+    const prompts = this.getMatchingPrompts();
+    const shouldHide =
+      !effective ||
+      effective.phase === "idle" ||
+      effective.phase === "queued" ||
+      effective.phase === "waiting" ||
+      prompts.length > 0 ||
+      ((effective.phase === "completed" || effective.phase === "updated") &&
+        this.dismissedCompletionKey === getCompletionKey(effective));
+
+    if (shouldHide) {
+      if (this.lastWorkingRenderKey !== "") {
+        this.lastWorkingRenderKey = "";
+        this.workingSlotEl.innerHTML = "";
+        this.workingSlotEl.hidden = true;
+      }
+      this.syncElapsedTimer(null);
+      return;
+    }
+
+    const steps = (effective.recentSteps ?? []).slice(-5);
+    const defaultOpen = this.workingStepsOpen ?? !isNarrowCoverViewport();
+    const renderKey = JSON.stringify({
+      phase: effective.phase,
+      active: effective.active,
+      connection: this.connection,
+      agentId: effective.agentId,
+      agentLabel: effective.agentLabel,
+      headline: effective.headline,
+      detail: effective.detail ?? "",
+      startedAtMs: effective.startedAtMs,
+      steps: steps.map((s) => `${s.id}:${s.status ?? ""}:${s.summary}`),
+      stepsOpen: defaultOpen,
+    });
+
+    if (renderKey === this.lastWorkingRenderKey) {
+      this.syncElapsedTimer(effective);
+      return;
+    }
+    this.lastWorkingRenderKey = renderKey;
+
+    const wasNearBottom = this.isStreamNearBottom(72);
+
+    const agentTag = `@${effective.agentId}`;
+    const showAgentLabel =
+      effective.agentLabel &&
+      effective.agentLabel.toLowerCase() !== effective.agentId.toLowerCase();
+    const stepsHtml =
+      steps.length > 0
+        ? `
+          <details class="msc-working-steps" ${defaultOpen ? "open" : ""}>
+            <summary>Recent steps (${steps.length})</summary>
+            <ul class="msc-working-steps-list">
+              ${steps.map((s) => this.renderWorkingStepHtml(s)).join("")}
+            </ul>
+          </details>
+        `
+        : "";
+
+    let cardHtml = "";
+    if (effective.phase === "completed" || effective.phase === "updated") {
+      const { title: cleanTitle, headline: subHeadline } = getCompletedWorkingCardCopy(effective);
+      const subline = subHeadline
+        ? `<p class="msc-working-headline">${escHtml(subHeadline)}</p>`
+        : "";
+      const detailHtml = effective.detail
+        ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
+        : "";
+      cardHtml = `
+        <article class="msc-working-card is-completed" data-phase="${escHtml(effective.phase)}">
+          <div class="msc-working-head">
+            <div class="msc-working-agent">
+              <span class="msc-working-check" aria-hidden="true">✓</span>
+              <strong>${escHtml(cleanTitle)}</strong>
+              <span class="msc-working-agent-id">${escHtml(agentTag)}</span>
+            </div>
+            <button type="button" class="btn-secondary btn-sm msc-working-dismiss"
+              data-msc-dismiss-completion>
+              Dismiss
+            </button>
+          </div>
+          ${subline}
+          ${detailHtml}
+          ${stepsHtml}
+        </article>
+      `;
+    } else if (effective.phase === "stale" || effective.phase === "blocked") {
+      const hint =
+        effective.phase === "stale"
+          ? "No recent activity detected. Send a follow-up note or check the agent session."
+          : effective.detail || "Check the agent session or reply below to unblock.";
+      cardHtml = `
+        <article class="msc-working-card is-warning" data-phase="${escHtml(effective.phase)}">
+          <div class="msc-working-head">
+            <div class="msc-working-agent">
+              <span class="msc-working-warn-dot" aria-hidden="true">!</span>
+              <strong>${escHtml(agentTag)}</strong>
+              ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
+              <span class="msc-working-phase-badge is-warning">${escHtml(this.formatWorkingPhaseBadge(effective.phase))}</span>
+            </div>
+          </div>
+          <p class="msc-working-headline">${escHtml(effective.headline || (effective.phase === "blocked" ? "Agent needs attention" : "No recent activity"))}</p>
+          <p class="msc-working-detail">${escHtml(hint)}</p>
+          ${stepsHtml}
+        </article>
+      `;
+    } else {
+      const isOffline = this.connection === "offline";
+      const elapsed = formatElapsedDuration(Math.max(0, Date.now() - effective.startedAtMs));
+      const detailHtml = effective.detail
+        ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
+        : "";
+      const cardCls = isOffline
+        ? "msc-working-card is-warning is-offline"
+        : "msc-working-card is-active";
+      const dotHtml = isOffline
+        ? `<span class="msc-working-warn-dot" aria-hidden="true">!</span>`
+        : `<span class="msc-working-pulse" aria-hidden="true"></span>`;
+      const badgeCls = isOffline
+        ? "msc-working-phase-badge is-warning"
+        : "msc-working-phase-badge";
+      const badgeLabel = isOffline
+        ? "Paused (offline)"
+        : this.formatWorkingPhaseBadge(effective.phase);
+      cardHtml = `
+        <article class="${cardCls}" data-phase="${escHtml(effective.phase)}">
+          <div class="msc-working-head">
+            <div class="msc-working-agent">
+              ${dotHtml}
+              <strong>${escHtml(agentTag)}</strong>
+              ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
+              <span class="${badgeCls}">${escHtml(badgeLabel)}</span>
+            </div>
+            ${isOffline ? "" : `<span class="msc-working-elapsed" data-msc-working-elapsed>${escHtml(elapsed)}</span>`}
+          </div>
+          <p class="msc-working-headline">${escHtml(effective.headline || (isOffline ? "Paused (offline)" : "Working on mockup…"))}</p>
+          ${detailHtml}
+          ${stepsHtml}
+        </article>
+      `;
+    }
+
+    const activeEl =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    let restoreFocusSelector: string | null = null;
+    if (activeEl && this.workingSlotEl.contains(activeEl)) {
+      if (
+        activeEl.matches("[data-msc-dismiss-completion]") ||
+        activeEl.closest("[data-msc-dismiss-completion]")
+      ) {
+        restoreFocusSelector = "[data-msc-dismiss-completion]";
+      } else if (
+        activeEl.matches(".msc-working-steps summary") ||
+        activeEl.closest(".msc-working-steps")
+      ) {
+        restoreFocusSelector = ".msc-working-steps summary";
+      }
+    }
+
+    this.workingSlotEl.hidden = false;
+    this.workingSlotEl.innerHTML = cardHtml;
+
+    const detailsEl = this.workingSlotEl.querySelector<HTMLDetailsElement>(".msc-working-steps");
+    detailsEl?.addEventListener("toggle", () => {
+      this.workingStepsOpen = detailsEl.open;
+    });
+
+    const dismissBtn = this.workingSlotEl.querySelector<HTMLButtonElement>(
+      "[data-msc-dismiss-completion]"
+    );
+    dismissBtn?.addEventListener("click", () => {
+      this.dismissedCompletionKey = getCompletionKey(effective);
+      this.renderWorkingCard(effective);
+      this.syncEmptyStateVisibility();
+    });
+
+    if (restoreFocusSelector) {
+      const focusTarget = this.workingSlotEl.querySelector<HTMLElement>(restoreFocusSelector);
+      focusTarget?.focus({ preventScroll: true });
+    }
+
+    this.syncElapsedTimer(effective);
+
+    if (wasNearBottom && this.isPaneVisible) {
+      if (typeof this.streamEl.scrollTo === "function") {
+        this.streamEl.scrollTo({
+          top: this.streamEl.scrollHeight,
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      } else {
+        this.streamEl.scrollTop = this.streamEl.scrollHeight;
+      }
+    }
   }
 
   private refreshToolbarState(): void {
@@ -920,6 +1951,9 @@ export class MockupSessionChat {
     if (current) {
       const liveTag = current.sessionId ? " · live" : "";
       this.targetLabelEl.textContent = `@${current.agentId}${liveTag}`;
+    } else if (this.selectedTargetAgentId && this.selectedTargetAgentId !== "__feedback__") {
+      const liveTag = this.selectedSessionId ? " · live" : "";
+      this.targetLabelEl.textContent = `@${this.selectedTargetAgentId}${liveTag}`;
     } else {
       this.targetLabelEl.textContent = "FEEDBACK.md only";
     }
@@ -929,7 +1963,9 @@ export class MockupSessionChat {
       session: this.selectedSessionId,
       embed: this.embedScope.embedMode,
       ide: this.embedScope.lockedIde,
-      targets: targets.map((t) => `${t.agentId}:${t.sessionId ?? ""}:${t.status ?? ""}`),
+      targets: targets.map(
+        (t) => `${t.agentId}:${t.sessionId ?? ""}:${t.status ?? ""}:${t.action ?? ""}`
+      ),
     });
     if (renderKey === this.lastTargetsRenderKey) return;
     this.lastTargetsRenderKey = renderKey;
@@ -943,6 +1979,7 @@ export class MockupSessionChat {
       ...targets.map((t) => {
         const isSelected = t.agentId === this.selectedTargetAgentId;
         const badge = t.sessionId ? (t.status ? String(t.status) : "live") : "roster";
+        const subline = t.action ? `${t.agentLabel} · ${t.action}` : t.agentLabel;
         return `
           <button
             type="button"
@@ -953,7 +1990,7 @@ export class MockupSessionChat {
           >
             <span class="msc-target-opt-main">
               <strong>@${escHtml(t.agentId)}</strong>
-              <span class="muted">${escHtml(t.agentLabel)}</span>
+              <span class="muted">${escHtml(subline)}</span>
             </span>
             <span class="pill ${t.sessionId ? "peer" : ""}">${escHtml(badge)}</span>
           </button>
@@ -1117,13 +2154,36 @@ export class MockupSessionChat {
         if (this.serverActivePrompt?.id === prompt.id) {
           this.serverActivePrompt = null;
         }
+        this.dismissedCompletionKey = null;
+        if (res.activity !== undefined) {
+          this.serverActivity = res.activity;
+        } else {
+          this.serverActivity = {
+            mockupId: active.id,
+            slug: active.slug || active.fileName,
+            phase: "resumed",
+            active: true,
+            agentId: prompt.agentId || this.selectedTargetAgentId || "ux-designer",
+            agentLabel: prompt.agentLabel || prompt.agentId || "Agent",
+            ...(prompt.sessionId || this.selectedSessionId
+              ? { sessionId: prompt.sessionId || this.selectedSessionId }
+              : {}),
+            ...(prompt.ide || scopedIde ? { ide: prompt.ide || scopedIde } : {}),
+            headline: "Reply received · Resuming turn…",
+            startedAtMs: Date.now(),
+            updatedAtMs: Date.now(),
+            lastTrigger: "prompt_answered",
+          };
+        }
         if (typeof res.feedback === "string") {
           active.feedback = res.feedback;
         }
+        active.activity = this.serverActivity;
         if (this.pinnedChips.length > 0) {
           this.pinnedChips = [];
           this.renderChips();
         }
+        this.refreshAllUi(false);
         this.opts.onAfterSend(res);
         void this.refreshChatFromServer();
         this.opts.onAnnounce(`Answered ${prompt.agentLabel || prompt.agentId}`);
@@ -1146,6 +2206,28 @@ export class MockupSessionChat {
     const hostRes = await this.opts.onReplyToHost(req);
     if (hostRes.ok && active) {
       this.recentlyResolvedPrompts.set(prompt.id, Date.now() + 5000);
+      if (this.serverActivePrompt?.id === prompt.id) {
+        this.serverActivePrompt = null;
+      }
+      this.dismissedCompletionKey = null;
+      this.serverActivity = {
+        mockupId: active.id,
+        slug: active.slug || active.fileName,
+        phase: "resumed",
+        active: true,
+        agentId: prompt.agentId || this.selectedTargetAgentId || "ux-designer",
+        agentLabel: prompt.agentLabel || prompt.agentId || "Agent",
+        ...(prompt.sessionId || this.selectedSessionId
+          ? { sessionId: prompt.sessionId || this.selectedSessionId }
+          : {}),
+        ...(prompt.ide || scopedIde ? { ide: prompt.ide || scopedIde } : {}),
+        headline: "Reply received · Resuming turn…",
+        startedAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+        lastTrigger: "prompt_answered",
+      };
+      active.activity = this.serverActivity;
+      this.refreshAllUi(false);
       this.opts.onAnnounce(`Sent reply to ${prompt.agentLabel || prompt.agentId}`);
     }
     return hostRes;
@@ -1216,10 +2298,11 @@ export class MockupSessionChat {
     return base.sort((a, b) => a.epochMs - b.epochMs);
   }
 
-  private renderMessages(): void {
+  private syncEmptyStateVisibility(): void {
     const merged = this.getMergedMessages();
     const prompts = this.getMatchingPrompts();
-    const isEmpty = merged.length === 0 && prompts.length === 0;
+    const isEmpty =
+      merged.length === 0 && prompts.length === 0 && !this.hasVisibleWorkingCard();
     this.emptyEl.hidden = !isEmpty;
 
     const slug = this.activeMockup?.slug || this.activeMockup?.fileName || "this mockup";
@@ -1237,6 +2320,11 @@ export class MockupSessionChat {
         descEl.innerHTML = `Pin an element from the preview or attach a viewport tag, then message <strong>${escHtml(targetName)}</strong> or queue notes in <code>FEEDBACK.md</code>.`;
       }
     }
+  }
+
+  private renderMessages(): void {
+    const merged = this.getMergedMessages();
+    this.syncEmptyStateVisibility();
 
     const renderKey = merged
       .map(
@@ -1247,14 +2335,13 @@ export class MockupSessionChat {
     if (renderKey === this.lastMessagesRenderKey) return;
     this.lastMessagesRenderKey = renderKey;
 
-    const wasNearBottom =
-      this.streamEl.scrollHeight - this.streamEl.scrollTop - this.streamEl.clientHeight < 64;
+    const wasNearBottom = this.isStreamNearBottom(64);
 
     this.messagesListEl.innerHTML = merged
       .map((m) => this.renderMessageHtml(m))
       .join("");
 
-    if (wasNearBottom) {
+    if (wasNearBottom && this.isPaneVisible) {
       this.streamEl.scrollTop = this.streamEl.scrollHeight;
     }
   }
@@ -1554,7 +2641,28 @@ export class MockupSessionChat {
             : null;
       }
 
-      this.refreshAllUi();
+      this.dismissedCompletionKey = null;
+      const hostDelivered = Boolean(res.message && this.hostDeliveredIds.has(res.message.id));
+      if (res.activity !== undefined || res.delivery === "answered_prompt" || hostDelivered) {
+        const resolvedAgent =
+          targetAgentId ||
+          res.resolvedPrompt?.agentId ||
+          this.selectedTargetAgentId ||
+          "ux-designer";
+        this.serverActivity = resolvePostSendActivity({
+          serverActivity: res.activity,
+          delivery: res.delivery,
+          hostDelivered,
+          mockupId: active.id,
+          slug: active.slug || active.fileName,
+          agentId: resolvedAgent,
+          sessionId: targetSessionId,
+          ide: scopedIde ?? undefined,
+        });
+      }
+
+      active.activity = this.serverActivity;
+      this.refreshAllUi(false);
       this.streamEl.scrollTop = this.streamEl.scrollHeight;
       this.opts.onAfterSend(res);
       void this.refreshChatFromServer();

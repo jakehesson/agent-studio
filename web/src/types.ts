@@ -627,10 +627,65 @@ export interface MockupChatTarget {
   sessionId?: string;
   ide?: IdeSource;
   status?: AgentStatus | string;
+  action?: string;
   source?: string;
 }
 
-export type MockupSseReason = "asset" | "chat" | "feedback" | "prompt" | "list";
+export type MockupActivityPhase =
+  | "idle"
+  | "queued"
+  | "resumed"
+  | "thinking"
+  | "working"
+  | "waiting"
+  | "updated"
+  | "completed"
+  | "blocked"
+  | "stale";
+
+export interface MockupActivityStep {
+  id: string;
+  ts: string;
+  epochMs: number;
+  kind: "thought" | "tool" | "asset" | "status";
+  toolName?: string;
+  summary: string;
+  status?: "running" | "ok" | "error";
+}
+
+export interface MockupAgentActivity {
+  mockupId: string;
+  slug: string;
+  phase: MockupActivityPhase;
+  active: boolean;
+  agentId: string;
+  agentLabel: string;
+  sessionId?: string;
+  ide?: IdeSource;
+  headline: string;
+  detail?: string;
+  startedAtMs: number;
+  updatedAtMs: number;
+  lastTrigger?:
+    | "prompt_answered"
+    | "queued_consumed"
+    | "human_message"
+    | "file_activity"
+    | "telemetry";
+  pendingReplyAtMs?: number;
+  unreadCount?: number;
+  recentSteps?: MockupActivityStep[];
+  assetUpdatedAtMs?: number;
+  isStale?: boolean;
+}
+
+export type MockupSseReason =
+  | "asset"
+  | "chat"
+  | "feedback"
+  | "prompt"
+  | "list"
+  | "activity";
 
 export interface MockupSseEvent {
   type: "mockup_update";
@@ -643,6 +698,8 @@ export interface MockupSseEvent {
   chatMtimeMs?: number;
   feedbackMtimeMs?: number;
   unreadCount?: number;
+  is_stub?: boolean;
+  activity?: MockupAgentActivity;
 }
 
 export interface MockupEntry {
@@ -659,12 +716,15 @@ export interface MockupEntry {
   chat_mtime?: number;
   chat_count?: number;
   unread_count?: number;
+  is_stub?: boolean;
   last_agent_id?: string;
   last_session_id?: string;
   active_prompt?: PendingHumanPrompt | null;
   chat_messages?: MockupChatMessage[];
+  activity?: MockupAgentActivity | null;
 }
 
+export type MockupItem = MockupEntry;
 export type HydratedMockup = MockupEntry;
 
 export interface MockupsApiResponse {
@@ -679,6 +739,7 @@ export interface MockupChatResponse {
   unreadCount: number;
   activePrompt: PendingHumanPrompt | null;
   availableTargets: MockupChatTarget[];
+  activity?: MockupAgentActivity | null;
 }
 
 export interface MockupChatPostResponse {
@@ -688,6 +749,7 @@ export interface MockupChatPostResponse {
   resolvedPrompt?: PendingHumanPrompt | null;
   unreadCount?: number;
   feedback?: string;
+  activity?: MockupAgentActivity | null;
   conflict?: boolean;
   notFound?: boolean;
   status?: PromptStatus;

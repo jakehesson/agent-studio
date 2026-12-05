@@ -58,6 +58,7 @@ import {
 import {
   MockupChatMarkReadSchema,
   MockupChatPostSchema,
+  MockupStubPostSchema,
   deriveMockupSlug,
   type MockupChatDelivery,
   type MockupChatMessage,
@@ -103,8 +104,13 @@ import {
   toIsoUtc,
   type EnrichedEvent,
   type IdeSource,
+  type RichSessionSnapshot,
   type TelemetryAggregatorOptions,
 } from "../telemetry/index.js";
+import {
+  MockupActivityTracker,
+  type FallbackSessionHint,
+} from "./mockup-activity.js";
 import {
   MockupChatSecurityError,
   appendMockupChatMessage,
@@ -115,8 +121,12 @@ import {
   readMockupChatSummary,
 } from "./mockup-chat.js";
 import {
+  MockupStubError,
+  createMockupStub,
+  detectMockupStub,
   discoverMockups,
   hydrateMockup,
+  listConfiguredMockupWatchDirs,
   resolveMockupAsset,
   resolveMockupTarget,
   scanMockupEntries,
@@ -792,6 +802,7 @@ export function createStudioServer(
     assetSize: number;
     chatMtimeMs: number;
     feedbackMtimeMs: number;
+    isStub: boolean;
   }
 
   const mockupWatchers = new Set<fsSync.FSWatcher>();
@@ -811,9 +822,140 @@ export function createStudioServer(
   let mockupWatchDebounceTimer: NodeJS.Timeout | null = null;
   let mockupPollInFlight = false;
   let promptMirrorChain: Promise<void> = Promise.resolve();
+  const mockupActivity = new MockupActivityTracker();
+  const ACTIVE_SNAPSHOT_CACHE_TTL_MS = 1500;
+  const snapshotCacheBySession = new Map<
+    string,
+    { mtimeMs: number; fetchedAtMs: number; snapshot: RichSessionSnapshot }
+  >();
+  let cachedScanEntries: { atMs: number; entries: MockupEntry[] } | null = null;
+
+  const snapshotHasActiveState = (snapshot: RichSessionSnapshot): boolean =>
+    snapshot.agents.some(
+      (a) =>
+        a.status === "WORKING" ||
+        a.status === "THINKING" ||
+        Boolean(a.activeTool),
+    );
 
   const MAX_MOCKUP_WATCHERS = 32;
   const RENDER_ASSET_EXTS = [".css", ".js", ".mjs", ".svg"];
+
+  const isPromptVisibleForIde = (
+    prompt: { ide?: string },
+    ideFilter?: string,
+  ): boolean => {
+    const norm = ideFilter?.trim().toLowerCase();
+    if (!norm || norm === "all") return true;
+    const pIde = prompt.ide?.trim().toLowerCase();
+    if (!pIde || pIde === "mcp") return true;
+    return pIde === norm;
+  };
+
+  const targetStatusRank = (status?: string): number => {
+    switch ((status ?? "").toUpperCase()) {
+      case "WORKING":
+      case "THINKING":
+        return 4;
+      case "WAITING":
+        return 3;
+      case "BLOCKED":
+        return 2;
+      case "DONE":
+      case "IDLE":
+        return 1;
+      default:
+        return 0;
+    }
+  };
+
+  const getCachedScanEntries = async (): Promise<MockupEntry[]> => {
+    const nowMs = Date.now();
+    if (cachedScanEntries && nowMs - cachedScanEntries.atMs < 1500) {
+      return cachedScanEntries.entries;
+    }
+    const entries = await scanMockupEntries({
+      extraMockupDirs,
+      workspaceRoots: options.extraWorkspaces,
+    });
+    cachedScanEntries = { atMs: nowMs, entries };
+    return entries;
+  };
+
+  const getSessionSnapshotCached = async (sess: {
+    sessionId: string;
+    mtimeMs: number;
+    workspacePath?: string;
+    ide?: IdeSource;
+    projectId?: string;
+  }): Promise<RichSessionSnapshot> => {
+    const pushEvents = aggregator.pushBus.getSessionEvents(sess.sessionId);
+    const lastPushMs =
+      pushEvents.length > 0
+        ? Math.round(pushEvents[pushEvents.length - 1]!.epoch * 1000)
+        : 0;
+    const effectiveMtime = Math.max(sess.mtimeMs, lastPushMs);
+    const cached = snapshotCacheBySession.get(sess.sessionId);
+    const nowMs = Date.now();
+    const activeExpired =
+      cached !== undefined &&
+      snapshotHasActiveState(cached.snapshot) &&
+      nowMs - cached.fetchedAtMs >= ACTIVE_SNAPSHOT_CACHE_TTL_MS;
+    if (cached && cached.mtimeMs >= effectiveMtime && !activeExpired) {
+      return cached.snapshot;
+    }
+    const { snapshot } = await aggregator.getSessionSnapshot(sess.sessionId, {
+      ide: sess.ide,
+      workspace: sess.workspacePath,
+      project: sess.projectId,
+    });
+    if (snapshotCacheBySession.has(sess.sessionId)) {
+      snapshotCacheBySession.delete(sess.sessionId);
+    }
+    snapshotCacheBySession.set(sess.sessionId, {
+      mtimeMs: effectiveMtime,
+      fetchedAtMs: Date.now(),
+      snapshot,
+    });
+    while (snapshotCacheBySession.size > 50) {
+      const oldest = snapshotCacheBySession.keys().next().value;
+      if (oldest === undefined) break;
+      snapshotCacheBySession.delete(oldest);
+    }
+    return snapshot;
+  };
+
+  const resolveFallbackSessionHint = async (
+    workspace?: string,
+    ide?: string,
+    project?: string,
+  ): Promise<FallbackSessionHint | null> => {
+    const normIde = ide?.trim().toLowerCase();
+    const discovered = await aggregator
+      .discoverSessions({
+        ...(workspace ? { workspace } : {}),
+        ...(normIde && normIde !== "all" && normIde !== "mcp"
+          ? { ide: normIde }
+          : {}),
+        ...(project && project.toLowerCase() !== "all" ? { project } : {}),
+        limit: 10,
+      })
+      .catch(() => []);
+    const nowMs = Date.now();
+    const active = discovered
+      .filter(
+        (s) =>
+          !s.sessionId.startsWith("prompt-") &&
+          !s.sessionId.startsWith("mcp-") &&
+          nowMs - s.mtimeMs <= 10 * 60_000,
+      )
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (!active) return null;
+    return {
+      sessionId: active.sessionId,
+      ide: active.ide,
+    };
+  };
 
   const resolveMockupEntryByTarget = async (
     target: string,
@@ -860,6 +1002,7 @@ export function createStudioServer(
       const fbSt = await fs
         .stat(path.join(entry.abs_dir, "FEEDBACK.md"))
         .catch(() => null);
+      const isStub = entry.is_stub ?? (await detectMockupStub(entry.file_path));
       return {
         id: entry.id,
         slug: entry.slug,
@@ -869,6 +1012,7 @@ export function createStudioServer(
         assetSize,
         chatMtimeMs: chatSt?.mtimeMs ?? 0,
         feedbackMtimeMs: fbSt?.mtimeMs ?? 0,
+        isStub,
       };
     } catch {
       return null;
@@ -894,6 +1038,8 @@ export function createStudioServer(
     }
     mockupWatchedDirs.clear();
     mockupFingerprints.clear();
+    snapshotCacheBySession.clear();
+    cachedScanEntries = null;
   };
 
   const removeSseClient = (client: SseClient): void => {
@@ -930,7 +1076,25 @@ export function createStudioServer(
       ) {
         continue;
       }
-      if (!safeWrite(client.res, frame)) {
+      let outFrame = frame;
+      const clientIde = client.ide?.trim().toLowerCase();
+      if (clientIde && clientIde !== "all" && event.activity) {
+        const scopedActivity = event.mockupId
+          ? mockupActivity.getActivity(event.mockupId, clientIde)
+          : mockupActivity.isActivityVisibleForIde(event.activity, clientIde)
+            ? event.activity
+            : null;
+        if (!scopedActivity) {
+          if (event.reasons.length === 1 && event.reasons[0] === "activity") {
+            continue;
+          }
+          const filteredReasons = event.reasons.filter((r) => r !== "activity");
+          if (filteredReasons.length === 0) continue;
+          const { activity: _omit, ...rest } = event;
+          outFrame = `event: mockup\ndata: ${JSON.stringify({ ...rest, reasons: filteredReasons })}\n\n`;
+        }
+      }
+      if (!safeWrite(client.res, outFrame)) {
         removeSseClient(client);
       }
     }
@@ -979,6 +1143,7 @@ export function createStudioServer(
           );
           if (summary) unreadCount = summary.unreadCount;
         }
+        const activity = mockupActivity.getActivity(entry?.id ?? mockupId);
         const ev: MockupSseEvent = {
           type: "mockup_update",
           ts: toIsoUtc(Date.now() / 1000),
@@ -988,6 +1153,11 @@ export function createStudioServer(
             ? { projectId: entry?.project ?? pending.projectId }
             : {}),
           reasons: [...pending.reasons],
+          ...(entry
+            ? { is_stub: Boolean(entry.is_stub) }
+            : fp
+              ? { is_stub: fp.isStub }
+              : {}),
           ...(fp
             ? {
                 assetMtimeMs: Math.round(fp.assetMtimeMs),
@@ -996,6 +1166,7 @@ export function createStudioServer(
               }
             : {}),
           ...(unreadCount !== undefined ? { unreadCount } : {}),
+          ...(activity ? { activity } : {}),
         };
         emitMockupSseEvent(
           ev,
@@ -1056,16 +1227,26 @@ export function createStudioServer(
         extraMockupDirs,
         workspaceRoots: options.extraWorkspaces,
       });
+      cachedScanEntries = { atMs: Date.now(), entries };
       if (sseClients.size === 0 || closed) return;
 
       const watchCandidates = new Set<string>();
       for (const e of entries) {
         watchCandidates.add(e.abs_dir);
+        watchCandidates.add(path.dirname(e.abs_dir));
         if (e.scan_root) watchCandidates.add(e.scan_root);
+      }
+      const configuredWatchDirs = await listConfiguredMockupWatchDirs({
+        extraMockupDirs,
+        workspaceRoots: options.extraWorkspaces,
+      });
+      for (const d of configuredWatchDirs) {
+        watchCandidates.add(d);
       }
       attachWatchersForDirs(watchCandidates);
 
       const nextFingerprints = new Map<string, MockupFingerprint>();
+      const alreadyNotifiedIds = new Set<string>();
       for (const e of entries) {
         const fp = await computeEntryFingerprint(e);
         if (!fp) continue;
@@ -1073,6 +1254,13 @@ export function createStudioServer(
         const prev = mockupFingerprints.get(fp.id);
         if (seedOnly) continue;
         if (!prev) {
+          if (fp.isStub) {
+            mockupActivity.recordStubDetected(e, Date.now());
+          } else {
+            mockupActivity.recordAssetUpdated(e, path.basename(e.file_path));
+          }
+          const act = mockupActivity.getActivity(fp.id);
+          alreadyNotifiedIds.add(fp.id);
           emitMockupSseEvent(
             {
               type: "mockup_update",
@@ -1080,10 +1268,12 @@ export function createStudioServer(
               mockupId: fp.id,
               slug: fp.slug,
               projectId: fp.project,
-              reasons: ["list", "asset"],
+              reasons: ["list", "asset", "activity"],
+              is_stub: fp.isStub,
               assetMtimeMs: Math.round(fp.assetMtimeMs),
               chatMtimeMs: Math.round(fp.chatMtimeMs),
               feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+              ...(act ? { activity: act } : {}),
             },
             fp.abs_dir,
           );
@@ -1092,9 +1282,20 @@ export function createStudioServer(
         const reasons: MockupSseReason[] = [];
         if (
           fp.assetMtimeMs !== prev.assetMtimeMs ||
-          fp.assetSize !== prev.assetSize
+          fp.assetSize !== prev.assetSize ||
+          fp.isStub !== prev.isStub
         ) {
           reasons.push("asset");
+          if (
+            mockupActivity.recordAssetUpdated(
+              e,
+              path.basename(e.file_path),
+              Date.now(),
+              { prevWasStub: prev.isStub },
+            )
+          ) {
+            reasons.push("activity");
+          }
         }
         if (fp.chatMtimeMs !== prev.chatMtimeMs) {
           reasons.push("chat");
@@ -1106,6 +1307,8 @@ export function createStudioServer(
           const summary = reasons.includes("chat")
             ? await readMockupChatSummary(e, { limit: 1 }).catch(() => null)
             : null;
+          const act = mockupActivity.getActivity(fp.id);
+          alreadyNotifiedIds.add(fp.id);
           emitMockupSseEvent(
             {
               type: "mockup_update",
@@ -1114,10 +1317,12 @@ export function createStudioServer(
               slug: fp.slug,
               projectId: fp.project,
               reasons,
+              is_stub: fp.isStub,
               assetMtimeMs: Math.round(fp.assetMtimeMs),
               chatMtimeMs: Math.round(fp.chatMtimeMs),
               feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
               ...(summary ? { unreadCount: summary.unreadCount } : {}),
+              ...(act ? { activity: act } : {}),
             },
             fp.abs_dir,
           );
@@ -1139,6 +1344,86 @@ export function createStudioServer(
               prevFp.abs_dir,
             );
           }
+        }
+
+        // Reconcile fresh workspace sessions + check 120s inactivity timeout
+        const nowMs = Date.now();
+        const FRESH_WINDOW_MS = 5 * 60_000;
+        const discovered = await aggregator
+          .discoverSessions({ limit: 20 })
+          .catch(() => []);
+        const changedFresh = discovered
+          .filter((s) => {
+            if (
+              s.sessionId.startsWith("prompt-") ||
+              s.sessionId.startsWith("mcp-")
+            ) {
+              return false;
+            }
+            if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) return false;
+            const cached = snapshotCacheBySession.get(s.sessionId);
+            const pushEvents = aggregator.pushBus.getSessionEvents(s.sessionId);
+            const lastPushMs =
+              pushEvents.length > 0
+                ? Math.round(pushEvents[pushEvents.length - 1]!.epoch * 1000)
+                : 0;
+            const effectiveMtime = Math.max(s.mtimeMs, lastPushMs);
+            const activeExpired =
+              cached !== undefined &&
+              snapshotHasActiveState(cached.snapshot) &&
+              nowMs - cached.fetchedAtMs >= ACTIVE_SNAPSHOT_CACHE_TTL_MS;
+            return !cached || effectiveMtime > cached.mtimeMs || activeExpired;
+          })
+          .slice(0, 3);
+        const snapshots: RichSessionSnapshot[] = [];
+        for (const s of changedFresh) {
+          const snap = await getSessionSnapshotCached(s).catch(() => null);
+          if (snap) snapshots.push(snap);
+        }
+        for (const s of discovered) {
+          if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) continue;
+          if (snapshots.some((sn) => sn.sessionId === s.sessionId)) continue;
+          const cached = snapshotCacheBySession.get(s.sessionId);
+          if (cached) snapshots.push(cached.snapshot);
+        }
+
+        const reconciledIds = mockupActivity.reconcileFromSnapshots(
+          entries,
+          snapshots,
+          nowMs,
+        );
+        const staleIds = mockupActivity.checkStale(nowMs);
+        const activityChangedIds = new Set([...reconciledIds, ...staleIds]);
+        const entryById = new Map(entries.map((en) => [en.id, en]));
+        for (const id of activityChangedIds) {
+          if (alreadyNotifiedIds.has(id)) continue;
+          const en = entryById.get(id);
+          const act = mockupActivity.getActivity(id);
+          const fp = nextFingerprints.get(id);
+          emitMockupSseEvent(
+            {
+              type: "mockup_update",
+              ts: toIsoUtc(nowMs / 1000),
+              mockupId: id,
+              slug: en?.slug ?? deriveMockupSlug(id),
+              ...(en?.project ? { projectId: en.project } : {}),
+              reasons: ["activity"],
+              ...(en
+                ? { is_stub: Boolean(en.is_stub) }
+                : fp
+                  ? { is_stub: fp.isStub }
+                  : {}),
+              ...(fp
+                ? {
+                    assetMtimeMs: Math.round(fp.assetMtimeMs),
+                    chatMtimeMs: Math.round(fp.chatMtimeMs),
+                    feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+                  }
+                : {}),
+              ...(act ? { activity: act } : {}),
+            },
+            en?.abs_dir,
+          );
         }
       }
 
@@ -1182,8 +1467,32 @@ export function createStudioServer(
               (x.ide ?? "").trim().toLowerCase() ===
                 (t.ide ?? "").trim().toLowerCase(),
           );
-          if (existingIdx >= 0 && targets[existingIdx]!.source === "chat_history") {
-            targets[existingIdx] = t;
+          if (existingIdx >= 0) {
+            const existing = targets[existingIdx]!;
+            if (existing.source === "chat_history") {
+              targets[existingIdx] = t;
+            } else if (existing.source !== "pending_prompt" && t.status) {
+              const newRank = targetStatusRank(t.status);
+              const oldRank = targetStatusRank(existing.status);
+              const canUpgradeActive =
+                !existing.status ||
+                (oldRank < 2 && newRank > oldRank) ||
+                (Boolean(t.sessionId) &&
+                  t.sessionId === existing.sessionId &&
+                  newRank > oldRank);
+              if (canUpgradeActive) {
+                targets[existingIdx] = {
+                  ...existing,
+                  status: t.status,
+                  ...(t.sessionId ? { sessionId: t.sessionId } : {}),
+                };
+              } else if (!existing.sessionId && t.sessionId) {
+                targets[existingIdx] = {
+                  ...existing,
+                  sessionId: t.sessionId,
+                };
+              }
+            }
           }
         }
         return;
@@ -1194,11 +1503,12 @@ export function createStudioServer(
     };
 
     // 1. Active PromptBridge prompt bound to this mockup
-    const activePrompts = aggregator.promptBridge.listPending({
-      mockupId: entry.id,
-      workspace: workspaceScope,
-      ...(hasIdeFilter ? { ide: normIde } : {}),
-    });
+    const activePrompts = aggregator.promptBridge
+      .listPending({
+        mockupId: entry.id,
+        workspace: workspaceScope,
+      })
+      .filter((p) => isPromptVisibleForIde(p, ideFilter));
     for (const p of activePrompts) {
       pushTarget({
         agentId: p.agentId,
@@ -1233,12 +1543,20 @@ export function createStudioServer(
       }
     }
 
-    // 3. Active workspace PushBus / discovered sessions
+    // 3. Active workspace discovered sessions + live RichAgentNode statuses
     const wsRoot = workspaceScope?.trim() || entry.scan_root;
-    const pushSessions = aggregator.pushBus
-      .discoverPushSessions()
+    const discoveredSessions = await aggregator
+      .discoverSessions({
+        ...(wsRoot ? { workspace: wsRoot } : {}),
+        ...(hasIdeFilter ? { ide: normIde } : {}),
+        limit: 20,
+      })
+      .catch(() => []);
+    const activeSessions = discoveredSessions
       .filter((s) => {
-        if (s.sessionId.startsWith("prompt-")) return false;
+        if (s.sessionId.startsWith("prompt-") || s.sessionId.startsWith("mcp-")) {
+          return false;
+        }
         if (hasIdeFilter && s.ide.toLowerCase() !== normIde) return false;
         if (wsRoot) {
           const allWs = [
@@ -1257,7 +1575,41 @@ export function createStudioServer(
       })
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-    for (const s of pushSessions.slice(0, 8)) {
+    const nowTargetMs = Date.now();
+    for (let si = 0; si < Math.min(8, activeSessions.length); si++) {
+      const s = activeSessions[si]!;
+      let snapAgents: RichSessionSnapshot["agents"] | undefined;
+      if (
+        si < 3 &&
+        (nowTargetMs - s.mtimeMs <= 10 * 60_000 || s.isMultiAgent)
+      ) {
+        const snap = await getSessionSnapshotCached(s).catch(() => null);
+        if (snap && snap.agents.length > 0) {
+          snapAgents = snap.agents;
+        }
+      }
+      if (snapAgents && snapAgents.length > 0) {
+        for (const ag of snapAgents) {
+          if (
+            !ag.id ||
+            ag.id === "human" ||
+            ag.id === "system" ||
+            ag.id === "doctor"
+          ) {
+            continue;
+          }
+          pushTarget({
+            agentId: ag.id,
+            agentLabel: ag.label || prettifyAgentLabel(ag.id),
+            sessionId: s.sessionId,
+            ide: s.ide,
+            status: ag.status,
+            source: "active_session",
+          });
+        }
+        continue;
+      }
+
       const events = aggregator.pushBus.getSessionEvents(s.sessionId);
       let foundInSession = false;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -1373,9 +1725,28 @@ export function createStudioServer(
     }, SSE_DEBOUNCE_MS);
   };
 
-  aggregator.pushBus.on("ingest", () => {
+  const onPushIngest = (events?: EnrichedEvent[]): void => {
     broadcastDebounced();
-  });
+    if (!events || events.length === 0) return;
+    void (async () => {
+      try {
+        const entries = await getCachedScanEntries();
+        const changedIds = mockupActivity.ingestEvents(events, entries);
+        for (const id of changedIds) {
+          const en = entries.find((e) => e.id === id);
+          notifyMockupChanged(id, ["activity"], {
+            slug: en?.slug,
+            projectId: en?.project,
+            absDir: en?.abs_dir,
+            workspace: en?.scan_root,
+          });
+        }
+      } catch {
+        // Non-fatal mockup activity ingest error
+      }
+    })();
+  };
+  aggregator.pushBus.on("ingest", onPushIngest);
   const onPromptChange = (ev?: {
     type?: string;
     prompt?: PendingHumanPrompt;
@@ -1385,14 +1756,14 @@ export function createStudioServer(
     const prompt = ev?.prompt;
     if (!prompt?.mockupId) return;
 
+    const evType = ev?.type;
+    const mirrorToChat = ev?.mirrorToMockupChat !== false;
     notifyMockupChanged(prompt.mockupId, ["prompt"], {
       slug: prompt.mockupSlug,
       projectId: prompt.projectId,
       workspace: prompt.workspacePath,
     });
-    if (ev?.mirrorToMockupChat === false) return;
 
-    const evType = ev?.type;
     promptMirrorChain = promptMirrorChain
       .then(async () => {
         const entry = await resolveMockupEntryByTarget(prompt.mockupId!, {
@@ -1401,7 +1772,18 @@ export function createStudioServer(
         });
         if (!entry) return;
 
+        const promptRec = aggregator.promptBridge.getRecord(prompt.id);
+
         if (evType === "created") {
+          mockupActivity.recordPromptCreated(entry, prompt, {
+            autoAttributed: promptRec?.autoAttributed,
+          });
+          notifyMockupChanged(entry.id, ["prompt", "activity"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+          if (!mirrorToChat) return;
           const text = prompt.summary
             ? `${prompt.title}\n\n${prompt.summary}`
             : prompt.title;
@@ -1423,12 +1805,37 @@ export function createStudioServer(
           await appendMockupChatMessage(entry, msg, {
             dedupeByPromptAndKind: { promptId: prompt.id, kind: "prompt" },
           });
-          notifyMockupChanged(entry.id, ["chat", "prompt"], {
+          notifyMockupChanged(entry.id, ["chat", "prompt", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
             absDir: entry.abs_dir,
           });
         } else if (evType === "answered") {
+          const needsFallback =
+            Boolean(promptRec?.autoAttributed) ||
+            !prompt.sessionId ||
+            prompt.sessionId.startsWith("prompt-");
+          const fallback = needsFallback
+            ? await resolveFallbackSessionHint(
+                entry.scan_root ?? prompt.workspacePath,
+                prompt.ide,
+                entry.project ?? prompt.projectId,
+              )
+            : null;
+          if (
+            mockupActivity.recordPromptAnswered(
+              entry,
+              { ...prompt, autoAttributed: promptRec?.autoAttributed },
+              fallback,
+            )
+          ) {
+            notifyMockupChanged(entry.id, ["prompt", "activity"], {
+              slug: entry.slug,
+              projectId: entry.project,
+              absDir: entry.abs_dir,
+            });
+          }
+          if (!mirrorToChat) return;
           const msg = buildChatMessageRecord({
             mockupId: entry.id,
             slug: entry.slug,
@@ -1450,12 +1857,19 @@ export function createStudioServer(
             markPriorHumanReadByAgentId: prompt.agentId,
             dedupeByPromptAndKind: { promptId: prompt.id, kind: "answer" },
           });
-          notifyMockupChanged(entry.id, ["chat", "feedback", "prompt"], {
+          notifyMockupChanged(entry.id, ["chat", "feedback", "prompt", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
             absDir: entry.abs_dir,
           });
         } else if (evType === "canceled" || evType === "expired") {
+          mockupActivity.recordPromptClosed(entry, prompt, evType);
+          notifyMockupChanged(entry.id, ["prompt", "activity"], {
+            slug: entry.slug,
+            projectId: entry.project,
+            absDir: entry.abs_dir,
+          });
+          if (!mirrorToChat) return;
           const msg = buildChatMessageRecord({
             mockupId: entry.id,
             slug: entry.slug,
@@ -1474,7 +1888,7 @@ export function createStudioServer(
           await appendMockupChatMessage(entry, msg, {
             dedupeByPromptAndKind: { promptId: prompt.id, kind: "system" },
           });
-          notifyMockupChanged(entry.id, ["chat", "prompt"], {
+          notifyMockupChanged(entry.id, ["chat", "prompt", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
             absDir: entry.abs_dir,
@@ -1630,6 +2044,7 @@ export function createStudioServer(
         pathname.startsWith("/api/prompts/") ||
         pathname === "/api/mockups/chat" ||
         pathname.startsWith("/api/mockups/chat/") ||
+        pathname === "/api/mockups/stub" ||
         pathname === "/api/workspace/init" ||
         pathname.startsWith("/api/workspace/uninstall")
       ) {
@@ -3495,17 +3910,23 @@ export function createStudioServer(
     if (method === "GET" && pathname === "/api/mockups") {
       const workspaceParam = url.searchParams.get("workspace") ?? undefined;
       const projectParam = url.searchParams.get("project") ?? undefined;
-      const activePrompts = aggregator.promptBridge.listPending({
-        workspace: workspaceParam,
-        project: projectParam,
-      });
+      const ideParam = url.searchParams.get("ide") ?? undefined;
+      const activePrompts = aggregator.promptBridge
+        .listPending({
+          workspace: workspaceParam,
+          project: projectParam,
+        })
+        .filter((p) => isPromptVisibleForIde(p, ideParam));
       const result = await discoverMockups({
         extraMockupDirs,
         workspaceRoots: options.extraWorkspaces,
         workspace: workspaceParam,
         project: projectParam,
+        ide: ideParam,
         selectedId: url.searchParams.get("id") ?? undefined,
         activePrompts,
+        getActivity: (mockupId, ide) =>
+          mockupActivity.getActivity(mockupId, ide),
       });
       sendJson(res, 200, result);
       return;
@@ -3575,7 +3996,18 @@ export function createStudioServer(
         if (markRead) {
           const readRes = await markMockupChatRead(entry, { agentId });
           if (readRes.markedCount > 0) {
-            notifyMockupChanged(entry.id, ["chat"], {
+            const fallback = await resolveFallbackSessionHint(
+              workspace ?? entry.scan_root,
+              ide,
+              project ?? entry.project,
+            );
+            mockupActivity.recordQueuedConsumed(entry, {
+              agentId,
+              sessionId: fallback?.sessionId,
+              ide: (ide as IdeSource | undefined) ?? fallback?.ide,
+              count: readRes.markedCount,
+            });
+            notifyMockupChanged(entry.id, ["chat", "activity"], {
               slug: entry.slug,
               projectId: entry.project,
               absDir: entry.abs_dir,
@@ -3587,11 +4019,13 @@ export function createStudioServer(
           unreadOnly,
         });
         const hydrated = await hydrateMockup(entry, false);
-        const pending = aggregator.promptBridge.listPending({
-          mockupId: entry.id,
-          workspace,
-          project,
-        });
+        const pending = aggregator.promptBridge
+          .listPending({
+            mockupId: entry.id,
+            workspace,
+            project,
+          })
+          .filter((p) => isPromptVisibleForIde(p, ide));
         const activePrompt = pending[0] ?? null;
         const availableTargets = await collectAvailableMockupTargets(
           entry,
@@ -3611,6 +4045,7 @@ export function createStudioServer(
               project: entry.project,
               rel_path: entry.rel_path,
               mtime: hydrated?.mtime ?? 0,
+              is_stub: Boolean(hydrated?.is_stub ?? entry.is_stub),
               chat_mtime: summary.chatMtimeSec,
               unread_count: summary.unreadCount,
             },
@@ -3618,6 +4053,7 @@ export function createStudioServer(
             unreadCount: summary.unreadCount,
             activePrompt,
             availableTargets,
+            activity: mockupActivity.getActivity(entry.id, ide),
           },
           originCheck.origin,
         );
@@ -3948,11 +4384,40 @@ export function createStudioServer(
               : {}),
           });
 
+          if (delivery === "answered_prompt" && resolvedPrompt) {
+            const promptRec = aggregator.promptBridge.getRecord(
+              resolvedPrompt.id,
+            );
+            const needsFallback =
+              Boolean(promptRec?.autoAttributed) ||
+              !resolvedPrompt.sessionId ||
+              resolvedPrompt.sessionId.startsWith("prompt-");
+            const fallback = needsFallback
+              ? await resolveFallbackSessionHint(
+                  data.workspace ?? entry.scan_root,
+                  data.ide ?? resolvedPrompt.ide,
+                  data.project ?? entry.project,
+                )
+              : null;
+            mockupActivity.recordPromptAnswered(
+              entry,
+              { ...resolvedPrompt, autoAttributed: promptRec?.autoAttributed },
+              fallback,
+            );
+          } else {
+            mockupActivity.recordHumanMessage(entry, {
+              targetAgentId: effectiveTargetAgentId,
+              sessionId: effectiveSessionId,
+              ide: data.ide,
+              unreadCount: saved.unreadCount,
+            });
+          }
+
           notifyMockupChanged(
             entry.id,
             delivery === "answered_prompt"
-              ? ["chat", "feedback", "prompt"]
-              : ["chat", "feedback"],
+              ? ["chat", "feedback", "prompt", "activity"]
+              : ["chat", "feedback", "activity"],
             {
               slug: entry.slug,
               projectId: entry.project,
@@ -3972,6 +4437,7 @@ export function createStudioServer(
               ...(saved.feedback !== undefined
                 ? { feedback: saved.feedback }
                 : {}),
+              activity: mockupActivity.getActivity(entry.id, data.ide),
             },
             originCheck.origin,
           );
@@ -4016,6 +4482,7 @@ export function createStudioServer(
             delivery: "logged",
             message: saved.message,
             unreadCount: saved.unreadCount,
+            activity: mockupActivity.getActivity(entry.id, data.ide),
           },
           originCheck.origin,
         );
@@ -4108,7 +4575,21 @@ export function createStudioServer(
           upToEpochMs: data.upToEpochMs,
         });
         if (readRes.markedCount > 0) {
-          notifyMockupChanged(entry.id, ["chat"], {
+          const fallback = !data.sessionId
+            ? await resolveFallbackSessionHint(
+                data.workspace ?? entry.scan_root,
+                data.ide,
+                data.project ?? entry.project,
+              )
+            : null;
+          mockupActivity.recordQueuedConsumed(entry, {
+            agentId: data.agentId,
+            agentLabel: data.agentLabel,
+            sessionId: data.sessionId ?? fallback?.sessionId,
+            ide: data.ide ?? fallback?.ide,
+            count: readRes.markedCount,
+          });
+          notifyMockupChanged(entry.id, ["chat", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
             absDir: entry.abs_dir,
@@ -4121,6 +4602,7 @@ export function createStudioServer(
             ok: true,
             markedCount: readRes.markedCount,
             unreadCount: readRes.unreadCount,
+            activity: mockupActivity.getActivity(entry.id, data.ide),
           },
           originCheck.origin,
         );
@@ -4136,6 +4618,237 @@ export function createStudioServer(
         }
         throw err;
       }
+      return;
+    }
+
+    // 7e. POST /api/mockups/stub
+    if (method === "POST" && pathname === "/api/mockups/stub") {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendPromptJson(
+            res,
+            413,
+            { ok: false, error: "Payload exceeds 64 KB limit" },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptJson(
+          res,
+          400,
+          { ok: false, error: "Invalid JSON payload" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const parsed = MockupStubPostSchema.safeParse(body);
+      if (!parsed.success) {
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsed.error.issues
+              .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+              .join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+      const data = parsed.data;
+      const rawTarget = (data.slug ?? data.mockupId ?? "").trim();
+      if (!rawTarget) {
+        sendPromptJson(
+          res,
+          400,
+          { ok: false, error: "Missing slug or mockupId" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (rawTarget.includes("..") || rawTarget.includes("\u0000")) {
+        sendPromptJson(
+          res,
+          403,
+          { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      let resolvedProject: { projectId: string | null; projectRoot: string };
+      try {
+        resolvedProject = resolveModelProjectContext(
+          data.project,
+          data.workspace,
+          options.extraWorkspaces,
+        );
+      } catch (err) {
+        sendPromptJson(
+          res,
+          404,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : "Project not found",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const workspaceRoot = resolvedProject.projectRoot;
+      if (isProtectedWorkspaceRoot(workspaceRoot)) {
+        sendPromptJson(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      let effectiveSlug = rawTarget;
+      if (!data.slug && data.mockupId) {
+        const existingEntry = await resolveMockupEntryByTarget(data.mockupId, {
+          project: resolvedProject.projectId ?? data.project,
+          workspace: workspaceRoot,
+        });
+        if (existingEntry) {
+          effectiveSlug = existingEntry.slug;
+        }
+      }
+
+      let mockupsDirs: string[] | undefined;
+      try {
+        mockupsDirs = loadTeamManifest(workspaceRoot).project.mockupsDirs;
+      } catch {
+        mockupsDirs = undefined;
+      }
+
+      let stubRes: Awaited<ReturnType<typeof createMockupStub>>;
+      try {
+        stubRes = await createMockupStub(workspaceRoot, {
+          slug: effectiveSlug,
+          title: data.title,
+          summary: data.summary,
+          mockupsDirs,
+        });
+      } catch (err) {
+        if (err instanceof MockupStubError) {
+          sendPromptJson(
+            res,
+            err.statusCode,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        throw err;
+      }
+
+      cachedScanEntries = null;
+      let entry =
+        (await resolveMockupEntryByTarget(stubRes.relPath, {
+          project: resolvedProject.projectId ?? data.project,
+          workspace: workspaceRoot,
+        })) ??
+        (await resolveMockupEntryByTarget(stubRes.slug, {
+          project: resolvedProject.projectId ?? data.project,
+          workspace: workspaceRoot,
+        }));
+      if (!entry) {
+        const fallbackProj =
+          resolvedProject.projectId ??
+          (path.basename(workspaceRoot)
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "") ||
+            "project");
+        entry = {
+          id: `${fallbackProj}/${stubRes.relPath}`,
+          slug: stubRes.slug,
+          project: fallbackProj,
+          project_name: fallbackProj,
+          rel_path: stubRes.relPath,
+          file_path: stubRes.filePath,
+          abs_dir: path.dirname(stubRes.filePath),
+          scan_root: workspaceRoot,
+          is_stub: stubRes.isStub,
+        };
+      }
+
+      if (stubRes.created || stubRes.isStub) {
+        mockupActivity.recordStubCreated(entry, {
+          agentId: data.agentId,
+          agentLabel: data.agentLabel,
+          sessionId: data.sessionId,
+          ide: data.ide,
+          title: data.title,
+        });
+      }
+
+      const fp = await computeEntryFingerprint(entry);
+      if (fp) {
+        mockupFingerprints.set(fp.id, fp);
+      }
+      attachWatchersForDirs([
+        entry.abs_dir,
+        path.dirname(entry.abs_dir),
+        ...(entry.scan_root ? [entry.scan_root] : []),
+      ]);
+
+      const scopedActivity = mockupActivity.getActivity(entry.id, data.ide);
+      const allActivity = mockupActivity.getActivity(entry.id);
+      const hydrated = await hydrateMockup(entry, false, {
+        activity: scopedActivity,
+      });
+
+      if (stubRes.created || stubRes.isStub) {
+        emitMockupSseEvent(
+          {
+            type: "mockup_update",
+            ts: toIsoUtc(Date.now() / 1000),
+            mockupId: entry.id,
+            slug: entry.slug,
+            projectId: entry.project,
+            reasons: ["list", "asset", "activity"],
+            is_stub: hydrated?.is_stub ?? stubRes.isStub,
+            ...(fp
+              ? {
+                  assetMtimeMs: Math.round(fp.assetMtimeMs),
+                  chatMtimeMs: Math.round(fp.chatMtimeMs),
+                  feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+                }
+              : {}),
+            ...(allActivity ? { activity: allActivity } : {}),
+          },
+          entry.abs_dir,
+          workspaceRoot,
+        );
+      }
+
+      sendPromptJson(
+        res,
+        stubRes.created ? 201 : 200,
+        {
+          ok: true,
+          created: stubRes.created,
+          mockup: hydrated,
+          activity: scopedActivity,
+        },
+        originCheck.origin,
+      );
       return;
     }
 
@@ -4255,6 +4968,7 @@ export function createStudioServer(
         let targetAgentId: string | undefined;
         let sessionId: string | undefined;
 
+        let answeredPrompt: PendingHumanPrompt | undefined;
         if (cand && isAutoResolvable) {
           const ansRes = aggregator.promptBridge.answerPrompt(
             cand.id,
@@ -4268,6 +4982,7 @@ export function createStudioServer(
             promptId = cand.id;
             targetAgentId = cand.agentId;
             sessionId = cand.sessionId;
+            answeredPrompt = ansRes.prompt;
           }
         }
 
@@ -4292,11 +5007,35 @@ export function createStudioServer(
             ? { markPriorHumanReadByAgentId: targetAgentId ?? "agent" }
             : {}),
         });
+        if (delivery === "answered_prompt" && answeredPrompt) {
+          const needsFallback =
+            Boolean(cand?.autoAttributed) ||
+            !answeredPrompt.sessionId ||
+            answeredPrompt.sessionId.startsWith("prompt-");
+          const fallback = needsFallback
+            ? await resolveFallbackSessionHint(
+                workspace ?? entry.scan_root,
+                answeredPrompt.ide,
+                project ?? entry.project,
+              )
+            : null;
+          mockupActivity.recordPromptAnswered(
+            entry,
+            { ...answeredPrompt, autoAttributed: cand?.autoAttributed },
+            fallback,
+          );
+        } else {
+          mockupActivity.recordHumanMessage(entry, {
+            targetAgentId,
+            sessionId,
+            unreadCount: saved.unreadCount,
+          });
+        }
         notifyMockupChanged(
           entry.id,
           delivery === "answered_prompt"
-            ? ["chat", "feedback", "prompt"]
-            : ["chat", "feedback"],
+            ? ["chat", "feedback", "prompt", "activity"]
+            : ["chat", "feedback", "activity"],
           {
             slug: entry.slug,
             projectId: entry.project,
@@ -4538,8 +5277,12 @@ export function createStudioServer(
 
   const close = async (): Promise<void> => {
     closed = true;
+    aggregator.pushBus.off("ingest", onPushIngest);
     aggregator.promptBridge.off("change", onPromptChange);
     teardownMockupWatchers();
+    snapshotCacheBySession.clear();
+    cachedScanEntries = null;
+    mockupActivity.clear();
     aggregator.dispose();
     if (debounceTimer) {
       clearTimeout(debounceTimer);
@@ -4562,6 +5305,9 @@ export function createStudioServer(
       server.close(() => resolve());
       server.closeIdleConnections?.();
     });
+    snapshotCacheBySession.clear();
+    cachedScanEntries = null;
+    mockupActivity.clear();
   };
 
   return {

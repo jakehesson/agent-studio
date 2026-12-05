@@ -17,7 +17,10 @@ import {
   readMockupChatSummary,
 } from "../../src/server/mockup-chat.js";
 import {
+  MockupStubError,
+  createMockupStub,
   deriveMockupSlug,
+  detectMockupStub,
   resolveMockupTarget,
   type MockupEntry,
 } from "../../src/server/mockups.js";
@@ -1210,6 +1213,884 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       assert.equal(postAgyJson.message.targetAgentId, "ux-designer");
       assert.equal(postAgyJson.message.sessionId, "sess-agy-active");
     } finally {
+      await srv.close();
+    }
+  });
+
+  it("12. S1-114: SSE activity stream, /read sessionId/ide binding, and embed=1 IDE scoping", async () => {
+    const emptyDir = path.join(tmpDir, "empty-s114-sse");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [projADir],
+      includeGlobalTelemetryFile: false,
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    const sseAll = new AbortController();
+    const sseCopilot = new AbortController();
+    try {
+      const resAll = await fetch(
+        `${base}/api/stream?workspace=${encodeURIComponent(projADir)}`,
+        { signal: sseAll.signal },
+      );
+      const resCopilot = await fetch(
+        `${base}/api/stream?workspace=${encodeURIComponent(projADir)}&ide=copilot-vscode`,
+        { signal: sseCopilot.signal },
+      );
+      const readerAll = resAll.body!.getReader();
+      const readerCopilot = resCopilot.body!.getReader();
+      let bufAll = "";
+      let bufCopilot = "";
+      const dec = new TextDecoder();
+
+      const pumpUntil = async (
+        predicate: () => boolean,
+        timeoutMs = 3000,
+      ): Promise<void> => {
+        const deadline = Date.now() + timeoutMs;
+        while (!predicate() && Date.now() < deadline) {
+          await Promise.race([
+            readerAll.read().then(({ value }) => {
+              if (value) bufAll += dec.decode(value, { stream: true });
+            }),
+            readerCopilot.read().then(({ value }) => {
+              if (value) bufCopilot += dec.decode(value, { stream: true });
+            }),
+            new Promise((r) => setTimeout(r, 40)),
+          ]);
+        }
+      };
+
+      // Post a human message to queue a note
+      const postQueue = await fetch(`${base}/api/mockups/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "checkout-flow",
+          workspace: projADir,
+          targetAgentId: "ux-designer",
+          text: "Please increase CTA contrast",
+        }),
+      });
+      assert.equal(postQueue.status, 201);
+      const postQueueJson = (await postQueue.json()) as {
+        activity?: { phase: string; unreadCount?: number };
+      };
+      assert.equal(postQueueJson.activity?.phase, "queued");
+      assert.equal(postQueueJson.activity?.unreadCount, 1);
+
+      // Agent consumes queued note via /api/mockups/chat/read with sessionId & ide
+      const readRes = await fetch(`${base}/api/mockups/chat/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "checkout-flow",
+          workspace: projADir,
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          sessionId: "sess-claude-114",
+          ide: "claude-code",
+        }),
+      });
+      assert.equal(readRes.status, 200);
+      const readJson = (await readRes.json()) as {
+        markedCount: number;
+        activity?: {
+          phase: string;
+          active: boolean;
+          headline: string;
+          sessionId?: string;
+          ide?: string;
+        };
+      };
+      assert.equal(readJson.markedCount, 1);
+      assert.equal(readJson.activity?.phase, "resumed");
+      assert.equal(readJson.activity?.active, true);
+      assert.equal(readJson.activity?.headline, "Picked up your feedback");
+      assert.equal(readJson.activity?.sessionId, "sess-claude-114");
+      assert.equal(readJson.activity?.ide, "claude-code");
+
+      // PushBus tool_start transitions bound session/agent to working & emits SSE activity
+      srv.aggregator.ingest([
+        {
+          id: "ev-cc-tool-1",
+          ts: new Date().toISOString(),
+          epoch: Date.now() / 1000,
+          ide: "claude-code",
+          channel: "hook",
+          sessionId: "sess-claude-114",
+          workspacePath: projADir,
+          projectId: "alpha",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "tool_start",
+          toolName: "Edit",
+          toolCallId: "tc-cc-1",
+          summary: "Updating CTA button contrast",
+        },
+      ]);
+
+      await pumpUntil(() =>
+        parseSseMockupFrames(bufAll).some(
+          (ev) =>
+            Array.isArray(ev.reasons) &&
+            ev.reasons.includes("activity") &&
+            (ev.activity as { phase?: string } | undefined)?.phase === "working",
+        ),
+      );
+
+      const allEvents = parseSseMockupFrames(bufAll);
+      const workingEv = allEvents.find(
+        (ev) =>
+          (ev.activity as { phase?: string } | undefined)?.phase === "working",
+      );
+      assert.ok(workingEv, "Expected SSE mockup event with working activity");
+      assert.equal(
+        (workingEv.activity as { headline?: string }).headline,
+        "Updating CTA button contrast",
+      );
+
+      // embed=1 IDE isolation: copilot-vscode SSE client must NOT receive claude-code activity
+      const copilotEvents = parseSseMockupFrames(bufCopilot);
+      assert.equal(
+        copilotEvents.some(
+          (ev) =>
+            (ev.activity as { ide?: string } | undefined)?.ide === "claude-code",
+        ),
+        false,
+      );
+
+      // GET /api/mockups & GET /api/mockups/chat respect ?ide= scoping for activity
+      const listAll = (await (
+        await fetch(
+          `${base}/api/mockups?workspace=${encodeURIComponent(projADir)}`,
+        )
+      ).json()) as {
+        selected?: { activity?: { phase?: string; ide?: string } | null };
+      };
+      assert.equal(listAll.selected?.activity?.phase, "working");
+
+      const chatCopilot = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=copilot-vscode`,
+        )
+      ).json()) as { activity?: unknown };
+      assert.equal(chatCopilot.activity, null);
+    } finally {
+      sseAll.abort();
+      sseCopilot.abort();
+      await srv.close();
+    }
+  });
+
+  it("13. S1-114: collectAvailableMockupTargets exposes live RichAgentNode status instead of undefined PushBus status", async () => {
+    const emptyDir = path.join(tmpDir, "empty-s114-targets");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [projADir],
+      includeGlobalTelemetryFile: false,
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      srv.aggregator.ingest([
+        {
+          id: "ev-live-status-1",
+          ts: new Date().toISOString(),
+          epoch: Date.now() / 1000,
+          ide: "antigravity",
+          channel: "mcp",
+          sessionId: "sess-live-target",
+          workspacePath: projADir,
+          projectId: "alpha",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "tool_start",
+          toolName: "write_to_file",
+          toolCallId: "tc-live-1",
+          summary: "Editing mockup",
+        },
+      ]);
+
+      const chatRes = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=antigravity`,
+        )
+      ).json()) as {
+        availableTargets: Array<{
+          agentId: string;
+          status?: string;
+          source: string;
+        }>;
+      };
+      const uxTarget = chatRes.availableTargets.find(
+        (t) => t.agentId === "ux-designer",
+      );
+      assert.ok(uxTarget);
+      assert.equal(uxTarget.source, "active_session");
+      assert.equal(uxTarget.status, "WORKING");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("14. S1-114: POST /api/mockups/chat answering a pending prompt returns activity.phase='resumed' and emits SSE activity", async () => {
+    const emptyDir = path.join(tmpDir, "empty-s114-prompt-ans");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [projADir],
+      includeGlobalTelemetryFile: false,
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    const sseAbort = new AbortController();
+    try {
+      const sseRes = await fetch(
+        `${base}/api/stream?workspace=${encodeURIComponent(projADir)}`,
+        { signal: sseAbort.signal },
+      );
+      const reader = sseRes.body!.getReader();
+      let sseBuf = "";
+      const dec = new TextDecoder();
+      let pendingRead: ReturnType<typeof reader.read> | null = null;
+      const waitSse = async (
+        predicate: (buf: string) => boolean,
+        timeoutMs = 3000,
+      ): Promise<void> => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (predicate(sseBuf)) return;
+          if (!pendingRead) {
+            pendingRead = reader.read();
+          }
+          const winner = await Promise.race([
+            pendingRead.then((r) => ({ kind: "read" as const, r })),
+            new Promise<{ kind: "tick" }>((r) =>
+              setTimeout(() => r({ kind: "tick" }), 40),
+            ),
+          ]);
+          if (winner.kind === "read") {
+            pendingRead = null;
+            if (winner.r.value) {
+              sseBuf += dec.decode(winner.r.value, { stream: true });
+            }
+            if (winner.r.done) break;
+          }
+        }
+      };
+
+      await waitSse((b) => b.includes("event: state"));
+
+      const createRes = await srv.aggregator.promptBridge.createPrompt({
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        kind: "question",
+        title: "Approve footer spacing?",
+        questions: [
+          { header: "Spacing", question: "Approve?", type: "text", options: [] },
+        ],
+        sessionId: "sess-prompt-114",
+        ide: "claude-code",
+        workspacePath: projADir,
+        mockupId: "alpha/checkout-flow/mockup.html",
+      });
+      assert.equal(createRes.ok, true);
+      assert.equal(createRes.prompt.status, "pending");
+
+      const postAns = await fetch(`${base}/api/mockups/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "checkout-flow",
+          workspace: projADir,
+          promptId: createRes.prompt.id,
+          ide: "claude-code",
+          text: "Looks good, ship it",
+        }),
+      });
+      assert.equal(postAns.status, 201);
+      const postAnsJson = (await postAns.json()) as {
+        ok: boolean;
+        delivery: string;
+        activity?: {
+          phase?: string;
+          active?: boolean;
+          headline?: string;
+          lastTrigger?: string;
+        };
+      };
+      assert.equal(postAnsJson.ok, true);
+      assert.equal(postAnsJson.delivery, "answered_prompt");
+      assert.equal(postAnsJson.activity?.phase, "resumed");
+      assert.equal(postAnsJson.activity?.active, true);
+      assert.equal(postAnsJson.activity?.headline, "Resumed after your reply");
+      assert.equal(postAnsJson.activity?.lastTrigger, "prompt_answered");
+
+      await waitSse((b) =>
+        parseSseMockupFrames(b).some(
+          (ev) =>
+            Array.isArray(ev.reasons) &&
+            ev.reasons.includes("activity") &&
+            (ev.activity as { phase?: string } | undefined)?.phase === "resumed",
+        ),
+      );
+      const matchedSse = parseSseMockupFrames(sseBuf).find(
+        (ev) =>
+          Array.isArray(ev.reasons) &&
+          ev.reasons.includes("activity") &&
+          (ev.activity as { phase?: string } | undefined)?.phase === "resumed",
+      );
+      assert.ok(matchedSse, "Expected SSE mockup event with reasons=['activity'] and phase='resumed'");
+    } finally {
+      sseAbort.abort();
+      await srv.close();
+    }
+  });
+
+  it("15. BUG-43: GET /api/mockups & GET /api/mockups/chat scope pending prompts by ide in embed=1 while allowing mcp", async () => {
+    const emptyDir = path.join(tmpDir, "empty-bug43-prompt-scope");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [projADir],
+      includeGlobalTelemetryFile: false,
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const ccPrompt = await srv.aggregator.promptBridge.createPrompt({
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        kind: "question",
+        title: "Claude-only prompt",
+        questions: [{ question: "Proceed?", type: "text", options: [] }],
+        sessionId: "sess-cc-prompt",
+        ide: "claude-code",
+        workspacePath: projADir,
+        mockupId: "alpha/checkout-flow/mockup.html",
+      });
+      assert.equal(ccPrompt.ok, true);
+
+      // Matching IDE sees active_prompt / activePrompt
+      const mockupsCc = (await (
+        await fetch(
+          `${base}/api/mockups?workspace=${encodeURIComponent(projADir)}&ide=claude-code`,
+        )
+      ).json()) as {
+        selected?: { active_prompt?: { id: string } | null };
+      };
+      assert.equal(mockupsCc.selected?.active_prompt?.id, ccPrompt.prompt.id);
+
+      const chatCc = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=claude-code`,
+        )
+      ).json()) as { activePrompt?: { id: string } | null };
+      assert.equal(chatCc.activePrompt?.id, ccPrompt.prompt.id);
+
+      // Mismatched embed=1 IDE MUST NOT see claude-code prompt
+      const mockupsCopilot = (await (
+        await fetch(
+          `${base}/api/mockups?workspace=${encodeURIComponent(projADir)}&ide=copilot-vscode`,
+        )
+      ).json()) as {
+        selected?: { active_prompt?: { id: string } | null };
+      };
+      assert.equal(mockupsCopilot.selected?.active_prompt ?? null, null);
+
+      const chatCopilot = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=copilot-vscode`,
+        )
+      ).json()) as { activePrompt?: { id: string } | null };
+      assert.equal(chatCopilot.activePrompt, null);
+
+      // Shared ide="mcp" prompt IS visible across embed=1 IDEs
+      const mcpPrompt = await srv.aggregator.promptBridge.createPrompt({
+        agentId: "architect",
+        agentLabel: "Architect",
+        kind: "question",
+        title: "MCP shared prompt",
+        questions: [{ question: "Approve?", type: "text", options: [] }],
+        sessionId: "prompt-mcp-shared",
+        ide: "mcp",
+        workspacePath: projADir,
+        mockupId: "alpha/checkout-flow/mockup.html",
+      });
+      assert.equal(mcpPrompt.ok, true);
+
+      const chatCopilotWithMcp = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=copilot-vscode`,
+        )
+      ).json()) as { activePrompt?: { id: string; ide?: string } | null };
+      assert.equal(chatCopilotWithMcp.activePrompt?.id, mcpPrompt.prompt.id);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("16. BUG-43: collectAvailableMockupTargets preserves active WORKING status against older DONE sessions", async () => {
+    const emptyDir = path.join(tmpDir, "empty-bug43-targets");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [projADir],
+      includeGlobalTelemetryFile: false,
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const nowSec = Date.now() / 1000;
+      // Older DONE session + newer WORKING session for same (ux-designer, antigravity)
+      srv.aggregator.ingest([
+        {
+          id: "ev-old-1",
+          ts: new Date((nowSec - 60) * 1000).toISOString(),
+          epoch: nowSec - 60,
+          ide: "antigravity",
+          channel: "mcp",
+          sessionId: "sess-agy-old-done",
+          workspacePath: projADir,
+          projectId: "alpha",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "tool_start",
+          toolName: "write_to_file",
+          summary: "Old draft",
+        },
+        {
+          id: "ev-old-2",
+          ts: new Date((nowSec - 50) * 1000).toISOString(),
+          epoch: nowSec - 50,
+          ide: "antigravity",
+          channel: "mcp",
+          sessionId: "sess-agy-old-done",
+          workspacePath: projADir,
+          projectId: "alpha",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "subagent_done",
+          summary: "Finished old draft",
+        },
+        {
+          id: "ev-new-1",
+          ts: new Date(nowSec * 1000).toISOString(),
+          epoch: nowSec,
+          ide: "antigravity",
+          channel: "mcp",
+          sessionId: "sess-agy-new-work",
+          workspacePath: projADir,
+          projectId: "alpha",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "tool_start",
+          toolName: "write_to_file",
+          summary: "Active work",
+        },
+      ]);
+
+      const chatRes = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=antigravity`,
+        )
+      ).json()) as {
+        availableTargets: Array<{
+          agentId: string;
+          status?: string;
+          sessionId?: string;
+          source: string;
+        }>;
+      };
+      const ux = chatRes.availableTargets.find((t) => t.agentId === "ux-designer");
+      assert.ok(ux);
+      assert.equal(ux.source, "active_session");
+      assert.equal(ux.status, "WORKING");
+      assert.equal(ux.sessionId, "sess-agy-new-work");
+
+      // POST /api/feedback without active prompt updates mockupActivity to queued
+      const fbRes = await fetch(`${base}/api/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "checkout-flow",
+          workspace: projADir,
+          note: "Check mobile header spacing",
+        }),
+      });
+      assert.equal(fbRes.status, 200);
+      const chatAfterFb = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=checkout-flow&workspace=${encodeURIComponent(projADir)}&ide=antigravity`,
+        )
+      ).json()) as { activity?: { phase?: string; unreadCount?: number } | null };
+      assert.equal(chatAfterFb.activity?.phase, "queued");
+      assert.equal(chatAfterFb.activity?.unreadCount, 1);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("17. S1-115: createMockupStub & detectMockupStub (XSS escape, traversal rejection, idempotency)", async () => {
+    await assert.rejects(
+      () => createMockupStub(projADir, { slug: "../evil" }),
+      (err: unknown) => err instanceof MockupStubError && err.statusCode === 403,
+    );
+    await assert.rejects(
+      () => createMockupStub(projADir, { slug: "a/b" }),
+      (err: unknown) => err instanceof MockupStubError && err.statusCode === 403,
+    );
+    await assert.rejects(
+      () => createMockupStub(projADir, { slug: "bad$slug!" }),
+      (err: unknown) => err instanceof MockupStubError && err.statusCode === 400,
+    );
+
+    const created = await createMockupStub(projADir, {
+      slug: "Onboarding Flow",
+      title: `Onboarding <script>alert("xss")</script>`,
+      summary: `Step 1 & "2" <img onerror=1>`,
+    });
+    assert.equal(created.created, true);
+    assert.equal(created.slug, "onboarding-flow");
+    assert.equal(created.isStub, true);
+    assert.equal(created.relPath, "docs/mockups/onboarding-flow/mockup.html");
+    assert.equal(await detectMockupStub(created.filePath), true);
+
+    const html = await fs.readFile(created.filePath, "utf8");
+    assert.match(html, /<!-- agent-studio:stub -->/);
+    assert.match(html, /data-agent-studio-stub="true"/);
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
+    assert.match(html, /prefers-color-scheme:\s*dark/);
+    assert.match(html, /prefers-reduced-motion:\s*reduce/);
+
+    // Repeat call is idempotent & does not overwrite
+    const repeat = await createMockupStub(projADir, {
+      slug: "onboarding-flow",
+      title: "Different Title",
+    });
+    assert.equal(repeat.created, false);
+    assert.equal(repeat.isStub, true);
+
+    // Replace with real HTML (no stub marker) -> detectMockupStub clears and createMockupStub never overwrites
+    const realHtml = "<!doctype html><html><body><h1>Real Mockup</h1></body></html>\n";
+    await fs.writeFile(created.filePath, realHtml, "utf8");
+    assert.equal(await detectMockupStub(created.filePath), false);
+
+    // Also verify data-agent-studio-stub="true" alone counts as stub
+    const dataAttrOnly = path.join(projADir, "docs", "mockups", "attr-only", "mockup.html");
+    await fs.mkdir(path.dirname(dataAttrOnly), { recursive: true });
+    await fs.writeFile(
+      dataAttrOnly,
+      `<!doctype html><html lang="en" data-agent-studio-stub="true"><body>Draft</body></html>`,
+      "utf8",
+    );
+    assert.equal(await detectMockupStub(dataAttrOnly), true);
+
+    const noOverwrite = await createMockupStub(projADir, { slug: "onboarding-flow" });
+    assert.equal(noOverwrite.created, false);
+    assert.equal(noOverwrite.isStub, false);
+    assert.equal(await fs.readFile(created.filePath, "utf8"), realHtml);
+  });
+
+  it("18. S1-115: POST /api/mockups/stub, open_studio(createStub), IDE SSE scoping & empty mockupsDir watch", async () => {
+    const emptyProjDir = path.join(tmpDir, "repo-empty-mocks");
+    await initBoardFile(path.join(emptyProjDir, "pipeline", "board.json"), {
+      projectId: "empty-mocks",
+      suites: { smoke: ["CP0"] },
+    });
+    registerProject({
+      root: emptyProjDir,
+      id: "empty-mocks",
+      title: "Empty Mocks",
+    });
+    await fs.mkdir(path.join(emptyProjDir, "docs", "mockups"), { recursive: true });
+
+    const emptyDir = path.join(tmpDir, "empty-stub-srv");
+    const srv = createStudioServer({
+      brainDir: path.join(emptyDir, "brain"),
+      claudeDir: path.join(emptyDir, "claude"),
+      vscodeDir: path.join(emptyDir, "vscode"),
+      webDir: path.join(emptyDir, "web"),
+      extraWorkspaces: [emptyProjDir],
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    const prevPort = process.env.AGENT_STUDIO_PORT;
+    const prevNoHttp = process.env.AGENT_STUDIO_MCP_NO_HTTP;
+    process.env.AGENT_STUDIO_PORT = String(port);
+    delete process.env.AGENT_STUDIO_MCP_NO_HTTP;
+
+    const acCc = new AbortController();
+    const acAgy = new AbortController();
+    let ccSseBuf = "";
+    let agySseBuf = "";
+    const ccStream = await fetch(
+      `${base}/api/stream?workspace=${encodeURIComponent(emptyProjDir)}&ide=claude-code`,
+      { signal: acCc.signal },
+    );
+    const agyStream = await fetch(
+      `${base}/api/stream?workspace=${encodeURIComponent(emptyProjDir)}&ide=antigravity`,
+      { signal: acAgy.signal },
+    );
+    assert.equal(ccStream.status, 200);
+    assert.equal(agyStream.status, 200);
+    const readLoop = async (
+      stream: ReadableStream<Uint8Array> | null,
+      append: (chunk: string) => void,
+    ): Promise<void> => {
+      if (!stream) return;
+      const reader = stream.getReader();
+      const dec = new TextDecoder();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          append(dec.decode(value, { stream: true }));
+        }
+      } catch {
+        // aborted on close
+      }
+    };
+    const ccPump = readLoop(ccStream.body, (c) => { ccSseBuf += c; });
+    const agyPump = readLoop(agyStream.body, (c) => { agySseBuf += c; });
+
+    const waitFor = async (
+      pred: () => boolean,
+      label: string,
+      timeoutMs = 3000,
+    ): Promise<void> => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (pred()) return;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      throw new Error(`Timed out waiting for: ${label}`);
+    };
+
+    try {
+      await waitFor(
+        () => ccSseBuf.includes("event: state") && agySseBuf.includes("event: state"),
+        "initial SSE state frames",
+      );
+      assert.ok(
+        (srv.getActiveMockupWatcherCount?.() ?? 0) > 0,
+        "Expected empty mockupsDirs to be watched on initial SSE seed",
+      );
+
+      // 1. POST /api/mockups/stub creates stub (201) + emits IDE-scoped SSE
+      const postRes = await fetch(`${base}/api/mockups/stub`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace: emptyProjDir,
+          project: "empty-mocks",
+          slug: "billing-v2",
+          title: "Billing V2",
+          summary: "Invoice history",
+          agentId: "ux-designer",
+          ide: "claude-code",
+        }),
+      });
+      assert.equal(postRes.status, 201);
+      const postJson = (await postRes.json()) as {
+        ok: boolean;
+        created: boolean;
+        mockup: { slug: string; is_stub?: boolean };
+        activity?: { phase?: string; headline?: string; ide?: string } | null;
+      };
+      assert.equal(postJson.ok, true);
+      assert.equal(postJson.created, true);
+      assert.equal(postJson.mockup.slug, "billing-v2");
+      assert.equal(postJson.mockup.is_stub, true);
+      assert.equal(postJson.activity?.phase, "working");
+      assert.equal(postJson.activity?.headline, "Drafting initial mockup…");
+
+      await waitFor(
+        () =>
+          parseSseMockupFrames(ccSseBuf).some((e) => e.slug === "billing-v2") &&
+          parseSseMockupFrames(agySseBuf).some((e) => e.slug === "billing-v2"),
+        "billing-v2 stub SSE frames",
+      );
+      const ccEvents = parseSseMockupFrames(ccSseBuf);
+      const ccStubEv = ccEvents.find((e) => e.slug === "billing-v2");
+      assert.ok(ccStubEv);
+      assert.equal(ccStubEv.is_stub, true);
+      assert.deepEqual(ccStubEv.reasons, ["list", "asset", "activity"]);
+      assert.ok(ccStubEv.activity);
+
+      // Antigravity SSE client must NOT receive claude-code activity (embed=1 IDE scoping)
+      const agyEvents = parseSseMockupFrames(agySseBuf);
+      const agyStubEv = agyEvents.find((e) => e.slug === "billing-v2");
+      assert.ok(agyStubEv);
+      assert.equal(agyStubEv.is_stub, true);
+      assert.equal(agyStubEv.activity, undefined);
+      assert.deepEqual(agyStubEv.reasons, ["list", "asset"]);
+
+      // BUG-44 regression: GET /api/mockups/chat includes mockup.is_stub === true while stub, false after real HTML
+      const chatStubRes = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=billing-v2&workspace=${encodeURIComponent(emptyProjDir)}`,
+        )
+      ).json()) as { ok: boolean; mockup: { is_stub?: boolean } };
+      assert.equal(chatStubRes.ok, true);
+      assert.equal(chatStubRes.mockup.is_stub, true);
+
+      // 2. Idempotent repeat returns 200 and created: false
+      const repeatRes = await fetch(`${base}/api/mockups/stub`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace: emptyProjDir,
+          project: "empty-mocks",
+          slug: "billing-v2",
+        }),
+      });
+      assert.equal(repeatRes.status, 200);
+      const repeatJson = (await repeatRes.json()) as { created: boolean };
+      assert.equal(repeatJson.created, false);
+
+      // 3. open_studio({ view: "mockups", mockupId, createStub: true }) hits HTTP & returns metadata
+      const mcpRes = await dispatchToolCall("open_studio", {
+        view: "mockups",
+        project: "empty-mocks",
+        workspace: emptyProjDir,
+        mockupId: "mcp-stub-flow",
+        createStub: true,
+        title: "MCP Stub Flow",
+        agentId: "ux-designer",
+        ide: "claude-code",
+      });
+      assert.equal(mcpRes.isError, undefined);
+      const sc = mcpRes.structuredContent as Record<string, unknown>;
+      assert.equal(sc.stubCreated, true);
+      assert.equal(sc.isStub, true);
+      assert.match(String(sc.mockupPath), /mcp-stub-flow\/mockup\.html$/);
+      assert.match(String(sc.deepLinkPath), /^\/\?tab=mockups/);
+
+      // 4. Direct native file write inside initially-empty docs/mockups triggers watcher SSE immediately
+      const nativeDir = path.join(emptyProjDir, "docs", "mockups", "native-stub");
+      await fs.mkdir(nativeDir, { recursive: true });
+      await fs.writeFile(
+        path.join(nativeDir, "mockup.html"),
+        "<!-- agent-studio:stub -->\n<!doctype html><html><body>Drafting…</body></html>\n",
+        "utf8",
+      );
+      const waitForNative = async (): Promise<Record<string, unknown> | undefined> => {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          const found = parseSseMockupFrames(ccSseBuf).find(
+            (e) => e.slug === "native-stub",
+          );
+          if (found) return found;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        return undefined;
+      };
+      const nativeEv = await waitForNative();
+      assert.ok(nativeEv, "Expected native stub write to emit SSE via pre-seeded dir watcher");
+      assert.equal(nativeEv.is_stub, true);
+      assert.equal((nativeEv.activity as { phase?: string } | undefined)?.phase, "working");
+
+      // Replace stub with real HTML -> is_stub flips false via SSE & GET /api/mockups/chat
+      await fs.writeFile(
+        path.join(nativeDir, "mockup.html"),
+        "<!doctype html><html><body><h1>Real Interactive Mockup</h1></body></html>\n",
+        "utf8",
+      );
+      const waitForReal = async (): Promise<Record<string, unknown> | undefined> => {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          const found = parseSseMockupFrames(ccSseBuf).find(
+            (e) => e.slug === "native-stub" && e.is_stub === false,
+          );
+          if (found) return found;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        return undefined;
+      };
+      const realEv = await waitForReal();
+      assert.ok(realEv, "Expected replacing stub with real HTML to emit is_stub: false");
+
+      const chatRealRes = (await (
+        await fetch(
+          `${base}/api/mockups/chat?id=native-stub&workspace=${encodeURIComponent(emptyProjDir)}`,
+        )
+      ).json()) as { ok: boolean; mockup: { is_stub?: boolean } };
+      assert.equal(chatRealRes.ok, true);
+      assert.equal(chatRealRes.mockup.is_stub, false);
+
+      // 5. POST /api/mockups/stub on existing real mockup returns 200 without noisy SSE
+      const sseCountBeforeRealRepeat = parseSseMockupFrames(ccSseBuf).length;
+      const realRepeatRes = await fetch(`${base}/api/mockups/stub`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace: emptyProjDir,
+          project: "empty-mocks",
+          slug: "native-stub",
+        }),
+      });
+      assert.equal(realRepeatRes.status, 200);
+      const realRepeatJson = (await realRepeatRes.json()) as {
+        created: boolean;
+        mockup: { is_stub?: boolean };
+      };
+      assert.equal(realRepeatJson.created, false);
+      assert.equal(realRepeatJson.mockup.is_stub, false);
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(
+        parseSseMockupFrames(ccSseBuf).length,
+        sseCountBeforeRealRepeat,
+      );
+
+      // 6. open_studio local fallback resolves existing non-standard mockup path without duplicate stub
+      const nonStdFile = path.join(emptyProjDir, "design-mockup-legacy.html");
+      await fs.writeFile(
+        nonStdFile,
+        "<!doctype html><html><body>Legacy Mockup</body></html>\n",
+        "utf8",
+      );
+      process.env.AGENT_STUDIO_MCP_NO_HTTP = "1";
+      const legacyMcpRes = await dispatchToolCall("open_studio", {
+        view: "mockups",
+        project: "empty-mocks",
+        workspace: emptyProjDir,
+        mockupId: "design-mockup-legacy",
+        createStub: true,
+      });
+      assert.equal(legacyMcpRes.isError, undefined);
+      const legacySc = legacyMcpRes.structuredContent as Record<string, unknown>;
+      assert.equal(legacySc.stubCreated, false);
+      assert.equal(legacySc.isStub, false);
+      assert.equal(legacySc.mockupPath, "design-mockup-legacy.html");
+      assert.equal(
+        fsSync.existsSync(
+          path.join(emptyProjDir, "docs", "mockups", "design-mockup-legacy", "mockup.html"),
+        ),
+        false,
+      );
+    } finally {
+      acCc.abort();
+      acAgy.abort();
+      await Promise.allSettled([ccPump, agyPump]);
+      if (prevPort === undefined) delete process.env.AGENT_STUDIO_PORT;
+      else process.env.AGENT_STUDIO_PORT = prevPort;
+      if (prevNoHttp === undefined) delete process.env.AGENT_STUDIO_MCP_NO_HTTP;
+      else process.env.AGENT_STUDIO_MCP_NO_HTTP = prevNoHttp;
       await srv.close();
     }
   });

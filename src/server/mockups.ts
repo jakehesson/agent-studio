@@ -6,6 +6,7 @@ import { listProjects } from "../board/registry.js";
 import { withFileLock } from "../models/store.js";
 import {
   deriveMockupSlug,
+  type MockupAgentActivity,
   type MockupChatMessage,
 } from "../schema/mockup-chat.js";
 import { parseTeamYaml } from "../schema/team.js";
@@ -35,6 +36,40 @@ const SKIP_DIRS = new Set([
 ]);
 
 const RENDER_ASSET_EXTS = [".css", ".js", ".mjs", ".svg"];
+const STUB_READ_BYTES = 2048;
+export const MOCKUP_STUB_COMMENT = "<!-- agent-studio:stub -->";
+const MOCKUP_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+export class MockupStubError extends Error {
+  readonly statusCode: 400 | 403;
+
+  constructor(message: string, statusCode: 400 | 403 = 400) {
+    super(message);
+    this.name = "MockupStubError";
+    this.statusCode = statusCode;
+  }
+}
+
+export async function detectMockupStub(filePath: string): Promise<boolean> {
+  let fh: fs.FileHandle | null = null;
+  try {
+    fh = await fs.open(filePath, "r");
+    const buf = Buffer.allocUnsafe(STUB_READ_BYTES);
+    const { bytesRead } = await fh.read(buf, 0, STUB_READ_BYTES, 0);
+    if (bytesRead <= 0) return false;
+    const head = buf.toString("utf8", 0, bytesRead);
+    return (
+      head.includes(MOCKUP_STUB_COMMENT) ||
+      /data-agent-studio-stub\s*=\s*["']true["']/i.test(head)
+    );
+  } catch {
+    return false;
+  } finally {
+    if (fh) {
+      await fh.close().catch(() => undefined);
+    }
+  }
+}
 
 export interface MockupEntry {
   id: string;
@@ -45,6 +80,7 @@ export interface MockupEntry {
   file_path: string;
   abs_dir: string;
   scan_root?: string;
+  is_stub?: boolean;
 }
 
 export interface HydratedMockup {
@@ -58,6 +94,7 @@ export interface HydratedMockup {
   abs_dir: string;
   mtime: number;
   size: number;
+  is_stub?: boolean;
   has_feedback: boolean;
   feedback_mtime: number;
   has_theme_json: boolean;
@@ -70,6 +107,7 @@ export interface HydratedMockup {
   last_agent_id?: string;
   last_session_id?: string;
   active_prompt?: PendingHumanPrompt | null;
+  activity?: MockupAgentActivity | null;
   chat_messages?: MockupChatMessage[];
 }
 
@@ -285,6 +323,7 @@ async function walkMockups(
           file_path: absFile,
           abs_dir: path.dirname(absFile),
           scan_root: rootDir,
+          is_stub: await detectMockupStub(absFile),
         });
       }
     }
@@ -453,6 +492,7 @@ export async function hydrateMockup(
     includeChat?: boolean;
     chatLimit?: number;
     activePrompt?: PendingHumanPrompt | null;
+    activity?: MockupAgentActivity | null;
   },
 ): Promise<HydratedMockup | null> {
   let st;
@@ -541,6 +581,8 @@ export async function hydrateMockup(
     // Graceful fallback if chat file is unreadable/symlinked during listing
   }
 
+  const isStub = await detectMockupStub(entry.file_path);
+
   const hydrated: HydratedMockup = {
     id: entry.id,
     slug,
@@ -552,6 +594,7 @@ export async function hydrateMockup(
     abs_dir: entry.abs_dir,
     mtime,
     size: st.size,
+    is_stub: isStub,
     has_feedback: hasFeedback,
     feedback_mtime: feedbackMtime,
     has_theme_json: hasThemeJson,
@@ -574,6 +617,9 @@ export async function hydrateMockup(
     hydrated.chat_messages = chatSummary.messages;
     hydrated.active_prompt = options?.activePrompt ?? null;
   }
+  if (options?.activity !== undefined) {
+    hydrated.activity = options.activity;
+  }
   return hydrated;
 }
 
@@ -582,8 +628,10 @@ export async function discoverMockups(options?: {
   workspaceRoots?: string[];
   workspace?: string;
   project?: string;
+  ide?: string;
   selectedId?: string;
   activePrompts?: PendingHumanPrompt[];
+  getActivity?: (mockupId: string, ide?: string) => MockupAgentActivity | null;
 }): Promise<MockupDiscoveryResult> {
   const entries = await scanMockupEntries({
     extraMockupDirs: options?.extraMockupDirs,
@@ -622,7 +670,7 @@ export async function discoverMockups(options?: {
   );
 
   const pf = options?.project?.trim();
-  const filtered =
+  const rawFiltered =
     pf && pf.toUpperCase() !== "ALL"
       ? allItems.filter(
           (m) =>
@@ -630,6 +678,12 @@ export async function discoverMockups(options?: {
             m.project_name.toLowerCase() === pf.toLowerCase(),
         )
       : allItems;
+  const filtered = options?.getActivity
+    ? rawFiltered.map((m) => ({
+        ...m,
+        activity: options.getActivity!(m.id, options.ide) ?? null,
+      }))
+    : rawFiltered;
 
   let selectedEntry: MockupEntry | null = null;
   const selId = options?.selectedId?.trim();
@@ -660,6 +714,9 @@ export async function discoverMockups(options?: {
     selected = await hydrateMockup(selectedEntry, true, {
       includeChat: true,
       activePrompt,
+      ...(options?.getActivity
+        ? { activity: options.getActivity(selectedEntry.id, options.ide) ?? null }
+        : {}),
     });
   }
 
@@ -734,4 +791,431 @@ export async function appendMockupFeedback(
     },
   );
   return { path: fbPath, feedback };
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildMockupStubHtml(opts: {
+  slug: string;
+  title?: string;
+  summary?: string;
+}): string {
+  const displayTitle = opts.title?.trim() || opts.slug;
+  const escapedTitle = escapeHtml(displayTitle);
+  const escapedSlug = escapeHtml(opts.slug);
+  const summaryText = opts.summary?.trim();
+  const summaryBlock = summaryText
+    ? `\n        <p class="stub-summary">${escapeHtml(summaryText)}</p>`
+    : "";
+
+  return `${MOCKUP_STUB_COMMENT}
+<!doctype html>
+<html lang="en" data-agent-studio-stub="true">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>${escapedTitle} — Drafting Stub</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --border: rgba(15, 23, 42, 0.12);
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.12);
+        --skeleton: rgba(148, 163, 184, 0.22);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1120;
+          --card: #111827;
+          --border: rgba(148, 163, 184, 0.18);
+          --text: #f1f5f9;
+          --muted: #94a3b8;
+          --accent: #38bdf8;
+          --accent-soft: rgba(56, 189, 248, 0.14);
+          --skeleton: rgba(148, 163, 184, 0.16);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html, body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.5;
+      }
+      .stub-shell {
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: clamp(1rem, 4vw, 2.5rem);
+      }
+      .stub-card {
+        width: min(640px, 100%);
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: clamp(1.25rem, 3vw, 2rem);
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      }
+      .stub-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.25rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .stub-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--accent);
+        animation: stubPulse 1.6s ease-in-out infinite;
+      }
+      h1 {
+        margin: 0.85rem 0 0.35rem;
+        font-size: clamp(1.25rem, 2.5vw, 1.6rem);
+        line-height: 1.25;
+      }
+      .stub-meta {
+        margin: 0;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .stub-summary {
+        margin: 0.9rem 0 0;
+        color: var(--text);
+        font-size: 0.95rem;
+      }
+      .stub-hint {
+        margin: 1rem 0 1.25rem;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      .stub-wireframe {
+        display: grid;
+        gap: 0.65rem;
+      }
+      .stub-bar {
+        height: 14px;
+        border-radius: 8px;
+        background: var(--skeleton);
+      }
+      .stub-bar.wide { width: 100%; height: 42px; }
+      .stub-bar.med { width: 72%; }
+      .stub-bar.short { width: 46%; }
+      @keyframes stubPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.85); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stub-dot {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stub-shell">
+      <section class="stub-card" aria-live="polite">
+        <span class="stub-badge">
+          <span class="stub-dot" aria-hidden="true"></span>
+          Drafting initial mockup…
+        </span>
+        <h1>${escapedTitle}</h1>
+        <p class="stub-meta">Slug: <code>${escapedSlug}</code></p>${summaryBlock}
+        <p class="stub-hint">
+          Drafting initial mockup… Stay in Mockup Chat for live updates.
+        </p>
+        <div class="stub-wireframe" aria-hidden="true">
+          <div class="stub-bar wide"></div>
+          <div class="stub-bar med"></div>
+          <div class="stub-bar short"></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
+`;
+}
+
+export async function createMockupStub(
+  workspaceRoot: string,
+  opts: {
+    slug: string;
+    title?: string;
+    summary?: string;
+    mockupsDirs?: string[];
+  },
+): Promise<{
+  created: boolean;
+  filePath: string;
+  relPath: string;
+  slug: string;
+  isStub: boolean;
+}> {
+  const rawSlug = String(opts.slug ?? "").trim();
+  if (!rawSlug) {
+    throw new MockupStubError("Mockup slug must not be empty", 400);
+  }
+  if (
+    rawSlug.includes("\u0000") ||
+    rawSlug.includes("..") ||
+    rawSlug.includes("/") ||
+    rawSlug.includes("\\") ||
+    /^[A-Za-z]:/.test(rawSlug) ||
+    path.isAbsolute(rawSlug)
+  ) {
+    throw new MockupStubError("Forbidden mockup slug path characters", 403);
+  }
+  const slug = rawSlug.toLowerCase().replace(/\s+/g, "-").replace(/-+/g, "-");
+  if (!MOCKUP_SLUG_RE.test(slug)) {
+    throw new MockupStubError(
+      "Invalid mockup slug: must match ^[a-z0-9][a-z0-9_-]{0,63}$",
+      400,
+    );
+  }
+
+  const wsRoot = path.resolve(workspaceRoot);
+  if (
+    !wsRoot ||
+    wsRoot === path.parse(wsRoot).root ||
+    wsRoot.toLowerCase() === path.resolve(os.homedir()).toLowerCase()
+  ) {
+    throw new MockupStubError("Unsafe workspace root for mockup stub", 403);
+  }
+
+  let primaryDirConfig = opts.mockupsDirs?.[0]?.trim();
+  if (!primaryDirConfig) {
+    try {
+      const teamYamlRaw = await fs.readFile(
+        path.join(wsRoot, ".agent-team", "team.yaml"),
+        "utf8",
+      );
+      const manifest = parseTeamYaml(teamYamlRaw);
+      primaryDirConfig = manifest.project.mockupsDirs?.[0]?.trim();
+    } catch {
+      // fallback to default docs/mockups
+    }
+  }
+  const relOrPrimary = primaryDirConfig || "docs/mockups";
+  if (relOrPrimary.includes("\u0000") || relOrPrimary.split(/[\\/]/).includes("..")) {
+    throw new MockupStubError("Forbidden primary mockups directory", 403);
+  }
+
+  const primaryMockupsDir = path.resolve(wsRoot, relOrPrimary);
+  if (!pathMatchesRoot(primaryMockupsDir, wsRoot)) {
+    throw new MockupStubError(
+      "Configured mockups directory escapes workspace root",
+      403,
+    );
+  }
+
+  const targetDir = path.resolve(primaryMockupsDir, slug);
+  const targetFile = path.resolve(targetDir, "mockup.html");
+  const relFromPrimary = path.relative(primaryMockupsDir, targetFile);
+  if (
+    !relFromPrimary ||
+    relFromPrimary.startsWith("..") ||
+    path.isAbsolute(relFromPrimary) ||
+    !pathMatchesRoot(targetDir, primaryMockupsDir)
+  ) {
+    throw new MockupStubError("Mockup stub target escapes primary mockups dir", 403);
+  }
+
+  const relPath = path.relative(wsRoot, targetFile).replace(/\\/g, "/");
+
+  // Ensure existing path segments inside workspace are not symlinks
+  const realWsRoot = await fs.realpath(wsRoot).catch(() => wsRoot);
+  try {
+    const primaryLstat = await fs.lstat(primaryMockupsDir);
+    if (primaryLstat.isSymbolicLink() || !primaryLstat.isDirectory()) {
+      throw new MockupStubError("Primary mockups directory must not be a symlink", 403);
+    }
+    const realPrimary = await fs.realpath(primaryMockupsDir);
+    if (!pathMatchesRoot(realPrimary, realWsRoot)) {
+      throw new MockupStubError("Primary mockups directory escapes workspace", 403);
+    }
+  } catch (err) {
+    if (err instanceof MockupStubError) throw err;
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+  }
+
+  try {
+    const dirLstat = await fs.lstat(targetDir);
+    if (dirLstat.isSymbolicLink() || !dirLstat.isDirectory()) {
+      throw new MockupStubError("Mockup directory must not be a symlink", 403);
+    }
+  } catch (err) {
+    if (err instanceof MockupStubError) throw err;
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+  }
+
+  try {
+    const fileLstat = await fs.lstat(targetFile);
+    if (fileLstat.isSymbolicLink() || !fileLstat.isFile()) {
+      throw new MockupStubError("Mockup target must be a regular file", 403);
+    }
+    const realPrimary = await fs.realpath(primaryMockupsDir);
+    const realFile = await fs.realpath(targetFile);
+    if (!pathMatchesRoot(realFile, realPrimary)) {
+      throw new MockupStubError("Mockup file escapes primary mockups directory", 403);
+    }
+    const isStub = await detectMockupStub(targetFile);
+    return {
+      created: false,
+      filePath: targetFile,
+      relPath,
+      slug,
+      isStub,
+    };
+  } catch (err) {
+    if (err instanceof MockupStubError) throw err;
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+  }
+
+  // Walk up from targetDir to nearest existing ancestor and verify realpath stays inside workspace
+  let probeDir = targetDir;
+  while (true) {
+    try {
+      const ancLstat = await fs.lstat(probeDir);
+      if (ancLstat.isSymbolicLink() || !ancLstat.isDirectory()) {
+        throw new MockupStubError("Mockup ancestor directory must not be a symlink", 403);
+      }
+      const realAnc = await fs.realpath(probeDir);
+      if (!pathMatchesRoot(realAnc, realWsRoot)) {
+        throw new MockupStubError("Mockup ancestor directory escapes workspace root", 403);
+      }
+      break;
+    } catch (err) {
+      if (err instanceof MockupStubError) throw err;
+      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+      const parent = path.dirname(probeDir);
+      if (parent === probeDir || !pathMatchesRoot(parent, wsRoot)) {
+        throw new MockupStubError("Mockup ancestor directory escapes workspace root", 403);
+      }
+      probeDir = parent;
+    }
+  }
+
+  await fs.mkdir(targetDir, { recursive: true });
+  const realPrimaryAfter = await fs.realpath(primaryMockupsDir);
+  const realTargetDirAfter = await fs.realpath(targetDir);
+  if (
+    !pathMatchesRoot(realPrimaryAfter, realWsRoot) ||
+    !pathMatchesRoot(realTargetDirAfter, realPrimaryAfter)
+  ) {
+    throw new MockupStubError("Mockup directory escapes primary mockups directory", 403);
+  }
+
+  const html = buildMockupStubHtml({
+    slug,
+    title: opts.title,
+    summary: opts.summary,
+  });
+
+  try {
+    await fs.writeFile(targetFile, html, { encoding: "utf8", flag: "wx" });
+    return {
+      created: true,
+      filePath: targetFile,
+      relPath,
+      slug,
+      isStub: true,
+    };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EEXIST") {
+      const isStub = await detectMockupStub(targetFile);
+      return {
+        created: false,
+        filePath: targetFile,
+        relPath,
+        slug,
+        isStub,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function listConfiguredMockupWatchDirs(options?: {
+  extraMockupDirs?: string[];
+  workspaceRoots?: string[];
+}): Promise<string[]> {
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+
+  const pushExistingDir = async (candidate: string): Promise<void> => {
+    const resolved = path.resolve(candidate);
+    const key = normalizeWsPath(resolved);
+    if (seen.has(key)) return;
+    try {
+      const st = await fs.stat(resolved);
+      if (st.isDirectory() && (await isSafeScanRoot(resolved))) {
+        seen.add(key);
+        dirs.push(resolved);
+      }
+    } catch {
+      // ignore missing
+    }
+  };
+
+  const pushRootAndMockupDirs = async (
+    rootDir: string,
+    teamPath?: string,
+  ): Promise<void> => {
+    if (!(await isSafeScanRoot(rootDir))) return;
+    const mockDirs = await readManifestMockupDirs(rootDir, teamPath);
+    const effective =
+      mockDirs.length > 0
+        ? mockDirs
+        : [path.resolve(rootDir, "docs", "mockups")];
+    for (const d of effective) {
+      await pushExistingDir(d);
+      // Also watch existing immediate parent (e.g. docs/) or root so creating docs/mockups/slug triggers
+      const parent = path.dirname(d);
+      if (pathMatchesRoot(parent, rootDir)) {
+        await pushExistingDir(parent);
+      }
+    }
+    await pushExistingDir(rootDir);
+  };
+
+  for (const d of options?.extraMockupDirs ?? []) {
+    await pushExistingDir(d);
+    try {
+      const children = await fs.readdir(path.resolve(d), { withFileTypes: true });
+      for (const ch of children) {
+        if (ch.isDirectory() && !ch.name.startsWith(".") && !SKIP_DIRS.has(ch.name.toLowerCase())) {
+          await pushExistingDir(path.join(d, ch.name));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  for (const proj of listProjects()) {
+    await pushRootAndMockupDirs(proj.root, proj.teamPath);
+  }
+  for (const ws of options?.workspaceRoots ?? []) {
+    await pushRootAndMockupDirs(ws);
+  }
+  return dirs;
 }

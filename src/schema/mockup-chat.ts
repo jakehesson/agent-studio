@@ -101,10 +101,27 @@ export const MockupChatMarkReadSchema = z.object({
   project: z.string().trim().min(1).max(120).optional(),
   workspace: z.string().trim().min(1).max(1024).optional(),
   agentId: z.string().trim().min(1).max(120).optional(),
+  agentLabel: z.string().trim().min(1).max(120).optional(),
+  sessionId: z.string().trim().min(1).max(256).optional(),
+  ide: IdeSourceSchema.optional(),
   upToId: z.string().trim().min(1).max(128).optional(),
   upToEpochMs: z.number().int().nonnegative().optional(),
 });
 export type MockupChatMarkReadInput = z.infer<typeof MockupChatMarkReadSchema>;
+
+export const MockupStubPostSchema = z.object({
+  workspace: z.string().trim().min(1).max(1024).optional(),
+  project: z.string().trim().min(1).max(120).optional(),
+  slug: z.string().trim().min(1).max(160).optional(),
+  mockupId: z.string().trim().min(1).max(260).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  summary: z.string().trim().min(1).max(1000).optional(),
+  agentId: z.string().trim().min(1).max(120).optional(),
+  agentLabel: z.string().trim().min(1).max(120).optional(),
+  sessionId: z.string().trim().min(1).max(256).optional(),
+  ide: IdeSourceSchema.optional(),
+});
+export type MockupStubPostInput = z.infer<typeof MockupStubPostSchema>;
 
 export type MockupChatTargetSource =
   | "pending_prompt"
@@ -121,17 +138,84 @@ export interface MockupChatTarget {
   source: MockupChatTargetSource;
 }
 
-export type MockupSseReason = "asset" | "chat" | "feedback" | "prompt" | "list";
+export const MockupActivityPhaseSchema = z.enum([
+  "idle",
+  "queued",
+  "resumed",
+  "thinking",
+  "working",
+  "waiting",
+  "updated",
+  "completed",
+  "blocked",
+  "stale",
+]);
+export type MockupActivityPhase = z.infer<typeof MockupActivityPhaseSchema>;
 
-export interface MockupSseEvent {
-  type: "mockup_update";
-  ts: string;
-  mockupId?: string;
-  slug?: string;
-  projectId?: string;
-  reasons: MockupSseReason[];
-  assetMtimeMs?: number;
-  chatMtimeMs?: number;
-  feedbackMtimeMs?: number;
-  unreadCount?: number;
-}
+export const MockupActivityStepSchema = z.object({
+  id: z.string().min(1),
+  ts: z.string().min(1),
+  epochMs: z.number().nonnegative(),
+  kind: z.enum(["thought", "tool", "asset", "status"]),
+  toolName: z.string().min(1).optional(),
+  summary: z.string(),
+  status: z.enum(["running", "ok", "error"]).optional(),
+});
+export type MockupActivityStep = z.infer<typeof MockupActivityStepSchema>;
+
+export const MockupActivityTriggerSchema = z.enum([
+  "prompt_answered",
+  "queued_consumed",
+  "human_message",
+  "file_activity",
+  "telemetry",
+]);
+export type MockupActivityTrigger = z.infer<typeof MockupActivityTriggerSchema>;
+
+export const MockupAgentActivitySchema = z.object({
+  mockupId: z.string().min(1),
+  slug: z.string().min(1),
+  phase: MockupActivityPhaseSchema,
+  active: z.boolean(),
+  agentId: z.string().min(1),
+  agentLabel: z.string().min(1),
+  sessionId: z.string().min(1).optional(),
+  ide: IdeSourceSchema.optional(),
+  headline: z.string(),
+  detail: z.string().optional(),
+  startedAtMs: z.number().nonnegative(),
+  updatedAtMs: z.number().nonnegative(),
+  lastTrigger: MockupActivityTriggerSchema.optional(),
+  pendingReplyAtMs: z.number().nonnegative().optional(),
+  unreadCount: z.number().int().nonnegative().optional(),
+  recentSteps: z.array(MockupActivityStepSchema).optional(),
+  assetUpdatedAtMs: z.number().nonnegative().optional(),
+  isStale: z.boolean().optional(),
+});
+export type MockupAgentActivity = z.infer<typeof MockupAgentActivitySchema>;
+
+export const MockupSseReasonSchema = z.enum([
+  "asset",
+  "chat",
+  "feedback",
+  "prompt",
+  "list",
+  "activity",
+]);
+export type MockupSseReason = z.infer<typeof MockupSseReasonSchema>;
+
+export const MockupSseEventSchema = z.object({
+  type: z.literal("mockup_update"),
+  ts: z.string().min(1),
+  mockupId: z.string().optional(),
+  slug: z.string().optional(),
+  projectId: z.string().optional(),
+  reasons: z.array(MockupSseReasonSchema),
+  is_stub: z.boolean().optional(),
+  assetMtimeMs: z.number().optional(),
+  chatMtimeMs: z.number().optional(),
+  feedbackMtimeMs: z.number().optional(),
+  unreadCount: z.number().int().nonnegative().optional(),
+  activity: MockupAgentActivitySchema.optional(),
+});
+export type MockupSseEvent = z.infer<typeof MockupSseEventSchema>;

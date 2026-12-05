@@ -21,6 +21,9 @@ import type {
   IdeHealthCard,
   IdeModelOverride,
   IdeSource,
+  MockupActivityPhase,
+  MockupActivityStep,
+  MockupAgentActivity,
   MockupChatMessage,
   MockupChatPostResponse,
   MockupChatReadResponse,
@@ -1584,6 +1587,138 @@ function normalizeMockupChatMessage(raw: unknown): MockupChatMessage | null {
   };
 }
 
+const VALID_MOCKUP_ACTIVITY_PHASES = new Set<MockupActivityPhase>([
+  "idle",
+  "queued",
+  "resumed",
+  "thinking",
+  "working",
+  "waiting",
+  "updated",
+  "completed",
+  "blocked",
+  "stale",
+]);
+
+const VALID_MOCKUP_STEP_KINDS = new Set<MockupActivityStep["kind"]>([
+  "thought",
+  "tool",
+  "asset",
+  "status",
+]);
+
+const VALID_MOCKUP_STEP_STATUSES = new Set<NonNullable<MockupActivityStep["status"]>>([
+  "running",
+  "ok",
+  "error",
+]);
+
+const VALID_MOCKUP_TRIGGERS = new Set<
+  NonNullable<MockupAgentActivity["lastTrigger"]>
+>([
+  "prompt_answered",
+  "queued_consumed",
+  "human_message",
+  "file_activity",
+  "telemetry",
+]);
+
+function normalizeMockupActivityStep(raw: unknown): MockupActivityStep | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === "string" ? r.id.trim() : "";
+  const summary = typeof r.summary === "string" ? r.summary.trim() : "";
+  if (!id || !summary) return null;
+  const kindRaw = typeof r.kind === "string" ? r.kind : "";
+  if (!VALID_MOCKUP_STEP_KINDS.has(kindRaw as MockupActivityStep["kind"])) return null;
+  const epochMs =
+    typeof r.epochMs === "number" && Number.isFinite(r.epochMs)
+      ? Math.max(0, Math.round(r.epochMs))
+      : typeof r.ts === "string"
+        ? Date.parse(r.ts) || 0
+        : 0;
+  const statusRaw = typeof r.status === "string" ? r.status : "";
+  const status = VALID_MOCKUP_STEP_STATUSES.has(
+    statusRaw as NonNullable<MockupActivityStep["status"]>
+  )
+    ? (statusRaw as MockupActivityStep["status"])
+    : undefined;
+  return {
+    id,
+    ts: typeof r.ts === "string" ? r.ts : new Date(epochMs).toISOString(),
+    epochMs,
+    kind: kindRaw as MockupActivityStep["kind"],
+    ...(typeof r.toolName === "string" && r.toolName.trim()
+      ? { toolName: r.toolName.trim() }
+      : {}),
+    summary,
+    ...(status ? { status } : {}),
+  };
+}
+
+export function normalizeMockupAgentActivity(raw: unknown): MockupAgentActivity | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const mockupId = typeof r.mockupId === "string" ? r.mockupId.trim() : "";
+  const slug = typeof r.slug === "string" ? r.slug.trim() : "";
+  const phaseRaw = typeof r.phase === "string" ? r.phase.trim() : "";
+  if ((!mockupId && !slug) || !VALID_MOCKUP_ACTIVITY_PHASES.has(phaseRaw as MockupActivityPhase)) {
+    return null;
+  }
+  const agentId =
+    typeof r.agentId === "string" && r.agentId.trim() ? r.agentId.trim() : "ux-designer";
+  const agentLabel =
+    typeof r.agentLabel === "string" && r.agentLabel.trim() ? r.agentLabel.trim() : agentId;
+  const startedAtMs =
+    typeof r.startedAtMs === "number" && Number.isFinite(r.startedAtMs)
+      ? Math.max(0, Math.round(r.startedAtMs))
+      : 0;
+  const updatedAtMs =
+    typeof r.updatedAtMs === "number" && Number.isFinite(r.updatedAtMs)
+      ? Math.max(0, Math.round(r.updatedAtMs))
+      : startedAtMs;
+  const triggerRaw = typeof r.lastTrigger === "string" ? r.lastTrigger.trim() : "";
+  const lastTrigger = VALID_MOCKUP_TRIGGERS.has(
+    triggerRaw as NonNullable<MockupAgentActivity["lastTrigger"]>
+  )
+    ? (triggerRaw as MockupAgentActivity["lastTrigger"])
+    : undefined;
+  const recentSteps = Array.isArray(r.recentSteps)
+    ? r.recentSteps
+        .map(normalizeMockupActivityStep)
+        .filter((s): s is MockupActivityStep => s !== null)
+    : undefined;
+
+  return {
+    mockupId,
+    slug,
+    phase: phaseRaw as MockupActivityPhase,
+    active: Boolean(r.active),
+    agentId,
+    agentLabel,
+    ...(typeof r.sessionId === "string" && r.sessionId.trim()
+      ? { sessionId: r.sessionId.trim() }
+      : {}),
+    ...(typeof r.ide === "string" && r.ide.trim() ? { ide: r.ide.trim() as IdeSource } : {}),
+    headline: typeof r.headline === "string" ? r.headline : "",
+    ...(typeof r.detail === "string" && r.detail ? { detail: r.detail } : {}),
+    startedAtMs,
+    updatedAtMs,
+    ...(lastTrigger ? { lastTrigger } : {}),
+    ...(typeof r.pendingReplyAtMs === "number" && Number.isFinite(r.pendingReplyAtMs)
+      ? { pendingReplyAtMs: Math.max(0, Math.round(r.pendingReplyAtMs)) }
+      : {}),
+    ...(typeof r.unreadCount === "number" && Number.isFinite(r.unreadCount)
+      ? { unreadCount: Math.max(0, Math.round(r.unreadCount)) }
+      : {}),
+    ...(recentSteps ? { recentSteps } : {}),
+    ...(typeof r.assetUpdatedAtMs === "number" && Number.isFinite(r.assetUpdatedAtMs)
+      ? { assetUpdatedAtMs: Math.max(0, Math.round(r.assetUpdatedAtMs)) }
+      : {}),
+    ...(typeof r.isStale === "boolean" ? { isStale: r.isStale } : {}),
+  };
+}
+
 function normalizeMockupChatTarget(raw: unknown): MockupChatTarget | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
@@ -1596,11 +1731,12 @@ function normalizeMockupChatTarget(raw: unknown): MockupChatTarget | null {
     ...(typeof r.sessionId === "string" && r.sessionId ? { sessionId: r.sessionId } : {}),
     ...(typeof r.ide === "string" && r.ide ? { ide: r.ide as IdeSource } : {}),
     ...(typeof r.status === "string" && r.status ? { status: r.status } : {}),
+    ...(typeof r.action === "string" && r.action ? { action: r.action } : {}),
     ...(typeof r.source === "string" && r.source ? { source: r.source } : {}),
   };
 }
 
-function normalizeMockupEntry(raw: unknown): MockupEntry | null {
+export function normalizeMockupEntry(raw: unknown): MockupEntry | null {
   const r = asRecord(raw);
   const id = typeof r.id === "string" ? r.id : "";
   if (!id) return null;
@@ -1650,6 +1786,12 @@ function normalizeMockupEntry(raw: unknown): MockupEntry | null {
         .map(normalizeMockupChatMessage)
         .filter((m): m is MockupChatMessage => m !== null)
     : undefined;
+  const activity =
+    r.activity === null
+      ? null
+      : r.activity !== undefined
+        ? normalizeMockupAgentActivity(r.activity)
+        : undefined;
 
   return {
     id,
@@ -1665,23 +1807,27 @@ function normalizeMockupEntry(raw: unknown): MockupEntry | null {
     ...(typeof r.chat_mtime === "number" ? { chat_mtime: r.chat_mtime } : {}),
     ...(typeof r.chat_count === "number" ? { chat_count: r.chat_count } : {}),
     ...(typeof r.unread_count === "number" ? { unread_count: r.unread_count } : {}),
+    is_stub: Boolean(r.is_stub),
     ...(typeof r.last_agent_id === "string" ? { last_agent_id: r.last_agent_id } : {}),
     ...(typeof r.last_session_id === "string" ? { last_session_id: r.last_session_id } : {}),
     ...(activePrompt !== undefined ? { active_prompt: activePrompt } : {}),
     ...(chatMessages !== undefined ? { chat_messages: chatMessages } : {}),
+    ...(activity !== undefined ? { activity } : {}),
   };
 }
 
 export async function fetchMockups(
   project?: string,
   selectedId?: string,
-  workspace?: string
+  workspace?: string,
+  ide?: IdeSource | IdeFilter
 ): Promise<MockupsApiResponse> {
   const data = await fetchJson<Record<string, unknown>>(
     `/api/mockups${qs({
       project: project || undefined,
       id: selectedId || undefined,
       workspace: workspace || undefined,
+      ide: ide && ide !== "all" ? ide : undefined,
     })}`
   );
 
@@ -1726,7 +1872,7 @@ export async function fetchMockupChat(params: {
   id: string;
   project?: string;
   workspace?: string;
-  ide?: IdeSource;
+  ide?: IdeSource | IdeFilter;
   limit?: number;
   unreadOnly?: boolean;
   markRead?: boolean;
@@ -1737,7 +1883,7 @@ export async function fetchMockupChat(params: {
       id: params.id,
       project: params.project || undefined,
       workspace: params.workspace || undefined,
-      ide: params.ide || undefined,
+      ide: params.ide && params.ide !== "all" ? params.ide : undefined,
       limit: params.limit !== undefined ? String(params.limit) : undefined,
       unreadOnly: params.unreadOnly ? "1" : undefined,
       markRead: params.markRead ? "1" : undefined,
@@ -1759,6 +1905,12 @@ export async function fetchMockupChat(params: {
     ? normalizePendingHumanPrompt(data.activePrompt)
     : null;
   const mockup = data.mockup ? normalizeMockupEntry(data.mockup) ?? undefined : undefined;
+  const activity =
+    data.activity === null
+      ? null
+      : data.activity !== undefined
+        ? normalizeMockupAgentActivity(data.activity)
+        : undefined;
 
   return {
     ok: data.ok !== false,
@@ -1767,6 +1919,7 @@ export async function fetchMockupChat(params: {
     unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : 0,
     activePrompt,
     availableTargets,
+    ...(activity !== undefined ? { activity } : {}),
   };
 }
 
@@ -1806,6 +1959,12 @@ export async function postMockupChat(body: {
     data.delivery === "answered_prompt" || data.delivery === "queued" || data.delivery === "logged"
       ? data.delivery
       : undefined;
+  const activity =
+    data.activity === null
+      ? null
+      : data.activity !== undefined
+        ? normalizeMockupAgentActivity(data.activity)
+        : undefined;
   return {
     ok: true,
     delivery,
@@ -1818,6 +1977,7 @@ export async function postMockupChat(body: {
           : undefined,
     unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : undefined,
     feedback: typeof data.feedback === "string" ? data.feedback : undefined,
+    ...(activity !== undefined ? { activity } : {}),
   };
 }
 
@@ -2959,16 +3119,25 @@ export interface StreamOptions {
   onMockup?: (event: MockupSseEvent) => void;
 }
 
-function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
+export function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  const validReasons = new Set<MockupSseReason>(["asset", "chat", "feedback", "prompt", "list"]);
+  const validReasons = new Set<MockupSseReason>([
+    "asset",
+    "chat",
+    "feedback",
+    "prompt",
+    "list",
+    "activity",
+  ]);
   const reasons = Array.isArray(r.reasons)
     ? r.reasons.filter(
         (x): x is MockupSseReason => typeof x === "string" && validReasons.has(x as MockupSseReason)
       )
     : [];
   if (reasons.length === 0) return null;
+  const activity =
+    r.activity !== undefined ? normalizeMockupAgentActivity(r.activity) ?? undefined : undefined;
   return {
     type: "mockup_update",
     ts: typeof r.ts === "string" ? r.ts : new Date().toISOString(),
@@ -2980,6 +3149,8 @@ function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
     ...(typeof r.chatMtimeMs === "number" ? { chatMtimeMs: r.chatMtimeMs } : {}),
     ...(typeof r.feedbackMtimeMs === "number" ? { feedbackMtimeMs: r.feedbackMtimeMs } : {}),
     ...(typeof r.unreadCount === "number" ? { unreadCount: r.unreadCount } : {}),
+    ...(r.is_stub !== undefined ? { is_stub: Boolean(r.is_stub) } : {}),
+    ...(activity ? { activity } : {}),
   };
 }
 

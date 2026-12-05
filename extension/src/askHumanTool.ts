@@ -8,6 +8,7 @@ export const MIN_TIMEOUT_SECONDS = 5;
 export const MAX_TIMEOUT_SECONDS = 1800;
 export const DEFAULT_POLL_WAIT_MS = 20_000;
 const CREATE_REQUEST_TIMEOUT_MS = 5_000;
+const CHAT_PROBE_TIMEOUT_MS = 2_000;
 const CANCEL_REQUEST_TIMEOUT_MS = 3_000;
 const MAX_CONSECUTIVE_POLL_ERRORS = 3;
 const POLL_ERROR_BACKOFF_MS = 250;
@@ -32,6 +33,18 @@ export interface AskHumanQuestionInput {
   defaultValue?: string;
 }
 
+export interface MockupChatMessageLike {
+  id?: string;
+  role?: string;
+  text: string;
+  epochMs?: number;
+  unreadByAgent?: boolean;
+  viewport?: string;
+  elementContext?: {
+    selector?: string;
+  };
+}
+
 export interface AskHumanToolInput {
   title?: string;
   summary?: string;
@@ -40,6 +53,8 @@ export interface AskHumanToolInput {
   agentId?: string;
   agentLabel?: string;
   sessionId?: string;
+  mockupId?: string;
+  autoConsumeQueued?: boolean;
   timeoutSeconds?: number;
 }
 
@@ -56,6 +71,8 @@ export interface AskHumanCreatePayload {
   questions: AskHumanQuestionInput[];
   agentId?: string;
   agentLabel?: string;
+  mockupId?: string;
+  autoConsumeQueued?: boolean;
   timeoutMs: number;
 }
 
@@ -69,6 +86,9 @@ export interface PromptBridgePromptRecord {
   expiresAt?: string;
   cancelReason?: string;
   reason?: string;
+  mockupId?: string;
+  mockupSlug?: string;
+  unreadFeedback?: MockupChatMessageLike[];
 }
 
 export interface AskHumanServerTransport {
@@ -148,6 +168,18 @@ export function buildAskHumanCreatePayload(
   }
   if (rawInput.summary !== undefined && typeof rawInput.summary !== "string") {
     return { ok: false, error: "'summary' must be a string when provided." };
+  }
+  if (rawInput.mockupId !== undefined && typeof rawInput.mockupId !== "string") {
+    return { ok: false, error: "'mockupId' must be a string when provided." };
+  }
+  if (
+    rawInput.autoConsumeQueued !== undefined &&
+    typeof rawInput.autoConsumeQueued !== "boolean"
+  ) {
+    return {
+      ok: false,
+      error: "'autoConsumeQueued' must be a boolean when provided.",
+    };
   }
 
   let kind: AskHumanPromptKind | undefined;
@@ -286,6 +318,11 @@ export function buildAskHumanCreatePayload(
   const agentId = trimOptionalString(rawInput.agentId);
   const agentLabel = trimOptionalString(rawInput.agentLabel);
   const sessionId = trimOptionalString(rawInput.sessionId);
+  const mockupId = trimOptionalString(rawInput.mockupId, 260);
+  const autoConsumeQueued =
+    typeof rawInput.autoConsumeQueued === "boolean"
+      ? rawInput.autoConsumeQueued
+      : undefined;
   const workspacePath = trimOptionalString(context.workspacePath);
   const projectId = trimOptionalString(context.projectId);
 
@@ -304,6 +341,8 @@ export function buildAskHumanCreatePayload(
       questions,
       ...(agentId ? { agentId } : {}),
       ...(agentLabel ? { agentLabel } : {}),
+      ...(mockupId ? { mockupId } : {}),
+      ...(autoConsumeQueued !== undefined ? { autoConsumeQueued } : {}),
       timeoutMs,
     },
   };
@@ -327,6 +366,28 @@ export function createTextToolResult(text: string): vscode.LanguageModelToolResu
   } as unknown as vscode.LanguageModelToolResult;
 }
 
+function deriveMockupSlug(target: string): string {
+  const parts = target.replace(/\\/g, "/").split("/").filter(Boolean);
+  const basename = parts[parts.length - 1] ?? target;
+  if (basename.toLowerCase() === "mockup.html" && parts.length >= 2) {
+    return parts[parts.length - 2]!;
+  }
+  return basename.replace(/\.html$/i, "") || basename;
+}
+
+function formatMockupChatMessagesSummary(
+  messages: MockupChatMessageLike[],
+): string {
+  return messages
+    .map((m) => {
+      const meta = [m.viewport, m.elementContext?.selector]
+        .filter(Boolean)
+        .join(", ");
+      return meta ? `[${meta}] ${m.text}` : m.text;
+    })
+    .join("\n\n");
+}
+
 export function formatAskHumanResultText(
   result:
     | {
@@ -334,6 +395,14 @@ export function formatAskHumanResultText(
         promptId: string;
         answerText: string;
         answers?: Record<string, unknown>;
+        mockupId?: string;
+        unreadFeedback?: MockupChatMessageLike[];
+      }
+    | {
+        status: "queued_feedback";
+        mockupId: string;
+        slug: string;
+        queuedMessages: MockupChatMessageLike[];
       }
     | {
         status: "canceled";
@@ -362,6 +431,7 @@ export function formatAskHumanResultText(
 ): string {
   switch (result.status) {
     case "answered": {
+      const hasUnread = Boolean(result.unreadFeedback && result.unreadFeedback.length > 0);
       const jsonBlock = JSON.stringify(
         {
           ok: true,
@@ -369,15 +439,50 @@ export function formatAskHumanResultText(
           promptId: result.promptId,
           answerText: result.answerText,
           answers: result.answers ?? {},
+          ...(result.mockupId ? { mockupId: result.mockupId } : {}),
+          ...(hasUnread ? { unreadFeedback: result.unreadFeedback } : {}),
+        },
+        null,
+        2,
+      );
+      const lines = [
+        `Human answered in Agent Studio Messages (promptId: ${result.promptId}).`,
+        "",
+        "Answer:",
+        result.answerText || "(empty)",
+      ];
+      if (hasUnread && result.unreadFeedback) {
+        lines.push(
+          "",
+          "Queued Mockup Feedback:",
+          formatMockupChatMessagesSummary(result.unreadFeedback),
+        );
+      }
+      lines.push("", "```json", jsonBlock, "```");
+      return lines.join("\n");
+    }
+    case "queued_feedback": {
+      const formattedQueuedSummary = formatMockupChatMessagesSummary(
+        result.queuedMessages,
+      );
+      const jsonBlock = JSON.stringify(
+        {
+          ok: true,
+          status: "answered",
+          delivery: "queued_feedback",
+          mockupId: result.mockupId,
+          slug: result.slug,
+          answerText: formattedQueuedSummary,
+          queuedMessages: result.queuedMessages,
         },
         null,
         2,
       );
       return [
-        `Human answered in Agent Studio Messages (promptId: ${result.promptId}).`,
+        `Queued unread mockup feedback found in Agent Studio Mockup Chat (${result.slug}, mockupId: ${result.mockupId}).`,
         "",
-        "Answer:",
-        result.answerText || "(empty)",
+        "Feedback:",
+        formattedQueuedSummary || "(empty)",
         "",
         "```json",
         jsonBlock,
@@ -819,6 +924,124 @@ export function createAskHumanToolHandler(
         status.localBaseUrl || serverManager.getLocalBaseUrl()
       ).replace(/\/+$/, "");
 
+      const firstQ = built.payload.questions[0];
+      const isSingleFreeText =
+        built.payload.kind !== "approval" &&
+        built.payload.questions.length === 1 &&
+        firstQ !== undefined &&
+        firstQ.type === "text";
+      const effectiveAutoConsume =
+        built.payload.autoConsumeQueued !== undefined
+          ? built.payload.autoConsumeQueued
+          : isSingleFreeText;
+
+      if (built.payload.mockupId && effectiveAutoConsume) {
+        const chatProbeController = new AbortController();
+        const chatProbeTimer = setTimeout(
+          () => chatProbeController.abort(),
+          CHAT_PROBE_TIMEOUT_MS,
+        );
+        const chatCancelListener = token.onCancellationRequested(() => {
+          chatProbeController.abort();
+        });
+        let chatRes: Response | null = null;
+        try {
+          const qs = new URLSearchParams();
+          qs.set("id", built.payload.mockupId);
+          qs.set("unreadOnly", "1");
+          if (built.payload.workspacePath) {
+            qs.set("workspace", built.payload.workspacePath);
+          }
+          if (built.payload.projectId) {
+            qs.set("project", built.payload.projectId);
+          }
+          chatRes = await fetchImpl(`${baseUrl}/api/mockups/chat?${qs.toString()}`, {
+            method: "GET",
+            signal: chatProbeController.signal,
+          });
+        } catch {
+          if (token.isCancellationRequested) {
+            return createTextToolResult(
+              formatAskHumanResultText({
+                status: "canceled",
+                reason: "Cancelled by IDE/user",
+              }),
+            );
+          }
+          chatRes = null;
+        } finally {
+          clearTimeout(chatProbeTimer);
+          chatCancelListener.dispose();
+        }
+
+        if (token.isCancellationRequested) {
+          return createTextToolResult(
+            formatAskHumanResultText({
+              status: "canceled",
+              reason: "Cancelled by IDE/user",
+            }),
+          );
+        }
+
+        if (chatRes && chatRes.ok) {
+          const chatJson = (await chatRes.json().catch(() => ({}))) as {
+            mockup?: { id?: string; slug?: string };
+            messages?: MockupChatMessageLike[];
+          };
+          const unread = (chatJson.messages ?? []).filter(
+            (m) => m && m.role === "human" && m.unreadByAgent,
+          );
+          if (unread.length > 0) {
+            const resolvedId = chatJson.mockup?.id ?? built.payload.mockupId;
+            const resolvedSlug =
+              chatJson.mockup?.slug ?? deriveMockupSlug(resolvedId);
+            const lastEpochMs = unread[unread.length - 1]?.epochMs;
+            const readController = new AbortController();
+            const readTimer = setTimeout(
+              () => readController.abort(),
+              CHAT_PROBE_TIMEOUT_MS,
+            );
+            try {
+              await fetchImpl(`${baseUrl}/api/mockups/chat/read`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: resolvedId,
+                  ...(built.payload.workspacePath
+                    ? { workspace: built.payload.workspacePath }
+                    : {}),
+                  ...(built.payload.projectId
+                    ? { project: built.payload.projectId }
+                    : {}),
+                  agentId: built.payload.agentId ?? "agent",
+                  ...(built.payload.agentLabel
+                    ? { agentLabel: built.payload.agentLabel }
+                    : {}),
+                  ...(built.payload.sessionId
+                    ? { sessionId: built.payload.sessionId }
+                    : {}),
+                  ide: built.payload.ide,
+                  ...(typeof lastEpochMs === "number" && Number.isFinite(lastEpochMs)
+                    ? { upToEpochMs: lastEpochMs }
+                    : {}),
+                }),
+                signal: readController.signal,
+              }).catch(() => undefined);
+            } finally {
+              clearTimeout(readTimer);
+            }
+            return createTextToolResult(
+              formatAskHumanResultText({
+                status: "queued_feedback",
+                mockupId: resolvedId,
+                slug: resolvedSlug,
+                queuedMessages: unread,
+              }),
+            );
+          }
+        }
+      }
+
       const createController = new AbortController();
       const createTimer = setTimeout(
         () => createController.abort(),
@@ -890,6 +1113,8 @@ export function createAskHumanToolHandler(
             promptId: createdPrompt.id,
             answerText: createdPrompt.answerText ?? "",
             answers: createdPrompt.answers,
+            mockupId: createdPrompt.mockupId ?? built.payload.mockupId,
+            unreadFeedback: createdPrompt.unreadFeedback,
           }),
         );
       }
@@ -931,6 +1156,12 @@ export function createAskHumanToolHandler(
             promptId: pollResult.prompt.id,
             answerText: pollResult.prompt.answerText ?? "",
             answers: pollResult.prompt.answers,
+            mockupId:
+              pollResult.prompt.mockupId ??
+              createdPrompt.mockupId ??
+              built.payload.mockupId,
+            unreadFeedback:
+              pollResult.prompt.unreadFeedback ?? createdPrompt.unreadFeedback,
           }),
         );
       }

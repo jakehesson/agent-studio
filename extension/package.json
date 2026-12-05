@@ -3,7 +3,7 @@
   "displayName": "Agent Studio — Multi-Agent Monitor & Agile Board",
   "description": "IDE-agnostic live multi-agent topology monitor, QA-gated Agile Board, Agent Team inspector, and Setup/Doctor studio for VS Code and Antigravity.",
   "publisher": "agent-studio",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "license": "MIT",
   "author": "Jake Hesson",
   "repository": {
@@ -275,6 +275,14 @@
             "sessionId": {
               "type": "string",
               "description": "Optional Agent Studio session ID to attribute this prompt to."
+            },
+            "mockupId": {
+              "type": "string",
+              "description": "Optional mockup ID, relative path, or slug (e.g. 'my-slug' matching docs/mockups/my-slug/mockup.html) to bind this prompt to a mockup chat thread, mirror Q&A to CHAT.jsonl, and surface queued unread feedback."
+            },
+            "autoConsumeQueued": {
+              "type": "boolean",
+              "description": "Optional override for pre-existing unread human mockup chat notes (defaults to true for single free-text prompts, false for approval or multi-choice prompts)."
             },
             "timeoutSeconds": {
               "type": "number",
