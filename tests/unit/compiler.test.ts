@@ -593,6 +593,11 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     const setupPrompt = renderTeamSetupPrompt(manifest);
     assert.match(setupPrompt, /ask_human/);
     assert.match(setupPrompt, /call_mcp_tool/);
+    assert.match(setupPrompt, /Greenfield vs\. Brownfield Onboarding Mode/);
+    assert.match(setupPrompt, /External Tooling, Runtime & Modality Audit/);
+    assert.match(setupPrompt, /evidence-gated specialist roster sizing & pruning/);
+    assert.match(setupPrompt, /Artifact Handoff Contracts & HITL Playbooks/);
+    assert.match(setupPrompt, /pipeline-contracts\/SKILL\.md/);
 
     // Verify humanQuestions toggle affects renderSharedTeamRules and renderOrchestratorPrompt
     const nativeManifest = {
@@ -622,6 +627,17 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
       "utf8",
     );
     assert.equal(repoGrillMeRaw.replace(/\r\n/g, "\n"), stockGrillMe.content);
+    const stockTeamSetup = getDefaultSkills().find((s) => s.id === "team-setup");
+    assert.ok(stockTeamSetup);
+    assert.match(stockTeamSetup.content, /Greenfield \(empty or < 5 source files\)/);
+    assert.match(stockTeamSetup.content, /External Tooling, Runtime & Modalities/);
+    assert.match(stockTeamSetup.content, /Prune & Staff by Evidence/);
+    assert.match(stockTeamSetup.content, /pipeline-contracts\/SKILL\.md/);
+    const repoTeamSetupRaw = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "skills", "team-setup", "SKILL.md"),
+      "utf8",
+    );
+    assert.equal(repoTeamSetupRaw.replace(/\r\n/g, "\n"), stockTeamSetup.content);
 
     // Verify always-on Token & Context Discipline rules appear in all 3 IDE rules files
     const agyRulesText = fs.readFileSync(

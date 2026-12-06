@@ -5,6 +5,20 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-06
+
+### Added
+- **Greenfield & Multi-Tool Pipeline Onboarding for `team-setup`:**
+  - Upgraded `.agent-team/agents/team-setup.md`, `.agent-team/skills/team-setup/SKILL.md`, and the stock template generators (`src/templates/prompts.ts`, `src/templates/skills.ts`) used by `agent-studio init` and `agent-studio init --global`, along with compiled IDE adapters across Antigravity, Claude Code, and GitHub Copilot / VS Code and unit test parity checks (`tests/unit/compiler.test.ts`).
+  - **Greenfield vs. Brownfield Mode (Step 1b):** Retains read-only `research` subagent architectural surveys for brownfield repos (`5+` source files) and skips codebase surveys on empty / `< 5`-file greenfield repos to capture target architecture, inputs/outputs, invariants, and domain stack via `ask_human` in Step 2.
+  - **External Tooling, Runtime & Modality Audit (Step 1d):** Inventories non-standard CLIs (e.g., Blender, FFmpeg, Meshroom/COLMAP), cloud REST APIs, MCP servers, local hardware constraints (e.g., GPU/VRAM), and required model modalities before staffing.
+  - **Evidence-Gated Role Sizing, Pruning & Multimodal Routing (Step 2):** Starts from the core control plane (`orchestrator`, `code-reviewer`, `qa-validator`), justifies every added specialist by tool, modality, or verification boundary, prunes irrelevant default web roles (`ux-designer`, `frontend-engineer`, `backend-engineer`), and flags vision/multimodal specialists in `model-index.json` / `modelTier` routing.
+  - **Artifact Handoff Contracts, Domain QA Gates & HITL Playbooks (Step 2 & Step 4c):** Extends `workflow.checkpoints` beyond unit tests/linters to domain and physical-world thresholds, requires specialist prompts to declare exact **Inputs & Outputs**, **Tool Bindings**, and **When Blocked / Fallbacks** (`ask_human` pause conditions), and generates a shared `.agent-team/skills/pipeline-contracts/SKILL.md` for multi-artifact pipelines referenced by `orchestrator` and `qa-validator`.
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.27.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.27.x`).
+
 ## [0.26.0] - 2026-12-05
 
 ### Added
