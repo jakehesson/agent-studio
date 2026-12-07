@@ -343,6 +343,7 @@
   .model-catalog-grid,
   .model-add-grid,
   .mi-health-layers,
+  .reeval-steps,
   .woc-grid,
   .ud-toggles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -447,6 +448,7 @@
   .model-tiers-grid,
   .model-catalog-grid,
   .mi-health-layers,
+  .reeval-steps,
   .woc-grid,
   .ud-toggles,
   .ud-summary-strip,
@@ -939,6 +941,7 @@
   .model-catalog-grid,
   .model-add-grid,
   .mi-health-layers,
+  .reeval-steps,
   .roster-model-controls,
   .woc-grid,
   .ud-toggles {
@@ -1267,7 +1270,8 @@
   }
   .guide-tab,
   .ide-guide-jump,
-  .feed-mode-btn {
+  .feed-mode-btn,
+  .reeval-details > summary {
     min-height: 44px;
   }
   .mr-select,

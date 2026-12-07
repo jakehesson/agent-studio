@@ -928,6 +928,12 @@ function formatDoctorText(report: DoctorReport): string {
     }
   }
 
+  if (report.manifestValid) {
+    lines.push(
+      "  Team Audit:   Run 'agent-studio upgrade --dry-run' then invoke team-setup (Re-evaluation / Audit Mode) to audit roles, tools, modalities & contracts.",
+    );
+  }
+
   return lines.join("\n") + "\n";
 }
 

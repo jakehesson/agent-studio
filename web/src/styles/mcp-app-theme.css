@@ -584,7 +584,9 @@ body {
 :root[data-theme="light"] .model-catalog-card,
 :root[data-theme="light"] .mi-form-card,
 :root[data-theme="light"] .mi-role-row,
-:root[data-theme="light"] .mi-health-layer {
+:root[data-theme="light"] .mi-health-layer,
+:root[data-theme="light"] .reeval-step,
+:root[data-theme="light"] .reeval-details {
   background: var(--panel-2);
   color: var(--text);
 }
@@ -610,10 +612,15 @@ body {
 :root[data-theme="light"] .insp-pre-wrap,
 :root[data-theme="light"] .insp-pre,
 :root[data-theme="light"] .team-root-path,
-:root[data-theme="light"] .ide-path {
+:root[data-theme="light"] .ide-path,
+:root[data-theme="light"] .reeval-code-box {
   background: var(--panel);
   color: var(--text);
   border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .reeval-prompt-pre {
+  color: var(--text);
 }
 
 :root[data-theme="light"] .issue-row {

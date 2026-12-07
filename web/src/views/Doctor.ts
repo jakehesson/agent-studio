@@ -120,20 +120,82 @@ async function copyTextSafe(text: string): Promise<boolean> {
     // Fallback below
   }
   try {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.insetBlockStart = "0";
     ta.style.opacity = "0";
     ta.style.pointerEvents = "none";
     document.body.appendChild(ta);
     ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    try {
+      return document.execCommand("copy");
+    } finally {
+      ta.remove();
+      previousFocus?.focus({ preventScroll: true });
+    }
   } catch {
     return false;
   }
+}
+
+export interface ReevaluationGuideContent {
+  upgradeCommands: string;
+  verifyCommands: string;
+  invokeHint: string;
+  auditPrompt: string;
+  ideLabel: string;
+}
+
+export function buildReevaluationInstructions(
+  lockedIde: HostIde | null
+): ReevaluationGuideContent {
+  const upgradeCommands =
+    "agent-studio upgrade --dry-run\nagent-studio upgrade\nagent-studio upgrade --global";
+  const verifyCommands = "agent-studio sync\nagent-studio doctor";
+  const auditPrompt =
+    "Run team-setup in Re-evaluation / Audit Mode for this existing workspace. Skip agent-studio init. Audit our current .agent-team/ roster, external CLIs/APIs/MCP tools, multimodal model routing, domain QA checkpoints, and specialist handoff contracts (Inputs & Outputs, Tool Bindings, When Blocked / Fallbacks), then present a keep/prune/add/update diff via ask_human (flagging any active pipeline/board.json assignments before pruning roles).";
+
+  if (lockedIde === "antigravity") {
+    return {
+      upgradeCommands,
+      verifyCommands,
+      auditPrompt,
+      ideLabel: "Antigravity",
+      invokeHint:
+        "Pick team-setup from the Antigravity agent selector and send the Audit Mode prompt below.",
+    };
+  }
+  if (lockedIde === "claude-code") {
+    return {
+      upgradeCommands,
+      verifyCommands,
+      auditPrompt,
+      ideLabel: "Claude Code",
+      invokeHint:
+        "Launch `claude --agent team-setup` (or delegate to team-setup) and send the Audit Mode prompt below.",
+    };
+  }
+  if (lockedIde === "copilot-vscode") {
+    return {
+      upgradeCommands,
+      verifyCommands,
+      auditPrompt,
+      ideLabel: "GitHub Copilot / VS Code",
+      invokeHint:
+        "Select Team Setup Agent (team-setup) in Copilot Chat (or Copilot CLI) and send the Audit Mode prompt below.",
+    };
+  }
+  return {
+    upgradeCommands,
+    verifyCommands,
+    auditPrompt,
+    ideLabel: "All Enabled IDEs",
+    invokeHint:
+      "Invoke team-setup in Antigravity (agent selector), Claude Code (`claude --agent team-setup`), or VS Code Copilot Chat (Team Setup Agent) with the prompt below.",
+  };
 }
 
 export class DoctorView {
@@ -154,6 +216,8 @@ export class DoctorView {
   private guides: IdeUsageGuides | null = null;
   private activeGuideIde: GuideIdeId = "antigravity";
   private uninstallDialog: UninstallDialog;
+  private copyTimers = new WeakMap<HTMLButtonElement, number>();
+  private lastCopyAnnouncement = "";
 
   private testState: {
     status: "idle" | "sending" | "awaiting_sse" | "confirmed" | "error";
@@ -592,6 +656,8 @@ export class DoctorView {
           </section>
         </div>
 
+        ${this.renderTeamReevaluationCard(doc, lockedIde)}
+
         <div data-ide-guides-slot></div>
       </div>
     `;
@@ -672,13 +738,35 @@ export class DoctorView {
         if (!cmd) return;
         const origLabel = btn.dataset.origLabel ?? (btn.textContent || "Copy CLI");
         btn.dataset.origLabel = origLabel;
+        const prevTimer = this.copyTimers.get(btn);
+        if (prevTimer != null) window.clearTimeout(prevTimer);
         const ok = await copyTextSafe(cmd);
-        btn.textContent = ok ? "Copied ✓" : "Failed";
+        btn.textContent = ok ? "Copied ✓" : "Copy failed";
         btn.classList.toggle("copied", ok);
-        window.setTimeout(() => {
+        btn.toggleAttribute("data-copied", ok);
+        btn.toggleAttribute("data-failed", !ok);
+
+        const statusEl = btn
+          .closest(".card")
+          ?.querySelector<HTMLElement>("[data-doc-copy-status]");
+        if (statusEl) {
+          let announcement = ok ? "Copied to clipboard" : "Copy failed";
+          if (announcement === this.lastCopyAnnouncement) announcement += "\u00A0";
+          this.lastCopyAnnouncement = announcement;
+          statusEl.textContent = "";
+          window.requestAnimationFrame(() => {
+            statusEl.textContent = announcement;
+          });
+        }
+
+        const timer = window.setTimeout(() => {
           btn.textContent = origLabel;
           btn.classList.remove("copied");
-        }, 1500);
+          btn.removeAttribute("data-copied");
+          btn.removeAttribute("data-failed");
+          if (statusEl) statusEl.textContent = "";
+        }, 1800);
+        this.copyTimers.set(btn, timer);
       });
     });
   }
@@ -867,6 +955,107 @@ export class DoctorView {
                 </div>`
               : ""
           }
+        </div>
+      </section>
+    `;
+  }
+
+  private renderTeamReevaluationCard(
+    doc: DoctorApiResponse | null,
+    lockedIde: HostIde | null
+  ): string {
+    if (!doc?.teamYamlValid) return "";
+    const guide = buildReevaluationInstructions(lockedIde);
+
+    return `
+      <section class="card reeval-card" aria-labelledby="docReevalHeading">
+        <div class="card-head">
+          <div class="mi-health-title-group">
+            <span class="card-title" id="docReevalHeading">Team Re-evaluation &amp; Upgrade Audit</span>
+            <span class="pill dispatch">Audit Mode</span>
+          </div>
+          <div class="mi-health-actions">
+            <span class="reeval-copy-status" role="status" data-doc-copy-status></span>
+            <button
+              type="button"
+              class="guide-copy-btn"
+              data-doc-copy-cmd="${escHtml(guide.upgradeCommands)}"
+            >Copy Upgrade CLI</button>
+            <button
+              type="button"
+              class="guide-copy-btn"
+              data-doc-copy-cmd="${escHtml(guide.auditPrompt)}"
+            >Copy Audit Prompt</button>
+          </div>
+        </div>
+
+        <div class="board-panel-body reeval-body">
+          <p class="migration-warnings-intro muted">
+            Already-initialized team? <strong>Skip <code>agent-studio init</code>.</strong> Use <code>agent-studio upgrade</code> plus <code>team-setup</code> in <strong>Re-evaluation / Audit Mode</strong> to safely audit roles, external tools/modalities, domain QA checkpoints, and specialist handoff contracts without clobbering <code>pipeline/board.json</code> or custom prompts.
+          </p>
+
+          <div class="reeval-steps">
+            <div class="reeval-step">
+              <div class="reeval-step-head">
+                <span class="reeval-step-num">1</span>
+                <strong>Refresh Stock Templates</strong>
+                <button
+                  type="button"
+                  class="guide-copy-btn"
+                  data-doc-copy-cmd="${escHtml(guide.upgradeCommands)}"
+                >Copy CLI</button>
+              </div>
+              <p class="muted">Preview and fast-forward stock skills, hooks, and global <code>team-setup</code> while preserving custom <code>.agent-team/*.md</code> files.</p>
+              <div class="reeval-code-box" role="region" tabindex="0" aria-label="Upgrade CLI commands">
+                <pre class="guide-pre"><code>${escHtml(guide.upgradeCommands)}</code></pre>
+              </div>
+            </div>
+
+            <div class="reeval-step">
+              <div class="reeval-step-head">
+                <span class="reeval-step-num">2</span>
+                <strong>Run <code>team-setup</code> (Audit Mode)</strong>
+                <button
+                  type="button"
+                  class="guide-copy-btn"
+                  data-doc-copy-cmd="${escHtml(guide.auditPrompt)}"
+                >Copy Prompt</button>
+              </div>
+              <p class="muted">${escHtml(guide.invokeHint)}</p>
+              <div class="reeval-code-box reeval-prompt-box" role="region" tabindex="0" aria-label="Re-evaluation audit prompt">
+                <pre class="guide-pre reeval-prompt-pre"><code>${escHtml(guide.auditPrompt)}</code></pre>
+              </div>
+            </div>
+
+            <div class="reeval-step">
+              <div class="reeval-step-head">
+                <span class="reeval-step-num">3</span>
+                <strong>Recompile &amp; Verify Zero Drift</strong>
+                <button
+                  type="button"
+                  class="guide-copy-btn"
+                  data-doc-copy-cmd="${escHtml(guide.verifyCommands)}"
+                >Copy CLI</button>
+              </div>
+              <p class="muted">After approving the keep/prune/add/update diff via <code>ask_human</code>, recompile IDE adapters to prune stale agents and confirm zero drift.</p>
+              <div class="reeval-code-box" role="region" tabindex="0" aria-label="Sync and doctor verification commands">
+                <pre class="guide-pre"><code>${escHtml(guide.verifyCommands)}</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <details class="reeval-details">
+            <summary>What Re-evaluation / Audit Mode checks &amp; protects</summary>
+            <div class="reeval-checklist-wrap">
+              <ul class="reeval-checklist">
+                <li><strong>Gap-Diff Proposal First:</strong> Presents a concrete keep / prune / add / update diff via <code>ask_human</code> before modifying <code>.agent-team/</code>.</li>
+                <li><strong>Safe Board Hygiene:</strong> Checks active <code>pipeline/board.json</code> assignees and reassigns items via the MCP <code>board</code> tool before pruning or renaming roles.</li>
+                <li><strong>Lockstep Role Pruning:</strong> Updates <code>roster</code> + <code>orchestrator.handoffs</code> in <code>team.yaml</code>, updates <code>model-index.json</code>, and removes orphaned <code>.agent-team/agents/&lt;role&gt;.md</code> files together.</li>
+                <li><strong>Tooling &amp; Multimodal Audit:</strong> Inventories non-standard CLIs, cloud APIs, MCP servers, and GPU/hardware constraints, flagging vision/multimodal specialists in model routing.</li>
+                <li><strong>Domain QA &amp; Handoff Contracts:</strong> Extends checkpoints to domain/physical-world thresholds, ensures specialist prompts define <em>Inputs &amp; Outputs</em>, <em>Tool Bindings</em>, and <em>When Blocked / Fallbacks</em>, and adds <code>skills/pipeline-contracts/SKILL.md</code> for multi-artifact pipelines.</li>
+              </ul>
+            </div>
+          </details>
         </div>
       </section>
     `;

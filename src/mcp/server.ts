@@ -148,7 +148,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.27.0";
+  return "0.28.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";

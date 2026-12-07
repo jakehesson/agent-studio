@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.27.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.28.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -204,7 +204,7 @@ flowchart LR
 | [GitHub Copilot / VS Code Usage Guide](docs/guides/COPILOT_VSCODE.md) | Shared `.mcp.json` startup, `.github/agents/*.agent.md` (`user-invocable` & `agent` tool), camelCase hooks, `$COPILOT_HOME`, and safe `upgrade`. |
 | [VS Code & Antigravity IDE Extension (`.vsix`)](docs/IDE_EXTENSION.md) | Installing, configuring, scoping, and packaging `extension/agent-studio-<version>.vsix`. |
 | [Native Antigravity MCP App Plugin](docs/ANTIGRAVITY_APP_PLUGIN.md) | Building and installing the zero-server SEP-1865 plugin (`aux_pane`, `global`, `open_studio`). |
-| [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding with `team-setup` (brownfield, greenfield, and multi-tool pipelines), customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
+| [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding and existing-team Re-evaluation / Audit Mode with `team-setup` (brownfield, greenfield, and multi-tool pipelines), customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
 | [Telemetry & API Specification](docs/TELEMETRY_SPEC.md) | `NormalizedEvent` schema, passive IDE adapters, deduplication, 6-state machine, and HTTP/SSE API contracts. |
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
 | [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
@@ -213,7 +213,7 @@ flowchart LR
 | [Shared Context Pool UX Spec](docs/specs/shared-context-pool-ux.md) | Web Studio `Usage` tab Context Pool KPI strip, live inspector, pack preview drawer, and Galaxy Z Fold 7 responsive spec. |
 | [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
 | [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.27.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.28.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

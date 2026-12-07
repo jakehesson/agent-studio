@@ -75,6 +75,12 @@ const GUIDE_SPECS: Record<GuideIdeId, IdeGuideSpec> = {
           "Use team-setup to inspect this repository, customize .agent-team/team.yaml with our stack's specialist roles and QA checkpoints, then run agent-studio sync and doctor.",
       },
       {
+        badge: "team-setup · audit",
+        title: "Re-evaluate & upgrade an existing team",
+        prompt:
+          "Use team-setup in Re-evaluation / Audit Mode for this existing workspace (skip agent-studio init). Audit our current .agent-team/ roster, external tools/modalities, domain QA checkpoints, and specialist handoff contracts, then propose a keep/prune/add/update diff via ask_human before editing and running agent-studio sync and doctor.",
+      },
+      {
         badge: "orchestrator",
         title: "Start a QA-gated sprint loop",
         prompt:
@@ -179,6 +185,12 @@ const GUIDE_SPECS: Record<GuideIdeId, IdeGuideSpec> = {
         title: "Onboard or customize repository",
         prompt:
           "Use the team-setup agent (or launch with `claude --agent team-setup`): inspect this repository, configure .agent-team/team.yaml with tailored specialist agents and test checkpoints, then run agent-studio sync and agent-studio doctor.",
+      },
+      {
+        badge: "--agent team-setup · audit",
+        title: "Re-evaluate & upgrade an existing team",
+        prompt:
+          "Launch `claude --agent team-setup` in Re-evaluation / Audit Mode (skip agent-studio init): audit our existing .agent-team/ roster, external CLIs/APIs/MCP tools, multimodal model routing, domain QA checkpoints, and specialist handoff contracts, propose a keep/prune/add/update diff via ask_human (checking active pipeline/board.json assignees), then run agent-studio sync and doctor.",
       },
       {
         badge: "--agent orchestrator",
@@ -289,6 +301,12 @@ const GUIDE_SPECS: Record<GuideIdeId, IdeGuideSpec> = {
         title: "Onboard or upgrade repository",
         prompt:
           "Inspect this workspace, tailor .agent-team/team.yaml with our specialist roster and QA checkpoints, then run agent-studio upgrade (or sync) and agent-studio doctor.",
+      },
+      {
+        badge: "Team Setup · Audit",
+        title: "Re-evaluate & audit an existing team",
+        prompt:
+          "Run Team Setup Agent in Re-evaluation / Audit Mode (skip agent-studio init). Audit our current .agent-team/ roster, external CLIs/APIs/MCP tools, multimodal model routing, domain QA checkpoints, and specialist handoff contracts, then propose a keep/prune/add/update diff via ask_human before running agent-studio sync and doctor.",
       },
       {
         badge: "Team Orchestrator",

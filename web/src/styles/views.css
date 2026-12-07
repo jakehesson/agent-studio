@@ -4739,6 +4739,188 @@ dialog.msc-target-sheet::backdrop {
   }
 }
 
+/* Doctor Team Re-evaluation & Upgrade Audit */
+.reeval-card {
+  container-type: inline-size;
+  container-name: reeval;
+}
+
+.reeval-card .card-head {
+  gap: 10px;
+}
+
+.reeval-copy-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--emerald, #34d399);
+  min-inline-size: 1px;
+  white-space: nowrap;
+}
+
+.reeval-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reeval-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.reeval-step {
+  background: #080d18;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.reeval-step p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.reeval-step-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.reeval-step-head strong {
+  font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reeval-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: var(--sky, #38bdf8);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.reeval-code-box {
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  overflow-x: auto;
+  margin-top: auto;
+}
+
+.reeval-prompt-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #cbd5e1;
+}
+
+.reeval-details {
+  background: #080d18;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 11px;
+}
+
+.reeval-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.reeval-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.reeval-details > summary::before {
+  content: "▸";
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--sky, #38bdf8);
+  transform: rotate(0deg);
+}
+
+.reeval-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.reeval-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.reeval-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reeval-details > summary::before {
+    transition: transform 0.2s ease;
+  }
+
+  .reeval-details::details-content {
+    transition: block-size 0.22s ease, content-visibility 0.22s ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.reeval-checklist-wrap {
+  padding-bottom: 10px;
+}
+
+.reeval-checklist {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.reeval-checklist strong {
+  color: var(--text);
+}
+
+@container reeval (inline-size < 760px) {
+  .reeval-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container reeval (inline-size < 480px) {
+  .reeval-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .reeval-card .card-head {
+    flex-wrap: wrap;
+  }
+}
+
 @media (forced-colors: active) {
   .model-routing-bar,
   .roster-model-box,
@@ -4755,6 +4937,9 @@ dialog.msc-target-sheet::backdrop {
   .mi-mini-btn,
   .ro-ide-fieldset,
   .mi-health-layer,
+  .reeval-step,
+  .reeval-code-box,
+  .reeval-details,
   .issue-row,
   .def-scope-badge,
   .team-custom-jump-pill,

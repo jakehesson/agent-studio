@@ -593,7 +593,10 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     const setupPrompt = renderTeamSetupPrompt(manifest);
     assert.match(setupPrompt, /ask_human/);
     assert.match(setupPrompt, /call_mcp_tool/);
-    assert.match(setupPrompt, /Greenfield vs\. Brownfield Onboarding Mode/);
+    assert.match(setupPrompt, /Select Onboarding \/ Audit Mode/);
+    assert.match(setupPrompt, /Re-evaluation \/ Audit Mode/);
+    assert.match(setupPrompt, /Skip `agent-studio init`/);
+    assert.match(setupPrompt, /Safe Role Pruning & Board Hygiene/);
     assert.match(setupPrompt, /External Tooling, Runtime & Modality Audit/);
     assert.match(setupPrompt, /evidence-gated specialist roster sizing & pruning/);
     assert.match(setupPrompt, /Artifact Handoff Contracts & HITL Playbooks/);
@@ -629,7 +632,9 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     assert.equal(repoGrillMeRaw.replace(/\r\n/g, "\n"), stockGrillMe.content);
     const stockTeamSetup = getDefaultSkills().find((s) => s.id === "team-setup");
     assert.ok(stockTeamSetup);
-    assert.match(stockTeamSetup.content, /Greenfield \(empty or < 5 source files\)/);
+    assert.match(stockTeamSetup.content, /Re-evaluation \/ Audit Mode \(Existing Teams\)/);
+    assert.match(stockTeamSetup.content, /Greenfield \(no `team\.yaml`, empty or < 5 source files\)/);
+    assert.match(stockTeamSetup.content, /Safe Role Pruning & Board Hygiene/);
     assert.match(stockTeamSetup.content, /External Tooling, Runtime & Modalities/);
     assert.match(stockTeamSetup.content, /Prune & Staff by Evidence/);
     assert.match(stockTeamSetup.content, /pipeline-contracts\/SKILL\.md/);
@@ -638,6 +643,25 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
       "utf8",
     );
     assert.equal(repoTeamSetupRaw.replace(/\r\n/g, "\n"), stockTeamSetup.content);
+
+    // Verify Doctor screen includes Re-evaluation / Audit Mode instructions & IDE scoping
+    const doctorViewRaw = fs.readFileSync(
+      path.join(process.cwd(), "web", "src", "views", "Doctor.ts"),
+      "utf8",
+    );
+    assert.match(doctorViewRaw, /Team Re-evaluation &amp; Upgrade Audit/);
+    assert.match(doctorViewRaw, /buildReevaluationInstructions/);
+    assert.match(doctorViewRaw, /Skip <code>agent-studio init<\/code>/);
+    assert.match(doctorViewRaw, /Re-evaluation \/ Audit Mode/);
+    const ideGuidesRaw = fs.readFileSync(
+      path.join(process.cwd(), "web", "src", "components", "IdeUsageGuides.ts"),
+      "utf8",
+    );
+    assert.equal(
+      (ideGuidesRaw.match(/Re-evaluation \/ Audit Mode/g) ?? []).length,
+      3,
+      "All 3 IDE Usage Guides should include a Re-evaluation / Audit Mode prompt card",
+    );
 
     // Verify always-on Token & Context Discipline rules appear in all 3 IDE rules files
     const agyRulesText = fs.readFileSync(

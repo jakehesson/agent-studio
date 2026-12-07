@@ -5,6 +5,21 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-07
+
+### Added
+- **Dedicated Re-evaluation / Audit Mode for Existing Team Upgrades:**
+  - Upgraded `.agent-team/agents/team-setup.md`, `.agent-team/skills/team-setup/SKILL.md`, and the stock template generators (`src/templates/prompts.ts`, `src/templates/skills.ts`) used by `agent-studio init` and `agent-studio init --global`, plus compiled IDE adapters across Antigravity, Claude Code, and GitHub Copilot / VS Code and parity tests (`tests/unit/compiler.test.ts`).
+  - Added an explicit **Re-evaluation / Audit Mode** branch (when `.agent-team/team.yaml` already exists) alongside Brownfield and Greenfield modes in Step 1b, presenting a concrete **keep / prune / add / update** diff via `ask_human` in Step 2 before modifying `.agent-team/`.
+  - Instructed existing teams to **skip `agent-studio init`** in Step 3 and run `agent-studio upgrade --dry-run` + `agent-studio upgrade` (preserving `pipeline/board.json` and customized `.agent-team/*.md` prompts), and added **Step 4d (Safe Role Pruning & Board Hygiene)** to check/reassign active `pipeline/board.json` assignees via the MCP `board` tool, update `team.yaml` (`roster` + `orchestrator.handoffs`) and `.agent-team/model-index.json` in lockstep, and remove orphaned `.agent-team/agents/<removed-role>.md` files before running `agent-studio sync`.
+- **Doctor Screen & CLI Re-evaluation / Audit Mode Instructions:**
+  - Added the **Team Re-evaluation & Upgrade Audit** card (`buildReevaluationInstructions` / `renderTeamReevaluationCard`) to the Web Studio & IDE Extension Doctor screen (`web/src/views/Doctor.ts`) with a 3-step copyable workflow (`upgrade` → `team-setup` Audit Mode → `sync && doctor`), strict `embed=1` host-IDE scoping, accessible live-region copy status announcements, an expandable `<details>` audit checklist, and Galaxy Z Fold 7 three-tier responsive, `pointer: coarse`, `forced-colors`, and light-theme styling (`web/src/styles/views.css`, `web/src/styles/responsive.css`, `web/src/styles/mcp-app-theme.css`).
+  - Added a dedicated **"Re-evaluate & audit an existing team"** prompt card to all three IDE Usage Guides (`web/src/components/IdeUsageGuides.ts`) and a `Team Audit` hint line to CLI `agent-studio doctor` output (`src/cli/commands/doctor.ts`).
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.28.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.28.x`).
+
 ## [0.27.0] - 2026-12-06
 
 ### Added
