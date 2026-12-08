@@ -613,3 +613,291 @@ export function computeDrift(
     entries,
   };
 }
+
+export type MergeAnalysis =
+  | { action: "delete"; reason: string; detail?: string; userModified?: boolean }
+  | {
+      action: "unmerge";
+      nextContent: string;
+      reason: string;
+      detail?: string;
+      userModified?: boolean;
+    }
+  | { action: "preserve"; reason: string; detail?: string }
+  | { action: "manual-review"; reason: string; detail?: string };
+
+function analyzeManagedMarkdownUnmerge(raw: string): MergeAnalysis {
+  const normalized = normalizeLf(raw);
+  let remaining = normalized;
+  let removedBlocks = 0;
+  let blockModified = false;
+
+  for (;;) {
+    const beginIdx = remaining.indexOf(MANAGED_BEGIN);
+    const endIdx = remaining.indexOf(MANAGED_END);
+
+    if (beginIdx === -1 && endIdx === -1) {
+      break;
+    }
+    if (
+      (beginIdx !== -1 && endIdx === -1) ||
+      (beginIdx === -1 && endIdx !== -1) ||
+      endIdx < beginIdx
+    ) {
+      return {
+        action: "manual-review",
+        reason:
+          "Unclosed or malformed <!-- agent-studio:begin/end --> marker; leaving untouched.",
+      };
+    }
+
+    const block = remaining.slice(beginIdx, endIdx + MANAGED_END.length);
+    if (!verifyGeneratedMarkdownHash(block)) {
+      blockModified = true;
+    }
+    removedBlocks++;
+    const before = remaining.slice(0, beginIdx).replace(/\n+$/, "");
+    const after = remaining.slice(endIdx + MANAGED_END.length).replace(/^\n+/, "");
+    remaining =
+      before && after
+        ? `${before}\n\n${after}\n`
+        : before
+          ? `${before}\n`
+          : after
+            ? `${after}\n`
+            : "";
+  }
+
+  if (removedBlocks === 0) {
+    return {
+      action: "preserve",
+      reason: "No <!-- agent-studio:begin/end --> managed block present.",
+    };
+  }
+
+  if (remaining.trim().length === 0) {
+    return {
+      action: "delete",
+      reason: "File contains only Agent Studio managed block.",
+      userModified: blockModified || undefined,
+    };
+  }
+
+  return {
+    action: "unmerge",
+    nextContent: remaining,
+    reason: "Surgically remove <!-- agent-studio:begin/end --> block while preserving user content.",
+    detail: "Strips managed block; preserves all surrounding Markdown",
+    userModified: blockModified || undefined,
+  };
+}
+
+function isCopilotOrClaudeStudioHookEntry(entry: unknown): boolean {
+  if (isManagedHookEntry(entry)) return true;
+  if (
+    isPlainObject(entry) &&
+    typeof entry.command === "string" &&
+    entry.command.includes(HOOK_TAG_NEEDLE)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function analyzeJsonUnmerge(relPath: string, raw: string): MergeAnalysis {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return {
+      action: "manual-review",
+      reason: "Malformed JSON cannot be safely unmerged; leaving untouched.",
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
+  if (!isPlainObject(parsed)) {
+    return {
+      action: "manual-review",
+      reason: "Expected JSON object at root; leaving untouched.",
+    };
+  }
+
+  const clone = JSON.parse(JSON.stringify(parsed)) as Record<string, unknown>;
+  let changed = false;
+  let detail = "";
+
+  if (relPath === ".mcp.json") {
+    if (
+      isPlainObject(clone.mcpServers) &&
+      Object.prototype.hasOwnProperty.call(clone.mcpServers, "agent-studio")
+    ) {
+      delete clone.mcpServers["agent-studio"];
+      if (Object.keys(clone.mcpServers).length === 0) {
+        delete clone.mcpServers;
+      }
+      changed = true;
+      detail = 'Remove mcpServers["agent-studio"]';
+    }
+    if (!changed) {
+      return {
+        action: "preserve",
+        reason: 'No "agent-studio" MCP entry present.',
+      };
+    }
+    if (Object.keys(clone).length === 0) {
+      return {
+        action: "delete",
+        reason: "File contains only Agent Studio MCP config.",
+        detail,
+      };
+    }
+    return {
+      action: "unmerge",
+      nextContent: JSON.stringify(clone, null, 2) + "\n",
+      reason: "Surgically remove Agent Studio MCP entry while preserving other servers.",
+      detail,
+    };
+  }
+
+  if (relPath === ".vscode/mcp.json") {
+    if (
+      isPlainObject(clone.servers) &&
+      Object.prototype.hasOwnProperty.call(clone.servers, "agent-studio")
+    ) {
+      delete clone.servers["agent-studio"];
+      if (Object.keys(clone.servers).length === 0) {
+        delete clone.servers;
+      }
+      changed = true;
+      detail = 'Remove servers["agent-studio"]';
+    }
+    if (
+      isPlainObject(clone.mcpServers) &&
+      Object.prototype.hasOwnProperty.call(clone.mcpServers, "agent-studio")
+    ) {
+      delete clone.mcpServers["agent-studio"];
+      if (Object.keys(clone.mcpServers).length === 0) {
+        delete clone.mcpServers;
+      }
+      changed = true;
+      detail = detail ? `${detail} & mcpServers["agent-studio"]` : 'Remove mcpServers["agent-studio"]';
+    }
+    if (!changed) {
+      return {
+        action: "preserve",
+        reason: 'No "agent-studio" MCP entry present.',
+      };
+    }
+    if (Object.keys(clone).length === 0) {
+      return {
+        action: "delete",
+        reason: "File contains only legacy Agent Studio VS Code MCP config.",
+        detail,
+      };
+    }
+    return {
+      action: "unmerge",
+      nextContent: JSON.stringify(clone, null, 2) + "\n",
+      reason: "Surgically remove Agent Studio server entry while preserving other servers.",
+      detail,
+    };
+  }
+
+  if (relPath === ".claude/settings.json") {
+    if (isPlainObject(clone.hooks)) {
+      for (const [ev, list] of Object.entries(clone.hooks)) {
+        if (!Array.isArray(list)) continue;
+        const kept = list.filter((entry) => !isCopilotOrClaudeStudioHookEntry(entry));
+        if (kept.length !== list.length) {
+          changed = true;
+        }
+        if (kept.length === 0) {
+          delete clone.hooks[ev];
+        } else {
+          clone.hooks[ev] = kept;
+        }
+      }
+      if (Object.keys(clone.hooks).length === 0) {
+        delete clone.hooks;
+      }
+    }
+    if (!changed) {
+      return {
+        action: "preserve",
+        reason: "No Agent Studio hook entries present.",
+      };
+    }
+    if (Object.keys(clone).length === 0) {
+      return {
+        action: "delete",
+        reason: "File contains only Agent Studio Claude hooks.",
+        detail: "Remove Agent Studio hooks.*",
+      };
+    }
+    return {
+      action: "unmerge",
+      nextContent: JSON.stringify(clone, null, 2) + "\n",
+      reason: "Surgically remove Agent Studio hooks while preserving permissions & custom settings.",
+      detail: "Remove hooks.* containing agent-studio hook-emit",
+    };
+  }
+
+  if (relPath === ".github/hooks/agent-studio.json") {
+    if (isPlainObject(clone.hooks)) {
+      for (const [ev, list] of Object.entries(clone.hooks)) {
+        if (!Array.isArray(list)) continue;
+        const kept = list.filter((entry) => !isCopilotOrClaudeStudioHookEntry(entry));
+        if (kept.length !== list.length) {
+          changed = true;
+        }
+        if (kept.length === 0) {
+          delete clone.hooks[ev];
+        } else {
+          clone.hooks[ev] = kept;
+        }
+      }
+      if (Object.keys(clone.hooks).length === 0) {
+        delete clone.hooks;
+      }
+    }
+    if (clone.managedBy === "agent-studio") {
+      delete clone.managedBy;
+      changed = true;
+    }
+    if (!changed) {
+      return {
+        action: "preserve",
+        reason: "No Agent Studio Copilot hook entries present.",
+      };
+    }
+    const remainingKeys = Object.keys(clone);
+    if (
+      remainingKeys.length === 0 ||
+      (remainingKeys.length === 1 && clone.version === 1)
+    ) {
+      return {
+        action: "delete",
+        reason: "File contains only Agent Studio Copilot hooks.",
+        detail: "Remove Agent Studio hook config",
+      };
+    }
+    return {
+      action: "unmerge",
+      nextContent: JSON.stringify(clone, null, 2) + "\n",
+      reason: "Surgically remove Agent Studio Copilot hooks while preserving custom hooks.",
+      detail: "Remove hooks.* containing agent-studio hook-emit",
+    };
+  }
+
+  return {
+    action: "preserve",
+    reason: "Non-Agent-Studio JSON file.",
+  };
+}
+
+export function analyzeMergedWorkspaceFile(relPath: string, raw: string): MergeAnalysis {
+  if (relPath === "CLAUDE.md" || relPath === ".github/copilot-instructions.md") {
+    return analyzeManagedMarkdownUnmerge(raw);
+  }
+  return analyzeJsonUnmerge(relPath, raw);
+}

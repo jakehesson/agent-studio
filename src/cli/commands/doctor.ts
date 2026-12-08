@@ -16,6 +16,17 @@ import {
   type IdePresenceInfo,
 } from "../../compiler/global-install.js";
 import {
+  applyDoctorGitignore,
+  buildDoctorGitignoreReport,
+  previewDoctorGitignore,
+  removeDoctorGitignore,
+  type DoctorGitignoreApplyResult,
+  type DoctorGitignorePreview,
+  type DoctorGitignoreRemoveResult,
+  type DoctorGitignoreReport,
+  type DoctorGitignoreTarget,
+} from "../../compiler/gitignore.js";
+import {
   checkTeamDrift,
   loadTeamManifest,
   planCompiledFiles,
@@ -145,6 +156,7 @@ export interface DoctorReport {
   migrationWarnings: DoctorMigrationWarning[];
   telemetryFallbackPath: string;
   telemetryFallbackExists: boolean;
+  gitignore: DoctorGitignoreReport;
 }
 
 function checkNodeVersion(): NodeVersionCheck {
@@ -790,6 +802,8 @@ export function buildDoctorReport(projectRoot: string): DoctorReport {
     }
   }
 
+  const gitignore = buildDoctorGitignoreReport(root);
+
   const ok =
     nodeVersion.ok &&
     manifestValid &&
@@ -816,17 +830,49 @@ export function buildDoctorReport(projectRoot: string): DoctorReport {
     migrationWarnings,
     telemetryFallbackPath,
     telemetryFallbackExists,
+    gitignore,
   };
 }
 
-function parseDoctorArgs(args: string[]): {
+export type DoctorGitignoreCliResult =
+  | DoctorGitignorePreview
+  | DoctorGitignoreApplyResult
+  | DoctorGitignoreRemoveResult;
+
+interface ParsedDoctorArgs {
   projectRef?: string;
   json: boolean;
   quiet: boolean;
-} {
+  gitignore: boolean;
+  target?: DoctorGitignoreTarget;
+  targetProvided: boolean;
+  dryRun: boolean;
+  remove: boolean;
+  includeDocs: boolean;
+  includeShared: boolean;
+}
+
+function parseDoctorTarget(raw: string): DoctorGitignoreTarget {
+  const val = raw.trim().toLowerCase();
+  if (val !== "gitignore" && val !== "exclude") {
+    throw new Error(
+      `Invalid --target "${raw}". Expected "gitignore" or "exclude".`,
+    );
+  }
+  return val;
+}
+
+function parseDoctorArgs(args: string[]): ParsedDoctorArgs {
   let projectRef: string | undefined;
   let json = false;
   let quiet = false;
+  let gitignore = false;
+  let target: DoctorGitignoreTarget | undefined;
+  let targetProvided = false;
+  let dryRun = false;
+  let remove = false;
+  let includeDocs = false;
+  let includeShared = false;
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -835,6 +881,28 @@ function parseDoctorArgs(args: string[]): {
       json = true;
     } else if (token === "--quiet") {
       quiet = true;
+    } else if (token === "--gitignore") {
+      gitignore = true;
+    } else if (token === "--dry-run") {
+      dryRun = true;
+    } else if (token === "--remove") {
+      remove = true;
+    } else if (token === "--include-docs") {
+      includeDocs = true;
+    } else if (token === "--include-shared") {
+      includeShared = true;
+    } else if (token === "--target") {
+      const next = args[i + 1];
+      if (!next || next.startsWith("--")) {
+        throw new Error(
+          'Missing value for --target. Expected "gitignore" or "exclude".',
+        );
+      }
+      target = parseDoctorTarget(args[++i]!);
+      targetProvided = true;
+    } else if (token.startsWith("--target=")) {
+      target = parseDoctorTarget(token.slice("--target=".length));
+      targetProvided = true;
     } else if (token === "--project" && args[i + 1]) {
       projectRef = args[++i];
     } else if (token.startsWith("--project=")) {
@@ -842,7 +910,27 @@ function parseDoctorArgs(args: string[]): {
     }
   }
 
-  return { projectRef, json, quiet };
+  if (
+    !gitignore &&
+    (targetProvided || remove || includeDocs || includeShared)
+  ) {
+    throw new Error(
+      "Flags --target/--remove/--include-docs/--include-shared require --gitignore.",
+    );
+  }
+
+  return {
+    projectRef,
+    json,
+    quiet,
+    gitignore,
+    target,
+    targetProvided,
+    dryRun,
+    remove,
+    includeDocs,
+    includeShared,
+  };
 }
 
 function resolveProjectRootArg(projectRef?: string): string {
@@ -860,7 +948,7 @@ function resolveProjectRootArg(projectRef?: string): string {
   return resolved.root;
 }
 
-function formatDoctorText(report: DoctorReport): string {
+export function formatDoctorText(report: DoctorReport): string {
   const archRev = report.architectureReview;
   const archRevStatus = !archRev.codeReviewerDefined
     ? "NOT CONFIGURED (no code-reviewer in roster)"
@@ -896,6 +984,7 @@ function formatDoctorText(report: DoctorReport): string {
     `  IDE Hooks:    ${report.hooksStatus.ok ? "OK" : "MISSING/INCOMPLETE"}`,
     `  Model Index:  ${report.modelIndex.valid ? `OK (policy=${report.modelIndex.policy})` : `INVALID (${report.modelIndex.errors.length} error(s))`}`,
     `  Code Review:  ${archRevStatus}`,
+    formatGitignoreSummaryLine(report.gitignore),
   );
 
   for (const ide of ALL_IDES) {
@@ -937,9 +1026,186 @@ function formatDoctorText(report: DoctorReport): string {
   return lines.join("\n") + "\n";
 }
 
-export async function runDoctor(args: string[]): Promise<DoctorReport> {
+function formatGitignoreSummaryLine(gi: DoctorGitignoreReport): string {
+  const managedCount = gi.activeTarget
+    ? gi.targets[gi.activeTarget].managedPatterns.length
+    : 0;
+  const trackedSuffix = gi.hasTrackedFiles
+    ? `, ${gi.trackedPaths.length} already-tracked path(s)`
+    : "";
+  if (gi.status === "isolated") {
+    return `  Git Isolation: OK (${gi.activeTarget === "exclude" ? gi.git.excludeRelDisplay : ".gitignore"}, ${managedCount} pattern(s)${trackedSuffix})`;
+  }
+  if (gi.status === "partial") {
+    return `  Git Isolation: PARTIAL (${gi.activeTarget === "exclude" ? gi.git.excludeRelDisplay : ".gitignore"}, ${managedCount} pattern(s)${trackedSuffix})`;
+  }
+  return `  Git Isolation: NOT CONFIGURED (run 'agent-studio doctor --gitignore' for solo isolation${trackedSuffix})`;
+}
+
+function formatDoctorGitignorePreviewText(
+  preview: DoctorGitignorePreview,
+): string {
+  const lines: string[] = [
+    `Agent Studio Doctor — Git Isolation Preview (${preview.targetDisplayPath})`,
+    `  Action:   ${preview.action}${preview.canApply ? "" : ` (BLOCKED: ${preview.blockedReason ?? "cannot apply"})`}`,
+    `  Patterns: ${preview.selectedPatterns.length}`,
+  ];
+  for (const pat of preview.selectedPatterns) {
+    lines.push(`    - ${pat}`);
+  }
+  if (preview.renderedBlock) {
+    lines.push("", "  Rendered block:", ...preview.renderedBlock.split("\n").map((l) => `    ${l}`));
+  }
+  if (preview.trackedPaths.length > 0) {
+    lines.push(
+      "",
+      `  WARNING: ${preview.trackedPaths.length} file(s) are already tracked by Git (.gitignore does not untrack committed/staged files):`,
+      ...preview.trackedPaths.slice(0, 15).map((p) => `    - ${p}`),
+      ...(preview.trackedPaths.length > 15
+        ? [`    ... and ${preview.trackedPaths.length - 15} more`]
+        : []),
+      ...(preview.remediationCommand
+        ? ["", `  Run manually to untrack (keeps local files):`, `    ${preview.remediationCommand}`]
+        : []),
+    );
+  }
+  for (const w of preview.warnings) {
+    lines.push(`  Warning: ${w}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+function formatDoctorGitignoreApplyText(
+  result: DoctorGitignoreApplyResult,
+): string {
+  const lines: string[] = [
+    `Agent Studio Doctor — Git Isolation (${result.targetDisplayPath})`,
+    `  Result:   ${result.action} (${result.appliedPatterns.length} pattern(s))`,
+  ];
+  if (result.trackedPaths.length > 0) {
+    lines.push(
+      "",
+      `  WARNING: ${result.trackedPaths.length} ignored path(s) remain tracked by Git:`,
+      ...result.trackedPaths.slice(0, 15).map((p) => `    - ${p}`),
+      ...(result.trackedPaths.length > 15
+        ? [`    ... and ${result.trackedPaths.length - 15} more`]
+        : []),
+      ...(result.remediationCommand
+        ? ["", "  Run manually to untrack (keeps local files):", `    ${result.remediationCommand}`]
+        : []),
+    );
+  }
+  for (const w of result.warnings) {
+    lines.push(`  Warning: ${w}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+function formatDoctorGitignoreRemoveText(
+  result: DoctorGitignoreRemoveResult,
+): string {
+  const lines: string[] = [
+    `Agent Studio Doctor — Remove Git Isolation (${result.targetDisplayPath})`,
+    `  Result:   ${result.action} (${result.removedPatterns.length} pattern(s) removed)`,
+  ];
+  for (const w of result.warnings) {
+    lines.push(`  Warning: ${w}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+export async function runDoctor(
+  args: string[],
+): Promise<DoctorReport | DoctorGitignoreCliResult> {
   const parsed = parseDoctorArgs(args);
   const projectRoot = resolveProjectRootArg(parsed.projectRef);
+
+  if (parsed.gitignore) {
+    const target: DoctorGitignoreTarget = parsed.target ?? "gitignore";
+
+    if (parsed.remove && parsed.dryRun) {
+      const basePreview = previewDoctorGitignore(projectRoot, { target });
+      const isBlocked = basePreview.action === "blocked";
+      const removePreview: DoctorGitignorePreview = {
+        ...basePreview,
+        action: isBlocked
+          ? "blocked"
+          : basePreview.managedBlockPresent
+            ? "remove"
+            : "unchanged",
+        canApply: isBlocked ? false : basePreview.managedBlockPresent,
+        ...(isBlocked && basePreview.blockedReason
+          ? { blockedReason: basePreview.blockedReason }
+          : { blockedReason: undefined }),
+        selectedPatterns: [],
+        renderedBlock: "",
+        trackedPaths: [],
+        remediationCommand: null,
+      };
+      if (!isBlocked) {
+        delete removePreview.blockedReason;
+      }
+      if (!parsed.quiet) {
+        process.stdout.write(
+          parsed.json
+            ? JSON.stringify(removePreview, null, 2) + "\n"
+            : formatDoctorGitignorePreviewText(removePreview),
+        );
+      }
+      if (isBlocked) {
+        throw new Error(
+          removePreview.blockedReason ?? "Git isolation remove preview blocked.",
+        );
+      }
+      return removePreview;
+    }
+
+    if (parsed.remove) {
+      const result = removeDoctorGitignore(projectRoot, { target });
+      if (!parsed.quiet) {
+        process.stdout.write(
+          parsed.json
+            ? JSON.stringify(result, null, 2) + "\n"
+            : formatDoctorGitignoreRemoveText(result),
+        );
+      }
+      return result;
+    }
+
+    if (parsed.dryRun) {
+      const preview = previewDoctorGitignore(projectRoot, {
+        target,
+        includeDocs: parsed.includeDocs,
+        includeShared: parsed.includeShared,
+      });
+      if (!parsed.quiet) {
+        process.stdout.write(
+          parsed.json
+            ? JSON.stringify(preview, null, 2) + "\n"
+            : formatDoctorGitignorePreviewText(preview),
+        );
+      }
+      if (!preview.canApply) {
+        throw new Error(preview.blockedReason ?? "Git isolation preview blocked.");
+      }
+      return preview;
+    }
+
+    const result = applyDoctorGitignore(projectRoot, {
+      target,
+      includeDocs: parsed.includeDocs,
+      includeShared: parsed.includeShared,
+    });
+    if (!parsed.quiet) {
+      process.stdout.write(
+        parsed.json
+          ? JSON.stringify(result, null, 2) + "\n"
+          : formatDoctorGitignoreApplyText(result),
+      );
+    }
+    return result;
+  }
+
   const report = buildDoctorReport(projectRoot);
 
   if (!parsed.quiet) {

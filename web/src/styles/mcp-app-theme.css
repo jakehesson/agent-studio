@@ -2334,3 +2334,137 @@ body {
     color: var(--text-strong);
   }
 }
+
+/* Doctor Git Ignore & Solo-Use Isolation Light Theme Overrides (S1-125) */
+:root[data-theme="light"] .cp-badge.cp-neutral {
+  background: #e2e8f0;
+  color: #1e293b;
+  border: 1px solid #94a3b8;
+}
+
+:root[data-theme="light"] .reeval-copy-status {
+  color: #047857;
+}
+
+:root[data-theme="light"] .gi-target-group,
+:root[data-theme="light"] .gi-preset-bar,
+:root[data-theme="light"] .gi-optional-details,
+:root[data-theme="light"] .gi-preview-details {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .gi-target-btn {
+  color: #334155;
+}
+
+:root[data-theme="light"] .gi-target-btn:hover:not(:disabled) {
+  background: var(--panel-3);
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .gi-target-btn.is-active,
+:root[data-theme="light"] .gi-target-btn[aria-checked="true"] {
+  background: #1d4ed8;
+  border-color: #1e40af;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .gi-entry-row {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .gi-entry-row:hover {
+  background: var(--panel-2);
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .gi-entry-row.is-selected {
+  background: #eff6ff;
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .gi-entry-row.is-mixed.is-selected {
+  background: #fffbeb;
+  border-color: #b45309;
+}
+
+:root[data-theme="light"] .gi-entry-row:has(.gi-checkbox:disabled):hover {
+  background: var(--panel);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .gi-entry-row.is-selected:has(.gi-checkbox:disabled):hover {
+  background: #eff6ff;
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .gi-entry-warning {
+  color: #92400e;
+}
+
+:root[data-theme="light"] .gi-preview-box,
+:root[data-theme="light"] .gi-code-box {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .gi-preview-box .guide-pre,
+:root[data-theme="light"] .gi-code-box .guide-pre {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .gi-tracked-banner {
+  background: #fffbeb;
+  border-color: #b45309;
+  color: #451a03;
+}
+
+:root[data-theme="light"] .gi-tracked-head strong,
+:root[data-theme="light"] .gi-tracked-list code {
+  color: #78350f;
+}
+
+:root[data-theme="light"] .gi-mcp-note {
+  background: #f0f9ff;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+:root[data-theme="light"] .gi-mcp-note-head strong {
+  color: #0c4a6e;
+}
+
+:root[data-theme="light"] .gi-notice-ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(4, 120, 87, 0.48);
+  color: #065f46;
+}
+
+:root[data-theme="light"] .gi-notice-warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(180, 83, 9, 0.5);
+  color: #78350f;
+}
+
+:root[data-theme="light"] .gi-notice-error {
+  background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(190, 18, 60, 0.48);
+  color: #881337;
+}
+
+:root[data-theme="light"] .gitignore-card .btn-secondary:disabled:hover {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .gitignore-card .guide-copy-btn:disabled:hover {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}

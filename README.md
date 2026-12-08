@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.28.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.29.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -18,7 +18,7 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 
 ## Core Capabilities
 
-1. **CLI & Cross-IDE Compiler (`init`, `sync`, `upgrade`, `uninstall`, `doctor`, `models`, `board`, `serve`, `mcp`):** Compiles a single canonical `.agent-team/` manifest into native plugin, subagent, skill, rule, MCP, and hook files for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** with non-destructive merging, safe customization-preserving upgrades (`upgrade`), provenance-tracked safe uninstall (`uninstall`, preserving pre-existing AI artifacts), friendly unconfigured-workspace onboarding guards, and CI drift checks (`sync --check`).
+1. **CLI & Cross-IDE Compiler (`init`, `sync`, `upgrade`, `uninstall`, `doctor`, `models`, `board`, `serve`, `mcp`):** Compiles a single canonical `.agent-team/` manifest into native plugin, subagent, skill, rule, MCP, and hook files for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** with non-destructive merging, safe customization-preserving upgrades (`upgrade`), provenance-tracked safe uninstall (`uninstall`, preserving pre-existing AI artifacts), opt-in solo-use `.gitignore` / `.git/info/exclude` isolation (`doctor --gitignore`), friendly unconfigured-workspace onboarding guards, and CI drift checks (`sync --check`).
 2. **3-Layer Updatable Model Index & Per-Role Model Routing:** Routes `fast` / `balanced` / `reasoning` tiers and `defer-to-host` / `prefer-fallback` / `pinned` policies across Antigravity (`/swarm`), Claude Code (`/model`), and VS Code Copilot (Fusion / Auto + live `vscode.lm` catalog sync) via `.agent-team/model-index.json` and `agent-studio models`.
 3. **QA-Gated Agile DevOps Board MCP:** Manages `ready -> design -> dev -> test -> done` workflows in `pipeline/board.json` with atomic file locking (`board.json.lock`), `PreToolUse` edit guardrails, and a server-enforced `testrun` gate that blocks `test -> done` transitions until checkpoints pass.
 4. **Unified Web Studio + Galaxy Z Fold 7 Three-Tier Responsive UI:** Single-port local studio (`8767`) featuring Live Studio (non-overlapping SVG agent topology mesh, video-style timeline scrubber with `● LIVE` pinning + historical replay, and human-readable activity stream), a dedicated top-level **Usage** tab, Agile Kanban board, Agent Team & Model Index editor, Mockups gallery, Doctor panel, and friendly unconfigured-workspace onboarding—engineered for Cover (`< 640px`), Unfolded Dual-Pane (`640px–1020px` with `@media (horizontal-viewport-segments: 2)` hinge alignment), and Desktop (`>= 1021px`).
@@ -53,6 +53,10 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 ### Mockups Gallery & Addressable Session Chat
 
 ![Mockups Gallery and Addressable Session Chat](docs/media/mockups-session-chat.png)
+
+### Doctor — Git Ignore & Solo-Use Artifact Isolation
+
+![Doctor Git Ignore and Solo-Use Isolation](docs/media/doctor-gitignore.png)
 
 ### Galaxy Z Fold 7 Three-Tier Responsive UI
 
@@ -181,7 +185,7 @@ flowchart LR
 | `agent-studio sync` | Deterministically compile `.agent-team/` into enabled IDEs with non-destructive merging | `--project <id\|dir>`, `--ides <csv>`, `--force`, `--check` (CI drift gate), `--json` |
 | `agent-studio upgrade` | Safely fast-forward stock `.agent-team/` templates (preserving customizations via `.upgrade-state.json`), migrate legacy Copilot configs/models, and sync adapters | `--project <id\|dir>`, `--dry-run`, `--diff`, `--write-incoming`, `--force`, `--global`, `--use-global-index`, `--json` |
 | `agent-studio uninstall` | Plan and execute safe, provenance-tracked removal of Agent Studio artifacts while preserving pre-existing IDE files | `--project <id\|dir>`, `--dry-run`, `--yes`, `--keep-board`, `--delete-board`, `--global`, `--scope <workspace\|global\|all>`, `--json` |
-| `agent-studio doctor` | Validate Node version, `team.yaml`, adapter drift hashes, MCP configs, IDE hooks, migration advisories, and telemetry directories | `--project <id\|dir>`, `--json` |
+| `agent-studio doctor` | Validate Node version, `team.yaml`, adapter drift hashes, MCP configs, IDE hooks, migration advisories, telemetry directories, and opt-in solo-use `.gitignore` / `.git/info/exclude` isolation | `--project <id\|dir>`, `--gitignore`, `--target <gitignore\|exclude>`, `--dry-run`, `--remove`, `--include-docs`, `--include-shared`, `--json` |
 | `agent-studio serve` | Launch the unified single-port Web Studio (REST + SSE + static UI) | `--port 8767`, `--host 127.0.0.1`, `--open`, `--brain-dir`, `--claude-dir`, `--vscode-dir`, `--mockup-dir` |
 | `agent-studio mcp` | Run the stdio JSON-RPC 2.0 MCP server (`projects`, `board`, `testrun`, `context_pool`, `telemetry`, `open_studio`, `ask_human`) | `--project <id\|path>`, `--session-id <uuid>` |
 | `agent-studio context-pool <op>` | Inspect, write, pack, invalidate, and prune the Shared Worker Context Pool (`stats`, `list`, `get`, `put`, `pack`, `invalidate`, `prune`) | `--project <id\|path>`, `--workspace <dir>`, `--budget <tokens>`, `--include-stale`, `--json` |
@@ -209,11 +213,12 @@ flowchart LR
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
 | [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
 | [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
+| [Doctor Gitignore & Solo-Use Isolation Spec](docs/specs/doctor-gitignore-isolation.md) | Smart artifact classification, `.gitignore` / `.git/info/exclude` managed block, read-only `git ls-files` remediation, CLI `--gitignore`, and Doctor UI card. |
 | [Shared Context Pool Spec](docs/specs/shared-context-pool.md) | Technical specification for `pipeline/context-pool.json`, freshness checks, `context_pool` MCP/CLI/REST APIs, and KV-aligned Context Packs. |
 | [Shared Context Pool UX Spec](docs/specs/shared-context-pool-ux.md) | Web Studio `Usage` tab Context Pool KPI strip, live inspector, pack preview drawer, and Galaxy Z Fold 7 responsive spec. |
 | [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
 | [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.28.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.29.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

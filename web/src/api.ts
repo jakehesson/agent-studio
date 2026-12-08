@@ -12,6 +12,13 @@ import type {
   ContextPoolResponse,
   DoctorApiResponse,
   DoctorCheckItem,
+  DoctorGitignoreApplyResponse,
+  DoctorGitignoreApplyResult,
+  DoctorGitignorePreview,
+  DoctorGitignoreRemoveResponse,
+  DoctorGitignoreRemoveResult,
+  DoctorGitignoreReport,
+  DoctorGitignoreTarget,
   DoctorMigrationWarning,
   FeedbackStatusResponse,
   FeedbackSubmissionPayload,
@@ -2353,15 +2360,18 @@ export async function fetchDoctor(
 
   const workspaceStatus = normalizeWorkspaceSetupStatus(raw.workspaceStatus);
 
+  const gitignore = normalizeDoctorGitignoreReport(raw.gitignore);
+
   // If server already returns canonical DoctorApiResponse with ides[] array, preserve it
   if (Array.isArray(raw.ides) && !raw.doctor) {
-    const out = raw as unknown as DoctorApiResponse;
+    const { gitignore: _ignoredGitignore, ...out } = raw as unknown as DoctorApiResponse;
     const mi = normalizeModelIndexHealth(raw.modelIndex);
     const migrationWarnings = normalizeDoctorMigrationWarnings(raw.migrationWarnings);
     return {
       ...out,
       ...(mi ? { modelIndex: mi } : {}),
       ...(migrationWarnings ? { migrationWarnings } : {}),
+      ...(gitignore ? { gitignore } : {}),
       ...(workspaceStatus ? { workspaceStatus } : {}),
     };
   }
@@ -2571,6 +2581,9 @@ export async function fetchDoctor(
   const migrationWarnings = normalizeDoctorMigrationWarnings(
     doc.migrationWarnings ?? raw.migrationWarnings
   );
+  const resolvedGitignore = normalizeDoctorGitignoreReport(
+    doc.gitignore ?? raw.gitignore
+  );
 
   return {
     ok: hasDoc ? Boolean(doc.ok) : Boolean(raw.ok),
@@ -2592,12 +2605,176 @@ export async function fetchDoctor(
     driftFiles,
     ...(migrationWarnings ? { migrationWarnings } : {}),
     modelIndex: normalizeModelIndexHealth(doc.modelIndex ?? raw.modelIndex),
+    ...(resolvedGitignore ? { gitignore: resolvedGitignore } : {}),
     ...(workspaceStatus ? { workspaceStatus } : {}),
     timestamp:
       typeof raw.timestamp === "string"
         ? raw.timestamp
         : new Date().toISOString(),
   };
+}
+
+function normalizeDoctorGitignoreReport(raw: unknown): DoctorGitignoreReport | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(r.entries) ||
+    !r.git ||
+    typeof r.git !== "object" ||
+    Array.isArray(r.git) ||
+    !r.targets ||
+    typeof r.targets !== "object" ||
+    Array.isArray(r.targets)
+  ) {
+    return undefined;
+  }
+  return raw as DoctorGitignoreReport;
+}
+
+function normalizeDoctorGitignorePreview(raw: unknown): DoctorGitignorePreview | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!Array.isArray(r.entries) || typeof r.planHash !== "string") {
+    return undefined;
+  }
+  return raw as DoctorGitignorePreview;
+}
+
+export async function previewDoctorGitignore(payload: {
+  workspace?: string;
+  project?: string;
+  target?: DoctorGitignoreTarget;
+  patterns?: string[];
+  includeDocs?: boolean;
+  includeShared?: boolean;
+}): Promise<DoctorGitignorePreview> {
+  if (mcpTransport) {
+    throw new Error(
+      "Interactive .gitignore preview requires the Web Studio or CLI (`npx agent-studio doctor --gitignore --dry-run`)."
+    );
+  }
+  const { status: httpStatus, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    "/api/doctor/gitignore/preview",
+    [400, 403],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (httpStatus >= 400 || data.ok === false) {
+    const errText =
+      typeof data.error === "string" && data.error.trim()
+        ? data.error.trim()
+        : `Failed to preview .gitignore rules (HTTP ${httpStatus}).`;
+    throw new Error(errText);
+  }
+  const preview = normalizeDoctorGitignorePreview(data.preview ?? data);
+  if (!preview) {
+    throw new Error("Server returned an invalid .gitignore preview.");
+  }
+  return preview;
+}
+
+async function mutateDoctorGitignore<TResult>(
+  endpoint: "/api/doctor/gitignore/apply" | "/api/doctor/gitignore/remove",
+  payload: Record<string, unknown>,
+  fallbackLabel: string
+): Promise<{
+  ok: boolean;
+  result?: TResult;
+  report?: DoctorGitignoreReport;
+  preview?: DoctorGitignorePreview;
+  errorCode?: string;
+  error?: string;
+}> {
+  const { status: httpStatus, data } = await fetchJsonAllowStatuses<Record<string, unknown>>(
+    endpoint,
+    [400, 403, 409],
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+
+  const errorCode = typeof data.errorCode === "string" ? data.errorCode : undefined;
+  const preview = normalizeDoctorGitignorePreview(data.preview);
+  const report = normalizeDoctorGitignoreReport(data.report);
+
+  if (httpStatus === 409 || errorCode === "PLAN_STALE") {
+    return {
+      ok: false,
+      errorCode: "PLAN_STALE",
+      preview,
+      report,
+      error:
+        typeof data.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : "Workspace artifacts or ignore target changed since preview was generated. Review the refreshed preview and retry.",
+    };
+  }
+
+  if (httpStatus >= 400 || data.ok === false) {
+    return {
+      ok: false,
+      errorCode,
+      preview,
+      report,
+      error:
+        typeof data.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : `${fallbackLabel} failed (HTTP ${httpStatus}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    result: data.result as TResult | undefined,
+    report,
+    preview,
+  };
+}
+
+export async function applyDoctorGitignore(payload: {
+  workspace?: string;
+  project?: string;
+  target?: DoctorGitignoreTarget;
+  patterns: string[];
+  expectedPlanHash?: string;
+}): Promise<DoctorGitignoreApplyResponse> {
+  if (mcpTransport) {
+    return {
+      ok: false,
+      error:
+        "Applying .gitignore rules is disabled in MCP App mode. Run `npx agent-studio doctor --gitignore` in your terminal.",
+    };
+  }
+  return mutateDoctorGitignore<DoctorGitignoreApplyResult>(
+    "/api/doctor/gitignore/apply",
+    payload,
+    "Applying .gitignore rules"
+  );
+}
+
+export async function removeDoctorGitignore(payload: {
+  workspace?: string;
+  project?: string;
+  target?: DoctorGitignoreTarget;
+  expectedPlanHash?: string;
+}): Promise<DoctorGitignoreRemoveResponse> {
+  if (mcpTransport) {
+    return {
+      ok: false,
+      error:
+        "Removing managed .gitignore blocks is disabled in MCP App mode. Run `npx agent-studio doctor --gitignore --remove` in your terminal.",
+    };
+  }
+  return mutateDoctorGitignore<DoctorGitignoreRemoveResult>(
+    "/api/doctor/gitignore/remove",
+    payload,
+    "Removing managed .gitignore block"
+  );
 }
 
 /* ---------- Workspace Setup Guard & Safe Uninstall APIs (S1-100, S1-101) ---------- */

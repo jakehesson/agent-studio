@@ -57,7 +57,7 @@ function lstatSyncSafe(targetPath: string): fs.Stats | null {
   }
 }
 
-function resolveRealWithMissingTail(targetPath: string): string {
+export function resolveRealWithMissingTail(targetPath: string): string {
   let curr = path.resolve(targetPath);
   const missingTail: string[] = [];
 
@@ -130,6 +130,105 @@ export function assertContainedPath(
   }
 
   return resolvedTarget;
+}
+
+export function isSymlinkEscapingBase(
+  baseDir: string,
+  absPath: string,
+  label = "workspace target",
+): boolean {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(absPath);
+  } catch (err) {
+    if (err && typeof err === "object" && "code" in err) {
+      const code = (err as { code?: unknown }).code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (!st.isSymbolicLink()) return false;
+  try {
+    const rel = path.relative(baseDir, absPath);
+    assertContainedPath(baseDir, rel, label);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+export function listWorkspaceFilesSafe(
+  root: string,
+  relDir: string,
+): { files: string[]; escapingSymlinks: string[]; dirs: string[] } {
+  const files: string[] = [];
+  const escapingSymlinks: string[] = [];
+  const dirs: string[] = [];
+
+  const visit = (curRel: string): void => {
+    const abs = path.join(root, curRel);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(abs);
+    } catch {
+      return;
+    }
+    if (st.isSymbolicLink()) {
+      if (isSymlinkEscapingBase(root, abs)) {
+        escapingSymlinks.push(curRel.replace(/\\/g, "/"));
+        return;
+      }
+      try {
+        st = fs.statSync(abs);
+      } catch {
+        escapingSymlinks.push(curRel.replace(/\\/g, "/"));
+        return;
+      }
+    }
+    if (!st.isDirectory()) return;
+
+    const normDir = curRel.replace(/\\/g, "/");
+    dirs.push(normDir);
+
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(abs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const childRel = `${normDir}/${entry.name}`;
+      const childAbs = path.join(root, childRel);
+      let childStat: fs.Stats;
+      try {
+        childStat = fs.lstatSync(childAbs);
+      } catch {
+        continue;
+      }
+      if (childStat.isSymbolicLink()) {
+        if (isSymlinkEscapingBase(root, childAbs)) {
+          escapingSymlinks.push(childRel);
+          continue;
+        }
+        try {
+          childStat = fs.statSync(childAbs);
+        } catch {
+          escapingSymlinks.push(childRel);
+          continue;
+        }
+      }
+      if (childStat.isDirectory()) {
+        visit(childRel);
+      } else if (childStat.isFile()) {
+        files.push(childRel);
+      }
+    }
+  };
+
+  visit(relDir);
+  return { files, escapingSymlinks, dirs };
 }
 
 export function readRolePrompt(

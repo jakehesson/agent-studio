@@ -970,6 +970,132 @@ export interface ModelIndexHealth {
   errors: string[];
 }
 
+export type DoctorGitignoreTarget = "gitignore" | "exclude";
+
+export type DoctorGitignoreCategory =
+  | "exclusive"
+  | "shared_owned"
+  | "shared_mixed"
+  | "optional_docs";
+
+export type DoctorGitignoreStatus = "isolated" | "partial" | "not_configured";
+
+export interface DoctorGitignoreEntry {
+  pattern: string;
+  category: DoctorGitignoreCategory;
+  recommended: boolean;
+  selectedByDefault: boolean;
+  exists: boolean;
+  isDirectory: boolean;
+  ide?: HostIde | "shared" | "workspace";
+  reason: string;
+  warning?: string;
+  inManagedBlock: boolean;
+  coveredByExistingRule: boolean;
+  tracked: boolean;
+  trackedPaths: string[];
+}
+
+export interface DoctorGitignoreGitInfo {
+  gitAvailable: boolean;
+  isGitRepo: boolean;
+  gitTopLevel?: string;
+  gitSubdirPrefix?: string;
+  excludeAvailable: boolean;
+  excludeDisabledReason?: string;
+  excludeRelDisplay: string;
+}
+
+export interface DoctorGitignoreTargetState {
+  target: DoctorGitignoreTarget;
+  exists: boolean;
+  managedBlockPresent: boolean;
+  malformedBlockError?: string;
+  managedPatterns: string[];
+}
+
+export interface DoctorGitignoreReport {
+  projectRoot: string;
+  status: DoctorGitignoreStatus;
+  activeTarget: DoctorGitignoreTarget | null;
+  git: DoctorGitignoreGitInfo;
+  targets: {
+    gitignore: DoctorGitignoreTargetState;
+    exclude: DoctorGitignoreTargetState;
+  };
+  entries: DoctorGitignoreEntry[];
+  trackedPaths: string[];
+  hasTrackedFiles: boolean;
+  remediationCommand: string | null;
+  warnings: string[];
+}
+
+export interface DoctorGitignorePreview {
+  ok: true;
+  target: DoctorGitignoreTarget;
+  targetDisplayPath: string;
+  canApply: boolean;
+  blockedReason?: string;
+  action: "create" | "update" | "unchanged" | "remove" | "blocked";
+  planHash: string;
+  entries: DoctorGitignoreEntry[];
+  selectedPatterns: string[];
+  managedBlockPresent: boolean;
+  currentBlockPatterns: string[];
+  renderedBlock: string;
+  trackedPaths: string[];
+  remediationCommand: string | null;
+  warnings: string[];
+}
+
+export interface DoctorGitignoreApplyResult {
+  ok: true;
+  target: DoctorGitignoreTarget;
+  targetDisplayPath: string;
+  action: "created" | "updated" | "unchanged";
+  changed: boolean;
+  appliedPatterns: string[];
+  trackedPaths: string[];
+  remediationCommand: string | null;
+  warnings: string[];
+}
+
+export interface DoctorGitignoreRemoveResult {
+  ok: true;
+  target: DoctorGitignoreTarget;
+  targetDisplayPath: string;
+  action: "removed" | "deleted_empty" | "unchanged";
+  changed: boolean;
+  removedPatterns: string[];
+  warnings: string[];
+}
+
+export type DoctorGitignoreErrorCode =
+  | "PLAN_STALE"
+  | "MALFORMED_MANAGED_BLOCK"
+  | "INVALID_PATTERN"
+  | "NOT_A_GIT_REPO"
+  | "PROTECTED_ROOT"
+  | "SYMLINK_BLOCKED";
+
+export interface DoctorGitignoreApplyResponse {
+  ok: boolean;
+  result?: DoctorGitignoreApplyResult;
+  report?: DoctorGitignoreReport;
+  preview?: DoctorGitignorePreview;
+  errorCode?: DoctorGitignoreErrorCode | string;
+  error?: string;
+}
+
+export interface DoctorGitignoreRemoveResponse {
+  ok: boolean;
+  result?: DoctorGitignoreRemoveResult;
+  report?: DoctorGitignoreReport;
+  preview?: DoctorGitignorePreview;
+  errorCode?: DoctorGitignoreErrorCode | string;
+  error?: string;
+}
+
 export interface DoctorApiResponse {
   ok?: boolean;
   project?: string;
@@ -985,9 +1111,12 @@ export interface DoctorApiResponse {
   driftFiles?: Array<{ file: string; status: string; ide?: string; reason?: string }>;
   migrationWarnings?: DoctorMigrationWarning[];
   modelIndex?: ModelIndexHealth;
+  gitignore?: DoctorGitignoreReport;
   workspaceStatus?: WorkspaceSetupStatus;
   timestamp?: string;
 }
+
+export type DoctorReport = DoctorApiResponse;
 
 /* ---------- Agent Team Details Types ---------- */
 

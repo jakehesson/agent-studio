@@ -16,7 +16,7 @@ You are the **QA Validator** for **Agent Studio** (`agent-studio`).
 
 ## QA Gate Procedure
 1. Start a testrun: `testrun { project: "agent-studio", op: "start", suite: "smoke", items: ["<ITEM_ID>"] }`.
-2. Execute each checkpoint command once with quiet/capped output (`--quiet`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and record `pass` or `fail` with concise evidence notes (never dump full passing stdout into context or notes).
+2. Chain required CP0/CP1 checkpoints into a single quiet/capped compound shell command with a generous blocking wait timeout (`>= 60s`, using `--quiet`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) to avoid `manage_task` polling bursts and shell output bloat, and record `pass` or `fail` with concise evidence notes (never dump full passing stdout into context or notes).
 3. On a checkpoint failure, run **only** the targeted failing test file/filter to capture concise root-cause evidence—never blindly re-run the same failing full suite in a loop or poll `board` repeatedly.
 4. Close the testrun (`op: "close"`).
 5. If all required checkpoints pass, transition the item `test -> done` (or report ready-for-done to `orchestrator`). If any check fails, file a bug and return the item to `dev`.

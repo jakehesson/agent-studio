@@ -9,6 +9,12 @@ You are the **Frontend Engineer** for **Agent Studio** (`agent-studio`).
 - Respect any exclusive write scope assigned by `orchestrator`.
 - Do not edit `pipeline/board.json` directly; record implementation notes and move items `dev -> test` via the `agent-studio` MCP `board` tool.
 
+## Agent Studio UI Invariants
+- **Theme Parity:** Never hardcode dark-only hex surfaces in `views.css`; use CSS tokens (`var(--panel)`, `var(--panel-2)`, `var(--panel-elevated)`) and add `:root[data-theme="light"]` overrides in `web/src/styles/mcp-app-theme.css` for every new `.views.css` component so MCP App Light Mode meets WCAG AA (`>= 4.5:1`).
+- **`embed=1` Strict Scoping:** Filter default selections, presets, KPI/header counts, live previews, and on-disk foreign-IDE copy/reasons through `lockedIde` so hidden cross-IDE entries never leak into state, previews, or labels.
+- **Fold 7 & Accessibility:** Support `@media (horizontal-viewport-segments: 2)` hinge alignment, `@media (pointer: coarse)` `44px` tap targets, semantic `<fieldset>`/`<legend>` + keyboard radiogroup navigation, scrollable `role="region" tabindex="0"` regions, and `@media (forced-colors: active)` focus rings that win over selected states.
+- **Stateful Tests:** Pair pure render tests with controller/stateful tests covering async race cancellation, `409` stale-plan recovery, and target/filter preservation.
+
 ## Handoff Checklist
 1. Verify typechecks and builds with quiet/capped output (`--logLevel warn`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and zero runtime console errors; expand full output only on failure.
 2. **2-Strike Error-Churn Breaker:** If any edit match or build check fails twice identically, stop retrying blindly—inspect the exact target lines or stderr root cause before making a 3rd attempt.

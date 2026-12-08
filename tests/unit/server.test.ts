@@ -10,6 +10,8 @@ import {
   registerProject,
   resolveProject,
 } from "../../src/board/index.js";
+import { buildDoctorReport } from "../../src/cli/commands/doctor.js";
+import { runInit } from "../../src/cli/commands/init.js";
 import { createStudioServer } from "../../src/server/index.js";
 import { MAX_ACTIVE_PROMPTS } from "../../src/telemetry/index.js";
 
@@ -1148,6 +1150,269 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       sseAc.abort();
     } finally {
       await srv.close();
+    }
+  });
+
+  it("S1-124: /api/doctor includes gitignore report and /api/doctor/gitignore/{preview,apply,remove} enforce security guards & PLAN_STALE", async () => {
+    const fakeHome = path.join(tmpDir, "gi-home");
+    const ws = path.join(tmpDir, "gi-ws");
+    await fs.mkdir(fakeHome, { recursive: true });
+    await fs.mkdir(ws, { recursive: true });
+
+    const origHome = process.env.HOME;
+    const origStudioHome = process.env.AGENT_STUDIO_HOME;
+    process.env.HOME = fakeHome;
+    process.env.AGENT_STUDIO_HOME = path.join(fakeHome, ".agent-studio");
+
+    try {
+      await runInit(["--project", ws, "--quiet"]);
+
+      const srv = createStudioServer({
+        extraWorkspaces: [ws],
+        includeGlobalTelemetryFile: false,
+        brainDir: path.join(tmpDir, "gi-brain"),
+        claudeDir: path.join(tmpDir, "gi-claude"),
+        vscodeDir: path.join(tmpDir, "gi-vscode"),
+        copilotHomeDir: path.join(tmpDir, "gi-cop"),
+        doctorProvider: async (root) => buildDoctorReport(root ?? ws),
+      });
+      const { port } = await srv.listen(0, "127.0.0.1");
+      const base = `http://127.0.0.1:${port}`;
+
+      try {
+        // 1. GET /api/doctor includes doctor.gitignore
+        const docRes = await fetch(
+          `${base}/api/doctor?workspace=${encodeURIComponent(ws)}`,
+        );
+        assert.equal(docRes.status, 200);
+        const docJson = (await docRes.json()) as {
+          ok: boolean;
+          doctor: {
+            ok: boolean;
+            gitignore: { status: string; entries: Array<{ pattern: string }> };
+          };
+        };
+        assert.equal(docJson.ok, true);
+        assert.equal(docJson.doctor.ok, true);
+        assert.equal(docJson.doctor.gitignore.status, "not_configured");
+        assert.ok(
+          docJson.doctor.gitignore.entries.some(
+            (e) => e.pattern === ".agent-team/",
+          ),
+        );
+
+        // 2. Origin guard on POST & OPTIONS preflight
+        const evilPreview = await fetch(`${base}/api/doctor/gitignore/preview`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://evil.example.com",
+          },
+          body: JSON.stringify({ workspace: ws, target: "gitignore" }),
+        });
+        assert.equal(evilPreview.status, 403);
+
+        const evilOpt = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "OPTIONS",
+          headers: { Origin: "https://evil.example.com" },
+        });
+        assert.equal(evilOpt.status, 403);
+
+        const goodOpt = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "OPTIONS",
+          headers: { Origin: "http://127.0.0.1:5173" },
+        });
+        assert.equal(goodOpt.status, 204);
+        assert.equal(
+          goodOpt.headers.get("access-control-allow-origin"),
+          "http://127.0.0.1:5173",
+        );
+
+        // 3. Payload > 64 KB -> 413
+        const tooBig = await fetch(`${base}/api/doctor/gitignore/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            patterns: ["x".repeat(70 * 1024)],
+          }),
+        });
+        assert.equal(tooBig.status, 413);
+
+        // 4. Protected root ($HOME) -> 400
+        const protectedRes = await fetch(`${base}/api/doctor/gitignore/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace: fakeHome, target: "gitignore" }),
+        });
+        assert.equal(protectedRes.status, 400);
+
+        // 5. Unsafe pattern -> 400
+        for (const badPat of ["../secret", "*", "!foo"]) {
+          const badRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              workspace: ws,
+              target: "gitignore",
+              patterns: [badPat],
+            }),
+          });
+          assert.equal(badRes.status, 400);
+        }
+
+        // 6. Preview -> Apply -> Stale 409 -> Remove happy path
+        const prevRes = await fetch(`${base}/api/doctor/gitignore/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace: ws, target: "gitignore" }),
+        });
+        assert.equal(prevRes.status, 200);
+        const prevJson = (await prevRes.json()) as {
+          ok: boolean;
+          preview: { planHash: string; selectedPatterns: string[]; canApply: boolean };
+        };
+        assert.equal(prevJson.ok, true);
+        assert.equal(prevJson.preview.canApply, true);
+
+        const applyRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            target: "gitignore",
+            patterns: prevJson.preview.selectedPatterns,
+            expectedPlanHash: prevJson.preview.planHash,
+          }),
+        });
+        assert.equal(applyRes.status, 200);
+        const applyJson = (await applyRes.json()) as {
+          ok: boolean;
+          result: { changed: boolean; action: string };
+          report: { status: string };
+        };
+        assert.equal(applyJson.ok, true);
+        assert.equal(applyJson.result.changed, true);
+        assert.equal(applyJson.report.status, "isolated");
+
+        // Reusing old planHash now returns 409 PLAN_STALE with refreshed preview
+        const staleRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            target: "gitignore",
+            patterns: prevJson.preview.selectedPatterns,
+            expectedPlanHash: prevJson.preview.planHash,
+          }),
+        });
+        assert.equal(staleRes.status, 409);
+        const staleJson = (await staleRes.json()) as {
+          ok: boolean;
+          errorCode: string;
+          preview: { planHash: string };
+        };
+        assert.equal(staleJson.errorCode, "PLAN_STALE");
+        assert.ok(staleJson.preview.planHash);
+
+        // Remove with refreshed planHash succeeds
+        const remRes = await fetch(`${base}/api/doctor/gitignore/remove`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            target: "gitignore",
+            expectedPlanHash: staleJson.preview.planHash,
+          }),
+        });
+        assert.equal(remRes.status, 200);
+        const remJson = (await remRes.json()) as {
+          ok: boolean;
+          result: { changed: boolean; action: string };
+          report: { status: string };
+        };
+        assert.equal(remJson.result.changed, true);
+        assert.equal(remJson.report.status, "not_configured");
+
+        // 7. NOT_A_GIT_REPO: preview returns 200 blocked; apply/remove return 400 NOT_A_GIT_REPO
+        const exPrev = await fetch(`${base}/api/doctor/gitignore/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace: ws, target: "exclude" }),
+        });
+        assert.equal(exPrev.status, 200);
+        const exPrevJson = (await exPrev.json()) as {
+          ok: boolean;
+          preview: { canApply: boolean; action: string };
+        };
+        assert.equal(exPrevJson.preview.canApply, false);
+        assert.equal(exPrevJson.preview.action, "blocked");
+
+        const exApply = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            target: "exclude",
+            patterns: [".agent-team/"],
+          }),
+        });
+        assert.equal(exApply.status, 400);
+        assert.equal(
+          ((await exApply.json()) as { errorCode: string }).errorCode,
+          "NOT_A_GIT_REPO",
+        );
+
+        const exRem = await fetch(`${base}/api/doctor/gitignore/remove`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace: ws, target: "exclude" }),
+        });
+        assert.equal(exRem.status, 400);
+        assert.equal(
+          ((await exRem.json()) as { errorCode: string }).errorCode,
+          "NOT_A_GIT_REPO",
+        );
+
+        // 8. MALFORMED_MANAGED_BLOCK -> 400 on apply & remove
+        await fs.writeFile(
+          path.join(ws, ".gitignore"),
+          "# >>> agent-studio artifacts (managed by doctor) >>>\n.agent-team/\n",
+          "utf8",
+        );
+        const malApply = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace: ws,
+            target: "gitignore",
+            patterns: [".agent-team/"],
+          }),
+        });
+        assert.equal(malApply.status, 400);
+        assert.equal(
+          ((await malApply.json()) as { errorCode: string }).errorCode,
+          "MALFORMED_MANAGED_BLOCK",
+        );
+
+        const malRem = await fetch(`${base}/api/doctor/gitignore/remove`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace: ws, target: "gitignore" }),
+        });
+        assert.equal(malRem.status, 400);
+        assert.equal(
+          ((await malRem.json()) as { errorCode: string }).errorCode,
+          "MALFORMED_MANAGED_BLOCK",
+        );
+      } finally {
+        await srv.close();
+      }
+    } finally {
+      if (origHome === undefined) delete process.env.HOME;
+      else process.env.HOME = origHome;
+      if (origStudioHome === undefined) delete process.env.AGENT_STUDIO_HOME;
+      else process.env.AGENT_STUDIO_HOME = origStudioHome;
     }
   });
 });

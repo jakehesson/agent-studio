@@ -5,6 +5,26 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-07
+
+### Added
+- **Doctor Git Ignore & Solo-Use Artifact Isolation (`S1-123`–`S1-125`):**
+  - Added smart artifact discovery and classification (`exclusive`, `shared_owned`, `shared_mixed`, `optional_docs`) in `src/compiler/gitignore.ts`, reusing `analyzeMergedWorkspaceFile` (`src/compiler/merge.ts`) and symlink-safe directory traversal (`src/compiler/shared.ts`), while keeping `AGENTS.md` / `GEMINI.md` and runtime `.gitignore` defaults intact.
+  - Added non-destructive, atomic delimited-block management for `.gitignore` and local-only `.git/info/exclude` (including git worktree common-dir resolution and lockfile protection), plus read-only `git ls-files` tracked-file detection and copyable `git rm --cached` remediation.
+  - Added `agent-studio doctor --gitignore` CLI workflow (`--target gitignore|exclude`, `--dry-run`, `--remove`, `--include-docs`, `--include-shared`) and embedded `DoctorReport.gitignore` diagnostics (`src/cli/commands/doctor.ts`, `src/cli/index.ts`).
+  - Added `POST /api/doctor/gitignore/{preview,apply,remove}` REST endpoints (`src/server/http-server.ts`) with `planHash` stale-plan detection, Zod validation, and unit/integration test coverage (`tests/unit/doctor-gitignore.test.ts`, `tests/unit/doctor-gitignore-ui.test.ts`, `tests/unit/server.test.ts`).
+  - Added the **Git Ignore & Solo-Use Isolation** card to the Web Studio & IDE Extension Doctor view (`web/src/views/Doctor.ts`, `web/src/api.ts`, `web/src/types.ts`, `web/src/styles/views.css`, `web/src/styles/mcp-app-theme.css`) with target switcher, category toggles, amber mixed-content & tracked-file banners, live block preview, MCP App Light Mode support, strict `embed=1` host-IDE scoping, and Galaxy Z Fold 7 responsive/a11y layout.
+
+### Changed
+- **Team Prompts & Token-Efficiency Workflow Refinements:**
+  - Updated `.agent-team/agents/{frontend-engineer,orchestrator,qa-validator}.md` and `.agent-team/skills/token-efficiency/SKILL.md` (plus compiled IDE adapters across Antigravity, Claude Code, and GitHub Copilot / VS Code) with Agent Studio UI invariants (Light Mode parity, `embed=1` scoping, Fold 7/a11y, stateful tests), review-before-QA dispatch ordering, compound CP0/CP1 QA gate runs, and windowed reads / `>= 60s` blocking waits.
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.29.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.29.x`).
+
+### Security
+- **Origin, Containment & Read-Only Git Guards:**
+  - `POST /api/doctor/gitignore/{preview,apply,remove}` enforces `checkPromptOrigin` loopback/origin validation, `OPTIONS` CORS preflight allowlisting, 64 KB body size caps, `isProtectedWorkspaceRoot` checks, symlink-escape containment checks, and strictly read-only `git ls-files` inspection without ever auto-mutating the Git index.
+
 ## [0.28.0] - 2026-12-07
 
 ### Added

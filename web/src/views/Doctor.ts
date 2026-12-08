@@ -1,7 +1,11 @@
 import {
+  applyDoctorGitignore,
   fetchDoctor,
   fetchWorkspaceStatus,
+  isMcpAppTransportActive,
   postDoctorTestEvent,
+  previewDoctorGitignore,
+  removeDoctorGitignore,
 } from "../api.js";
 import { IdeUsageGuides, type GuideIdeId } from "../components/IdeUsageGuides.js";
 import { UninstallDialog } from "../components/UninstallDialog.js";
@@ -12,6 +16,14 @@ import {
 import type {
   CheckStatus,
   DoctorApiResponse,
+  DoctorGitignoreApplyResponse,
+  DoctorGitignoreCategory,
+  DoctorGitignoreEntry,
+  DoctorGitignorePreview,
+  DoctorGitignoreRemoveResponse,
+  DoctorGitignoreReport,
+  DoctorGitignoreStatus,
+  DoctorGitignoreTarget,
   DoctorMigrationWarning,
   EmbedScope,
   HostIde,
@@ -198,6 +210,987 @@ export function buildReevaluationInstructions(
   };
 }
 
+export function filterDoctorGitignoreEntriesForScope(
+  entries: DoctorGitignoreEntry[],
+  lockedIde: HostIde | null
+): DoctorGitignoreEntry[] {
+  if (!lockedIde) return entries;
+  return entries.filter((entry) => {
+    if (!entry.ide || entry.ide === "shared" || entry.ide === "workspace") {
+      return true;
+    }
+    if (entry.ide === lockedIde) {
+      return true;
+    }
+    return entry.exists === true;
+  });
+}
+
+export function buildDoctorGitignoreCliCommand(opts: {
+  target: DoctorGitignoreTarget;
+  entries?: DoctorGitignoreEntry[];
+  selectedPatterns?: ReadonlySet<string>;
+  action?: "apply" | "remove";
+}): string {
+  const targetFlag = opts.target === "exclude" ? " --target exclude" : "";
+  if (opts.action === "remove") {
+    return `npx agent-studio doctor --gitignore${targetFlag} --remove`;
+  }
+  const selected = opts.selectedPatterns ?? new Set<string>();
+  const entries = opts.entries ?? [];
+  const hasSharedMixed = entries.some(
+    (e) => e.category === "shared_mixed" && selected.has(e.pattern)
+  );
+  const hasOptionalDocs = entries.some(
+    (e) => e.category === "optional_docs" && selected.has(e.pattern)
+  );
+  return `npx agent-studio doctor --gitignore${targetFlag}${hasSharedMixed ? " --include-shared" : ""}${hasOptionalDocs ? " --include-docs" : ""}`;
+}
+
+export function buildDoctorGitignoreFallbackPreviewBlock(
+  patterns: string[],
+  target: DoctorGitignoreTarget,
+  gitSubdirPrefix?: string
+): string {
+  const cleanPrefix = (gitSubdirPrefix ?? "").replace(/^\/+|\/+$/g, "");
+  const formatted = [...patterns]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((p) => {
+      if (target === "exclude" && cleanPrefix) {
+        const cleanPat = p.replace(/^\/+/, "");
+        return `/${cleanPrefix}/${cleanPat}`;
+      }
+      return p;
+    });
+  if (formatted.length === 0) {
+    return "# (No patterns selected — use Remove Managed Block to clear existing Doctor rules)";
+  }
+  return [
+    "# >>> agent-studio artifacts (managed by doctor) >>>",
+    "# Managed by `agent-studio doctor --gitignore` — edit via Doctor UI or re-run CLI.",
+    ...formatted,
+    "# <<< agent-studio artifacts <<<",
+  ].join("\n");
+}
+
+function formatGitignoreStatusBadge(status: DoctorGitignoreStatus): {
+  cls: string;
+  label: string;
+} {
+  if (status === "isolated") {
+    return { cls: "cp-passed", label: "✓ Isolated" };
+  }
+  if (status === "partial") {
+    return { cls: "cp-running", label: "⚠ Partially Isolated" };
+  }
+  return { cls: "cp-neutral", label: "○ Not Configured" };
+}
+
+export function getDefaultGitignoreSelectedPatterns(
+  report: DoctorGitignoreReport,
+  target: DoctorGitignoreTarget,
+  lockedIde: HostIde | null = null
+): Set<string> {
+  const visible = filterDoctorGitignoreEntriesForScope(report.entries, lockedIde);
+  const visibleSet = new Set(visible.map((e) => e.pattern));
+  const targetState = report.targets[target];
+  if (targetState?.managedBlockPresent && targetState.managedPatterns.length > 0) {
+    return new Set(
+      targetState.managedPatterns.filter((p) => visibleSet.has(p))
+    );
+  }
+  return new Set(
+    visible.filter((e) => e.selectedByDefault).map((e) => e.pattern)
+  );
+}
+
+function formatGitignoreNoticeText(notice: {
+  kind: "ok" | "warn" | "error";
+  message: string;
+}): string {
+  const trimmed = notice.message.trim();
+  if (/^[✓⚠✕]/.test(trimmed)) return trimmed;
+  const icon = notice.kind === "ok" ? "✓" : notice.kind === "warn" ? "⚠" : "✕";
+  return `${icon} ${trimmed}`;
+}
+
+export interface DoctorGitignoreControllerDeps {
+  preview(payload: {
+    workspace?: string;
+    project?: string;
+    target?: DoctorGitignoreTarget;
+    patterns?: string[];
+  }): Promise<DoctorGitignorePreview>;
+  apply(payload: {
+    workspace?: string;
+    project?: string;
+    target?: DoctorGitignoreTarget;
+    patterns: string[];
+    expectedPlanHash?: string;
+  }): Promise<DoctorGitignoreApplyResponse>;
+  remove(payload: {
+    workspace?: string;
+    project?: string;
+    target?: DoctorGitignoreTarget;
+    expectedPlanHash?: string;
+  }): Promise<DoctorGitignoreRemoveResponse>;
+  isMcpReadOnly(): boolean;
+}
+
+export class DoctorGitignoreController {
+  public scopeKey = "";
+  public initializedForScope = false;
+  public target: DoctorGitignoreTarget = "gitignore";
+  public selected = new Set<string>();
+  public preview: DoctorGitignorePreview | null = null;
+  public busy: "idle" | "previewing" | "applying" | "removing" = "idle";
+  public notice: { kind: "ok" | "warn" | "error"; message: string } | null = null;
+  public previewReqSeq = 0;
+
+  private deps: DoctorGitignoreControllerDeps;
+
+  constructor(deps: DoctorGitignoreControllerDeps) {
+    this.deps = deps;
+  }
+
+  public syncFromReport(
+    report: DoctorGitignoreReport | undefined,
+    projectId: string,
+    workspace: string | undefined,
+    lockedIde: HostIde | null,
+    opts?: { forceReinit?: boolean; preserveTarget?: boolean }
+  ): void {
+    const scopeKey = `${projectId}::${workspace ?? ""}`;
+    const scopeChanged = scopeKey !== this.scopeKey;
+    const forceReinit = Boolean(opts?.forceReinit);
+    if (scopeChanged || forceReinit) {
+      this.scopeKey = scopeKey;
+      this.initializedForScope = false;
+      this.preview = null;
+      this.previewReqSeq += 1;
+      if (scopeChanged) {
+        this.notice = null;
+      }
+    }
+    if (!report) return;
+
+    const visibleEntries = filterDoctorGitignoreEntriesForScope(
+      report.entries,
+      lockedIde
+    );
+    const visibleSet = new Set(visibleEntries.map((e) => e.pattern));
+
+    if (!this.initializedForScope) {
+      if (!opts?.preserveTarget || scopeChanged) {
+        this.target = report.activeTarget ?? "gitignore";
+        if (
+          this.target === "exclude" &&
+          !report.git.excludeAvailable &&
+          !report.targets.exclude.managedBlockPresent
+        ) {
+          this.target = "gitignore";
+        }
+      }
+      this.selected = getDefaultGitignoreSelectedPatterns(
+        report,
+        this.target,
+        lockedIde
+      );
+      this.initializedForScope = true;
+    } else {
+      for (const pat of [...this.selected]) {
+        if (!visibleSet.has(pat)) {
+          this.selected.delete(pat);
+        }
+      }
+    }
+  }
+
+  public selectTarget(
+    nextTarget: DoctorGitignoreTarget,
+    report: DoctorGitignoreReport | undefined,
+    lockedIde: HostIde | null
+  ): boolean {
+    if (this.busy !== "idle" || this.deps.isMcpReadOnly()) return false;
+    if (nextTarget === this.target) return false;
+    this.target = nextTarget;
+    this.notice = null;
+    if (report) {
+      const tState = report.targets[nextTarget];
+      if (tState?.managedBlockPresent && tState.managedPatterns.length > 0) {
+        const visibleSet = new Set(
+          filterDoctorGitignoreEntriesForScope(report.entries, lockedIde).map(
+            (e) => e.pattern
+          )
+        );
+        this.selected = new Set(
+          tState.managedPatterns.filter((p) => visibleSet.has(p))
+        );
+      }
+    }
+    this.preview = null;
+    this.previewReqSeq += 1;
+    return true;
+  }
+
+  public setPatternSelected(pattern: string, checked: boolean): boolean {
+    if (this.busy !== "idle" || this.deps.isMcpReadOnly()) return false;
+    if (checked) {
+      this.selected.add(pattern);
+    } else {
+      this.selected.delete(pattern);
+    }
+    this.notice = null;
+    return true;
+  }
+
+  public applyPreset(
+    preset: "recommended" | "clear",
+    report: DoctorGitignoreReport | undefined,
+    lockedIde: HostIde | null
+  ): boolean {
+    if (this.busy !== "idle" || this.deps.isMcpReadOnly() || !report) return false;
+    if (preset === "recommended") {
+      const visible = filterDoctorGitignoreEntriesForScope(
+        report.entries,
+        lockedIde
+      );
+      this.selected = new Set(
+        visible.filter((e) => e.recommended).map((e) => e.pattern)
+      );
+    } else {
+      this.selected = new Set();
+    }
+    this.notice = null;
+    return true;
+  }
+
+  public async refreshPreview(opts: {
+    report: DoctorGitignoreReport | undefined;
+    project?: string;
+    workspace?: string;
+    lockedIde: HostIde | null;
+    onUpdate?: (announceNotice?: boolean) => void;
+  }): Promise<void> {
+    if (!opts.report || this.deps.isMcpReadOnly()) return;
+    const seq = ++this.previewReqSeq;
+    const target = this.target;
+    const visibleSet = new Set(
+      filterDoctorGitignoreEntriesForScope(opts.report.entries, opts.lockedIde).map(
+        (e) => e.pattern
+      )
+    );
+    const patterns = [...this.selected].filter((p) => visibleSet.has(p));
+
+    try {
+      const preview = await this.deps.preview({
+        project: opts.project || undefined,
+        workspace: opts.workspace,
+        target,
+        patterns,
+      });
+      if (seq !== this.previewReqSeq) return;
+      this.preview = preview;
+      opts.onUpdate?.(false);
+    } catch (err) {
+      if (seq !== this.previewReqSeq) return;
+      this.notice = {
+        kind: "error",
+        message: err instanceof Error ? err.message : String(err),
+      };
+      opts.onUpdate?.(true);
+    }
+  }
+
+  public async apply(opts: {
+    report: DoctorGitignoreReport | undefined;
+    projectId: string;
+    workspace?: string;
+    lockedIde: HostIde | null;
+    onReportUpdated?: (report: DoctorGitignoreReport) => void;
+    onUpdate?: (announceNotice?: boolean) => void;
+  }): Promise<void> {
+    if (this.deps.isMcpReadOnly() || this.busy !== "idle" || !opts.report) return;
+    const visibleSet = new Set(
+      filterDoctorGitignoreEntriesForScope(opts.report.entries, opts.lockedIde).map(
+        (e) => e.pattern
+      )
+    );
+    const patterns = [...this.selected].filter((p) => visibleSet.has(p));
+    if (patterns.length === 0) return;
+
+    this.previewReqSeq += 1;
+    this.busy = "applying";
+    this.notice = null;
+    opts.onUpdate?.(false);
+
+    try {
+      const res = await this.deps.apply({
+        project: opts.projectId || undefined,
+        workspace: opts.workspace,
+        target: this.target,
+        patterns,
+        expectedPlanHash:
+          this.preview?.target === this.target ? this.preview.planHash : undefined,
+      });
+
+      if (res.ok && res.result) {
+        let nextReport = opts.report;
+        if (res.report) {
+          nextReport = res.report;
+          opts.onReportUpdated?.(res.report);
+          this.syncFromReport(
+            res.report,
+            opts.projectId,
+            opts.workspace,
+            opts.lockedIde,
+            { forceReinit: true, preserveTarget: true }
+          );
+        }
+        this.notice = {
+          kind: res.result.trackedPaths.length > 0 ? "warn" : "ok",
+          message:
+            res.result.action === "unchanged"
+              ? `${res.result.targetDisplayPath} is already up to date (${res.result.appliedPatterns.length} rules).`
+              : `${res.result.action === "created" ? "Created" : "Updated"} ${res.result.targetDisplayPath} with ${res.result.appliedPatterns.length} managed rule(s).${res.result.trackedPaths.length > 0 ? ` ${res.result.trackedPaths.length} file(s) are already tracked by Git — see remediation below.` : ""}`,
+        };
+        opts.onUpdate?.(true);
+        await this.refreshPreview({
+          report: nextReport,
+          project: opts.projectId,
+          workspace: opts.workspace,
+          lockedIde: opts.lockedIde,
+          onUpdate: opts.onUpdate,
+        });
+        return;
+      }
+
+      if (res.errorCode === "PLAN_STALE") {
+        if (res.preview) {
+          this.preview = res.preview;
+        }
+        this.notice = {
+          kind: "warn",
+          message:
+            "Workspace artifacts or ignore file changed since preview. Refreshed preview — please review and click Apply again.",
+        };
+        opts.onUpdate?.(true);
+        return;
+      }
+
+      this.notice = {
+        kind: "error",
+        message: res.error || "Failed to apply managed .gitignore block.",
+      };
+      opts.onUpdate?.(true);
+    } catch (err) {
+      this.notice = {
+        kind: "error",
+        message: err instanceof Error ? err.message : String(err),
+      };
+      opts.onUpdate?.(true);
+    } finally {
+      this.busy = "idle";
+      opts.onUpdate?.(false);
+    }
+  }
+
+  public async remove(opts: {
+    report: DoctorGitignoreReport | undefined;
+    projectId: string;
+    workspace?: string;
+    lockedIde: HostIde | null;
+    onReportUpdated?: (report: DoctorGitignoreReport) => void;
+    onUpdate?: (announceNotice?: boolean) => void;
+  }): Promise<void> {
+    if (this.deps.isMcpReadOnly() || this.busy !== "idle" || !opts.report) return;
+
+    this.previewReqSeq += 1;
+    this.busy = "removing";
+    this.notice = null;
+    opts.onUpdate?.(false);
+
+    try {
+      const res = await this.deps.remove({
+        project: opts.projectId || undefined,
+        workspace: opts.workspace,
+        target: this.target,
+        expectedPlanHash:
+          this.preview?.target === this.target ? this.preview.planHash : undefined,
+      });
+
+      if (res.ok && res.result) {
+        let nextReport = opts.report;
+        if (res.report) {
+          nextReport = res.report;
+          opts.onReportUpdated?.(res.report);
+          this.syncFromReport(
+            res.report,
+            opts.projectId,
+            opts.workspace,
+            opts.lockedIde,
+            { forceReinit: true, preserveTarget: true }
+          );
+        }
+        this.notice = {
+          kind: "ok",
+          message:
+            res.result.action === "deleted_empty"
+              ? `Removed managed block and deleted empty ${res.result.targetDisplayPath}.`
+              : res.result.action === "removed"
+                ? `Removed ${res.result.removedPatterns.length} managed rule(s) from ${res.result.targetDisplayPath}.`
+                : `No managed block was present in ${res.result.targetDisplayPath}.`,
+        };
+        opts.onUpdate?.(true);
+        await this.refreshPreview({
+          report: nextReport,
+          project: opts.projectId,
+          workspace: opts.workspace,
+          lockedIde: opts.lockedIde,
+          onUpdate: opts.onUpdate,
+        });
+        return;
+      }
+
+      if (res.errorCode === "PLAN_STALE") {
+        if (res.preview) {
+          this.preview = res.preview;
+        }
+        this.notice = {
+          kind: "warn",
+          message:
+            "Target file changed since preview. Refreshed preview — please review and click Remove Managed Block again.",
+        };
+        opts.onUpdate?.(true);
+        return;
+      }
+
+      this.notice = {
+        kind: "error",
+        message: res.error || "Failed to remove managed .gitignore block.",
+      };
+      opts.onUpdate?.(true);
+    } catch (err) {
+      this.notice = {
+        kind: "error",
+        message: err instanceof Error ? err.message : String(err),
+      };
+      opts.onUpdate?.(true);
+    } finally {
+      this.busy = "idle";
+      opts.onUpdate?.(false);
+    }
+  }
+}
+
+export interface RenderDoctorGitignoreCardOptions {
+  report?: DoctorGitignoreReport | null;
+  lockedIde: HostIde | null;
+  target?: DoctorGitignoreTarget;
+  selectedPatterns?: ReadonlySet<string>;
+  preview?: DoctorGitignorePreview | null;
+  busy?: "idle" | "previewing" | "applying" | "removing";
+  notice?: { kind: "ok" | "warn" | "error"; message: string } | null;
+  mcpReadOnly?: boolean;
+  optionalOpen?: boolean;
+  previewOpen?: boolean;
+}
+
+const GI_CATEGORY_META: Array<{
+  category: DoctorGitignoreCategory;
+  title: string;
+  subtitle: string;
+}> = [
+  {
+    category: "exclusive",
+    title: "Agent Studio Exclusive Files",
+    subtitle: "Safe to ignore — generated or used solely by Agent Studio.",
+  },
+  {
+    category: "shared_owned",
+    title: "Shared Config Files (Agent Studio-Only)",
+    subtitle: "Currently contain only Agent Studio configuration.",
+  },
+  {
+    category: "shared_mixed",
+    title: "Shared Config Files (Mixed / User-Edited)",
+    subtitle:
+      "Contain non-Studio content or user edits — unchecked by default to avoid hiding team settings.",
+  },
+  {
+    category: "optional_docs",
+    title: "Optional Generated Docs",
+    subtitle: "Mockups and sprint retrospectives — unchecked by default.",
+  },
+];
+
+export function renderDoctorGitignoreCard(
+  opts: RenderDoctorGitignoreCardOptions
+): string {
+  const report = opts.report;
+  if (!report) return "";
+
+  const target: DoctorGitignoreTarget =
+    opts.target ?? report.activeTarget ?? "gitignore";
+  const busy = opts.busy ?? "idle";
+  const mcpReadOnly = Boolean(opts.mcpReadOnly);
+  const lockedIde = opts.lockedIde;
+  const preview = opts.preview ?? null;
+
+  const visibleEntries = filterDoctorGitignoreEntriesForScope(
+    report.entries,
+    lockedIde
+  );
+  const visiblePatternSet = new Set(visibleEntries.map((e) => e.pattern));
+  const rawSelected =
+    opts.selectedPatterns ??
+    getDefaultGitignoreSelectedPatterns(report, target, lockedIde);
+  const selected = new Set(
+    [...rawSelected].filter((p) => visiblePatternSet.has(p))
+  );
+  const selectedVisibleCount = visibleEntries.filter((e) =>
+    selected.has(e.pattern)
+  ).length;
+  const effectiveTrackedPaths = preview
+    ? preview.trackedPaths
+    : report.trackedPaths;
+  const effectiveRemediationCmd = preview
+    ? preview.remediationCommand
+    : report.remediationCommand;
+
+  const statusMeta = formatGitignoreStatusBadge(report.status);
+  const targetState = report.targets[target];
+  const excludeDisplay = report.git.excludeRelDisplay || ".git/info/exclude";
+  const targetDisplay = target === "exclude" ? excludeDisplay : ".gitignore";
+  const activeTargetLabel =
+    report.activeTarget === "exclude"
+      ? excludeDisplay
+      : report.activeTarget === "gitignore"
+        ? ".gitignore"
+        : "None";
+
+  const selectedPatternsSorted = [...selected].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0
+  );
+  const renderedBlock =
+    selected.size === 0
+      ? buildDoctorGitignoreFallbackPreviewBlock(
+          [],
+          target,
+          report.git.gitSubdirPrefix
+        )
+      : preview &&
+          preview.target === target &&
+          preview.renderedBlock.trim().length > 0
+        ? preview.renderedBlock
+        : buildDoctorGitignoreFallbackPreviewBlock(
+            selectedPatternsSorted,
+            target,
+            report.git.gitSubdirPrefix
+          );
+
+  const cliApplyCmd = buildDoctorGitignoreCliCommand({
+    target,
+    entries: visibleEntries,
+    selectedPatterns: selected,
+    action: "apply",
+  });
+  const cliRemoveCmd = buildDoctorGitignoreCliCommand({
+    target,
+    action: "remove",
+  });
+
+  const combinedWarnings = Array.from(
+    new Set([
+      ...(report.warnings ?? []),
+      ...(preview?.warnings ?? []),
+    ])
+  );
+
+  const renderEntryRow = (entry: DoctorGitignoreEntry, idx: number): string => {
+    const checked = selected.has(entry.pattern);
+    const inputId = `gi-entry-${idx}-${entry.pattern.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    const isForeignIde =
+      lockedIde !== null &&
+      Boolean(entry.ide) &&
+      entry.ide !== lockedIde &&
+      entry.ide !== "shared" &&
+      entry.ide !== "workspace";
+
+    let ideBadgeHtml = "";
+    if (!lockedIde && entry.ide && entry.ide !== "workspace") {
+      if (entry.ide === "shared") {
+        ideBadgeHtml = `<span class="pill peer">Shared</span>`;
+      } else {
+        const meta = getIdeMeta(entry.ide);
+        ideBadgeHtml = `<span class="ide-chip" style="color:${meta.color};border-color:${meta.border};background:${meta.bg}">${escHtml(meta.short)}</span>`;
+      }
+    } else if (isForeignIde) {
+      ideBadgeHtml = `<span class="pill tool">Workspace Artifact</span>`;
+    }
+
+    const entryReason = isForeignIde
+      ? "Workspace agent configuration artifact present on disk."
+      : entry.reason;
+
+    return `
+      <label class="gi-entry-row ${checked ? "is-selected" : ""} ${entry.category === "shared_mixed" ? "is-mixed" : ""}" for="${escHtml(inputId)}">
+        <input
+          type="checkbox"
+          class="gi-checkbox"
+          id="${escHtml(inputId)}"
+          data-gi-pattern="${escHtml(entry.pattern)}"
+          ${checked ? "checked" : ""}
+          ${mcpReadOnly || busy !== "idle" ? "disabled" : ""}
+        />
+        <span class="gi-entry-main">
+          <span class="gi-entry-top">
+            <code class="gi-pattern">${escHtml(entry.pattern)}</code>
+            ${ideBadgeHtml}
+            ${
+              entry.category === "shared_mixed"
+                ? `<span class="pill human">⚠ Mixed / User Content</span>`
+                : ""
+            }
+            ${
+              entry.inManagedBlock
+                ? `<span class="pill ok">Managed</span>`
+                : ""
+            }
+            ${
+              entry.coveredByExistingRule
+                ? `<span class="pill dispatch">Existing rule</span>`
+                : ""
+            }
+            ${
+              entry.tracked
+                ? `<span class="pill blocker">Tracked (${entry.trackedPaths.length})</span>`
+                : ""
+            }
+            ${
+              !entry.exists
+                ? `<span class="pill tool">Not on disk</span>`
+                : ""
+            }
+          </span>
+          <span class="gi-entry-reason muted">${escHtml(entryReason)}</span>
+          ${
+            entry.warning
+              ? `<span class="gi-entry-warning">⚠ ${escHtml(entry.warning)}</span>`
+              : ""
+          }
+        </span>
+      </label>
+    `;
+  };
+
+  let entryIdx = 0;
+  const primaryCategoriesHtml = GI_CATEGORY_META.filter(
+    (g) => g.category !== "optional_docs"
+  )
+    .map((group) => {
+      const groupEntries = visibleEntries.filter(
+        (e) => e.category === group.category
+      );
+      if (groupEntries.length === 0) return "";
+      const rows = groupEntries
+        .map((entry) => renderEntryRow(entry, entryIdx++))
+        .join("");
+      return `
+        <fieldset class="gi-group" data-gi-group="${escHtml(group.category)}">
+          <legend class="gi-group-title">${escHtml(group.title)} <span class="gi-group-count muted">(${groupEntries.length})</span></legend>
+          <p class="gi-group-sub muted">${escHtml(group.subtitle)}</p>
+          <div class="gi-entry-list">${rows}</div>
+        </fieldset>
+      `;
+    })
+    .filter(Boolean)
+    .join("");
+
+  const optionalEntries = visibleEntries.filter(
+    (e) => e.category === "optional_docs"
+  );
+  const optionalGroupHtml =
+    optionalEntries.length > 0
+      ? `
+        <details class="gi-optional-details" ${opts.optionalOpen ? "open" : ""}>
+          <summary>Optional Generated Docs (${optionalEntries.length})</summary>
+          <div class="gi-optional-body">
+            <p class="gi-group-sub muted">Mockups and sprint retrospectives — unchecked by default.</p>
+            <fieldset class="gi-group gi-group-optional" data-gi-group="optional_docs">
+              <legend class="visually-hidden">Optional Generated Docs</legend>
+              <div class="gi-entry-list">
+                ${optionalEntries.map((entry) => renderEntryRow(entry, entryIdx++)).join("")}
+              </div>
+            </fieldset>
+          </div>
+        </details>
+      `
+      : "";
+
+  const actionLabel =
+    preview && preview.target === target
+      ? preview.action
+      : selected.size === 0
+        ? "remove"
+        : targetState?.managedBlockPresent
+          ? "update"
+          : "create";
+
+  const applyDisabled =
+    mcpReadOnly ||
+    busy !== "idle" ||
+    selected.size === 0 ||
+    (preview?.target === target && preview.canApply === false);
+
+  const removeDisabled = mcpReadOnly || busy !== "idle";
+  const showTargetHint =
+    !report.git.excludeAvailable && Boolean(report.git.excludeDisabledReason);
+
+  return `
+    <section class="card gitignore-card" aria-labelledby="docGitignoreHeading">
+      <div class="card-head gi-card-head">
+        <div class="mi-health-title-group">
+          <h3 class="card-title" id="docGitignoreHeading">Git Ignore &amp; Solo-Use Isolation</h3>
+          <span class="cp-badge ${statusMeta.cls}">${statusMeta.label}</span>
+          ${
+            mcpReadOnly
+              ? `<span class="pill dispatch">Read-Only (MCP App)</span>`
+              : ""
+          }
+        </div>
+        <div class="gi-target-wrap">
+          <div class="gi-target-group" role="radiogroup" aria-label="Ignore file target">
+            <button
+              type="button"
+              role="radio"
+              class="gi-target-btn ${target === "gitignore" ? "is-active" : ""}"
+              aria-checked="${target === "gitignore" ? "true" : "false"}"
+              tabindex="${target === "gitignore" ? "0" : "-1"}"
+              data-gi-target="gitignore"
+              ${mcpReadOnly || busy !== "idle" ? "disabled" : ""}
+            >.gitignore</button>
+            <button
+              type="button"
+              role="radio"
+              class="gi-target-btn ${target === "exclude" ? "is-active" : ""}"
+              aria-checked="${target === "exclude" ? "true" : "false"}"
+              tabindex="${target === "exclude" ? "0" : "-1"}"
+              data-gi-target="exclude"
+              title="${escHtml(excludeDisplay)}"
+              ${showTargetHint ? 'aria-describedby="giTargetHint"' : ""}
+              ${mcpReadOnly || busy !== "idle" || !report.git.excludeAvailable ? "disabled" : ""}
+            >${escHtml(excludeDisplay)}</button>
+          </div>
+          ${
+            showTargetHint
+              ? `<span class="gi-target-hint muted" id="giTargetHint">${escHtml(report.git.excludeDisabledReason)}</span>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <div class="board-panel-body gi-body">
+        <p class="gi-intro muted">
+          Keep Agent Studio artifacts local to your machine without polluting team commits. Managed rules live inside a delimited block and never touch your existing ignore rules.
+        </p>
+
+        <div class="gi-kpi-grid">
+          <div class="kpi-card">
+            <span>Isolation</span>
+            <b class="${report.status === "isolated" ? "kpi-ok" : report.status === "partial" ? "kpi-warn" : ""}">
+              ${report.status === "isolated" ? "Isolated" : report.status === "partial" ? "Partial" : "Not Configured"}
+            </b>
+          </div>
+          <div class="kpi-card">
+            <span>Active Target</span>
+            <b>${escHtml(activeTargetLabel)}</b>
+          </div>
+          <div class="kpi-card">
+            <span>Selected Rules</span>
+            <b>${selectedVisibleCount} / ${visibleEntries.length}</b>
+          </div>
+          <div class="kpi-card">
+            <span>Tracked in Git</span>
+            <b class="${effectiveTrackedPaths.length > 0 ? "kpi-warn" : "kpi-ok"}">${effectiveTrackedPaths.length}</b>
+          </div>
+        </div>
+
+        <div class="gi-workspace">
+          <div class="gi-selection-pane">
+            <div class="gi-preset-bar">
+              <span class="gi-preset-label muted">Artifacts (${selected.size} selected)</span>
+              <div class="gi-preset-actions">
+                <button
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  data-gi-preset="recommended"
+                  ${mcpReadOnly || busy !== "idle" ? "disabled" : ""}
+                >Recommended</button>
+                <button
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  data-gi-preset="clear"
+                  ${mcpReadOnly || busy !== "idle" ? "disabled" : ""}
+                >Clear</button>
+              </div>
+            </div>
+
+            ${
+              visibleEntries.length === 0
+                ? `<div class="issue-row ok">No Agent Studio artifacts discovered for this scope yet.</div>`
+                : `${primaryCategoriesHtml}${optionalGroupHtml}`
+            }
+          </div>
+
+          <div class="gi-preview-pane">
+            ${
+              targetState?.malformedBlockError
+                ? `<div class="issue-row error gi-malformed-alert" role="alert">
+                    <span class="check-tag">✕ BLOCKED</span>
+                    <div>
+                      <strong>Malformed managed block in <code>${escHtml(targetDisplay)}</code></strong>
+                      <div>${escHtml(targetState.malformedBlockError)}</div>
+                    </div>
+                  </div>`
+                : ""
+            }
+
+            ${
+              preview?.action === "blocked" && preview?.blockedReason && preview.target === target && !targetState?.malformedBlockError
+                ? `<div class="issue-row error gi-malformed-alert" role="alert">
+                    <span class="check-tag">✕ BLOCKED</span>
+                    <div>${escHtml(preview.blockedReason)}</div>
+                  </div>`
+                : ""
+            }
+
+            ${
+              effectiveTrackedPaths.length > 0
+                ? `<div class="gi-tracked-banner" role="region" aria-label="Already-tracked Git files">
+                    <div class="gi-tracked-head">
+                      <strong>⚠ Already-Tracked Git Files (${effectiveTrackedPaths.length})</strong>
+                      ${
+                        effectiveRemediationCmd
+                          ? `<button
+                              type="button"
+                              class="guide-copy-btn"
+                              data-doc-copy-cmd="${escHtml(effectiveRemediationCmd)}"
+                              aria-label="Copy git rm --cached remediation command"
+                            >Copy git rm</button>`
+                          : ""
+                      }
+                    </div>
+                    <p class="gi-tracked-note muted">
+                      Git continues tracking files already in the index even after adding ignore rules. Agent Studio never mutates the Git index automatically.
+                    </p>
+                    <ul class="gi-tracked-list" role="region" tabindex="0" aria-label="Tracked Git files">
+                      ${effectiveTrackedPaths.map((p) => `<li><code>${escHtml(p)}</code></li>`).join("")}
+                    </ul>
+                    ${
+                      effectiveRemediationCmd
+                        ? `<div class="gi-code-box" role="region" tabindex="0" aria-label="Git untrack command">
+                            <pre class="guide-pre"><code>${escHtml(effectiveRemediationCmd)}</code></pre>
+                          </div>`
+                        : ""
+                    }
+                  </div>`
+                : ""
+            }
+
+            <details class="gi-preview-details" ${opts.previewOpen !== false ? "open" : ""}>
+              <summary>
+                <span>Managed Block Preview (<code>${escHtml(targetDisplay)}</code>)</span>
+                <span class="pill dispatch">${escHtml(actionLabel)}</span>
+              </summary>
+              <div class="gi-preview-body">
+                <div class="gi-preview-box" role="region" tabindex="0" aria-label="Managed gitignore block preview">
+                  <pre class="guide-pre"><code>${escHtml(renderedBlock)}</code></pre>
+                </div>
+              </div>
+            </details>
+
+            ${
+              mcpReadOnly
+                ? `<div class="gi-mcp-note" role="note">
+                    <div class="gi-mcp-note-head">
+                      <strong>MCP App Read-Only Mode</strong>
+                      <button
+                        type="button"
+                        class="guide-copy-btn"
+                        data-doc-copy-cmd="${escHtml(cliApplyCmd)}"
+                        aria-label="Copy CLI gitignore command"
+                      >Copy CLI</button>
+                    </div>
+                    <p class="muted">Editing ignore files is disabled inside the MCP App iframe. Run in Web Studio or copy the CLI command below:</p>
+                    <div class="gi-code-box" role="region" tabindex="0" aria-label="Doctor gitignore CLI command">
+                      <pre class="guide-pre"><code>${escHtml(cliApplyCmd)}${targetState?.managedBlockPresent ? `\n${escHtml(cliRemoveCmd)}` : ""}</code></pre>
+                    </div>
+                  </div>`
+                : ""
+            }
+
+            ${
+              combinedWarnings.length > 0
+                ? `<div class="gi-warnings-list">
+                    ${combinedWarnings
+                      .map(
+                        (w) =>
+                          `<div class="issue-row warn"><span class="check-tag">⚠ WARN</span><span>${escHtml(w)}</span></div>`
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+          </div>
+        </div>
+
+        <div class="gi-actions-bar">
+          <div class="gi-status-slot" role="status" aria-live="polite" data-gi-status>
+            ${
+              opts.notice
+                ? `<div class="gi-notice gi-notice-${escHtml(opts.notice.kind)}" data-gi-notice-text>${escHtml(formatGitignoreNoticeText(opts.notice))}</div>`
+                : ""
+            }
+            <span class="reeval-copy-status" data-doc-copy-status></span>
+          </div>
+          <div class="gi-action-buttons">
+            <button
+              type="button"
+              class="btn-secondary"
+              data-gi-refresh
+              ${busy === "previewing" ? 'data-busy="true"' : ""}
+              ${busy !== "idle" ? "disabled" : ""}
+            >${busy === "previewing" ? "⋯ Previewing…" : "↻ Refresh"}</button>
+            ${
+              targetState?.managedBlockPresent
+                ? `<button
+                    type="button"
+                    class="btn-danger-outline"
+                    data-gi-remove
+                    ${busy === "removing" ? 'data-busy="true"' : ""}
+                    ${removeDisabled ? "disabled" : ""}
+                  >${busy === "removing" ? "Removing…" : "Remove Managed Block"}</button>`
+                : ""
+            }
+            <button
+              type="button"
+              class="btn-primary"
+              data-gi-apply
+              ${busy === "applying" ? 'data-busy="true"' : ""}
+              ${applyDisabled ? "disabled" : ""}
+            >${
+              busy === "applying"
+                ? "Applying…"
+                : `Apply to ${targetDisplay}`
+            }</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 export class DoctorView {
   private root: HTMLElement;
   private onOpenTeam?: () => void;
@@ -218,6 +1211,17 @@ export class DoctorView {
   private uninstallDialog: UninstallDialog;
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private lastCopyAnnouncement = "";
+
+  private giController = new DoctorGitignoreController({
+    preview: previewDoctorGitignore,
+    apply: applyDoctorGitignore,
+    remove: removeDoctorGitignore,
+    isMcpReadOnly: isMcpAppTransportActive,
+  });
+  private giOptionalOpen = false;
+  private giPreviewOpen = true;
+  private giPendingAnnounce = false;
+  private lastGiAnnouncement = "";
 
   private testState: {
     status: "idle" | "sending" | "awaiting_sse" | "confirmed" | "error";
@@ -258,7 +1262,15 @@ export class DoctorView {
     if (scope.lockedIde) {
       this.activeGuideIde = scope.lockedIde;
     }
+    this.syncGitignoreStateFromReport(
+      this.data?.gitignore,
+      this.currentProject,
+      this.getEffectiveWorkspace()
+    );
     this.render();
+    if (this.data?.gitignore && !isMcpAppTransportActive()) {
+      void this.refreshGitignorePreview();
+    }
   }
 
   public async load(projectId: string, workspace?: string): Promise<void> {
@@ -270,6 +1282,11 @@ export class DoctorView {
     this.render();
     try {
       this.data = await fetchDoctor(projectId, effectiveWorkspace);
+      this.syncGitignoreStateFromReport(
+        this.data.gitignore,
+        projectId,
+        effectiveWorkspace
+      );
       if (this.data.workspaceStatus) {
         this.workspaceStatus = this.data.workspaceStatus;
       } else if (!this.data.teamYamlValid) {
@@ -297,6 +1314,9 @@ export class DoctorView {
     } finally {
       this.loading = false;
       this.render();
+      if (this.data?.gitignore && !isMcpAppTransportActive()) {
+        void this.refreshGitignorePreview();
+      }
     }
   }
 
@@ -656,6 +1676,21 @@ export class DoctorView {
           </section>
         </div>
 
+        <div data-gi-card-slot>
+          ${renderDoctorGitignoreCard({
+            report: doc?.gitignore,
+            lockedIde,
+            target: this.giController.target,
+            selectedPatterns: this.giController.selected,
+            preview: this.giController.preview,
+            busy: this.giController.busy,
+            notice: this.giController.notice,
+            mcpReadOnly: isMcpAppTransportActive(),
+            optionalOpen: this.giOptionalOpen,
+            previewOpen: this.giPreviewOpen,
+          })}
+        </div>
+
         ${this.renderTeamReevaluationCard(doc, lockedIde)}
 
         <div data-ide-guides-slot></div>
@@ -732,7 +1767,247 @@ export class DoctorView {
       this.onOpenTeam?.();
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-doc-copy-cmd]").forEach((btn) => {
+    this.bindGitignoreCardEvents();
+    this.bindCopyButtons(this.root);
+  }
+
+  private getEffectiveWorkspace(): string | undefined {
+    return this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+  }
+
+  private syncGitignoreStateFromReport(
+    report: DoctorGitignoreReport | undefined,
+    projectId: string,
+    workspace?: string,
+    forceReinit = false
+  ): void {
+    this.giController.syncFromReport(
+      report,
+      projectId,
+      workspace,
+      this.embedScope.lockedIde,
+      { forceReinit }
+    );
+  }
+
+  private updateGitignoreCardDom(announceNotice = false): void {
+    const slot = this.root.querySelector<HTMLElement>("[data-gi-card-slot]");
+    if (!slot) return;
+
+    const optDetails = slot.querySelector<HTMLDetailsElement>(".gi-optional-details");
+    if (optDetails) this.giOptionalOpen = optDetails.open;
+    const prevDetails = slot.querySelector<HTMLDetailsElement>(".gi-preview-details");
+    if (prevDetails) this.giPreviewOpen = prevDetails.open;
+
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let restoreSelector: string | null = null;
+    if (activeEl && slot.contains(activeEl)) {
+      if (activeEl.dataset.giPattern) {
+        restoreSelector = `[data-gi-pattern="${CSS.escape(activeEl.dataset.giPattern)}"]`;
+      } else if (activeEl.dataset.giTarget) {
+        restoreSelector = `[data-gi-target="${CSS.escape(activeEl.dataset.giTarget)}"]`;
+      } else if (activeEl.dataset.giPreset) {
+        restoreSelector = `[data-gi-preset="${CSS.escape(activeEl.dataset.giPreset)}"]`;
+      } else if (activeEl.hasAttribute("data-gi-apply")) {
+        restoreSelector = "[data-gi-apply]";
+      } else if (activeEl.hasAttribute("data-gi-remove")) {
+        restoreSelector = "[data-gi-remove]";
+      } else if (activeEl.hasAttribute("data-gi-refresh")) {
+        restoreSelector = "[data-gi-refresh]";
+      }
+    }
+
+    slot.innerHTML = renderDoctorGitignoreCard({
+      report: this.data?.gitignore,
+      lockedIde: this.embedScope.lockedIde,
+      target: this.giController.target,
+      selectedPatterns: this.giController.selected,
+      preview: this.giController.preview,
+      busy: this.giController.busy,
+      notice: this.giController.notice,
+      mcpReadOnly: isMcpAppTransportActive(),
+      optionalOpen: this.giOptionalOpen,
+      previewOpen: this.giPreviewOpen,
+    });
+
+    if (announceNotice) {
+      this.giPendingAnnounce = true;
+    }
+
+    if (
+      this.giPendingAnnounce &&
+      this.giController.busy === "idle" &&
+      this.giController.notice
+    ) {
+      this.giPendingAnnounce = false;
+      const noticeEl = slot.querySelector<HTMLElement>("[data-gi-notice-text]");
+      if (noticeEl) {
+        let text = formatGitignoreNoticeText(this.giController.notice);
+        if (text === this.lastGiAnnouncement) text += "\u00A0";
+        this.lastGiAnnouncement = text;
+        noticeEl.textContent = "";
+        window.requestAnimationFrame(() => {
+          noticeEl.textContent = text;
+        });
+      }
+    }
+
+    this.bindGitignoreCardEvents();
+    this.bindCopyButtons(slot);
+
+    if (restoreSelector) {
+      slot.querySelector<HTMLElement>(restoreSelector)?.focus({ preventScroll: true });
+    }
+  }
+
+  private async refreshGitignorePreview(): Promise<void> {
+    await this.giController.refreshPreview({
+      report: this.data?.gitignore,
+      project: this.currentProject || undefined,
+      workspace: this.getEffectiveWorkspace(),
+      lockedIde: this.embedScope.lockedIde,
+      onUpdate: (announce) => this.updateGitignoreCardDom(Boolean(announce)),
+    });
+  }
+
+  private async handleApplyGitignore(): Promise<void> {
+    await this.giController.apply({
+      report: this.data?.gitignore,
+      projectId: this.currentProject,
+      workspace: this.getEffectiveWorkspace(),
+      lockedIde: this.embedScope.lockedIde,
+      onReportUpdated: (report) => {
+        if (this.data) this.data.gitignore = report;
+      },
+      onUpdate: (announce) => this.updateGitignoreCardDom(Boolean(announce)),
+    });
+  }
+
+  private async handleRemoveGitignore(): Promise<void> {
+    await this.giController.remove({
+      report: this.data?.gitignore,
+      projectId: this.currentProject,
+      workspace: this.getEffectiveWorkspace(),
+      lockedIde: this.embedScope.lockedIde,
+      onReportUpdated: (report) => {
+        if (this.data) this.data.gitignore = report;
+      },
+      onUpdate: (announce) => this.updateGitignoreCardDom(Boolean(announce)),
+    });
+  }
+
+  private bindGitignoreCardEvents(): void {
+    const slot = this.root.querySelector<HTMLElement>("[data-gi-card-slot]");
+    if (!slot) return;
+
+    const activateTarget = (nextTarget: DoctorGitignoreTarget, focusBtn = false): void => {
+      if (
+        !this.giController.selectTarget(
+          nextTarget,
+          this.data?.gitignore,
+          this.embedScope.lockedIde
+        )
+      ) {
+        return;
+      }
+      this.updateGitignoreCardDom(false);
+      if (focusBtn) {
+        slot
+          .querySelector<HTMLButtonElement>(`[data-gi-target="${CSS.escape(nextTarget)}"]`)
+          ?.focus({ preventScroll: true });
+      }
+      void this.refreshGitignorePreview();
+    };
+
+    slot.querySelectorAll<HTMLButtonElement>("[data-gi-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const nextTarget = btn.dataset.giTarget as DoctorGitignoreTarget | undefined;
+        if (nextTarget) activateTarget(nextTarget);
+      });
+    });
+
+    const radioGroup = slot.querySelector<HTMLElement>(".gi-target-group");
+    radioGroup?.addEventListener("keydown", (e) => {
+      if (
+        e.key !== "ArrowLeft" &&
+        e.key !== "ArrowRight" &&
+        e.key !== "ArrowUp" &&
+        e.key !== "ArrowDown"
+      ) {
+        return;
+      }
+      const radios = Array.from(
+        radioGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')
+      );
+      if (radios.length < 2) return;
+      e.preventDefault();
+      const currentIdx = radios.findIndex((r) => r === document.activeElement);
+      const delta = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+      const nextIdx =
+        currentIdx === -1
+          ? 0
+          : (currentIdx + delta + radios.length) % radios.length;
+      const nextBtn = radios[nextIdx];
+      const nextTarget = nextBtn?.dataset.giTarget as DoctorGitignoreTarget | undefined;
+      if (nextTarget) {
+        activateTarget(nextTarget, true);
+      }
+    });
+
+    slot.querySelectorAll<HTMLInputElement>("[data-gi-pattern]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const pattern = cb.dataset.giPattern;
+        if (!pattern) return;
+        if (!this.giController.setPatternSelected(pattern, cb.checked)) return;
+        this.updateGitignoreCardDom(false);
+        void this.refreshGitignorePreview();
+      });
+    });
+
+    slot.querySelectorAll<HTMLButtonElement>("[data-gi-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const preset = btn.dataset.giPreset;
+        if (preset !== "recommended" && preset !== "clear") return;
+        if (
+          !this.giController.applyPreset(
+            preset,
+            this.data?.gitignore,
+            this.embedScope.lockedIde
+          )
+        ) {
+          return;
+        }
+        this.updateGitignoreCardDom(false);
+        void this.refreshGitignorePreview();
+      });
+    });
+
+    slot.querySelector<HTMLDetailsElement>(".gi-optional-details")?.addEventListener("toggle", (e) => {
+      this.giOptionalOpen = (e.currentTarget as HTMLDetailsElement).open;
+    });
+
+    slot.querySelector<HTMLDetailsElement>(".gi-preview-details")?.addEventListener("toggle", (e) => {
+      this.giPreviewOpen = (e.currentTarget as HTMLDetailsElement).open;
+    });
+
+    slot.querySelector("[data-gi-apply]")?.addEventListener("click", () => {
+      void this.handleApplyGitignore();
+    });
+
+    slot.querySelector("[data-gi-remove]")?.addEventListener("click", () => {
+      void this.handleRemoveGitignore();
+    });
+
+    slot.querySelector("[data-gi-refresh]")?.addEventListener("click", () => {
+      this.giController.notice = null;
+      void this.load(this.currentProject, this.currentWorkspace || undefined);
+    });
+  }
+
+  private bindCopyButtons(container: HTMLElement): void {
+    container.querySelectorAll<HTMLButtonElement>("[data-doc-copy-cmd]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const cmd = btn.dataset.docCopyCmd ?? "";
         if (!cmd) return;

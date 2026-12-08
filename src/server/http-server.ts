@@ -22,11 +22,21 @@ import {
 } from "../board/index.js";
 import { runInit } from "../cli/commands/init.js";
 import {
+  DoctorGitignoreApplyRequestSchema,
+  DoctorGitignoreBlockError,
+  DoctorGitignorePlanStaleError,
+  DoctorGitignorePreviewRequestSchema,
+  DoctorGitignoreRemoveRequestSchema,
+  DoctorGitignoreValidationError,
   UninstallPlanStaleError,
+  applyDoctorGitignore,
+  buildDoctorGitignoreReport,
   compileTeam,
   executeUninstall,
   loadTeamManifest,
   planUninstall,
+  previewDoctorGitignore,
+  removeDoctorGitignore,
   type CompileResult,
 } from "../compiler/index.js";
 import {
@@ -2046,7 +2056,8 @@ export function createStudioServer(
         pathname.startsWith("/api/mockups/chat/") ||
         pathname === "/api/mockups/stub" ||
         pathname === "/api/workspace/init" ||
-        pathname.startsWith("/api/workspace/uninstall")
+        pathname.startsWith("/api/workspace/uninstall") ||
+        pathname.startsWith("/api/doctor/gitignore")
       ) {
         const originCheck = checkPromptOrigin(req, boundHost);
         if (!originCheck.allowed) {
@@ -5202,6 +5213,218 @@ export function createStudioServer(
         accepted: result.accepted,
         event: testEvent,
       });
+      return;
+    }
+
+    // 11b. POST /api/doctor/gitignore/{preview,apply,remove}
+    if (
+      method === "POST" &&
+      (pathname === "/api/doctor/gitignore/preview" ||
+        pathname === "/api/doctor/gitignore/apply" ||
+        pathname === "/api/doctor/gitignore/remove")
+    ) {
+      const originCheck = checkPromptOrigin(req, boundHost);
+      if (!originCheck.allowed) {
+        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendPromptJson(
+          res,
+          msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
+          {
+            ok: false,
+            error:
+              msg === "PAYLOAD_TOO_LARGE"
+                ? "Payload exceeds 64 KB limit"
+                : "Invalid JSON payload",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      try {
+        if (pathname === "/api/doctor/gitignore/preview") {
+          const parsedBody = DoctorGitignorePreviewRequestSchema.safeParse(rawBody);
+          if (!parsedBody.success) {
+            sendPromptJson(
+              res,
+              400,
+              {
+                ok: false,
+                error: parsedBody.error.issues.map((i) => i.message).join("; "),
+              },
+              originCheck.origin,
+            );
+            return;
+          }
+          const input = parsedBody.data;
+          const projectRoot = resolveWorkspaceTargetRoot({
+            workspace: input.workspace,
+            project: input.project,
+            extraWorkspaces: options.extraWorkspaces,
+          });
+          if (isProtectedWorkspaceRoot(projectRoot)) {
+            sendPromptJson(
+              res,
+              400,
+              {
+                ok: false,
+                errorCode: "PROTECTED_ROOT",
+                error: `Refusing to manage gitignore files on protected root: ${projectRoot}`,
+              },
+              originCheck.origin,
+            );
+            return;
+          }
+          const preview = previewDoctorGitignore(projectRoot, {
+            target: input.target,
+            patterns: input.patterns,
+            includeDocs: input.includeDocs,
+            includeShared: input.includeShared,
+          });
+          sendPromptJson(res, 200, { ok: true, preview }, originCheck.origin);
+          return;
+        }
+
+        if (pathname === "/api/doctor/gitignore/apply") {
+          const parsedBody = DoctorGitignoreApplyRequestSchema.safeParse(rawBody);
+          if (!parsedBody.success) {
+            sendPromptJson(
+              res,
+              400,
+              {
+                ok: false,
+                error: parsedBody.error.issues.map((i) => i.message).join("; "),
+              },
+              originCheck.origin,
+            );
+            return;
+          }
+          const input = parsedBody.data;
+          const projectRoot = resolveWorkspaceTargetRoot({
+            workspace: input.workspace,
+            project: input.project,
+            extraWorkspaces: options.extraWorkspaces,
+          });
+          if (isProtectedWorkspaceRoot(projectRoot)) {
+            sendPromptJson(
+              res,
+              400,
+              {
+                ok: false,
+                errorCode: "PROTECTED_ROOT",
+                error: `Refusing to manage gitignore files on protected root: ${projectRoot}`,
+              },
+              originCheck.origin,
+            );
+            return;
+          }
+          const result = applyDoctorGitignore(projectRoot, {
+            target: input.target,
+            patterns: input.patterns,
+            expectedPlanHash: input.expectedPlanHash,
+          });
+          const report = buildDoctorGitignoreReport(projectRoot);
+          sendPromptJson(
+            res,
+            200,
+            { ok: true, result, report },
+            originCheck.origin,
+          );
+          return;
+        }
+
+        const parsedBody = DoctorGitignoreRemoveRequestSchema.safeParse(rawBody);
+        if (!parsedBody.success) {
+          sendPromptJson(
+            res,
+            400,
+            {
+              ok: false,
+              error: parsedBody.error.issues.map((i) => i.message).join("; "),
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+        const input = parsedBody.data;
+        const projectRoot = resolveWorkspaceTargetRoot({
+          workspace: input.workspace,
+          project: input.project,
+          extraWorkspaces: options.extraWorkspaces,
+        });
+        if (isProtectedWorkspaceRoot(projectRoot)) {
+          sendPromptJson(
+            res,
+            400,
+            {
+              ok: false,
+              errorCode: "PROTECTED_ROOT",
+              error: `Refusing to manage gitignore files on protected root: ${projectRoot}`,
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+        const result = removeDoctorGitignore(projectRoot, {
+          target: input.target,
+          expectedPlanHash: input.expectedPlanHash,
+        });
+        const report = buildDoctorGitignoreReport(projectRoot);
+        sendPromptJson(
+          res,
+          200,
+          { ok: true, result, report },
+          originCheck.origin,
+        );
+      } catch (err) {
+        if (err instanceof DoctorGitignorePlanStaleError) {
+          sendPromptJson(
+            res,
+            409,
+            {
+              ok: false,
+              errorCode: "PLAN_STALE",
+              error: err.message,
+              preview: err.preview,
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+        if (
+          err instanceof DoctorGitignoreBlockError ||
+          err instanceof DoctorGitignoreValidationError
+        ) {
+          sendPromptJson(
+            res,
+            400,
+            {
+              ok: false,
+              errorCode: err.code,
+              error: err.message,
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptJson(
+          res,
+          400,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          originCheck.origin,
+        );
+      }
       return;
     }
 
