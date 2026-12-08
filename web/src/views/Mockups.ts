@@ -46,6 +46,7 @@ export interface MockupsViewOptions {
 }
 
 const ASSET_RELOAD_DEBOUNCE_MS = 400;
+const CAP_TOKEN_REFRESH_THRESHOLD_MS = 600_000;
 
 export function resolveNewDraftNotification(
   prevIds: Set<string>,
@@ -76,10 +77,53 @@ export function shouldAutoReloadAsset(opts: {
   return Boolean(opts.autoReload && !opts.pinMode && opts.isSameMockup);
 }
 
+export function isSafeMockupPreviewUrl(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed !== raw) return false;
+  if (/[\u0000-\u001f\u007f\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith("//")) return false;
+  if (
+    !trimmed.startsWith("/api/mockup-p/") &&
+    !trimmed.startsWith("/api/mockup?") &&
+    !trimmed.startsWith("/api/mockup/") &&
+    trimmed !== "/api/mockup"
+  ) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed, "http://studio.local");
+    if (parsed.origin !== "http://studio.local") return false;
+    const p = parsed.pathname;
+    return (
+      p.startsWith("/api/mockup-p/") ||
+      p === "/api/mockup" ||
+      p.startsWith("/api/mockup/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveSafeMockupUrl(mockup: MockupEntry): string | null {
+  const candidate =
+    typeof mockup.url === "string"
+      ? mockup.url
+      : `/api/mockup?id=${encodeURIComponent(mockup.id)}`;
+  return isSafeMockupPreviewUrl(candidate) ? candidate : null;
+}
+
 function buildIframeSrc(mockup: MockupEntry, mtimeMs?: number): string {
-  const base = mockup.url || `/api/mockup?id=${encodeURIComponent(mockup.id)}`;
+  const base = resolveSafeMockupUrl(mockup);
+  if (!base) return "about:blank";
   const sep = base.includes("?") ? "&" : "?";
-  return `${base}${sep}t=${mtimeMs ?? mockup.mtimeMs ?? Date.now()}`;
+  const next = `${base}${sep}t=${mtimeMs ?? mockup.mtimeMs ?? Date.now()}`;
+  return isSafeMockupPreviewUrl(next) ? next : "about:blank";
+}
+
+function clampScrollCoord(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(1_000_000, Math.round(raw)));
 }
 
 function matchMockupByTarget(mockups: MockupEntry[], target?: string | null): MockupEntry | undefined {
@@ -123,6 +167,7 @@ export class MockupsView {
   private pendingDebouncedAssetMtimeMs: number | null = null;
   private lastRenderedIframeId: string | null = null;
   private lastRenderedAssetMtimeMs = 0;
+  private lastListRefreshAt = 0;
   private bannerMockupId: string | null = null;
   private dismissedStubBannerIds = new Set<string>();
   private justFinishedStub = false;
@@ -133,7 +178,9 @@ export class MockupsView {
   private shellMounted = false;
   private flashTimer: number | null = null;
   private assetReloadTimer: number | null = null;
-  private savedScrollPos: { x: number; y: number } | null = null;
+  private lastScrollPos: { x: number; y: number } = { x: 0, y: 0 };
+  private pendingRestoreScrollPos: { x: number; y: number } | null = null;
+  private bridgeMessageBound = false;
   private savedChatFocusEl: HTMLElement | null = null;
   private savedChatSelection: { start: number | null; end: number | null } | null = null;
   private savedChatScrollTop: number | null = null;
@@ -157,6 +204,8 @@ export class MockupsView {
   private autoReloadBtnEl: HTMLButtonElement | null = null;
   private autoReloadLabelEl: HTMLElement | null = null;
   private reloadUpdateBtnEl: HTMLButtonElement | null = null;
+  private reloadBtnEl: HTMLButtonElement | null = null;
+  private stageFallbackEl: HTMLElement | null = null;
   private pinBtnEl: HTMLButtonElement | null = null;
   private pinBannerEl: HTMLElement | null = null;
   private unreadBadgeEl: HTMLElement | null = null;
@@ -201,6 +250,14 @@ export class MockupsView {
   private teardownWorkspace(): void {
     this.clearFlashTimer();
     this.clearAssetReloadTimer();
+    if (
+      this.bridgeMessageBound &&
+      typeof window !== "undefined" &&
+      typeof window.removeEventListener === "function"
+    ) {
+      window.removeEventListener("message", this.onBridgeMessage);
+      this.bridgeMessageBound = false;
+    }
     this.resizers?.destroy();
     this.resizers = null;
     this.inspector?.destroy();
@@ -214,6 +271,10 @@ export class MockupsView {
     this.stubBannerJumpEl = null;
     this.stubBannerDismissEl = null;
     this.iframeEl = null;
+    this.rawLinkEl = null;
+    this.reloadBtnEl = null;
+    this.stageFallbackEl = null;
+    this.pinBtnEl = null;
     this.workingDotEl = null;
     this.workingSrEl = null;
   }
@@ -301,6 +362,7 @@ export class MockupsView {
         effectiveIde
       );
       if (seq !== this.loadSeq) return;
+      this.lastListRefreshAt = Date.now();
       this.mockups = res.mockups;
       const matched = matchMockupByTarget(this.mockups, this.selectedId);
       if (matched) {
@@ -315,6 +377,7 @@ export class MockupsView {
             effectiveIde
           );
           if (seq !== this.loadSeq) return;
+          this.lastListRefreshAt = Date.now();
           this.mockups = hydrated.mockups;
         }
       }
@@ -486,6 +549,7 @@ export class MockupsView {
         this.getEffectiveIde()
       );
       if (seq !== this.loadSeq) return;
+      this.lastListRefreshAt = Date.now();
       const prevIds = new Set(this.mockups.map((m) => m.id));
       const prevActive = this.getActiveMockup();
       const prevActiveWasStub = Boolean(prevActive?.is_stub);
@@ -752,6 +816,7 @@ export class MockupsView {
                 <div class="mockups-stage-actions">
                   <button type="button" class="btn-secondary btn-sm mockups-pin-btn"
                     data-mockup-pin-btn aria-pressed="false"
+                    aria-label="Pin element from preview"
                     title="Click an element in preview to pin to chat">
                     <span aria-hidden="true">⌖</span>
                     <span class="stage-action-label">Pin</span>
@@ -762,6 +827,7 @@ export class MockupsView {
                   </button>
                   <a class="btn-secondary btn-sm mockups-raw-link" data-mockup-open-raw
                     href="#" target="_blank" rel="noopener noreferrer"
+                    role="link" aria-disabled="false"
                     aria-label="Open raw mockup in new tab" title="Open raw HTML">↗</a>
                 </div>
               </div>
@@ -774,7 +840,16 @@ export class MockupsView {
 
             <div class="iframe-stage" role="region" tabindex="0"
               aria-label="Sandboxed HTML mockup preview">
-              <iframe class="mockup-frame" sandbox="allow-scripts allow-same-origin"
+              <div class="mockup-stage-fallback" data-mockup-stage-fallback role="alert" hidden>
+                <p class="mockup-stage-fallback-title">Preview blocked or unavailable</p>
+                <p class="mockup-stage-fallback-sub muted">
+                  This mockup preview URL failed safety validation or could not be loaded.
+                </p>
+                <button type="button" class="btn-secondary btn-sm" data-mockups-retry data-mockup-stage-retry>
+                  Retry
+                </button>
+              </div>
+              <iframe class="mockup-frame" sandbox="allow-scripts"
                 title="Mockup preview" src="about:blank"></iframe>
             </div>
           </div>
@@ -816,6 +891,8 @@ export class MockupsView {
     this.autoReloadBtnEl = this.root.querySelector("[data-mockup-autoreload-toggle]");
     this.autoReloadLabelEl = this.root.querySelector("[data-mockup-rev-label]");
     this.reloadUpdateBtnEl = this.root.querySelector("[data-mockup-reload-update]");
+    this.reloadBtnEl = this.root.querySelector("[data-mockup-reload]");
+    this.stageFallbackEl = this.root.querySelector("[data-mockup-stage-fallback]");
     this.pinBtnEl = this.root.querySelector("[data-mockup-pin-btn]");
     this.pinBannerEl = this.root.querySelector("[data-mockup-pin-banner]");
     this.unreadBadgeEl = this.root.querySelector("[data-msc-unread-badge]");
@@ -1061,6 +1138,12 @@ export class MockupsView {
       this.reloadIframe(Date.now(), true);
     });
 
+    this.rawLinkEl?.addEventListener("click", (e) => {
+      if (this.rawLinkEl?.getAttribute("aria-disabled") === "true") {
+        e.preventDefault();
+      }
+    });
+
     // Pin element mode
     this.pinBtnEl?.addEventListener("click", () => {
       this.togglePinMode();
@@ -1070,17 +1153,17 @@ export class MockupsView {
       this.exitPinMode(true);
     });
 
-    // Restore scroll position & chat composer focus/scroll after iframe reload
+    if (
+      !this.bridgeMessageBound &&
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
+      window.addEventListener("message", this.onBridgeMessage);
+      this.bridgeMessageBound = true;
+    }
+
+    // Restore chat composer focus/scroll after iframe reload (scroll inside opaque iframe is restored on as:mockup:ready)
     this.iframeEl?.addEventListener("load", () => {
-      if (this.savedScrollPos && this.iframeEl) {
-        const { x, y } = this.savedScrollPos;
-        this.savedScrollPos = null;
-        try {
-          this.iframeEl.contentWindow?.scrollTo(x, y);
-        } catch {
-          // Cross-origin or empty document
-        }
-      }
       if (this.savedChatScrollTop !== null) {
         this.sessionChat?.setStreamScrollTop(this.savedChatScrollTop);
         this.savedChatScrollTop = null;
@@ -1243,22 +1326,103 @@ export class MockupsView {
     this.syncCoverWorkingIndicator();
   }
 
+  private onBridgeMessage = (event: MessageEvent): void => {
+    if (!this.iframeEl || !this.iframeEl.contentWindow) return;
+    if (event.source !== this.iframeEl.contentWindow || event.origin !== "null") return;
+    const data = event.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+    const rec = data as Record<string, unknown>;
+
+    if (rec.type === "as:mockup:scroll") {
+      this.lastScrollPos = {
+        x: clampScrollCoord(rec.x),
+        y: clampScrollCoord(rec.y),
+      };
+      return;
+    }
+
+    if (rec.type === "as:mockup:ready") {
+      if (this.pendingRestoreScrollPos) {
+        const targetPos = this.pendingRestoreScrollPos;
+        this.pendingRestoreScrollPos = null;
+        try {
+          // Host -> opaque sandbox ("null" origin) requires targetOrigin: "*" per HTML spec.
+          this.iframeEl.contentWindow.postMessage(
+            { type: "as:mockup:scrollTo", x: targetPos.x, y: targetPos.y },
+            "*"
+          );
+        } catch {
+          // Ignore detached iframe
+        }
+      }
+    }
+  };
+
+  private syncStageSecurityAndActions(safeUrl: string | null): void {
+    const blocked = safeUrl === null;
+    if (this.rawLinkEl) {
+      this.rawLinkEl.setAttribute("role", "link");
+      if (safeUrl) {
+        this.rawLinkEl.href = safeUrl;
+        this.rawLinkEl.setAttribute("aria-disabled", "false");
+        this.rawLinkEl.tabIndex = 0;
+        this.rawLinkEl.title = "Open raw HTML";
+        this.rawLinkEl.setAttribute("aria-label", "Open raw mockup in new tab");
+        this.rawLinkEl.classList.remove("is-disabled");
+      } else {
+        this.rawLinkEl.removeAttribute("href");
+        this.rawLinkEl.setAttribute("aria-disabled", "true");
+        this.rawLinkEl.tabIndex = -1;
+        this.rawLinkEl.title = "Preview URL unavailable";
+        this.rawLinkEl.setAttribute("aria-label", "Preview URL unavailable");
+        this.rawLinkEl.classList.add("is-disabled");
+      }
+    }
+    if (blocked && this.pinMode) {
+      this.exitPinMode(false);
+    }
+    if (this.pinBtnEl) {
+      this.pinBtnEl.disabled = blocked;
+    }
+    if (this.reloadBtnEl) {
+      this.reloadBtnEl.disabled = blocked;
+    }
+    if (this.stageFallbackEl) {
+      this.stageFallbackEl.hidden = !blocked;
+    }
+    if (this.iframeEl) {
+      this.iframeEl.hidden = blocked;
+    }
+  }
+
   private syncStageHeaderAndIframe(active: MockupEntry): void {
     const meta = PRESETS.find((p) => p.id === this.preset) ?? PRESETS[2]!;
     if (this.stageTitleEl) {
       this.stageTitleEl.textContent = active.slug || active.title || active.fileName;
     }
-    if (this.rawLinkEl) {
-      this.rawLinkEl.href = active.url || `/api/mockup?id=${encodeURIComponent(active.id)}`;
-    }
+    const safeUrl = resolveSafeMockupUrl(active);
+    this.syncStageSecurityAndActions(safeUrl);
     if (this.iframeEl) {
       this.iframeEl.style.width = meta.width;
       this.iframeEl.title = active.title || active.fileName;
 
       const assetMtime = active.mtimeMs ?? 0;
-      if (this.lastRenderedIframeId !== active.id) {
+      if (!safeUrl) {
         this.clearFlashTimer();
         this.clearAssetReloadTimer();
+        this.lastScrollPos = { x: 0, y: 0 };
+        this.pendingRestoreScrollPos = null;
+        this.lastRenderedIframeId = null;
+        this.lastRenderedAssetMtimeMs = 0;
+        this.pendingRevisionMtimeMs = null;
+        if (this.iframeEl.src !== "about:blank") {
+          this.iframeEl.src = "about:blank";
+        }
+      } else if (this.lastRenderedIframeId !== active.id) {
+        this.clearFlashTimer();
+        this.clearAssetReloadTimer();
+        this.lastScrollPos = { x: 0, y: 0 };
+        this.pendingRestoreScrollPos = null;
         this.lastRenderedIframeId = active.id;
         this.lastRenderedAssetMtimeMs = assetMtime;
         this.pendingRevisionMtimeMs = null;
@@ -1316,6 +1480,61 @@ export class MockupsView {
     const active = this.getActiveMockup();
     if (!active || !this.iframeEl) return;
 
+    if (
+      this.lastListRefreshAt > 0 &&
+      Date.now() - this.lastListRefreshAt > CAP_TOKEN_REFRESH_THRESHOLD_MS
+    ) {
+      void this.refreshBeforeReloadIframe(active.id, mtimeMs, preserveScroll, this.loadSeq);
+      return;
+    }
+
+    this.applyIframeReload(active, mtimeMs, preserveScroll);
+  }
+
+  private async refreshBeforeReloadIframe(
+    targetId: string,
+    mtimeMs: number,
+    preserveScroll: boolean,
+    seq: number
+  ): Promise<void> {
+    try {
+      const res = await fetchMockups(
+        this.currentProject || undefined,
+        targetId,
+        this.currentWorkspace || undefined,
+        this.getEffectiveIde()
+      );
+      if (seq !== this.loadSeq || !this.shellMounted) return;
+      this.lastListRefreshAt = Date.now();
+      this.mockups = res.mockups;
+    } catch {
+      if (seq !== this.loadSeq || !this.shellMounted) return;
+    }
+
+    const current = this.getActiveMockup();
+    if (!current || current.id !== targetId || !this.iframeEl) return;
+    this.applyIframeReload(current, mtimeMs, preserveScroll);
+  }
+
+  private applyIframeReload(
+    active: MockupEntry,
+    mtimeMs: number,
+    preserveScroll: boolean
+  ): void {
+    if (!this.iframeEl) return;
+    const safeUrl = resolveSafeMockupUrl(active);
+    this.syncStageSecurityAndActions(safeUrl);
+    if (!safeUrl) {
+      this.lastRenderedIframeId = null;
+      this.lastRenderedAssetMtimeMs = 0;
+      this.pendingRevisionMtimeMs = null;
+      if (this.iframeEl.src !== "about:blank") {
+        this.iframeEl.src = "about:blank";
+      }
+      this.syncRevisionPills();
+      return;
+    }
+
     const chatPaneEl = this.root.querySelector("#mk-pane-chat");
     const activeEl =
       typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
@@ -1339,15 +1558,12 @@ export class MockupsView {
     this.savedChatScrollTop = this.sessionChat ? this.sessionChat.getStreamScrollTop() : null;
 
     if (preserveScroll) {
-      try {
-        const win = this.iframeEl.contentWindow;
-        if (win) {
-          this.savedScrollPos = { x: win.scrollX || 0, y: win.scrollY || 0 };
-        }
-      } catch {
-        this.savedScrollPos = null;
-      }
+      this.pendingRestoreScrollPos = { ...this.lastScrollPos };
+    } else {
+      this.pendingRestoreScrollPos = null;
+      this.lastScrollPos = { x: 0, y: 0 };
     }
+    this.lastRenderedIframeId = active.id;
     this.lastRenderedAssetMtimeMs = mtimeMs;
     this.pendingRevisionMtimeMs = null;
     this.iframeEl.src = buildIframeSrc(active, mtimeMs);

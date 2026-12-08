@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import * as vscode from "vscode";
 import {
   registerAskHumanTool,
@@ -45,27 +47,55 @@ async function guardWorkspaceConfigured(
   return false;
 }
 
+async function requireTrustedWorkspace(
+  manager: ServerManager,
+  actionLabel: string,
+): Promise<boolean> {
+  if (manager.isWorkspaceTrusted()) {
+    return true;
+  }
+  const choice = await vscode.window.showWarningMessage(
+    `Agent Studio cannot ${actionLabel} in an untrusted workspace.`,
+    "Manage Workspace Trust",
+  );
+  if (choice === "Manage Workspace Trust") {
+    await vscode.commands.executeCommand("workbench.trust.manage");
+  }
+  return false;
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Agent Studio");
   context.subscriptions.push(output);
 
-  const manager = new ServerManager(context.extensionPath, output);
+  const manager = new ServerManager(context.extensionPath, output, context.secrets);
   serverManager = manager;
   context.subscriptions.push(manager);
 
-  const shimResult = syncCliShims({ sourceCliPath: manager.getStudioCliPath() });
-  if (!shimResult.ok) {
-    output.appendLine(
-      `[cli-shim] Warning: failed to sync CLI shims in ${shimResult.binDir}: ${shimResult.error ?? "unknown error"}`,
-    );
-  } else {
-    registerTerminalPath(context.environmentVariableCollection, shimResult.binDir);
-    if (shimResult.written.length > 0) {
-      output.appendLine(
-        `[cli-shim] Synced ${shimResult.written.length} CLI shim file(s) to ${shimResult.binDir}`,
-      );
+  const syncShimsIfTrusted = () => {
+    if (!manager.isWorkspaceTrusted()) {
+      output.appendLine("[cli-shim] Workspace is untrusted; skipping CLI shim sync.");
+      return;
     }
-  }
+    const shimResult = syncCliShims({
+      sourceCliPath: manager.getStudioCliPath(),
+      workspaceRoot: manager.getPrimaryWorkspaceRoot(),
+    });
+    if (!shimResult.ok) {
+      output.appendLine(
+        `[cli-shim] Warning: failed to sync CLI shims in ${shimResult.binDir}: ${shimResult.error ?? "unknown error"}`,
+      );
+    } else {
+      registerTerminalPath(context.environmentVariableCollection, shimResult.binDir);
+      if (shimResult.written.length > 0) {
+        output.appendLine(
+          `[cli-shim] Synced ${shimResult.written.length} CLI shim file(s) to ${shimResult.binDir}`,
+        );
+      }
+    }
+  };
+
+  syncShimsIfTrusted();
 
   const sidebarProvider = new StudioSidebarProvider(manager);
   context.subscriptions.push(
@@ -80,8 +110,15 @@ export function activate(context: vscode.ExtensionContext): void {
   const statusBar = new StatusBarManager(manager);
   context.subscriptions.push(statusBar);
 
-  const mcpDisposable = registerMcpProvider(manager, output);
-  context.subscriptions.push(mcpDisposable);
+  let mcpDisposable: vscode.Disposable | undefined;
+  const ensureMcpRegisteredIfTrusted = () => {
+    if (mcpDisposable || !manager.isWorkspaceTrusted()) {
+      return;
+    }
+    mcpDisposable = registerMcpProvider(manager, output);
+    context.subscriptions.push(mcpDisposable);
+  };
+  ensureMcpRegisteredIfTrusted();
 
   const lmApi = (
     vscode as unknown as {
@@ -132,6 +169,9 @@ export function activate(context: vscode.ExtensionContext): void {
       openView("doctor"),
     ),
     vscode.commands.registerCommand("agentStudio.openInBrowser", async () => {
+      if (!(await requireTrustedWorkspace(manager, "start or open the Studio server in a browser"))) {
+        return;
+      }
       await manager.ensureRunning(true);
       const url = manager.buildViewUrl(manager.getBrowserBaseUrl(), "studio");
       await vscode.env.openExternal(vscode.Uri.parse(url));
@@ -151,6 +191,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("agentStudio.initWorkspace", async (arg?: unknown) => {
+      if (!(await requireTrustedWorkspace(manager, "onboard or modify workspace configuration"))) {
+        return false;
+      }
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
       if (!workspaceRoot) {
         void vscode.window.showWarningMessage(
@@ -164,7 +207,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const workspaceLabel = manager.getWorkspaceLabel();
       const initOpts =
         arg && typeof arg === "object" && !Array.isArray(arg)
-          ? (arg as { force?: boolean; repair?: boolean })
+          ? (arg as { force?: boolean; repair?: boolean; confirmedOverwrite?: boolean })
           : undefined;
       const workspaceStatus = await manager.fetchWorkspaceStatus();
       const isManifestInvalid = workspaceStatus.state === "manifest_invalid";
@@ -182,6 +225,19 @@ export function activate(context: vscode.ExtensionContext): void {
         useForce = true;
       } else if (isManifestInvalid && initOpts?.repair) {
         useForce = true;
+      } else if (
+        useForce &&
+        !initOpts?.confirmedOverwrite &&
+        fs.existsSync(path.join(workspaceRoot, ".agent-team", "team.yaml"))
+      ) {
+        const overwriteChoice = await vscode.window.showWarningMessage(
+          `Workspace '${workspaceLabel}' already has .agent-team/team.yaml. Overwrite existing Agent Studio configuration for ${hostIdeName}?`,
+          { modal: true },
+          "Overwrite",
+        );
+        if (overwriteChoice !== "Overwrite") {
+          return false;
+        }
       }
 
       output.show(true);
@@ -223,6 +279,9 @@ export function activate(context: vscode.ExtensionContext): void {
       return ok;
     }),
     vscode.commands.registerCommand("agentStudio.syncWorkspace", async () => {
+      if (!(await requireTrustedWorkspace(manager, "sync IDE adapters"))) {
+        return;
+      }
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
       if (!workspaceRoot) {
         void vscode.window.showWarningMessage(
@@ -256,6 +315,9 @@ export function activate(context: vscode.ExtensionContext): void {
       void statusBar.poll();
     }),
     vscode.commands.registerCommand("agentStudio.runDoctor", async () => {
+      if (!(await requireTrustedWorkspace(manager, "run Doctor checks"))) {
+        return;
+      }
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
       if (!workspaceRoot) {
         void vscode.window.showWarningMessage(
@@ -295,6 +357,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("agentStudio.uninstallWorkspace", async () => {
+      if (!(await requireTrustedWorkspace(manager, "uninstall Agent Studio from this workspace"))) {
+        return;
+      }
       const workspaceRoot = manager.getPrimaryWorkspaceRoot();
       if (!workspaceRoot) {
         void vscode.window.showWarningMessage(
@@ -419,9 +484,13 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("agentStudio.restartServer", async () => {
+      if (!(await requireTrustedWorkspace(manager, "start or restart the Studio server"))) {
+        return;
+      }
       const status = await manager.restart();
       void sidebarProvider.refresh();
       void statusBar.poll();
+      void StudioPanel.currentPanel?.pushLiveAuthToken();
       if (status.online) {
         void vscode.window.showInformationMessage(
           `Agent Studio server ready (${status.mode}) at ${status.localBaseUrl}`,
@@ -433,6 +502,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("agentStudio.refreshModelIndex", async () => {
+      if (!(await requireTrustedWorkspace(manager, "refresh the Model Index"))) {
+        return;
+      }
       const result = await modelSync.syncNow({
         reason: "manual",
         allowCliFallback: true,
@@ -451,14 +523,68 @@ export function activate(context: vscode.ExtensionContext): void {
         );
       }
     }),
+    vscode.commands.registerCommand("agentStudio.setExternalToken", async () => {
+      const entered = await vscode.window.showInputBox({
+        prompt: "Enter the Studio access token for agentStudio.externalUrl (leave empty to clear)",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (entered === undefined) {
+        return;
+      }
+      const trimmed = entered.trim();
+      await manager.setExternalAuthToken(trimmed || undefined);
+      if (trimmed) {
+        void vscode.window.showInformationMessage(
+          "Agent Studio external access token saved to SecretStorage.",
+        );
+        if (manager.isWorkspaceTrusted()) {
+          await manager.ensureRunning(false);
+          void sidebarProvider.refresh();
+          void statusBar.poll();
+          void StudioPanel.currentPanel?.pushLiveAuthToken();
+        }
+      } else {
+        void vscode.window.showInformationMessage(
+          "Agent Studio external access token cleared.",
+        );
+        if (manager.isWorkspaceTrusted()) {
+          void StudioPanel.currentPanel?.pushLiveAuthToken();
+        }
+      }
+    }),
   );
 
-  // Non-blocking startup probe / auto-start
-  void manager.ensureRunning(false).then(() => {
-    void sidebarProvider.refresh();
-    void statusBar.poll();
-    void modelSync.syncNow({ reason: "startup" });
-  });
+  if (typeof vscode.workspace.onDidGrantWorkspaceTrust === "function") {
+    context.subscriptions.push(
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        output.appendLine(
+          "[trust] Workspace trust granted; activating CLI shims, MCP provider, and Studio server.",
+        );
+        syncShimsIfTrusted();
+        ensureMcpRegisteredIfTrusted();
+        manager.notifyWorkspaceChanged();
+        void manager.ensureRunning(false).then(() => {
+          void sidebarProvider.refresh();
+          void statusBar.poll();
+          void modelSync.syncNow({ reason: "startup" });
+        });
+      }),
+    );
+  }
+
+  // Non-blocking startup probe / auto-start (only in trusted workspaces)
+  if (manager.isWorkspaceTrusted()) {
+    void manager.ensureRunning(false).then(() => {
+      void sidebarProvider.refresh();
+      void statusBar.poll();
+      void modelSync.syncNow({ reason: "startup" });
+    });
+  } else {
+    output.appendLine(
+      "[trust] Workspace is currently untrusted; server auto-start, MCP auto-registration, and CLI shim sync are disabled until trusted.",
+    );
+  }
 }
 
 export function deactivate(): void {

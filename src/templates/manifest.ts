@@ -234,8 +234,24 @@ function writeIfAllowed(
   },
 ): void {
   const normRel = assertSafeRelativeKey(relPath);
-  const absPath = path.join(root, normRel);
-  const existed = fs.existsSync(absPath);
+  const absPath = assertContainedPath(root, normRel, "scaffold target");
+  let existed = false;
+  try {
+    const st = fs.lstatSync(absPath);
+    if (st.isSymbolicLink()) {
+      throw new Error(`Refusing to read or overwrite symlinked scaffold path: ${normRel}`);
+    }
+    existed = true;
+  } catch (err) {
+    if (
+      !err ||
+      typeof err !== "object" ||
+      !("code" in err) ||
+      (err as { code?: unknown }).code !== "ENOENT"
+    ) {
+      throw err;
+    }
+  }
   const existingEntry = tracker.manifest.entries[normRel];
 
   if (existed && !force) {
@@ -320,7 +336,23 @@ export function ensureWorkspaceGitignore(
   const root = path.resolve(projectRoot);
   const gitignorePath = assertContainedPath(root, ".gitignore", ".gitignore");
   const targetEntries = entries.map((e) => e.trim()).filter(Boolean);
-  const existed = fs.existsSync(gitignorePath);
+  let existed = false;
+  try {
+    const st = fs.lstatSync(gitignorePath);
+    if (st.isSymbolicLink()) {
+      throw new Error("Refusing to read or modify symlinked .gitignore");
+    }
+    existed = true;
+  } catch (err) {
+    if (
+      !err ||
+      typeof err !== "object" ||
+      !("code" in err) ||
+      (err as { code?: unknown }).code !== "ENOENT"
+    ) {
+      throw err;
+    }
+  }
   const raw = existed ? fs.readFileSync(gitignorePath, "utf8") : "";
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
 
@@ -460,7 +492,7 @@ export function scaffoldAgentTeam(
   const managedFiles: Record<string, ManagedFileRecord> = {};
   for (const [relPath, stockContent] of stockMarkdownEntries) {
     const stockHash = sha256Hex(stockContent);
-    const absPath = path.join(root, relPath);
+    const absPath = assertContainedPath(root, relPath, "upgrade state target");
     const diskContent = fs.existsSync(absPath)
       ? fs.readFileSync(absPath, "utf8")
       : stockContent;

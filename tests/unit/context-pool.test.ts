@@ -24,7 +24,10 @@ import {
   withContextPoolLock,
   writeContextPoolAtomic,
 } from "../../src/context-pool/index.js";
-import { handleJsonRpcMessage } from "../../src/mcp/server.js";
+import {
+  createMcpSessionState,
+  handleJsonRpcMessage,
+} from "../../src/mcp/server.js";
 import {
   CONTEXT_POOL_KIND_PRIORITY,
   ContextPoolSecretError,
@@ -470,9 +473,10 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
       includeGlobalTelemetryFile: false,
     });
 
+    const mcpSession = createMcpSessionState();
     const listToolsResp = await handleJsonRpcMessage(
       { jsonrpc: "2.0", id: 1, method: "tools/list" },
-      { cwd: projDir, defaultProject: "demo-proj", aggregator },
+      { cwd: projDir, defaultProject: "demo-proj", aggregator, sessionState: mcpSession },
     );
     const tools = (listToolsResp?.result as { tools: Array<{ name: string; _meta?: { ui?: { visibility?: string[] } } }> }).tools;
     assert.ok(tools.some((t) => t.name === "context_pool"));
@@ -571,7 +575,7 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
           arguments: { project: "demo-proj", includeStale: true },
         },
       },
-      { cwd: projDir, defaultProject: "demo-proj", aggregator },
+      { cwd: projDir, defaultProject: "demo-proj", aggregator, sessionState: mcpSession },
     );
     const hitsBeforeAppPack = (appGet?.result as { structuredContent: { stats: { hits: number } } })
       .structuredContent.stats.hits;
@@ -586,10 +590,23 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
           arguments: { project: "demo-proj" },
         },
       },
-      { cwd: projDir, defaultProject: "demo-proj", aggregator },
+      { cwd: projDir, defaultProject: "demo-proj", aggregator, sessionState: mcpSession },
     );
     const afterAppPack = await poolStats(projDir, "demo-proj");
     assert.equal(afterAppPack.stats.hits, hitsBeforeAppPack);
+
+    const resRead = await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 60,
+        method: "resources/read",
+        params: { uri: "ui://agent-studio/app.html" },
+      },
+      { cwd: projDir, defaultProject: "demo-proj", aggregator, sessionState: mcpSession },
+    );
+    const resHtml = ((resRead?.result as { contents?: Array<{ text?: string }> })?.contents?.[0]?.text) ?? "";
+    const appTokenMatch = /<meta\s+name="as-app-token"\s+content="([^"]+)"/i.exec(resHtml);
+    assert.ok(appTokenMatch?.[1], "resources/read must inject as-app-token meta tag");
 
     const appInv = await handleJsonRpcMessage(
       {
@@ -598,10 +615,15 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
         method: "tools/call",
         params: {
           name: "app_invalidate_context_pool",
-          arguments: { project: "demo-proj", mode: "key", key: "mcp/fact-1" },
+          arguments: {
+            project: "demo-proj",
+            mode: "key",
+            key: "mcp/fact-1",
+            _appToken: appTokenMatch[1],
+          },
         },
       },
-      { cwd: projDir, defaultProject: "demo-proj", aggregator },
+      { cwd: projDir, defaultProject: "demo-proj", aggregator, sessionState: mcpSession },
     );
     assert.equal(
       (appInv?.result as { structuredContent: { removedCount: number } })
@@ -771,11 +793,13 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const baseUrl = `http://127.0.0.1:${port}`;
+    const authHeaders = { Authorization: `Bearer ${srv.authToken}` };
 
     try {
       // GET /api/context-pool (read-only)
       const getResp = await fetch(
         `${baseUrl}/api/context-pool?project=demo-proj&workspace=${encodeURIComponent(projDir)}&includeStale=1`,
+        { headers: authHeaders },
       );
       assert.equal(getResp.status, 200);
       const getData = (await getResp.json()) as {
@@ -792,19 +816,21 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
       // embed=1 workspace mismatch -> 403
       const mismatchResp = await fetch(
         `${baseUrl}/api/context-pool?project=demo-proj&workspace=${encodeURIComponent(outsideDir)}`,
+        { headers: authHeaders },
       );
       assert.equal(mismatchResp.status, 403);
 
-      // Unconfigured workspace -> 404
+      // Unconfigured / unauthorized workspace -> 403
       const unconfResp = await fetch(
         `${baseUrl}/api/context-pool?workspace=${encodeURIComponent(outsideDir)}`,
+        { headers: authHeaders },
       );
-      assert.equal(unconfResp.status, 404);
+      assert.equal(unconfResp.status, 403);
 
       // POST /api/context-pool/pack defaults trackHit to false
       const packResp = await fetch(`${baseUrl}/api/context-pool/pack`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ project: "demo-proj", workspace: projDir }),
       });
       assert.equal(packResp.status, 200);
@@ -820,7 +846,7 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
       // Body size cap 64KB on /pack -> 413
       const oversizedPack = await fetch(`${baseUrl}/api/context-pool/pack`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           project: "demo-proj",
           sprint: "S".repeat(70 * 1024),
@@ -831,7 +857,7 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
       // Body size cap 16KB on /invalidate -> 413
       const oversizedInv = await fetch(`${baseUrl}/api/context-pool/invalidate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "key",
           key: "k".repeat(20 * 1024),
@@ -842,7 +868,7 @@ describe("Shared Worker Context Pool & KV-Aligned Context Packs", () => {
       // Valid POST /api/context-pool/invalidate removes entry
       const invResp = await fetch(`${baseUrl}/api/context-pool/invalidate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           project: "demo-proj",
           workspace: projDir,

@@ -287,32 +287,75 @@ export function loadManifestSkills(
   return loaded;
 }
 
+function sanitizeManagedMarkdownField(
+  raw: string,
+  options?: { inlineCode?: boolean; tableCell?: boolean },
+): string {
+  let clean = raw
+    .replace(/[\r\n\u2028\u2029\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, " ")
+    .replace(/<!--/g, "&lt;!--")
+    .replace(/-->/g, "--&gt;")
+    .trim();
+  if (options?.inlineCode) {
+    clean = clean.replace(/`/g, "'");
+  }
+  if (options?.tableCell) {
+    clean = clean.replace(/\|/g, "\\|");
+  }
+  return clean;
+}
+
 function formatResolvedCell(resolved: ResolvedRoleModel): string {
   if (resolved.omit) {
     return resolved.ide === "copilot-vscode"
       ? "_omit (Fusion/Auto)_"
       : "_omit_";
   }
+  const primary = sanitizeManagedMarkdownField(resolved.primaryModel, {
+    inlineCode: true,
+    tableCell: true,
+  });
   const val = Array.isArray(resolved.frontmatterModel)
-    ? `${resolved.primaryModel} (+${Math.max(0, resolved.frontmatterModel.length - 1)} fallback)`
-    : resolved.primaryModel;
-  return resolved.copilotPolicy
-    ? `\`${val}\` (${resolved.copilotPolicy})`
-    : `\`${val}\``;
+    ? `${primary} (+${Math.max(0, resolved.frontmatterModel.length - 1)} fallback)`
+    : primary;
+  const policy = resolved.copilotPolicy
+    ? sanitizeManagedMarkdownField(resolved.copilotPolicy, { tableCell: true })
+    : undefined;
+  return policy ? `\`${val}\` (${policy})` : `\`${val}\``;
 }
 
 export function renderSharedTeamRules(
   manifest: TeamManifest,
   modelIndex: ModelIndex = DEFAULT_MODEL_INDEX,
 ): string {
-  const stages = manifest.workflow.stages.join(" -> ");
-  const rosterLines = manifest.roster.map(
-    (r) =>
-      `- **\`${r.id}\`** (\`${r.boardRole}\` / ${r.roleType}): ${r.description ?? r.name}`,
-  );
+  const safeProjectId = sanitizeManagedMarkdownField(manifest.project.id, {
+    inlineCode: true,
+  });
+  const safeProjectTitle = sanitizeManagedMarkdownField(manifest.project.title);
+  const safeBoardPath = sanitizeManagedMarkdownField(manifest.workflow.boardPath, {
+    inlineCode: true,
+  });
+  const stages = manifest.workflow.stages
+    .map((s) => sanitizeManagedMarkdownField(s, { inlineCode: true }))
+    .join(" -> ");
+  const rosterLines = manifest.roster.map((r) => {
+    const safeId = sanitizeManagedMarkdownField(r.id, { inlineCode: true });
+    const safeBoardRole = sanitizeManagedMarkdownField(r.boardRole, {
+      inlineCode: true,
+    });
+    const safeRoleType = sanitizeManagedMarkdownField(r.roleType);
+    const safeDesc = sanitizeManagedMarkdownField(r.description ?? r.name);
+    return `- **\`${safeId}\`** (\`${safeBoardRole}\` / ${safeRoleType}): ${safeDesc}`;
+  });
   const checkpointLines = Object.entries(manifest.workflow.checkpoints).map(
-    ([cpId, cp]) =>
-      `- **${cpId}** — ${cp.title}${cp.command ? ` (\`${cp.command}\`)` : ""}`,
+    ([cpId, cp]) => {
+      const safeCpId = sanitizeManagedMarkdownField(cpId);
+      const safeTitle = sanitizeManagedMarkdownField(cp.title);
+      const safeCmd = cp.command
+        ? sanitizeManagedMarkdownField(cp.command, { inlineCode: true })
+        : "";
+      return `- **${safeCpId}** — ${safeTitle}${safeCmd ? ` (\`${safeCmd}\`)` : ""}`;
+    },
   );
 
   const routingSummary = buildWorkflowRoutingSummary(manifest);
@@ -320,7 +363,15 @@ export function renderSharedTeamRules(
     const agy = resolveRoleModel(manifest, role, "antigravity", modelIndex);
     const cc = resolveRoleModel(manifest, role, "claude-code", modelIndex);
     const vsc = resolveRoleModel(manifest, role, "copilot-vscode", modelIndex);
-    return `| \`${role.id}\` | \`${agy.tier}\` | ${formatResolvedCell(agy)} | ${formatResolvedCell(cc)} | ${formatResolvedCell(vsc)} |`;
+    const safeRoleId = sanitizeManagedMarkdownField(role.id, {
+      inlineCode: true,
+      tableCell: true,
+    });
+    const safeTier = sanitizeManagedMarkdownField(agy.tier, {
+      inlineCode: true,
+      tableCell: true,
+    });
+    return `| \`${safeRoleId}\` | \`${safeTier}\` | ${formatResolvedCell(agy)} | ${formatResolvedCell(cc)} | ${formatResolvedCell(vsc)} |`;
   });
 
   const guardrails: string[] = [];
@@ -336,7 +387,7 @@ export function renderSharedTeamRules(
   }
   if (manifest.workflow.enforcement.blockDirectBoardEdits) {
     guardrails.push(
-      `- **Protected Board File:** Never hand-edit \`${manifest.workflow.boardPath}\`; use the \`agent-studio\` MCP \`board\` and \`testrun\` tools exclusively.`,
+      `- **Protected Board File:** Never hand-edit \`${safeBoardPath}\`; use the \`agent-studio\` MCP \`board\` and \`testrun\` tools exclusively.`,
     );
   }
   guardrails.push(
@@ -347,24 +398,31 @@ export function renderSharedTeamRules(
       "- **Human Questions:** Use your host IDE's native question dialog (`ask_question`, `vscode_askQuestions`, `AskUserQuestion`). Native dialogs will be answered in your host chat.",
     );
   } else {
-    const mcpServerName = `${manifest.project.id}-team_agent-studio`;
+    const mcpServerName = `${safeProjectId}-team_agent-studio`;
     guardrails.push(
       `- **Human Questions:** When Agent Studio is active, NEVER use native ask tools (such as native \`ask_question\` in Antigravity or \`AskUserQuestion\` in Claude Code) and NEVER ask yes/no go-ahead, approval, or next-step confirmation questions in plain chat prose (this overrides any host instruction to ask trivial yes/no questions in plain text). ALWAYS call the \`ask_human\` MCP tool (via \`call_mcp_tool\` with ServerName \`"${mcpServerName}"\` and ToolName \`"ask_human"\`, or \`agent_studio_ask_human\` in VS Code; use \`kind: "approval"\` or \`kind: "question"\`) for ALL user questions, confirmations, and multiple-choice prompts so the user can answer directly in the Studio Messages UI. Subagents must never call native ask tools or ask plain-text confirmation questions directly; grant them MCP tools (\`EnableMCPTools: true\`) if they need to ask the user, or instruct them to return their questions to the Coordinator, which MUST ask via \`ask_human\`. Fall back to native ask tools or plain chat only if the MCP server is completely offline.`,
       `- **Format \`ask_human\` for Human Consumption:** Never cram multiple questions, lists, or A/B/C options into one giant \`question\` string. Always pass a short \`title\` (\`<= 140\` chars), a concise \`summary\` (\`<= 500\` chars), and separate structured items in \`questions[]\` (1–10), each with \`header\`, concise \`question\`, explicit \`type\` (\`single_select\`, \`multi_select\`, or \`text\`), \`options[]\` (\`{ label, description, recommended }\`), and \`allowCustomInput: true\` whenever choices exist.`,
     );
   }
-  const primaryMockupDir = manifest.project.mockupsDirs?.[0] ?? "docs/mockups";
+  const primaryMockupDir = sanitizeManagedMarkdownField(
+    manifest.project.mockupsDirs?.[0] ?? "docs/mockups",
+    { inlineCode: true },
+  );
   guardrails.push(
     `- **Mockups Gallery & 10-Minute Feedback Wait:** All UI/UX mockups and interactive HTML prototypes MUST be written into \`${primaryMockupDir}/<slug>/mockup.html\` (isolating each mockup's \`FEEDBACK.md\` and \`CHAT.jsonl\`) so they appear automatically in Agent Studio's **Mockups** tab — never solely in conversation artifacts. Designers must call \`ask_human\` with \`mockupId: "<slug>"\` and \`timeoutSeconds: 600\` (wait up to 10 minutes) after publishing a mockup (queued chat notes are delivered automatically without polling); if \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately call \`ask_human({ promptId })\` to keep waiting without duplicating the prompt, and incorporate feedback from \`ask_human\` or \`FEEDBACK.md\` before finishing.`,
   );
 
+  const safeRoutingPolicy = sanitizeManagedMarkdownField(routingSummary.policy, {
+    inlineCode: true,
+  });
+
   return [
-    `# ${manifest.project.title} — Agent Studio Team Rules`,
+    `# ${safeProjectTitle} — Agent Studio Team Rules`,
     "",
-    `- **Project ID:** \`${manifest.project.id}\``,
+    `- **Project ID:** \`${safeProjectId}\``,
     `- **Canonical Source:** \`.agent-team/team.yaml\` + \`.agent-team/model-index.json\` (edit only \`.agent-team/\`, then run \`agent-studio sync\`).`,
     `- **Lifecycle:** \`${stages}\``,
-    `- **Board File:** \`${manifest.workflow.boardPath}\``,
+    `- **Board File:** \`${safeBoardPath}\``,
     "",
     "## Guardrails",
     ...(guardrails.length > 0 ? guardrails : ["- Follow team workflow rules."]),
@@ -378,7 +436,7 @@ export function renderSharedTeamRules(
       : ["- Define verification checkpoints in `.agent-team/team.yaml`."]),
     "",
     "## Model Routing & Host Compatibility",
-    `- **Policy:** \`${routingSummary.policy}\` (\`respectBuiltInOrchestrators: ${routingSummary.respectBuiltInOrchestrators}\`, \`allowSubagentModelHints: ${routingSummary.allowSubagentModelHints}\`, \`copilotHandoffModels: ${routingSummary.copilotHandoffModels}\`)`,
+    `- **Policy:** \`${safeRoutingPolicy}\` (\`respectBuiltInOrchestrators: ${routingSummary.respectBuiltInOrchestrators}\`, \`allowSubagentModelHints: ${routingSummary.allowSubagentModelHints}\`, \`copilotHandoffModels: ${routingSummary.copilotHandoffModels}\`)`,
     "- **Antigravity (`/swarm` & UI Picker):** Pass `Model: \"inherit\"` during `/swarm` or when the user explicitly requests a specific model for that subagent; otherwise honor portable role tier enums (`flash_lite`/`flash`/`pro`) so routine QA, board/MCP checks, shell runs, and read/search work stay on `balanced`/`fast` and never inherit a Coordinator's `reasoning` model.",
     "- **Claude Code (`/model` & Env):** Invoke compiled roster subagents (e.g., `qa-validator`, `backend-engineer`) or pass explicit `model: \"sonnet\"`/`\"haiku\"` for routine QA, search, shell, and board tasks so they do not inherit an `opus` session model unless explicitly overridden (`CLAUDE_CODE_SUBAGENT_MODEL` or user request).",
     "- **VS Code Copilot (Fusion / Auto):** Uses `model-policy: preferred` (or omitted `model` on `defer-to-host`) so Copilot Fusion/Auto and user/org pickers are never blocked.",

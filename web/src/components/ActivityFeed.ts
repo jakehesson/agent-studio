@@ -1,4 +1,5 @@
 import { fetchEventBody } from "../api.js";
+import { postToHostParent } from "../utils/hostBridge.js";
 import {
   diffWorkingDraftTransitions,
   extractSmsStreamWithMeta,
@@ -1047,15 +1048,12 @@ export class ActivityFeed {
     chip.dataset.origHtml = origHtml;
 
     if (this.embedMode && !this.mcpAppMode && window.parent !== window) {
-      window.parent.postMessage(
-        {
-          type: "agentStudio.openFile",
-          uri,
-          ...(Number.isFinite(startLine) ? { startLine } : {}),
-          ...(Number.isFinite(endLine) ? { endLine } : {}),
-        },
-        "*"
-      );
+      postToHostParent({
+        type: "agentStudio.openFile",
+        uri,
+        ...(Number.isFinite(startLine) ? { startLine } : {}),
+        ...(Number.isFinite(endLine) ? { endLine } : {}),
+      });
       chip.classList.add("is-feedback");
       chip.textContent = "Opened beside ✓";
       window.setTimeout(() => {

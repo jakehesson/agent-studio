@@ -77,7 +77,7 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
         "plugin.json should include 3 suggestedPrompts",
       );
 
-      // 2. Validate mcp_config.json uses ${PLUGIN_ROOT}, ${PLUGIN_DATA}, and prefixed server name
+      // 2. Validate mcp_config.json uses ${PLUGIN_ROOT} and prefixed server name
       const mcpConfigPath = path.join(tmpInstallDir, "mcp_config.json");
       assert.ok(fs.existsSync(mcpConfigPath), "Missing mcp_config.json");
       const mcpConfig = JSON.parse(
@@ -102,7 +102,7 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
         serverEntry.env?.AGENT_STUDIO_APP_HTML,
         "${PLUGIN_ROOT}/bin/app.html",
       );
-      assert.equal(serverEntry.env?.AGENT_STUDIO_DATA_DIR, "${PLUGIN_DATA}");
+      assert.equal(serverEntry.env?.AGENT_STUDIO_DATA_DIR, undefined);
 
       // 3. Validate bundled assets, agent, skills, and plain-Markdown rules
       const expectedFiles = [
@@ -165,6 +165,36 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
         timeout: 10_000,
       }).trim();
       assert.equal(versionOut, rootPkg.version);
+
+      // 5. Refuse to overwrite symlinks inside destRoot
+      const outsideTarget = path.join(tmpStudioHome, "outside.txt");
+      fs.writeFileSync(outsideTarget, "do-not-overwrite", "utf8");
+      const symlinkedPluginJson = path.join(tmpInstallDir, "plugin.json");
+      fs.unlinkSync(symlinkedPluginJson);
+      let symlinkCreated = false;
+      try {
+        fs.symlinkSync(outsideTarget, symlinkedPluginJson, "file");
+        symlinkCreated = true;
+      } catch {
+        symlinkCreated = false;
+      }
+      if (symlinkCreated) {
+        assert.throws(() =>
+          execFileSync(
+            process.execPath,
+            [BUILD_SCRIPT, "--install-dir", tmpInstallDir],
+            {
+              cwd: REPO_ROOT,
+              encoding: "utf8",
+              timeout: 30_000,
+              env: {
+                ...process.env,
+                AGENT_STUDIO_HOME: tmpStudioHome,
+              },
+            },
+          ),
+        );
+      }
     } finally {
       fs.rmSync(tmpInstallDir, { recursive: true, force: true });
       fs.rmSync(tmpStudioHome, { recursive: true, force: true });

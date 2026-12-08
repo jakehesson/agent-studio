@@ -18,8 +18,84 @@ export const FEEDBACK_MAX_TITLE_LENGTH = 200;
 export const FEEDBACK_MAX_DESCRIPTION_LENGTH = 4000;
 export const FEEDBACK_MAX_PREFILL_URL_LENGTH = 6000;
 export const FEEDBACK_BODY_MAX_BYTES = 32 * 1024;
+export const FEEDBACK_NOTE_MAX_CHARS = 32_768;
+export const FEEDBACK_GITHUB_ISSUE_RATE_LIMIT = 5;
+export const FEEDBACK_GITHUB_ISSUE_RATE_WINDOW_MS = 10 * 60 * 1000;
+export const FEEDBACK_NOTE_RATE_LIMIT = 30;
+export const FEEDBACK_NOTE_RATE_WINDOW_MS = 60 * 1000;
 export const FEEDBACK_TRUNCATION_SUFFIX =
   "\n\n...[truncated; paste full details]";
+
+export const MockupFeedbackNoteSchema = z.object({
+  id: z.string().trim().min(1, "id and note are required").max(260),
+  note: z
+    .string()
+    .trim()
+    .min(1, "id and note are required")
+    .max(
+      FEEDBACK_NOTE_MAX_CHARS,
+      `Note must be at most ${FEEDBACK_NOTE_MAX_CHARS} characters`,
+    ),
+  view: z.string().trim().max(64).optional().default("default"),
+  workspace: z.string().trim().min(1).max(1024).optional(),
+  project: z.string().trim().min(1).max(120).optional(),
+});
+export type MockupFeedbackNotePayload = z.infer<typeof MockupFeedbackNoteSchema>;
+
+export interface SlidingWindowRateLimiter {
+  checkAndConsume: (key?: string, nowMs?: number) => boolean;
+  isLimited: (key?: string, nowMs?: number) => boolean;
+  record: (key?: string, nowMs?: number) => void;
+}
+
+export function createSlidingWindowRateLimiter(
+  maxRequests: number,
+  windowMs: number,
+): SlidingWindowRateLimiter {
+  const buckets = new Map<string, number[]>();
+
+  const prune = (key: string, nowMs: number): number[] => {
+    const cutoff = nowMs - windowMs;
+    const prev = buckets.get(key);
+    if (!prev || prev.length === 0) return [];
+    const kept = prev.filter((ts) => ts > cutoff);
+    if (kept.length === 0) {
+      buckets.delete(key);
+    } else if (kept.length !== prev.length) {
+      buckets.set(key, kept);
+    }
+    return kept;
+  };
+
+  return {
+    isLimited(key = "default", nowMs = Date.now()): boolean {
+      const kept = prune(key, nowMs);
+      return kept.length >= maxRequests;
+    },
+    record(key = "default", nowMs = Date.now()): void {
+      const kept = prune(key, nowMs);
+      kept.push(nowMs);
+      buckets.set(key, kept);
+      if (buckets.size > 512) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+    },
+    checkAndConsume(key = "default", nowMs = Date.now()): boolean {
+      const kept = prune(key, nowMs);
+      if (kept.length >= maxRequests) {
+        return false;
+      }
+      kept.push(nowMs);
+      buckets.set(key, kept);
+      if (buckets.size > 512) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+      return true;
+    },
+  };
+}
 
 export const FEEDBACK_ALLOWED_DIAGNOSTIC_KEYS = [
   "appVersion",
@@ -148,6 +224,7 @@ export interface FeedbackServerDeps {
   fetch?: FetchFn;
   appVersion?: string;
   platform?: string;
+  rateLimiter?: SlidingWindowRateLimiter;
 }
 
 const FEEDBACK_IDE_VALUES = new Set<string>(FeedbackIdeSchema.options);
@@ -450,6 +527,7 @@ function sanitizeErrorReason(raw: unknown, tokenToRedact?: string): string {
     msg = msg.split(tokenToRedact).join("[redacted]");
   }
   msg = msg
+    .replace(/^Command failed:\s*gh\b[^\r\n]*/gim, "gh CLI command failed")
     .replace(/(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)/g, "[redacted]")
     .replace(/\s+/g, " ")
     .trim();
@@ -660,6 +738,27 @@ export async function submitFeedbackGithubIssue(
   rawPayload: unknown,
   deps?: FeedbackServerDeps,
 ): Promise<{ status: number; body: FeedbackSubmitResponse }> {
+  try {
+    const serialized = JSON.stringify(rawPayload ?? {});
+    if (
+      typeof serialized === "string" &&
+      Buffer.byteLength(serialized, "utf8") > FEEDBACK_BODY_MAX_BYTES
+    ) {
+      return {
+        status: 413,
+        body: {
+          ok: false,
+          error: "Payload exceeds 32 KB limit",
+        },
+      };
+    }
+  } catch {
+    return {
+      status: 400,
+      body: { ok: false, error: "Invalid feedback payload" },
+    };
+  }
+
   const parsed = FeedbackSubmitPayloadSchema.safeParse(rawPayload);
   if (!parsed.success) {
     return {
@@ -667,6 +766,16 @@ export async function submitFeedbackGithubIssue(
       body: {
         ok: false,
         error: parsed.error.issues.map((i) => i.message).join("; "),
+      },
+    };
+  }
+
+  if (deps?.rateLimiter && !deps.rateLimiter.checkAndConsume("github-issue")) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        error: "Rate limit exceeded; please try again later",
       },
     };
   }

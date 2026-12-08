@@ -873,8 +873,19 @@ describe("S1-66: Pending Human Prompts & Waiting Detection", () => {
     const base = `http://127.0.0.1:${port}`;
 
     try {
+      // Unauthenticated request rejected with 401
+      const unauthedResp = await fetch(
+        `${base}/api/sessions?workspace=${encodeURIComponent(projDir)}`,
+      );
+      assert.equal(unauthedResp.status, 401);
+
+      const authHeaders = { Authorization: `Bearer ${srv.authToken}` };
+
       // /api/sessions carries waitingOn & pendingQuestionCount & waitingSummary
-      const listResp = await fetch(`${base}/api/sessions?workspace=${encodeURIComponent(projDir)}`);
+      const listResp = await fetch(
+        `${base}/api/sessions?workspace=${encodeURIComponent(projDir)}`,
+        { headers: authHeaders },
+      );
       assert.equal(listResp.status, 200);
       const listData = (await listResp.json()) as {
         sessions: Array<{
@@ -894,7 +905,7 @@ describe("S1-66: Pending Human Prompts & Waiting Detection", () => {
         `${base}/api/chat?session=${sessId}&workspace=${encodeURIComponent(projDir)}`,
         `${base}/api/sessions/${sessId}/chat?workspace=${encodeURIComponent(projDir)}`,
       ]) {
-        const res = await fetch(removedUrl);
+        const res = await fetch(removedUrl, { headers: authHeaders });
         assert.equal(res.status, 404, `Expected 404 for ${removedUrl}`);
         assert.match(res.headers.get("content-type") ?? "", /application\/json/i);
         const body = (await res.json()) as { ok: boolean; error: string };

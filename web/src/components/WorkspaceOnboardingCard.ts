@@ -9,6 +9,10 @@ import type {
   WorkspaceSetupStatus,
 } from "../types.js";
 import { copyTextSafe, escHtml, getIdeMeta } from "../utils.js";
+import {
+  isTrustedHostParentEvent,
+  postToHostParent,
+} from "../utils/hostBridge.js";
 
 const ALL_HOST_IDES: HostIde[] = ["antigravity", "claude-code", "copilot-vscode"];
 
@@ -182,7 +186,7 @@ function requestExtensionWorkspaceInit(
       resolve(res);
     };
     const onMessage = (event: MessageEvent) => {
-      if (window.parent === window || event.source !== window.parent) return;
+      if (!isTrustedHostParentEvent(event)) return;
       const data = event.data;
       if (!data || typeof data !== "object" || Array.isArray(data)) return;
       const rec = data as Record<string, unknown>;
@@ -212,16 +216,13 @@ function requestExtensionWorkspaceInit(
     }, 30000);
 
     window.addEventListener("message", onMessage);
-    window.parent.postMessage(
-      {
-        type: "agentStudio:initWorkspace",
-        requestId,
-        workspace,
-        ides,
-        force,
-      },
-      "*"
-    );
+    postToHostParent({
+      type: "agentStudio:initWorkspace",
+      requestId,
+      workspace,
+      ides,
+      force,
+    });
   });
 }
 
@@ -249,14 +250,11 @@ async function runSetupAction(
       typeof window !== "undefined" &&
       window.parent !== window
     ) {
-      window.parent.postMessage(
-        {
-          type: "agentStudio:workspaceChanged",
-          workspace: effectiveWs,
-          status: res.status,
-        },
-        "*"
-      );
+      postToHostParent({
+        type: "agentStudio:workspaceChanged",
+        workspace: effectiveWs,
+        status: res.status,
+      });
     }
     setFeedback({ kind: "ok", text: "Workspace initialized! Refreshing view…" });
     await opts.onSetupComplete?.(res.status);

@@ -15,7 +15,7 @@ function readExtensionVersion(): string {
   } catch {
     // Fall back to current release version if package.json is unavailable
   }
-  return "0.29.0";
+  return "0.29.1";
 }
 
 interface McpProviderLike {
@@ -40,6 +40,13 @@ export function registerMcpProvider(
   serverManager: ServerManager,
   output: vscode.OutputChannel,
 ): vscode.Disposable {
+  if (!serverManager.isWorkspaceTrusted()) {
+    output.appendLine(
+      "[mcp] Workspace is untrusted; skipping MCP provider registration until workspace is trusted.",
+    );
+    return new vscode.Disposable(() => undefined);
+  }
+
   const cfg = serverManager.getConfig();
   if (!cfg.mcpAutoRegister) {
     output.appendLine("[mcp] agentStudio.mcpAutoRegister is disabled; skipping provider.");
@@ -64,6 +71,9 @@ export function registerMcpProvider(
   try {
     const disposable = registerFn("agent-studio.mcp", {
       provideMcpServerDefinitions: () => {
+        if (!serverManager.isWorkspaceTrusted()) {
+          return [];
+        }
         const cliPath = serverManager.getStudioCliPath();
         const workspaceRoot = serverManager.getPrimaryWorkspaceRoot();
         const { command, env } = serverManager.getNodeCommand();

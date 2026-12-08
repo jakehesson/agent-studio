@@ -5,6 +5,11 @@ import { getAgentStudioHome, listProjects } from "../board/registry.js";
 import { NormalizedEventSchema, type IdeSource } from "../schema/telemetry.js";
 import { defaultEventBodyStore, type EventBodyStore } from "./body-store.js";
 import {
+  MAX_TELEMETRY_TRANSCRIPT_BYTES,
+  redactJsonValue,
+  redactSecrets,
+} from "./redact.js";
+import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -24,7 +29,7 @@ import {
 } from "./types.js";
 
 export const MAX_EVENTS_PER_SESSION = 2000;
-export const MAX_TRANSCRIPT_BYTES = 20 * 1024 * 1024;
+export const MAX_TRANSCRIPT_BYTES = MAX_TELEMETRY_TRANSCRIPT_BYTES;
 export const MAX_TRANSCRIPT_PATHS_PER_SESSION = 64;
 export const MAX_CONTEXT_TRACKERS = 2000;
 export const MAX_CORRELATION_ENTRIES = 500;
@@ -912,6 +917,10 @@ export class PushBus extends EventEmitter {
 
     for (const raw of rawItems) {
       const ev = coerceToEnrichedEvent(raw);
+      ev.summary = redactSecrets(ev.summary);
+      if (ev.payload) {
+        ev.payload = redactJsonValue(ev.payload) as Record<string, unknown>;
+      }
       const rawBody = extractRawBodyText(raw);
 
       // Re-home events belonging to a known subagent session (or carrying explicit parentSessionId)
@@ -1836,8 +1845,8 @@ export class PushBus extends EventEmitter {
     for (const filePath of this.getWatchedTelemetryFiles()) {
       let st;
       try {
-        st = await fs.stat(filePath);
-        if (!st.isFile()) continue;
+        st = await fs.lstat(filePath);
+        if (st.isSymbolicLink() || !st.isFile()) continue;
       } catch {
         continue;
       }
@@ -1849,15 +1858,33 @@ export class PushBus extends EventEmitter {
       }
       if (st.size === offset) continue;
 
+      let skippedHead = false;
+      if (st.size - offset > MAX_TRANSCRIPT_BYTES) {
+        offset = st.size - MAX_TRANSCRIPT_BYTES;
+        skippedHead = true;
+      }
       const bytesToRead = st.size - offset;
       const fh = await fs.open(filePath, "r");
       let chunk = "";
       try {
+        const fst = await fh.stat();
+        if (!fst.isFile()) continue;
         const buf = Buffer.alloc(bytesToRead);
         const { bytesRead } = await fh.read(buf, 0, bytesToRead, offset);
         chunk = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
+      }
+
+      if (skippedHead) {
+        const firstNl = chunk.indexOf("\n");
+        if (firstNl < 0) {
+          this.fileOffsets.set(filePath, st.size);
+          continue;
+        }
+        const skippedBytes = Buffer.byteLength(chunk.slice(0, firstNl + 1), "utf8");
+        offset += skippedBytes;
+        chunk = chunk.slice(firstNl + 1);
       }
 
       // Only consume up to the last complete newline so partial writes wait for next poll

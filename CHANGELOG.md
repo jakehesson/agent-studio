@@ -5,6 +5,33 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.1] - 2026-12-08
+
+### Security
+- **HTTP/SSE Bearer Auth, Anti-Squatting & Origin Hardening (`S1-127`, `S1-128`):**
+  - Enforced mandatory `Authorization: Bearer <token>` (`crypto.timingSafeEqual`) across all `/api/*` REST and SSE routes, leaving only minimal liveness metadata on unauthenticated `GET /api/health` (`src/server/http-server.ts`).
+  - Added 256-bit CSPRNG runtime token persistence (`~/.agent-studio/run/server-<port>.json`, `0600` + Windows `icacls` user-only ACLs, symlink refusal) and HMAC-SHA256 `X-Studio-Challenge` daemon identity verification to prevent local port squatting (`src/server/runtime-token.ts`, `extension/src/serverManager.ts`, `src/cli/commands/hook-emit.ts`).
+  - Eliminated wildcard `Access-Control-Allow-Origin: *` from API/SSE routes; enforced strict `Host`, `Origin`, `Sec-Fetch-Site`, `CSP` (`frame-ancestors 'self' vscode-webview:`), `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` headers; migrated Web Studio SSE from `EventSource` to `fetch()` `ReadableStream` with `#token=` `sessionStorage` bootstrap and a responsive **Unlock Studio** modal (`web/src/api.ts`, `web/src/app.ts`, `web/src/main.ts`, `web/src/utils/hostBridge.ts`).
+- **Isolated Opaque-Sandbox Mockup Preview (`S1-129`):**
+  - Replaced same-origin mockup iframe loading with short-lived HMAC capability URLs (`/api/mockup-p/<capToken>/<id>`) under `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'` and `<iframe sandbox="allow-scripts">`, paired with an exact-origin `postMessage` bridge (`as-mockup-bridge`) for element pinning and scroll persistence, `lstat` symlink refusal, `10 MiB` asset caps, and a safe static asset extension allowlist (`src/server/mockups.ts`, `src/server/http-server.ts`, `web/src/views/Mockups.ts`, `web/src/utils/mockupInspector.ts`).
+- **Telemetry, Context Pool & MCP Hardening (`S1-130`, `S1-131`):**
+  - Added shared secret redaction (`src/telemetry/redact.ts`) across telemetry adapters, `EventBodyStore`, and expanded `CONTEXT_POOL_SECRET_RULES` (`src/schema/context-pool.ts`), plus bounded `lstat` reads in `src/telemetry/body-store.ts` and `src/telemetry/adapters/claude-code.ts`.
+  - Fixed prototype-pollution risks (`__proto__`/`constructor`/`prototype` filtering) in VS Code delta JSONL reconstruction (`src/telemetry/adapters/copilot-vscode.ts`) and non-destructive merge helpers (`src/compiler/merge.ts`), and replaced exponential-backtracking HTML-comment regex parsing in `src/telemetry/adapters/antigravity.ts` with `O(n)` linear scanning.
+  - Added `<untrusted_workspace_data>` prompt-injection framing across Context Pool `packMarkdown`, retrospectives, `CHAT.jsonl`/`FEEDBACK.md`, and `ask_human` outputs (`src/context-pool/pack.ts`, `src/server/mockup-chat.ts`, `src/server/feedback.ts`, `src/telemetry/insights.ts`).
+  - Hardened the SEP-1865 MCP App (`src/mcp/server.ts`) with per-session CSPRNG `_appToken` validation on mutating `app_*` tools, `_meta.ui.csp` lockdown, and strict containment on `board report`, `workflow.boardPath`, `project.mockupsDirs`, and `agent-studio init` (`src/board/engine.ts`, `src/board/registry.ts`, `src/cli/commands/init.ts`).
+- **VS Code / Antigravity Extension Trust & Isolation (`S1-132`):**
+  - Declared `untrustedWorkspaces: "limited"` and `"scope": "application"` for `agentStudio.host` and `agentStudio.externalUrl` (`extension/package.json`), added minimal spawn environment allowlisting (`agentStudio.inheritGithubToken` opt-in), CSPRNG webview nonces, pinned `frame-src`, live `StudioPanel` token synchronization, sidebar command allowlisting, `fs.realpathSync` file-link containment, and hardened `cliShim` resolution (`extension/src/extension.ts`, `extension/src/serverManager.ts`, `extension/src/webviewProvider.ts`, `extension/src/fileLinkBridge.ts`, `extension/src/cliShim.ts`).
+- **Portable Launcher, Compiler, Hooks & Security Policy (`S1-126`, `S1-133`):**
+  - Hardened `src/compiler/launcher.ts` to pin `@jakehesson/agent-studio`, drop `cwd/node_modules/.bin` precedence, reject relative or CWD-contained `AGENT_STUDIO_HOME`, and eliminate `cmd.exe /d /s /c` invocations.
+  - Hardened `src/compiler/shared.ts`, `src/compiler/uninstall.ts`, `src/compiler/global-install.ts`, and `antigravity-plugin/scripts/build-plugin.mjs` against `<!-- agent-studio:begin/end -->` delimiter injection, symlinked install destinations, and unvalidated manifest path deletes.
+  - Updated `src/cli/commands/hook-emit.ts` to authenticate `<1ms` local ingest with the runtime Bearer token, block `PreToolUse` agent calls to `app_*` MCP tools, and tighten shell-write/symlink/subdirectory-CWD guardrails on `pipeline/board.json` and `pipeline/context-pool.json`.
+  - Documented the five-boundary security architecture in `SECURITY.md` and `docs/specs/security-hardening.md`, backed by `37` new security regression tests (`tests/unit/security-*.test.ts`).
+
+### Changed
+- **Workflow Rules, Docs & SemVer Lockstep:**
+  - Updated `.agent-team/agents/orchestrator.md`, `.agent-team/skills/token-efficiency/SKILL.md` (plus compiled IDE adapters), and `docs/guides/ANTIGRAVITY.md` with scoped `@jakehesson/agent-studio` examples, `context_pool` discipline, and retrospective token-efficiency rules.
+  - Bumped `0.29.1` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.29.x`).
+
 ## [0.29.0] - 2026-12-07
 
 ### Added

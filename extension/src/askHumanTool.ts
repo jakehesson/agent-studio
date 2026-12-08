@@ -96,6 +96,7 @@ export interface AskHumanServerTransport {
     forceStart?: boolean,
   ): Promise<{ online: boolean; localBaseUrl: string }>;
   getLocalBaseUrl(): string;
+  getAuthHeaders?: () => Record<string, string>;
   detectHostIde(): HostIde;
   getPrimaryWorkspaceRoot(): string | undefined;
   detectWorkspaceProjectId(): string | undefined;
@@ -634,6 +635,7 @@ export async function postCancelPrompt(
   reason: string,
   fetchImpl: FetchLike = fetch,
   output?: OutputChannelLike,
+  getAuthHeaders?: () => Record<string, string>,
 ): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CANCEL_REQUEST_TIMEOUT_MS);
@@ -643,7 +645,10 @@ export async function postCancelPrompt(
       `${cleanBase}/api/prompts/${encodeURIComponent(promptId)}/cancel`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(getAuthHeaders?.() ?? {}),
+        },
         body: JSON.stringify({ reason }),
         signal: controller.signal,
       },
@@ -666,6 +671,7 @@ export async function pollPromptUntilResolved(opts: {
   token: vscode.CancellationToken;
   output?: OutputChannelLike;
   fetchImpl?: FetchLike;
+  getAuthHeaders?: () => Record<string, string>;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   pollWaitMs?: number;
@@ -691,6 +697,7 @@ export async function pollPromptUntilResolved(opts: {
         "Cancelled by IDE/user",
         fetchImpl,
         opts.output,
+        opts.getAuthHeaders,
       );
     }
   };
@@ -734,6 +741,7 @@ export async function pollPromptUntilResolved(opts: {
           `${cleanBase}/api/prompts/${encodeURIComponent(opts.promptId)}?waitMs=${waitMs}`,
           {
             method: "GET",
+            headers: opts.getAuthHeaders?.() ?? {},
             signal: controller.signal,
           },
         );
@@ -829,6 +837,7 @@ export async function pollPromptUntilResolved(opts: {
       "Timed out waiting for human response",
       fetchImpl,
       opts.output,
+      opts.getAuthHeaders,
     );
     return {
       outcome: "expired",
@@ -923,6 +932,7 @@ export function createAskHumanToolHandler(
       const baseUrl = (
         status.localBaseUrl || serverManager.getLocalBaseUrl()
       ).replace(/\/+$/, "");
+      const getAuthHeaders = () => serverManager.getAuthHeaders?.() ?? {};
 
       const firstQ = built.payload.questions[0];
       const isSingleFreeText =
@@ -957,6 +967,7 @@ export function createAskHumanToolHandler(
           }
           chatRes = await fetchImpl(`${baseUrl}/api/mockups/chat?${qs.toString()}`, {
             method: "GET",
+            headers: getAuthHeaders(),
             signal: chatProbeController.signal,
           });
         } catch {
@@ -1004,7 +1015,10 @@ export function createAskHumanToolHandler(
             try {
               await fetchImpl(`${baseUrl}/api/mockups/chat/read`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  ...getAuthHeaders(),
+                },
                 body: JSON.stringify({
                   id: resolvedId,
                   ...(built.payload.workspacePath
@@ -1055,7 +1069,10 @@ export function createAskHumanToolHandler(
       try {
         const res = await fetchImpl(`${baseUrl}/api/prompts`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
           body: JSON.stringify(built.payload),
           signal: createController.signal,
         });
@@ -1144,6 +1161,7 @@ export function createAskHumanToolHandler(
         token,
         output,
         fetchImpl,
+        getAuthHeaders,
         now: deps.now,
         sleep: deps.sleep,
         pollWaitMs: deps.pollWaitMs,

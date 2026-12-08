@@ -4,6 +4,7 @@ import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { assertContainedPath } from "../compiler/shared.js";
 import { parseTeamYaml, type TeamManifest } from "../schema/team.js";
 import {
   findProjectRootFromDir,
@@ -105,6 +106,10 @@ function tryReadTeamManifest(teamYamlPath: string): TeamManifest | null {
   if (!fs.existsSync(teamYamlPath)) {
     return null;
   }
+  const lst = fs.lstatSync(teamYamlPath);
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    throw new Error(`Refusing symlink or non-regular team manifest: ${teamYamlPath}`);
+  }
   const text = fs.readFileSync(teamYamlPath, "utf8");
   return parseTeamYaml(text);
 }
@@ -121,13 +126,18 @@ function inferProjectMetadata(
   teamManifest: TeamManifest | null;
 } {
   const resolvedTeamRel = teamRelPath ?? ".agent-team/team.yaml";
-  const absTeamPath = path.resolve(rootDir, resolvedTeamRel);
+  const absTeamPath = assertContainedPath(rootDir, resolvedTeamRel, "teamPath");
   const teamManifest = tryReadTeamManifest(absTeamPath);
 
   let inferredId: string | undefined = teamManifest?.project.id;
   let inferredTitle: string | undefined = teamManifest?.project.title;
   const inferredBoardRel =
     boardRelPath ?? teamManifest?.workflow.boardPath ?? "pipeline/board.json";
+  const absBoardPath = assertContainedPath(
+    rootDir,
+    inferredBoardRel,
+    "boardPath",
+  );
 
   if (!inferredId || !inferredTitle) {
     const projectJsonPath = path.join(rootDir, "project.json");
@@ -149,7 +159,6 @@ function inferProjectMetadata(
   }
 
   if (!inferredId) {
-    const absBoardPath = path.resolve(rootDir, inferredBoardRel);
     if (fs.existsSync(absBoardPath)) {
       try {
         const parsed = JSON.parse(
@@ -326,10 +335,12 @@ export function listProjects(): RegisteredProject[] {
 
 export function registerProject(input: RegisterProjectInput): RegisteredProject {
   const root = path.resolve(input.root);
-  if (!fs.existsSync(root)) {
-    throw new Error(`Project root does not exist: ${root}`);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    throw new Error(`Project root does not exist or is not a directory: ${root}`);
   }
   const inferred = inferProjectMetadata(root, input.boardPath, input.teamPath);
+  assertContainedPath(root, inferred.teamPath, "teamPath");
+  assertContainedPath(root, inferred.boardPath, "boardPath");
   const id = input.id ? slugifyProjectId(input.id) : inferred.id;
   const title = input.title?.trim() || inferred.title;
 
@@ -359,10 +370,10 @@ function hydrateResolvedProject(entry: {
   teamPath: string;
 }): ResolvedProject {
   const root = path.resolve(entry.root);
-  const teamPath = path.resolve(root, entry.teamPath);
+  const teamPath = assertContainedPath(root, entry.teamPath, "teamPath");
   const teamManifest = tryReadTeamManifest(teamPath);
   const effectiveBoardRel = teamManifest?.workflow.boardPath ?? entry.boardPath;
-  const boardPath = path.resolve(root, effectiveBoardRel);
+  const boardPath = assertContainedPath(root, effectiveBoardRel, "boardPath");
   const qaGateRequired = teamManifest?.workflow.enforcement.qaGateRequired ?? true;
 
   return {
@@ -422,25 +433,8 @@ export function resolveProject(
 
     const candidatePath = path.resolve(cwd ?? process.cwd(), ref);
     if (fs.existsSync(candidatePath)) {
-      const stat = fs.statSync(candidatePath);
-      if (stat.isFile() && path.basename(candidatePath).endsWith(".json")) {
-        // Direct path to a board.json file (e.g. <root>/pipeline/board.json)
-        const parentDir = path.dirname(candidatePath);
-        const rootDir =
-          path.basename(parentDir).toLowerCase() === "pipeline"
-            ? path.dirname(parentDir)
-            : parentDir;
-        const relBoard = path.relative(rootDir, candidatePath);
-        const inferred = inferProjectMetadata(rootDir, relBoard);
-        return hydrateResolvedProject({
-          id: inferred.id,
-          title: inferred.title,
-          root: rootDir,
-          boardPath: relBoard,
-          teamPath: inferred.teamPath,
-        });
-      }
-      if (stat.isDirectory()) {
+      const stat = fs.lstatSync(candidatePath);
+      if (!stat.isSymbolicLink() && stat.isDirectory()) {
         const status = inspectWorkspaceSetup(candidatePath);
         if (status.state === "unconfigured") {
           throw new WorkspaceNotConfiguredError(
@@ -463,6 +457,17 @@ export function resolveProject(
           return ensureBoardExistsIfRequired(
             hydrateResolvedProject(matchedReg),
             requireBoard,
+          );
+        }
+        const teamMarker = path.join(effectiveRoot, ".agent-team", "team.yaml");
+        const boardMarker = path.join(effectiveRoot, "pipeline", "board.json");
+        const hasSafeMarker =
+          (fs.existsSync(teamMarker) && !fs.lstatSync(teamMarker).isSymbolicLink()) ||
+          (fs.existsSync(boardMarker) && !fs.lstatSync(boardMarker).isSymbolicLink());
+        if (!hasSafeMarker) {
+          throw new WorkspaceNotConfiguredError(
+            "WORKSPACE_NOT_CONFIGURED",
+            status,
           );
         }
         const inferred = inferProjectMetadata(effectiveRoot);

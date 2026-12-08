@@ -8,6 +8,7 @@ import {
   type WorkingDraftItem,
 } from "../state/topologyGrouping.js";
 import { copyTextSafe, escHtml } from "../utils.js";
+import { postToHostParent } from "../utils/hostBridge.js";
 import { renderMarkdown } from "../utils/markdown.js";
 
 function formatDraftClock(sec: number): string {
@@ -447,15 +448,12 @@ export class BehindResponseDrawer {
     chip.dataset.origHtml = origHtml;
 
     if (this.embedMode && !this.mcpAppMode && window.parent !== window) {
-      window.parent.postMessage(
-        {
-          type: "agentStudio.openFile",
-          uri,
-          ...(Number.isFinite(startLine) ? { startLine } : {}),
-          ...(Number.isFinite(endLine) ? { endLine } : {}),
-        },
-        "*"
-      );
+      postToHostParent({
+        type: "agentStudio.openFile",
+        uri,
+        ...(Number.isFinite(startLine) ? { startLine } : {}),
+        ...(Number.isFinite(endLine) ? { endLine } : {}),
+      });
       chip.classList.add("is-feedback");
       chip.textContent = "Opened beside ✓";
       window.setTimeout(() => {

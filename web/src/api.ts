@@ -108,6 +108,293 @@ const MCP_MAX_CONCURRENT = 2;
 let mcpInFlight = 0;
 const mcpWaitQueue: Array<() => void> = [];
 
+export const STUDIO_AUTH_STORAGE_KEY = "agentStudio:authToken";
+let memoryStudioAuthToken: string | null = null;
+const studioAuthRequiredListeners = new Set<() => void>();
+
+export interface HostParentBridgeLike {
+  isTrustedHostParentEvent(event: MessageEvent): boolean;
+  postToHostParent(message: unknown): boolean;
+}
+
+let registeredHostParentBridge: HostParentBridgeLike | null = null;
+let fallbackPinnedParentOrigin: string | null = null;
+const VSCODE_WEBVIEW_ORIGIN_RE = /^vscode-webview:\/\/[a-z0-9._-]+$/i;
+
+export function setHostParentBridge(bridge: HostParentBridgeLike | null): void {
+  registeredHostParentBridge = bridge;
+}
+
+function resolveFallbackParentOrigin(): string | null {
+  if (fallbackPinnedParentOrigin) return fallbackPinnedParentOrigin;
+  if (typeof window === "undefined" || !window.parent || window.parent === window) {
+    return null;
+  }
+  try {
+    const sp = new URLSearchParams(window.location?.search ?? "");
+    const rawParent = sp.get("parentOrigin")?.trim();
+    if (rawParent) {
+      let origin = rawParent;
+      try {
+        origin = new URL(rawParent).origin;
+      } catch {
+        // Keep raw if already an origin
+      }
+      if (VSCODE_WEBVIEW_ORIGIN_RE.test(origin)) {
+        fallbackPinnedParentOrigin = origin;
+        return fallbackPinnedParentOrigin;
+      }
+    }
+  } catch {
+    // Ignore
+  }
+  if (typeof document !== "undefined" && document.referrer) {
+    try {
+      const refOrigin = new URL(document.referrer).origin;
+      const selfOrigin = window.location?.origin;
+      if (
+        VSCODE_WEBVIEW_ORIGIN_RE.test(refOrigin) ||
+        (selfOrigin && selfOrigin !== "null" && refOrigin === selfOrigin)
+      ) {
+        fallbackPinnedParentOrigin = refOrigin;
+        return fallbackPinnedParentOrigin;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return null;
+}
+
+function isTrustedParentMessage(event: MessageEvent): boolean {
+  if (registeredHostParentBridge) {
+    return registeredHostParentBridge.isTrustedHostParentEvent(event);
+  }
+  if (typeof window === "undefined" || !window.parent || window.parent === window) {
+    return false;
+  }
+  if (event.source !== window.parent) return false;
+  const expected = resolveFallbackParentOrigin();
+  if (expected) return event.origin === expected;
+  if (VSCODE_WEBVIEW_ORIGIN_RE.test(event.origin)) {
+    fallbackPinnedParentOrigin = event.origin;
+    return true;
+  }
+  return false;
+}
+
+function postMessageToHostParent(message: unknown): boolean {
+  if (registeredHostParentBridge) {
+    return registeredHostParentBridge.postToHostParent(message);
+  }
+  if (typeof window === "undefined" || !window.parent || window.parent === window) {
+    return false;
+  }
+  const targetOrigin = resolveFallbackParentOrigin();
+  if (!targetOrigin) return false;
+  window.parent.postMessage(message, targetOrigin);
+  return true;
+}
+
+export function getStudioAuthToken(): string | null {
+  if (memoryStudioAuthToken) return memoryStudioAuthToken;
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.sessionStorage?.getItem(STUDIO_AUTH_STORAGE_KEY)?.trim();
+      if (stored) {
+        memoryStudioAuthToken = stored;
+        return stored;
+      }
+    } catch {
+      // Ignore storage access errors in opaque/restricted contexts
+    }
+  }
+  return null;
+}
+
+export function setStudioAuthToken(token: string): void {
+  const clean = token.trim();
+  if (!clean) {
+    clearStudioAuthToken();
+    return;
+  }
+  memoryStudioAuthToken = clean;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage?.setItem(STUDIO_AUTH_STORAGE_KEY, clean);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+export function clearStudioAuthToken(): void {
+  memoryStudioAuthToken = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage?.removeItem(STUDIO_AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+export function onStudioAuthRequired(cb: () => void): () => void {
+  studioAuthRequiredListeners.add(cb);
+  return () => {
+    studioAuthRequiredListeners.delete(cb);
+  };
+}
+
+function notifyStudioAuthRequired(): void {
+  for (const cb of studioAuthRequiredListeners) {
+    try {
+      cb();
+    } catch {
+      // Isolate listener errors
+    }
+  }
+}
+
+export function bootstrapAuthTokenFromHash(): string | null {
+  if (typeof window === "undefined") return null;
+  const rawHash = window.location?.hash ?? "";
+  if (rawHash.startsWith("#") && rawHash.length > 1) {
+    try {
+      const params = new URLSearchParams(rawHash.slice(1));
+      const hashToken = params.get("token");
+      if (hashToken !== null) {
+        const clean = hashToken.trim();
+        if (clean) {
+          setStudioAuthToken(clean);
+        }
+        params.delete("token");
+        const remaining = params.toString();
+        const nextUrl = `${window.location.pathname}${window.location.search}${remaining ? `#${remaining}` : ""}`;
+        try {
+          window.history.replaceState(null, "", nextUrl);
+        } catch {
+          // Ignore SecurityError in opaque frames
+        }
+        return clean || null;
+      }
+    } catch {
+      // Ignore malformed hash params
+    }
+  }
+  return getStudioAuthToken();
+}
+
+export async function verifyStudioAuthToken(
+  token: string
+): Promise<{ ok: boolean; error?: string }> {
+  const clean = token.trim();
+  if (!clean) {
+    return { ok: false, error: "Please enter a Studio access token." };
+  }
+  try {
+    const res = await fetch("/api/auth/verify", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${clean}`,
+      },
+    });
+    const text = await res.text().catch(() => "");
+    let parsed: Record<string, unknown> = {};
+    if (text) {
+      try {
+        parsed = asRecord(JSON.parse(text));
+      } catch {
+        parsed = {};
+      }
+    }
+    if (res.ok && parsed.ok !== false) {
+      return { ok: true };
+    }
+    if (res.status === 401) {
+      return {
+        ok: false,
+        error: "Invalid access token. Check the token printed by agent-studio serve.",
+      };
+    }
+    if (res.status === 429) {
+      return {
+        ok: false,
+        error: "Too many failed attempts. Please wait a moment and try again.",
+      };
+    }
+    const errMsg =
+      typeof parsed.error === "string" && parsed.error.trim()
+        ? parsed.error.trim()
+        : `Verification failed (HTTP ${res.status} ${res.statusText}).`;
+    return { ok: false, error: errMsg };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Unable to reach Studio server.",
+    };
+  }
+}
+
+const MUTATING_APP_TOOLS = new Set([
+  "app_answer_prompt",
+  "app_cancel_prompt",
+  "app_invalidate_context_pool",
+  "app_send_test_event",
+]);
+
+export function getMcpAppToken(): string | undefined {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+    return undefined;
+  }
+  const token = document
+    .querySelector('meta[name="as-app-token"]')
+    ?.getAttribute("content")
+    ?.trim();
+  return token || undefined;
+}
+
+function attachMcpAppTokenIfNeeded(
+  toolName: string,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  if (!MUTATING_APP_TOOLS.has(toolName) || args._appToken !== undefined) {
+    return args;
+  }
+  const token = getMcpAppToken();
+  return token ? { ...args, _appToken: token } : args;
+}
+
+function withStudioAuthHeaders(
+  baseHeaders: Record<string, string>,
+  extraHeaders?: HeadersInit
+): Record<string, string> {
+  const merged: Record<string, string> = { ...baseHeaders };
+  if (extraHeaders) {
+    if (typeof Headers !== "undefined" && extraHeaders instanceof Headers) {
+      extraHeaders.forEach((v, k) => {
+        merged[k] = v;
+      });
+    } else if (Array.isArray(extraHeaders)) {
+      for (const [k, v] of extraHeaders) {
+        merged[k] = v;
+      }
+    } else {
+      Object.assign(merged, extraHeaders);
+    }
+  }
+  const hasAuth = Object.keys(merged).some((k) => k.toLowerCase() === "authorization");
+  if (!hasAuth && !mcpTransport) {
+    const token = getStudioAuthToken();
+    if (token) {
+      merged.Authorization = `Bearer ${token}`;
+    }
+  }
+  return merged;
+}
+
 export function setMcpAppTransport(client: McpAppClientLike | null): void {
   mcpTransport = client;
 }
@@ -198,7 +485,7 @@ async function callMcpToolJson<T>(
   try {
     const res = await client.callServerTool({
       name,
-      arguments: cleanArgs(args),
+      arguments: cleanArgs(attachMcpAppTokenIfNeeded(name, args)),
     });
     return extractMcpPayload<T>(res, name);
   } finally {
@@ -218,7 +505,7 @@ async function callMcpToolAllowStructuredError<T>(
   try {
     const res = await client.callServerTool({
       name,
-      arguments: cleanArgs(args),
+      arguments: cleanArgs(attachMcpAppTokenIfNeeded(name, args)),
     });
     if (res.isError) {
       if (res.structuredContent !== undefined && res.structuredContent !== null) {
@@ -255,11 +542,12 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     cache: "no-store",
     ...init,
-    headers: {
-      Accept: "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers: withStudioAuthHeaders({ Accept: "application/json" }, init?.headers),
   });
+  if (res.status === 401) {
+    clearStudioAuthToken();
+    notifyStudioAuthRequired();
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`HTTP ${res.status} ${res.statusText}${text ? `: ${text.slice(0, 160)}` : ""}`);
@@ -275,11 +563,12 @@ async function fetchJsonAllowStatuses<T>(
   const res = await fetch(url, {
     cache: "no-store",
     ...init,
-    headers: {
-      Accept: "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers: withStudioAuthHeaders({ Accept: "application/json" }, init?.headers),
   });
+  if (res.status === 401) {
+    clearStudioAuthToken();
+    notifyStudioAuthRequired();
+  }
   const text = await res.text().catch(() => "");
   let parsed: unknown = null;
   if (text) {
@@ -1150,7 +1439,7 @@ async function resolvePromptViaTransport(
       const res = await withMcpConcurrencySlot(() =>
         client.callServerTool({
           name: toolName,
-          arguments: cleanArgs(args),
+          arguments: cleanArgs(attachMcpAppTokenIfNeeded(toolName, args)),
         })
       );
       return parseMcpResolutionResult(res, defaultStatus);
@@ -1169,12 +1458,16 @@ async function resolvePromptViaTransport(
     const res = await fetch(httpPath, {
       method: "POST",
       cache: "no-store",
-      headers: {
+      headers: withStudioAuthHeaders({
         Accept: "application/json",
         "Content-Type": "application/json",
-      },
+      }),
       body: JSON.stringify(cleanArgs(args)),
     });
+    if (res.status === 401) {
+      clearStudioAuthToken();
+      notifyStudioAuthRequired();
+    }
     const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     const status = normalizePromptStatusValue(raw.status);
     const prompt =
@@ -1893,10 +2186,24 @@ export async function fetchMockupChat(params: {
       ide: params.ide && params.ide !== "all" ? params.ide : undefined,
       limit: params.limit !== undefined ? String(params.limit) : undefined,
       unreadOnly: params.unreadOnly ? "1" : undefined,
-      markRead: params.markRead ? "1" : undefined,
       agentId: params.agentId || undefined,
     })}`
   );
+
+  let unreadCount = typeof data.unreadCount === "number" ? data.unreadCount : 0;
+  if (params.markRead) {
+    try {
+      const readRes = await markMockupChatRead({
+        id: params.id,
+        project: params.project,
+        workspace: params.workspace,
+        agentId: params.agentId,
+      });
+      unreadCount = readRes.unreadCount;
+    } catch {
+      // Non-fatal if mark-read fails
+    }
+  }
 
   const messages = Array.isArray(data.messages)
     ? data.messages
@@ -1923,7 +2230,7 @@ export async function fetchMockupChat(params: {
     ok: data.ok !== false,
     mockup,
     messages,
-    unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : 0,
+    unreadCount,
     activePrompt,
     availableTargets,
     ...(activity !== undefined ? { activity } : {}),
@@ -3030,7 +3337,7 @@ function requestExtensionFeedbackBridge<T extends Record<string, unknown>>(
       window.clearTimeout(timer);
     };
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window.parent) return;
+      if (!isTrustedParentMessage(event)) return;
       const data = asRecord(event.data);
       if (data.type !== responseType || data.requestId !== requestId) return;
       if (settled) return;
@@ -3046,14 +3353,11 @@ function requestExtensionFeedbackBridge<T extends Record<string, unknown>>(
     }, timeoutMs);
 
     window.addEventListener("message", onMessage);
-    window.parent.postMessage(
-      {
-        type: requestType,
-        requestId,
-        ...extraPayload,
-      },
-      "*"
-    );
+    postMessageToHostParent({
+      type: requestType,
+      requestId,
+      ...extraPayload,
+    });
   });
 }
 
@@ -3263,13 +3567,10 @@ export async function openFeedbackExternalUrl(
     window.parent !== window &&
     (isAllowedFeedbackNewIssueUrl(rawUrl) || isAllowedFeedbackIssueUrl(rawUrl))
   ) {
-    window.parent.postMessage(
-      {
-        type: "agentStudio:openFeedbackUrl",
-        url: rawUrl,
-      },
-      "*"
-    );
+    postMessageToHostParent({
+      type: "agentStudio:openFeedbackUrl",
+      url: rawUrl,
+    });
     return true;
   }
 
@@ -3332,7 +3633,8 @@ export function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
 }
 
 export class StudioStreamClient {
-  private es: EventSource | null = null;
+  private abortController: AbortController | null = null;
+  private streamAttemptId = 0;
   private retryTimer: number | null = null;
   private pollTimer: number | null = null;
   private pollInFlight = false;
@@ -3349,7 +3651,9 @@ export class StudioStreamClient {
         void this.pollMcpOnce();
       }
     };
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
   }
 
   public connect(): void {
@@ -3384,8 +3688,7 @@ export class StudioStreamClient {
 
   public reconnectNow(): void {
     this.clearTimers();
-    this.es?.close();
-    this.es = null;
+    this.abortSocket();
     this.retryDelayMs = 1000;
     if (!this.closed && this.started) {
       this.openTransport();
@@ -3395,19 +3698,28 @@ export class StudioStreamClient {
   public dispose(): void {
     this.closed = true;
     this.started = false;
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
     this.clearTimers();
-    this.es?.close();
-    this.es = null;
+    this.abortSocket();
+  }
+
+  private abortSocket(): void {
+    this.streamAttemptId += 1;
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
   }
 
   private clearTimers(): void {
     if (this.retryTimer != null) {
-      window.clearTimeout(this.retryTimer);
+      globalThis.clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
     if (this.pollTimer != null) {
-      window.clearInterval(this.pollTimer);
+      globalThis.clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
   }
@@ -3425,10 +3737,10 @@ export class StudioStreamClient {
     this.clearTimers();
     this.opts.onStatus("connecting");
     void this.pollMcpOnce();
-    this.pollTimer = window.setInterval(() => {
+    this.pollTimer = globalThis.setInterval(() => {
       if (this.closed || document.hidden || this.pollInFlight) return;
       void this.pollMcpOnce();
-    }, 2500);
+    }, 2500) as unknown as number;
   }
 
   private async pollMcpOnce(): Promise<void> {
@@ -3456,6 +3768,10 @@ export class StudioStreamClient {
 
   private openSocket(): void {
     if (this.closed) return;
+    this.abortSocket();
+    const attemptId = this.streamAttemptId;
+    const ac = new AbortController();
+    this.abortController = ac;
     this.opts.onStatus("connecting");
 
     const url = `/api/stream${qs({
@@ -3465,10 +3781,23 @@ export class StudioStreamClient {
       workspace: this.opts.workspace || undefined,
     })}`;
 
-    const es = new EventSource(url);
-    this.es = es;
+    void this.runFetchStream(url, ac, attemptId);
+  }
 
-    const handlePayload = (rawData: string): void => {
+  private dispatchSseFrame(eventType: string, rawData: string): void {
+    if (eventType === "mockup") {
+      if (this.opts.onMockup) {
+        try {
+          const parsed = normalizeMockupSseEvent(JSON.parse(rawData));
+          if (parsed) this.opts.onMockup(parsed);
+        } catch {
+          // Ignore malformed mockup SSE frame
+        }
+      }
+      return;
+    }
+
+    if (eventType === "state" || (eventType === "message" && rawData.trim().startsWith("{"))) {
       try {
         const parsed = JSON.parse(rawData) as unknown;
         const snapshot = normalizeServerSnapshot(parsed);
@@ -3478,46 +3807,130 @@ export class StudioStreamClient {
       } catch {
         // Ignore malformed keepalive or partial frames
       }
-    };
+    }
+  }
 
-    es.onopen = () => {
-      this.retryDelayMs = 1000;
-      this.opts.onStatus("live");
-    };
+  private processSseFramesFromBuffer(buffer: string, flushEnd: boolean): string {
+    // Normalize CRLF -> LF, keeping a trailing CR if another LF chunk may follow
+    let normalized = buffer.replace(/\r\n/g, "\n");
+    if (flushEnd) {
+      normalized = normalized.replace(/\r/g, "\n");
+    } else if (normalized.endsWith("\r")) {
+      const head = normalized.slice(0, -1).replace(/\r/g, "\n");
+      normalized = `${head}\r`;
+    } else {
+      normalized = normalized.replace(/\r/g, "\n");
+    }
 
-    es.addEventListener("state", (ev) => {
-      if (ev instanceof MessageEvent && typeof ev.data === "string") {
-        handlePayload(ev.data);
-      }
-    });
+    const parts = normalized.split("\n\n");
+    const remainder = flushEnd ? "" : (parts.pop() ?? "");
 
-    es.addEventListener("mockup", (ev) => {
-      if (ev instanceof MessageEvent && typeof ev.data === "string" && this.opts.onMockup) {
-        try {
-          const parsed = normalizeMockupSseEvent(JSON.parse(ev.data));
-          if (parsed) this.opts.onMockup(parsed);
-        } catch {
-          // Ignore malformed mockup SSE frame
+    for (const block of parts) {
+      if (!block.trim()) continue;
+      const lines = block.split("\n");
+      let eventType = "message";
+      const dataLines: string[] = [];
+      let hasData = false;
+
+      for (const line of lines) {
+        if (!line || line.startsWith(":")) continue;
+        const colonIdx = line.indexOf(":");
+        const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+        const rawVal = colonIdx === -1 ? "" : line.slice(colonIdx + 1);
+        const val = rawVal.startsWith(" ") ? rawVal.slice(1) : rawVal;
+
+        if (field === "event") {
+          eventType = val || "message";
+        } else if (field === "data") {
+          dataLines.push(val);
+          hasData = true;
         }
       }
-    });
 
-    es.onmessage = (ev) => {
-      if (typeof ev.data === "string" && ev.data.trim().startsWith("{")) {
-        handlePayload(ev.data);
+      if (hasData) {
+        this.dispatchSseFrame(eventType, dataLines.join("\n"));
       }
-    };
+    }
 
-    es.onerror = () => {
-      es.close();
-      if (this.es === es) this.es = null;
-      if (this.closed) return;
-      this.opts.onStatus("reconnecting");
-      this.clearTimers();
-      this.retryTimer = window.setTimeout(() => {
-        this.retryDelayMs = Math.min(10000, Math.round(this.retryDelayMs * 1.6));
-        this.openSocket();
-      }, this.retryDelayMs);
-    };
+    return remainder;
+  }
+
+  private scheduleReconnect(attemptId: number): void {
+    if (this.closed || attemptId !== this.streamAttemptId) return;
+    this.opts.onStatus("reconnecting");
+    this.clearTimers();
+    this.retryTimer = globalThis.setTimeout(() => {
+      if (this.closed || attemptId !== this.streamAttemptId) return;
+      this.retryDelayMs = Math.min(10000, Math.round(this.retryDelayMs * 1.6));
+      this.openSocket();
+    }, this.retryDelayMs) as unknown as number;
+  }
+
+  private async runFetchStream(
+    url: string,
+    ac: AbortController,
+    attemptId: number
+  ): Promise<void> {
+    try {
+      const headers = withStudioAuthHeaders({
+        Accept: "text/event-stream",
+        "Cache-Control": "no-cache",
+      });
+      const res = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        headers,
+        signal: ac.signal,
+      });
+
+      if (this.closed || attemptId !== this.streamAttemptId || ac.signal.aborted) {
+        return;
+      }
+
+      if (res.status === 401) {
+        this.clearTimers();
+        this.abortController = null;
+        clearStudioAuthToken();
+        this.opts.onStatus("offline");
+        notifyStudioAuthRequired();
+        return;
+      }
+
+      if (!res.ok || !res.body) {
+        throw new Error(`SSE stream HTTP ${res.status} ${res.statusText}`.trim());
+      }
+
+      this.retryDelayMs = 1000;
+      this.opts.onStatus("live");
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+
+      while (!this.closed && attemptId === this.streamAttemptId && !ac.signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          this.processSseFramesFromBuffer(buffer, true);
+          break;
+        }
+        if (value) {
+          buffer += decoder.decode(value, { stream: true });
+          buffer = this.processSseFramesFromBuffer(buffer, false);
+        }
+      }
+
+      if (!this.closed && attemptId === this.streamAttemptId && !ac.signal.aborted) {
+        this.scheduleReconnect(attemptId);
+      }
+    } catch {
+      if (this.closed || attemptId !== this.streamAttemptId || ac.signal.aborted) {
+        return;
+      }
+      if (this.abortController === ac) {
+        this.abortController = null;
+      }
+      this.scheduleReconnect(attemptId);
+    }
   }
 }

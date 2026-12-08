@@ -66,6 +66,7 @@ import {
 } from "./types.js";
 
 export * from "./types.js";
+export * from "./redact.js";
 export * from "./body-store.js";
 export * from "./definitions.js";
 export * from "./push-bus.js";

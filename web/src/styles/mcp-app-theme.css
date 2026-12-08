@@ -2468,3 +2468,43 @@ body {
   border-color: var(--border-strong);
   color: var(--text);
 }
+
+/* Unlock Studio Modal Light Mode Overrides (WCAG AA >= 4.5:1) */
+:root[data-theme="light"] .unlock-dialog {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+  box-shadow: 0 20px 54px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme="light"] .unlock-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+}
+
+:root[data-theme="light"] .unlock-sub code {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .unlock-input {
+  background: var(--panel);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .unlock-input::placeholder {
+  color: #64748b;
+}
+
+:root[data-theme="light"] .unlock-toggle-btn {
+  background: var(--panel-2);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .unlock-error {
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(190, 18, 60, 0.48);
+  color: #881337;
+}

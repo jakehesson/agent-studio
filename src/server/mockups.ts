@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -11,14 +12,19 @@ import {
 } from "../schema/mockup-chat.js";
 import { parseTeamYaml } from "../schema/team.js";
 import type { PendingHumanPrompt } from "../schema/telemetry.js";
-import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
+import {
+  normalizeComparePath,
+  pathMatchesRoot,
+} from "../telemetry/adapters/project-match.js";
 import { normalizeWsPath } from "../telemetry/types.js";
 import {
   DEFAULT_CHAT_LIMIT,
+  MAX_FEEDBACK_BYTES,
   MOCKUP_CHAT_LOCK_TARGET,
   readMockupChatSummary,
   type MockupChatSummary,
 } from "./mockup-chat.js";
+import { verifyTokenTimingSafe } from "./runtime-token.js";
 
 export { deriveMockupSlug };
 
@@ -39,6 +45,290 @@ const RENDER_ASSET_EXTS = [".css", ".js", ".mjs", ".svg"];
 const STUB_READ_BYTES = 2048;
 export const MOCKUP_STUB_COMMENT = "<!-- agent-studio:stub -->";
 const MOCKUP_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const MOCKUP_CAPABILITY_TTL_MS = 15 * 60 * 1000;
+export const MAX_MOCKUP_ASSET_BYTES = 10 * 1024 * 1024;
+export const MAX_MOCKUP_FEEDBACK_BYTES = MAX_FEEDBACK_BYTES;
+export const MOCKUP_SAFE_ASSET_EXTS = new Set([
+  ".css",
+  ".js",
+  ".mjs",
+  ".svg",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".ico",
+  ".woff",
+  ".woff2",
+  ".json",
+]);
+export const STATIC_WEB_ASSET_EXTS = new Set([
+  ".html",
+  ".css",
+  ".js",
+  ".mjs",
+  ".svg",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".ico",
+  ".woff",
+  ".woff2",
+  ".json",
+  ".txt",
+]);
+
+function resolveRealWithAncestorSync(targetPath: string): string {
+  const abs = path.resolve(targetPath);
+  const trailing: string[] = [];
+  let cur = abs;
+  while (true) {
+    try {
+      const real = fsSync.realpathSync(cur);
+      return trailing.length > 0 ? path.join(real, ...trailing) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) {
+        return abs;
+      }
+      trailing.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+export function isProtectedWorkspaceRoot(
+  root: string,
+  options?: { allowTempSubdirs?: boolean },
+): boolean {
+  if (!root || typeof root !== "string" || root.includes("\u0000")) {
+    return true;
+  }
+  const trimmed = root.trim();
+  if (!trimmed) return true;
+
+  const rawPosix = trimmed.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const posixSystemTrees = [
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/etc",
+    "/var",
+    "/lib",
+    "/lib64",
+    "/opt",
+    "/boot",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/run",
+    "/system",
+    "/library",
+    "/applications",
+    "/private/etc",
+    "/private/var",
+  ];
+  if (rawPosix === "" || rawPosix === "/") return true;
+  if (
+    /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(?:\/|$)/i.test(
+      rawPosix,
+    )
+  ) {
+    return true;
+  }
+  if (trimmed.startsWith("/")) {
+    for (const sysTree of posixSystemTrees) {
+      if (rawPosix === sysTree || rawPosix.startsWith(sysTree + "/")) {
+        return true;
+      }
+    }
+  }
+
+  const allowTempSubdirs = options?.allowTempSubdirs !== false;
+
+  const homePaths = new Set<string>();
+  const homeRawList = [
+    os.homedir(),
+    process.env.HOME?.trim(),
+    process.env.USERPROFILE?.trim(),
+  ].filter((v): v is string => Boolean(v));
+  for (const h of homeRawList) {
+    for (const hv of [path.resolve(h), resolveRealWithAncestorSync(h)]) {
+      const norm = normalizeComparePath(hv);
+      if (norm) homePaths.add(norm);
+    }
+  }
+
+  const homeAncestors = new Set<string>();
+  for (const hNorm of homePaths) {
+    let cur = path.posix.dirname(hNorm);
+    while (cur && cur !== "." && cur !== "/" && !/^[a-z]:\/?$/i.test(cur)) {
+      homeAncestors.add(cur.replace(/\/+$/, ""));
+      const next = path.posix.dirname(cur);
+      if (next === cur) break;
+      cur = next;
+    }
+  }
+
+  const sensitiveSubdirs = [
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".config",
+    ".kube",
+    ".docker",
+    ".npm",
+    ".gemini",
+    ".claude",
+    ".vscode",
+    ".agent-studio",
+  ];
+  const protectedHomeSubtrees: string[] = [];
+  for (const hNorm of homePaths) {
+    for (const sub of sensitiveSubdirs) {
+      protectedHomeSubtrees.push(`${hNorm}/${sub}`);
+    }
+  }
+
+  const tempRoots = new Set<string>();
+  for (const t of [
+    os.tmpdir(),
+    process.env.TMPDIR,
+    process.env.TEMP,
+    process.env.TMP,
+  ].filter(Boolean) as string[]) {
+    tempRoots.add(normalizeComparePath(path.resolve(t)));
+    tempRoots.add(normalizeComparePath(resolveRealWithAncestorSync(t)));
+  }
+
+  const isStrictTempChild = (candNorm: string): boolean => {
+    if (!allowTempSubdirs) return false;
+    for (const tr of tempRoots) {
+      if (tr && candNorm.startsWith(tr + "/")) return true;
+    }
+    return false;
+  };
+
+  const winSystemRoots: string[] = [];
+  const winDrive = (process.env.SystemDrive || "C:").replace(/\\+$/, "");
+  for (const envVar of [
+    process.env.SystemRoot,
+    process.env.WINDIR,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.ProgramData,
+    process.env.APPDATA,
+    process.env.LOCALAPPDATA,
+    `${winDrive}\\Windows`,
+    `${winDrive}\\Program Files`,
+    `${winDrive}\\Program Files (x86)`,
+    `${winDrive}\\ProgramData`,
+  ]) {
+    if (envVar && envVar.trim()) {
+      winSystemRoots.push(normalizeComparePath(path.resolve(envVar.trim())));
+      winSystemRoots.push(
+        normalizeComparePath(resolveRealWithAncestorSync(envVar.trim())),
+      );
+    }
+  }
+
+  const resolved = path.resolve(trimmed);
+  const real = resolveRealWithAncestorSync(resolved);
+  for (const rawCand of [resolved, real]) {
+    const parsedRoot = normalizeComparePath(path.parse(rawCand).root);
+    const cand = normalizeComparePath(rawCand);
+    if (!cand || cand === parsedRoot) return true;
+    if (/^\/\/[^/]+\/[^/]+$/.test(cand)) return true;
+
+    if (homePaths.has(cand) || homeAncestors.has(cand)) return true;
+    for (const sub of protectedHomeSubtrees) {
+      if (cand === sub || cand.startsWith(sub + "/")) return true;
+    }
+    if (tempRoots.has(cand)) return true;
+
+    if (isStrictTempChild(cand)) {
+      continue;
+    }
+
+    const candLow = cand.toLowerCase();
+    for (const sysTree of posixSystemTrees) {
+      if (candLow === sysTree || candLow.startsWith(sysTree + "/")) {
+        return true;
+      }
+    }
+    for (const winTree of winSystemRoots) {
+      if (
+        winTree &&
+        (candLow === winTree.toLowerCase() ||
+          candLow.startsWith(winTree.toLowerCase() + "/"))
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+export function signMockupCapabilityToken(
+  secret: Buffer | string,
+  mockupId: string,
+  nowMs = Date.now(),
+  ttlMs = MOCKUP_CAPABILITY_TTL_MS,
+): string {
+  const expMs = Math.max(0, Math.floor(nowMs + ttlMs));
+  const expHex = expMs.toString(16);
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(`mockup:${mockupId}:${expHex}`)
+    .digest("base64url");
+  return `${expHex}.${sig}`;
+}
+
+export function verifyMockupCapabilityToken(
+  secret: Buffer | string,
+  token: string,
+  mockupId: string,
+  nowMs = Date.now(),
+): boolean {
+  if (typeof token !== "string" || !token) return false;
+  const dot = token.indexOf(".");
+  if (dot <= 0 || dot >= token.length - 1) return false;
+  const expHex = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^[0-9a-f]{1,16}$/i.test(expHex) || !sig || sig.includes(".")) {
+    return false;
+  }
+  const expMs = Number.parseInt(expHex, 16);
+  if (!Number.isFinite(expMs) || expMs < nowMs) {
+    return false;
+  }
+  const expectedSig = crypto
+    .createHmac("sha256", secret)
+    .update(`mockup:${mockupId}:${expHex}`)
+    .digest("base64url");
+  return verifyTokenTimingSafe(sig, expectedSig);
+}
+
+export function encodeMockupUrlPath(mockupId: string): string {
+  return mockupId
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
+export function buildMockupCapabilityUrl(
+  secret: Buffer | string,
+  mockupId: string,
+  nowMs = Date.now(),
+): string {
+  const capToken = signMockupCapabilityToken(secret, mockupId, nowMs);
+  return `/api/mockup-p/${capToken}/${encodeMockupUrlPath(mockupId)}`;
+}
 
 export class MockupStubError extends Error {
   readonly statusCode: 400 | 403;
@@ -53,6 +343,8 @@ export class MockupStubError extends Error {
 export async function detectMockupStub(filePath: string): Promise<boolean> {
   let fh: fs.FileHandle | null = null;
   try {
+    const lst = await fs.lstat(filePath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return false;
     fh = await fs.open(filePath, "r");
     const buf = Buffer.allocUnsafe(STUB_READ_BYTES);
     const { bytesRead } = await fh.read(buf, 0, STUB_READ_BYTES, 0);
@@ -163,12 +455,11 @@ function isMockupHtmlFile(
 async function isSafeScanRoot(dirPath: string): Promise<boolean> {
   try {
     const rp = path.resolve(dirPath);
-    const st = await fs.stat(rp);
-    if (!st.isDirectory()) return false;
-    if (rp === path.parse(rp).root) return false;
-    if (rp.toLowerCase() === path.resolve(os.homedir()).toLowerCase()) {
-      return false;
-    }
+    if (isProtectedWorkspaceRoot(rp)) return false;
+    const lst = await fs.lstat(rp);
+    if (lst.isSymbolicLink() || !lst.isDirectory()) return false;
+    const real = await fs.realpath(rp);
+    if (isProtectedWorkspaceRoot(real)) return false;
     return true;
   } catch {
     return false;
@@ -177,7 +468,9 @@ async function isSafeScanRoot(dirPath: string): Promise<boolean> {
 
 function getEntryMtimeMsSync(entry: MockupEntry): number {
   try {
-    return fsSync.statSync(entry.file_path).mtimeMs;
+    const lst = fsSync.lstatSync(entry.file_path);
+    if (lst.isSymbolicLink() || !lst.isFile()) return 0;
+    return lst.mtimeMs;
   } catch {
     return 0;
   }
@@ -268,6 +561,34 @@ export function resolveMockupTarget(
   return null;
 }
 
+async function readBoundedTextTailSyncSafe(
+  filePath: string,
+  size: number,
+  maxBytes: number,
+): Promise<string> {
+  if (size <= 0) return "";
+  const readLen = Math.min(size, maxBytes);
+  const startOffset = Math.max(0, size - readLen);
+  const fh = await fs.open(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(readLen);
+    let totalRead = 0;
+    while (totalRead < readLen) {
+      const { bytesRead } = await fh.read(
+        buf,
+        totalRead,
+        readLen - totalRead,
+        startOffset + totalRead,
+      );
+      if (bytesRead <= 0) break;
+      totalRead += bytesRead;
+    }
+    return buf.toString("utf8", 0, totalRead);
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
+}
+
 async function walkMockups(
   rootDir: string,
   projectId: string,
@@ -278,8 +599,25 @@ async function walkMockups(
   out: MockupEntry[],
 ): Promise<void> {
   const maxDepth = 4;
+  let realRootDir: string;
+  try {
+    const rootLst = await fs.lstat(rootDir);
+    if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) return;
+    realRootDir = await fs.realpath(rootDir);
+  } catch {
+    return;
+  }
 
   const visit = async (curDir: string, relParts: string[]): Promise<void> => {
+    try {
+      const curLst = await fs.lstat(curDir);
+      if (curLst.isSymbolicLink() || !curLst.isDirectory()) return;
+      const realCur = await fs.realpath(curDir);
+      if (!pathMatchesRoot(realCur, realRootDir)) return;
+    } catch {
+      return;
+    }
+
     let entries;
     try {
       entries = await fs.readdir(curDir, { withFileTypes: true });
@@ -290,6 +628,7 @@ async function walkMockups(
     entries.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const ent of entries) {
+      if (ent.isSymbolicLink()) continue;
       if (ent.isDirectory()) {
         if (
           relParts.length < maxDepth &&
@@ -301,6 +640,14 @@ async function walkMockups(
       } else if (ent.isFile()) {
         if (!isMockupHtmlFile(ent.name, relParts, isExplicit)) continue;
         const absFile = path.resolve(curDir, ent.name);
+        try {
+          const fLst = await fs.lstat(absFile);
+          if (fLst.isSymbolicLink() || !fLst.isFile()) continue;
+          const realFile = await fs.realpath(absFile);
+          if (!pathMatchesRoot(realFile, realRootDir)) continue;
+        } catch {
+          continue;
+        }
         const fkey = normalizeWsPath(absFile);
         if (seenFiles.has(fkey)) continue;
         seenFiles.add(fkey);
@@ -337,12 +684,37 @@ async function readManifestMockupDirs(
   teamPath = ".agent-team/team.yaml",
 ): Promise<string[]> {
   try {
-    const teamYamlPath = path.join(rootDir, teamPath);
+    const resolvedRoot = path.resolve(rootDir);
+    const realRoot = await fs.realpath(resolvedRoot);
+    const teamYamlPath = path.resolve(resolvedRoot, teamPath);
+    if (!pathMatchesRoot(teamYamlPath, resolvedRoot)) {
+      return [];
+    }
+    const lst = await fs.lstat(teamYamlPath);
+    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > 1024 * 1024) {
+      return [];
+    }
+    const realTeamPath = await fs.realpath(teamYamlPath);
+    if (!pathMatchesRoot(realTeamPath, realRoot)) {
+      return [];
+    }
     const raw = await fs.readFile(teamYamlPath, "utf8");
     const manifest = parseTeamYaml(raw);
-    return (manifest.project.mockupsDirs ?? []).map((relMockDir) =>
-      path.resolve(rootDir, relMockDir),
-    );
+    const contained: string[] = [];
+    for (const relMockDir of manifest.project.mockupsDirs ?? []) {
+      const candidate = path.resolve(resolvedRoot, relMockDir);
+      if (!pathMatchesRoot(candidate, resolvedRoot)) continue;
+      try {
+        const mlst = await fs.lstat(candidate);
+        if (mlst.isSymbolicLink() || !mlst.isDirectory()) continue;
+        const realMock = await fs.realpath(candidate);
+        if (!pathMatchesRoot(realMock, realRoot)) continue;
+        contained.push(candidate);
+      } catch {
+        // Skip non-existent or unreadable mockupsDirs
+      }
+    }
+    return contained;
   } catch {
     return [];
   }
@@ -449,9 +821,26 @@ export async function scanMockupEntries(options?: {
     }
 
     for (const proj of listProjects()) {
+      if (!(await isSafeScanRoot(proj.root))) continue;
+      let realProjRoot: string;
+      try {
+        realProjRoot = await fs.realpath(path.resolve(proj.root));
+      } catch {
+        continue;
+      }
       const mockDirs = await readManifestMockupDirs(proj.root, proj.teamPath);
       for (const resolvedMockDir of mockDirs) {
-        await addCandidate(resolvedMockDir, proj.id, proj.title, true);
+        try {
+          const realMockDir = await fs.realpath(resolvedMockDir);
+          if (
+            pathMatchesRoot(resolvedMockDir, proj.root) &&
+            pathMatchesRoot(realMockDir, realProjRoot)
+          ) {
+            await addCandidate(resolvedMockDir, proj.id, proj.title, true);
+          }
+        } catch {
+          // ignore unresolvable dir
+        }
       }
       await addCandidate(proj.root, proj.id, proj.title, false);
     }
@@ -493,12 +882,16 @@ export async function hydrateMockup(
     chatLimit?: number;
     activePrompt?: PendingHumanPrompt | null;
     activity?: MockupAgentActivity | null;
+    capabilitySecret?: Buffer | string;
   },
 ): Promise<HydratedMockup | null> {
   let st;
   try {
-    st = await fs.stat(entry.file_path);
-    if (!st.isFile()) return null;
+    st = await fs.lstat(entry.file_path);
+    if (st.isSymbolicLink() || !st.isFile()) return null;
+    const realDir = await fs.realpath(path.resolve(entry.abs_dir));
+    const realFile = await fs.realpath(path.resolve(entry.file_path));
+    if (!pathMatchesRoot(realFile, realDir)) return null;
   } catch {
     return null;
   }
@@ -507,15 +900,18 @@ export async function hydrateMockup(
   try {
     const siblings = await fs.readdir(entry.abs_dir, { withFileTypes: true });
     for (const sib of siblings) {
+      if (sib.isSymbolicLink()) continue;
       const lower = sib.name.toLowerCase();
       if (
         sib.isFile() &&
         RENDER_ASSET_EXTS.some((ext) => lower.endsWith(ext))
       ) {
         const sst = await fs
-          .stat(path.join(entry.abs_dir, sib.name))
+          .lstat(path.join(entry.abs_dir, sib.name))
           .catch(() => null);
-        if (sst) mtime = Math.max(mtime, sst.mtimeMs / 1000);
+        if (sst && !sst.isSymbolicLink() && sst.isFile()) {
+          mtime = Math.max(mtime, sst.mtimeMs / 1000);
+        }
       }
     }
   } catch {
@@ -532,7 +928,11 @@ export async function hydrateMockup(
       hasFeedback = true;
       feedbackMtime = fbst.mtimeMs / 1000;
       if (includeFeedback) {
-        feedbackText = await fs.readFile(fbPath, "utf8");
+        feedbackText = await readBoundedTextTailSyncSafe(
+          fbPath,
+          fbst.size,
+          MAX_MOCKUP_FEEDBACK_BYTES,
+        );
       }
     }
   } catch {
@@ -545,9 +945,9 @@ export async function hydrateMockup(
     const tjPath = path.join(entry.abs_dir, "theme.json");
     const tjst = await fs.lstat(tjPath);
     if (!tjst.isSymbolicLink() && tjst.isFile()) {
-      const rawTj = await fs.readFile(tjPath, "utf8");
       hasThemeJson = true;
-      if (rawTj.length <= 65536) {
+      if (tjst.size <= 65536) {
+        const rawTj = await fs.readFile(tjPath, "utf8");
         const parsed: unknown = JSON.parse(rawTj);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           themeMeta = parsed as Record<string, unknown>;
@@ -586,7 +986,9 @@ export async function hydrateMockup(
   const hydrated: HydratedMockup = {
     id: entry.id,
     slug,
-    url: `/api/mockup?id=${encodeURIComponent(entry.id)}`,
+    url: options?.capabilitySecret
+      ? buildMockupCapabilityUrl(options.capabilitySecret, entry.id)
+      : `/api/mockup?id=${encodeURIComponent(entry.id)}`,
     project: entry.project,
     project_name: entry.project_name,
     name: prettifyMockupName(entry.rel_path, themeMeta),
@@ -632,6 +1034,7 @@ export async function discoverMockups(options?: {
   selectedId?: string;
   activePrompts?: PendingHumanPrompt[];
   getActivity?: (mockupId: string, ide?: string) => MockupAgentActivity | null;
+  capabilitySecret?: Buffer | string;
 }): Promise<MockupDiscoveryResult> {
   const entries = await scanMockupEntries({
     extraMockupDirs: options?.extraMockupDirs,
@@ -642,7 +1045,9 @@ export async function discoverMockups(options?: {
   const entryById = new Map<string, MockupEntry>();
 
   for (const e of entries) {
-    const h = await hydrateMockup(e, false);
+    const h = await hydrateMockup(e, false, {
+      capabilitySecret: options?.capabilitySecret,
+    });
     if (h) {
       allItems.push(h);
       entryById.set(h.id, e);
@@ -714,6 +1119,7 @@ export async function discoverMockups(options?: {
     selected = await hydrateMockup(selectedEntry, true, {
       includeChat: true,
       activePrompt,
+      capabilitySecret: options?.capabilitySecret,
       ...(options?.getActivity
         ? { activity: options.getActivity(selectedEntry.id, options.ide) ?? null }
         : {}),
@@ -731,7 +1137,11 @@ export async function discoverMockups(options?: {
 export async function resolveMockupAsset(
   absDir: string,
   relAsset: string,
-): Promise<{ status: 200 | 403 | 404; filePath?: string }> {
+  options?: {
+    allowedExts?: ReadonlySet<string>;
+    maxBytes?: number;
+  },
+): Promise<{ status: 200 | 403 | 404; filePath?: string; size?: number }> {
   const raw = String(relAsset || "")
     .trim()
     .replace(/\\/g, "/");
@@ -744,8 +1154,20 @@ export async function resolveMockupAsset(
     return { status: 403 };
   }
   const parts = raw.split("/");
-  if (parts.some((p) => p === ".." || p === "")) {
+  if (parts.some((p) => p === ".." || p === "" || p === "." || p.startsWith("."))) {
     return { status: 403 };
+  }
+
+  const baseName = (parts[parts.length - 1] ?? "").toLowerCase();
+  if (baseName === "feedback.md" || baseName === "chat.jsonl") {
+    return { status: 403 };
+  }
+
+  if (options?.allowedExts) {
+    const ext = path.extname(baseName).toLowerCase();
+    if (!ext || !options.allowedExts.has(ext)) {
+      return { status: 403 };
+    }
   }
 
   const base = path.resolve(absDir);
@@ -756,15 +1178,23 @@ export async function resolveMockupAsset(
   }
 
   try {
+    const baseLst = await fs.lstat(base);
+    if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) {
+      return { status: 403 };
+    }
     const st = await fs.lstat(target);
     if (st.isSymbolicLink()) return { status: 403 };
     if (!st.isFile()) return { status: 404 };
+    const maxBytes = options?.maxBytes ?? MAX_MOCKUP_ASSET_BYTES;
+    if (st.size > maxBytes) {
+      return { status: 403 };
+    }
     const realBase = await fs.realpath(base);
     const realTarget = await fs.realpath(target);
     if (!pathMatchesRoot(realTarget, realBase)) {
       return { status: 403 };
     }
-    return { status: 200, filePath: target };
+    return { status: 200, filePath: target, size: st.size };
   } catch {
     return { status: 404 };
   }
@@ -786,8 +1216,22 @@ export async function appendMockupFeedback(
   const feedback = await withFileLock(
     path.join(absDir, MOCKUP_CHAT_LOCK_TARGET),
     async () => {
+      try {
+        const fbLst = await fs.lstat(fbPath);
+        if (fbLst.isSymbolicLink() || !fbLst.isFile()) {
+          throw new MockupStubError("FEEDBACK.md must not be a symlink", 403);
+        }
+      } catch (err) {
+        if (err instanceof MockupStubError) throw err;
+        if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+      }
       await fs.appendFile(fbPath, block, "utf8");
-      return fs.readFile(fbPath, "utf8");
+      const fbStat = await fs.lstat(fbPath);
+      return readBoundedTextTailSyncSafe(
+        fbPath,
+        fbStat.size,
+        MAX_MOCKUP_FEEDBACK_BYTES,
+      );
     },
   );
   return { path: fbPath, feedback };
@@ -994,11 +1438,7 @@ export async function createMockupStub(
   }
 
   const wsRoot = path.resolve(workspaceRoot);
-  if (
-    !wsRoot ||
-    wsRoot === path.parse(wsRoot).root ||
-    wsRoot.toLowerCase() === path.resolve(os.homedir()).toLowerCase()
-  ) {
+  if (isProtectedWorkspaceRoot(wsRoot)) {
     throw new MockupStubError("Unsafe workspace root for mockup stub", 403);
   }
 
@@ -1182,12 +1622,25 @@ export async function listConfiguredMockupWatchDirs(options?: {
     teamPath?: string,
   ): Promise<void> => {
     if (!(await isSafeScanRoot(rootDir))) return;
+    let realRootDir: string;
+    try {
+      realRootDir = await fs.realpath(path.resolve(rootDir));
+    } catch {
+      return;
+    }
     const mockDirs = await readManifestMockupDirs(rootDir, teamPath);
     const effective =
       mockDirs.length > 0
         ? mockDirs
         : [path.resolve(rootDir, "docs", "mockups")];
     for (const d of effective) {
+      if (!pathMatchesRoot(d, rootDir)) continue;
+      try {
+        const realD = await fs.realpath(d);
+        if (!pathMatchesRoot(realD, realRootDir)) continue;
+      } catch {
+        // ignore missing
+      }
       await pushExistingDir(d);
       // Also watch existing immediate parent (e.g. docs/) or root so creating docs/mockups/slug triggers
       const parent = path.dirname(d);

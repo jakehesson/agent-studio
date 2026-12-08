@@ -288,7 +288,43 @@ export const CONTEXT_POOL_SECRET_RULES: ReadonlyArray<{
   },
   {
     ruleId: "url_basic_auth",
-    pattern: /https?:\/\/[^:\s/@]+:[^@\s/]+@/i,
+    pattern:
+      /(?:https?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|jdbc:[a-z0-9:+_-]+):\/\/[^:\s/@"'`]+:[^@\s/"'`]+@/i,
+  },
+  {
+    ruleId: "aws_secret_access_key",
+    pattern:
+      /\b(?:AWS_SECRET_ACCESS_KEY|aws_secret_access_key|secret_access_key|SecretAccessKey)\s*[:=]\s*["']?[A-Za-z0-9/+=]{30,}["']?\b/,
+  },
+  {
+    ruleId: "jwt_token",
+    pattern:
+      /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/,
+  },
+  {
+    ruleId: "env_secret_assignment",
+    pattern:
+      /(?<![A-Za-z0-9_])(?:[A-Z][A-Z0-9_]{0,63})?(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY|CLIENT_SECRET)(?:_[A-Z0-9]+)*=(["']?)(?!true\b|false\b|null\b|undefined\b|\[REDACTED\]|(?:YOUR_[A-Z0-9_]+|CHANGE_?ME|REPLACE_?ME|PLACEHOLDER)(?=$|[\s"'`,;|&)])|process\.env\.|import\.meta\.env\.|args\.|params\.|options\.)([^\s"'`<>{}\[\]()]{8,})\1(?![^\s"'`,;|&)])/,
+  },
+  {
+    ruleId: "pgp_private_key",
+    pattern: /-----BEGIN PGP PRIVATE KEY BLOCK-----/,
+  },
+  {
+    ruleId: "sendgrid_token",
+    pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/,
+  },
+  {
+    ruleId: "twilio_token",
+    pattern: /\bSK[0-9a-fA-F]{32}\b/,
+  },
+  {
+    ruleId: "pypi_token",
+    pattern: /\bpypi-AgEI[A-Za-z0-9_-]{20,}\b/,
+  },
+  {
+    ruleId: "huggingface_token",
+    pattern: /\bhf_[A-Za-z0-9]{20,}\b/,
   },
 ];
 
@@ -310,10 +346,27 @@ export function assertNoSecretsInContextPoolInput(fields: {
   title?: string;
   summary?: string;
   tags?: readonly string[];
+  sprint?: string;
+  itemId?: string;
+  createdBy?: {
+    agentId?: string;
+    agentLabel?: string;
+    role?: string;
+    ide?: string;
+    sessionId?: string;
+  };
 }): void {
   checkFieldForSecrets("key", fields.key);
   checkFieldForSecrets("title", fields.title);
   checkFieldForSecrets("summary", fields.summary);
+  checkFieldForSecrets("sprint", fields.sprint);
+  checkFieldForSecrets("itemId", fields.itemId);
+  if (fields.createdBy) {
+    checkFieldForSecrets("createdBy.agentId", fields.createdBy.agentId);
+    checkFieldForSecrets("createdBy.agentLabel", fields.createdBy.agentLabel);
+    checkFieldForSecrets("createdBy.role", fields.createdBy.role);
+    checkFieldForSecrets("createdBy.sessionId", fields.createdBy.sessionId);
+  }
   if (fields.tags) {
     for (let i = 0; i < fields.tags.length; i++) {
       checkFieldForSecrets(`tags[${i}]`, fields.tags[i]);

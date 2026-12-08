@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import http, {
@@ -5,6 +6,7 @@ import http, {
   type Server,
   type ServerResponse,
 } from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -131,23 +133,44 @@ import {
   readMockupChatSummary,
 } from "./mockup-chat.js";
 import {
+  MAX_MOCKUP_ASSET_BYTES,
+  MOCKUP_SAFE_ASSET_EXTS,
   MockupStubError,
+  STATIC_WEB_ASSET_EXTS,
   createMockupStub,
   detectMockupStub,
   discoverMockups,
   hydrateMockup,
+  isProtectedWorkspaceRoot,
   listConfiguredMockupWatchDirs,
   resolveMockupAsset,
   resolveMockupTarget,
   scanMockupEntries,
+  verifyMockupCapabilityToken,
   type MockupEntry,
 } from "./mockups.js";
 import {
   FEEDBACK_BODY_MAX_BYTES,
+  FEEDBACK_GITHUB_ISSUE_RATE_LIMIT,
+  FEEDBACK_GITHUB_ISSUE_RATE_WINDOW_MS,
+  FEEDBACK_NOTE_RATE_LIMIT,
+  FEEDBACK_NOTE_RATE_WINDOW_MS,
+  MockupFeedbackNoteSchema,
+  createSlidingWindowRateLimiter,
+  getAgentStudioVersion,
   resolveFeedbackStatus,
   submitFeedbackGithubIssue,
   type FeedbackServerDeps,
 } from "./feedback.js";
+import {
+  computeHealthProof,
+  generateAuthToken,
+  removeRuntimeServerTokenIfOwner,
+  verifyTokenTimingSafe,
+  writeRuntimeServerToken,
+} from "./runtime-token.js";
+
+export { isProtectedWorkspaceRoot };
 
 const MAX_INGEST_BODY_BYTES = 512 * 1024;
 const MAX_PROMPT_ANSWER_BYTES = 64 * 1024;
@@ -155,8 +178,14 @@ const MAX_PROMPT_CANCEL_BYTES = 8 * 1024;
 const MAX_MODEL_BODY_BYTES = 512 * 1024;
 const MAX_CONTEXT_POOL_PACK_BYTES = 64 * 1024;
 const MAX_CONTEXT_POOL_INVALIDATE_BYTES = 16 * 1024;
+const MAX_AUTH_VERIFY_BYTES = 4 * 1024;
+const MAX_SSE_CLIENTS = 32;
+const AUTH_FAIL_RATE_LIMIT = 20;
+const AUTH_FAIL_RATE_WINDOW_MS = 60 * 1000;
 const SSE_DEBOUNCE_MS = 150;
 const SSE_HEARTBEAT_MS = 1500;
+const STUDIO_CSP_HTML =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self' vscode-webview:; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 const ContextPoolPackBodySchema = z.object({
   project: z.string().optional(),
@@ -337,11 +366,16 @@ export interface StudioServerOptions extends TelemetryAggregatorOptions {
   doctorProvider?: DoctorProvider;
   aggregator?: TelemetryAggregator;
   feedbackDeps?: FeedbackServerDeps;
+  authToken?: string;
+  runtimeTokenHomeDir?: string;
+  persistRuntimeToken?: boolean;
+  allowTempWorkspaces?: boolean;
 }
 
 export interface StudioServerHandle {
   server: Server;
   aggregator: TelemetryAggregator;
+  authToken: string;
   listen: (port?: number, host?: string) => Promise<{ host: string; port: number }>;
   close: () => Promise<void>;
   getActiveMockupWatcherCount?: () => number;
@@ -377,6 +411,15 @@ function safeWrite(res: ServerResponse, chunk: string | Buffer): boolean {
   }
 }
 
+function corsHeaders(allowedOrigin?: string): Record<string, string> {
+  return allowedOrigin
+    ? {
+        "Access-Control-Allow-Origin": allowedOrigin,
+        Vary: "Origin",
+      }
+    : {};
+}
+
 function sendJson(
   res: ServerResponse,
   status: number,
@@ -385,10 +428,22 @@ function sendJson(
 ): void {
   if (res.writableEnded || res.destroyed) return;
   const payload = JSON.stringify(body);
+  if (status === 413) {
+    res.once("finish", () => {
+      try {
+        const req = (res as ServerResponse & { req?: IncomingMessage }).req;
+        if (req && !req.destroyed) req.destroy();
+      } catch {
+        // ignore
+      }
+    });
+  }
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    ...(status === 413 ? { Connection: "close" } : {}),
     ...extraHeaders,
   });
   res.end(payload);
@@ -405,6 +460,8 @@ function sendBytes(
   res.writeHead(status, {
     "Content-Type": contentType,
     "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
     ...extraHeaders,
   });
   res.end(body);
@@ -425,43 +482,254 @@ function isLoopbackHostname(raw: string): boolean {
   );
 }
 
-/** Extract the hostname portion (brackets stripped) of a Host header. */
-function hostHeaderHostname(hostHeader: string): string {
-  const low = hostHeader.trim().toLowerCase();
-  if (low.startsWith("[")) {
-    const end = low.indexOf("]");
-    return end > 0 ? low.slice(1, end) : low;
+interface ParsedHostHeader {
+  hostname: string;
+  port: number | null;
+  isIpv6: boolean;
+  isIpv4: boolean;
+}
+
+/** Parse and strictly validate an HTTP Host header value (host/IPv4/bracketed-IPv6 + optional 1..65535 port). */
+function parseHostHeader(rawHost: string): ParsedHostHeader | null {
+  const trimmed = rawHost.trim();
+  if (!trimmed || trimmed.length > 260) return null;
+  if (/[\u0000-\u001f\u007f\s@/\\<>"'`;,?#]/.test(trimmed)) return null;
+
+  let hostPart = "";
+  let portStr: string | null = null;
+  let isIpv6 = false;
+
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx <= 1) return null;
+    hostPart = trimmed.slice(1, closeIdx).toLowerCase();
+    if (!net.isIPv6(hostPart)) return null;
+    isIpv6 = true;
+    const rest = trimmed.slice(closeIdx + 1);
+    if (rest.length > 0) {
+      if (!rest.startsWith(":")) return null;
+      portStr = rest.slice(1);
+      if (!portStr) return null;
+    }
+  } else {
+    if (trimmed.includes("[") || trimmed.includes("]")) return null;
+    const firstColon = trimmed.indexOf(":");
+    if (firstColon >= 0) {
+      if (trimmed.indexOf(":", firstColon + 1) >= 0) return null;
+      hostPart = trimmed.slice(0, firstColon).toLowerCase();
+      portStr = trimmed.slice(firstColon + 1);
+      if (!portStr) return null;
+    } else {
+      hostPart = trimmed.toLowerCase();
+    }
   }
-  return low.split(":")[0] ?? "";
+
+  if (!hostPart || hostPart.length > 253) return null;
+
+  let isIpv4 = false;
+  if (!isIpv6) {
+    if (/^\d+(?:\.\d+)*$/.test(hostPart)) {
+      if (!net.isIPv4(hostPart)) return null;
+      isIpv4 = true;
+    } else {
+      if (
+        !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(
+          hostPart,
+        )
+      ) {
+        return null;
+      }
+      const lastDot = hostPart.lastIndexOf(".");
+      if (lastDot >= 0 && /^\d+$/.test(hostPart.slice(lastDot + 1))) {
+        return null;
+      }
+    }
+  }
+
+  let port: number | null = null;
+  if (portStr !== null) {
+    if (!/^\d{1,5}$/.test(portStr)) return null;
+    const parsedPort = Number.parseInt(portStr, 10);
+    if (
+      !Number.isInteger(parsedPort) ||
+      parsedPort < 1 ||
+      parsedPort > 65535 ||
+      String(parsedPort) !== portStr
+    ) {
+      return null;
+    }
+    port = parsedPort;
+  }
+
+  return { hostname: hostPart, port, isIpv6, isIpv4 };
+}
+
+function isValidHostHeader(
+  reqHostHeader: string,
+  bindHost: string,
+  actualPort?: number,
+  req?: IncomingMessage,
+): boolean {
+  if (!reqHostHeader) return false;
+  const parsed = parseHostHeader(reqHostHeader);
+  if (!parsed) return false;
+
+  const bindName = normalizeHostname(bindHost);
+  const bindIsLoopback = isLoopbackHostname(bindName);
+  const bindIsWildcard = bindName === "0.0.0.0" || bindName === "::";
+
+  if (bindIsLoopback) {
+    if (!isLoopbackHostname(parsed.hostname)) return false;
+  } else if (!bindIsWildcard) {
+    if (!isLoopbackHostname(parsed.hostname) && parsed.hostname !== bindName) {
+      return false;
+    }
+  }
+
+  if (actualPort !== undefined && actualPort > 0) {
+    const xfProto =
+      typeof req?.headers["x-forwarded-proto"] === "string"
+        ? req.headers["x-forwarded-proto"].trim().toLowerCase()
+        : "";
+    const isProxyHttps = xfProto === "https";
+    if (parsed.port !== null) {
+      if (parsed.port === actualPort) return true;
+      if (
+        !bindIsLoopback &&
+        (parsed.port === 80 || parsed.port === 443) &&
+        (isProxyHttps || actualPort === 80 || actualPort === 443)
+      ) {
+        return true;
+      }
+      if (
+        bindIsLoopback &&
+        (parsed.port === 80 || parsed.port === 443) &&
+        (actualPort === 80 || actualPort === 443)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    if (actualPort === 80 || actualPort === 443) return true;
+    if (!bindIsLoopback && isProxyHttps) return true;
+    return false;
+  }
+
+  return true;
+}
+
+function computePreviewOrigin(
+  reqHostHeader: string,
+  bindHost: string,
+  actualPort: number,
+  req: IncomingMessage,
+): string {
+  const safePort =
+    Number.isInteger(actualPort) && actualPort >= 1 && actualPort <= 65535
+      ? actualPort
+      : 8767;
+  const trimmedHost = reqHostHeader.trim();
+  const hostOk =
+    trimmedHost.length > 0 &&
+    isValidHostHeader(trimmedHost.toLowerCase(), bindHost, safePort, req);
+  const parsedHost = hostOk ? parseHostHeader(trimmedHost) : null;
+
+  const bindNorm = normalizeHostname(bindHost);
+  const fallbackHostname =
+    isLoopbackHostname(bindNorm) || bindNorm === "0.0.0.0"
+      ? "127.0.0.1"
+      : bindNorm === "::"
+        ? "[::1]"
+        : bindNorm.includes(":")
+          ? `[${bindNorm}]`
+          : bindNorm;
+  const fallbackHost = `${fallbackHostname}:${safePort}`;
+
+  let safeHost = fallbackHost;
+  if (parsedHost) {
+    const formattedHostname = parsedHost.isIpv6
+      ? `[${parsedHost.hostname}]`
+      : parsedHost.hostname;
+    safeHost =
+      parsedHost.port !== null
+        ? `${formattedHostname}:${parsedHost.port}`
+        : formattedHostname;
+  }
+
+  const xfProto =
+    typeof req.headers["x-forwarded-proto"] === "string"
+      ? req.headers["x-forwarded-proto"].trim().toLowerCase()
+      : "";
+  const isTls = Boolean(
+    (req.socket as { encrypted?: boolean } | undefined)?.encrypted ||
+      (!isLoopbackHostname(bindNorm) && xfProto === "https"),
+  );
+  return `${isTls ? "https" : "http"}://${safeHost}`;
+}
+
+function findMostSpecificParentMockupMatches(
+  sortedEntries: MockupEntry[],
+  rest: string,
+): Array<{ entry: MockupEntry; parentPrefix: string }> {
+  const matches = sortedEntries
+    .map((entry) => ({
+      entry,
+      parentPrefix: entry.id.includes("/")
+        ? entry.id.slice(0, entry.id.lastIndexOf("/") + 1)
+        : "",
+    }))
+    .filter((m) => m.parentPrefix.length > 0 && rest.startsWith(m.parentPrefix))
+    .sort((a, b) => b.parentPrefix.length - a.parentPrefix.length);
+  if (matches.length === 0) return [];
+  const bestLen = matches[0]!.parentPrefix.length;
+  return matches.filter((m) => m.parentPrefix.length === bestLen);
+}
+
+function isVsCodeWebviewOrigin(origin?: string): boolean {
+  return Boolean(origin && origin.startsWith("vscode-webview://"));
+}
+
+function isSecFetchSiteBlocked(
+  req: IncomingMessage,
+  validatedOrigin?: string,
+): boolean {
+  const raw = req.headers["sec-fetch-site"];
+  if (typeof raw !== "string") return false;
+  const sfs = raw.trim().toLowerCase();
+  if (!sfs || sfs === "same-origin" || sfs === "same-site" || sfs === "none") {
+    return false;
+  }
+  if (sfs === "cross-site" && isVsCodeWebviewOrigin(validatedOrigin)) {
+    return false;
+  }
+  return sfs === "cross-site";
+}
+
+function extractBearerToken(req: IncomingMessage): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== "string") return null;
+  const m = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!m) return null;
+  const tok = m[1]?.trim() ?? "";
+  return tok.length > 0 ? tok : null;
 }
 
 function checkPromptOrigin(
   req: IncomingMessage,
   bindHost = "127.0.0.1",
+  actualPort?: number,
 ): {
   allowed: boolean;
   origin?: string;
 } {
-  // 1. Host header guard (DNS rebinding): Host must be loopback or the
-  //    configured non-loopback bind host.
   const reqHostHeader =
     typeof req.headers.host === "string"
       ? req.headers.host.trim().toLowerCase()
       : "";
-  const bindName = normalizeHostname(bindHost);
-  const bindIsLoopback = isLoopbackHostname(bindName);
-  let hostAllowed = true;
-  if (reqHostHeader) {
-    const reqHostname = hostHeaderHostname(reqHostHeader);
-    hostAllowed =
-      isLoopbackHostname(reqHostname) ||
-      (!bindIsLoopback && bindName !== "" && reqHostname === bindName);
-  }
-  if (!hostAllowed) {
+  if (!isValidHostHeader(reqHostHeader, bindHost, actualPort, req)) {
     return { allowed: false };
   }
 
-  // 2. Origin guard.
   const rawOrigin = req.headers.origin;
   if (!rawOrigin || typeof rawOrigin !== "string") {
     return { allowed: true };
@@ -498,7 +766,6 @@ function checkPromptOrigin(
   if (isLoopbackHostname(parsed.hostname)) {
     return { allowed: true, origin: trimmed };
   }
-  // Non-loopback Origin: only when it exactly matches the (already validated) Host.
   if (reqHostHeader && parsed.host.toLowerCase() === reqHostHeader) {
     return { allowed: true, origin: trimmed };
   }
@@ -511,19 +778,7 @@ function sendPromptJson(
   body: unknown,
   allowedOrigin?: string,
 ): void {
-  const extraHeaders: Record<string, string> | undefined = allowedOrigin
-    ? {
-        "Access-Control-Allow-Origin": allowedOrigin,
-        Vary: "Origin",
-      }
-    : undefined;
-  sendBytes(
-    res,
-    status,
-    "application/json; charset=utf-8",
-    JSON.stringify(body),
-    extraHeaders,
-  );
+  sendJson(res, status, body, corsHeaders(allowedOrigin));
 }
 
 function isValidPromptIdSegment(id: string): boolean {
@@ -541,6 +796,7 @@ async function readJsonBody(
     const chunks: Buffer[] = [];
     let total = 0;
     let tooLarge = false;
+    let settled = false;
 
     req.on("data", (chunk: Buffer | string) => {
       if (tooLarge) return;
@@ -548,6 +804,20 @@ async function readJsonBody(
       total += buf.length;
       if (total > maxBytes) {
         tooLarge = true;
+        settled = true;
+        try {
+          req.pause();
+        } catch {
+          // ignore
+        }
+        const timer = setTimeout(() => {
+          try {
+            if (!req.destroyed) req.destroy();
+          } catch {
+            // ignore
+          }
+        }, 500);
+        timer.unref();
         reject(new Error("PAYLOAD_TOO_LARGE"));
         return;
       }
@@ -555,7 +825,8 @@ async function readJsonBody(
     });
 
     req.on("end", () => {
-      if (tooLarge) return;
+      if (tooLarge || settled) return;
+      settled = true;
       const text = Buffer.concat(chunks).toString("utf8").trim();
       if (!text) {
         resolve({});
@@ -568,7 +839,11 @@ async function readJsonBody(
       }
     });
 
-    req.on("error", (err) => reject(err));
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -583,13 +858,122 @@ function parseBoolParam(val: string | null): boolean {
   return low === "1" || low === "true" || low === "yes";
 }
 
+function resolveRealSafe(p: string): string {
+  const abs = path.resolve(p);
+  const trailing: string[] = [];
+  let cur = abs;
+  while (true) {
+    try {
+      const real = fsSync.realpathSync(cur);
+      return trailing.length > 0 ? path.join(real, ...trailing) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      trailing.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+class WorkspaceUnauthorizedError extends Error {
+  readonly statusCode = 403;
+  constructor(message = "Workspace path is not authorized") {
+    super(message);
+    this.name = "WorkspaceUnauthorizedError";
+  }
+}
+
+function isNonSymlinkRegularFileWithin(baseDir: string, relParts: string[]): boolean {
+  try {
+    const baseLst = fsSync.lstatSync(baseDir);
+    if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) return false;
+    const realBase = fsSync.realpathSync(baseDir);
+    let cur = baseDir;
+    for (let i = 0; i < relParts.length; i++) {
+      cur = path.join(cur, relParts[i]!);
+      const st = fsSync.lstatSync(cur);
+      if (st.isSymbolicLink()) return false;
+      if (i < relParts.length - 1) {
+        if (!st.isDirectory()) return false;
+      } else {
+        if (!st.isFile()) return false;
+      }
+    }
+    const realTarget = fsSync.realpathSync(cur);
+    return pathMatchesRoot(realTarget, realBase);
+  } catch {
+    return false;
+  }
+}
+
+function isInitializedWorkspaceRoot(dirPath: string): boolean {
+  const resolved = path.resolve(dirPath);
+  return (
+    isNonSymlinkRegularFileWithin(resolved, [".agent-team", "team.yaml"]) ||
+    isNonSymlinkRegularFileWithin(resolved, ["pipeline", "board.json"])
+  );
+}
+
+function isAuthorizedWorkspaceRoot(
+  targetPath: string,
+  opts?: { extraWorkspaces?: string[]; allowTempWorkspaces?: boolean },
+): boolean {
+  const allowTempSubdirs = opts?.allowTempWorkspaces !== false;
+  if (isProtectedWorkspaceRoot(targetPath, { allowTempSubdirs })) {
+    return false;
+  }
+  const realTarget = resolveRealSafe(targetPath);
+  if (isProtectedWorkspaceRoot(realTarget, { allowTempSubdirs })) {
+    return false;
+  }
+
+  for (const extra of opts?.extraWorkspaces ?? []) {
+    const realExtra = resolveRealSafe(extra);
+    if (pathMatchesRoot(realTarget, realExtra)) {
+      return true;
+    }
+  }
+
+  try {
+    for (const proj of listProjects()) {
+      const realProj = resolveRealSafe(proj.root);
+      if (pathMatchesRoot(realTarget, realProj)) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore registry errors
+  }
+
+  if (isInitializedWorkspaceRoot(realTarget)) {
+    return true;
+  }
+
+  return false;
+}
+
+function assertAuthorizedWorkspaceRoot(
+  targetPath: string,
+  opts?: { extraWorkspaces?: string[]; allowTempWorkspaces?: boolean },
+): string {
+  const resolved = path.resolve(targetPath);
+  if (!isAuthorizedWorkspaceRoot(resolved, opts)) {
+    throw new WorkspaceUnauthorizedError(
+      "Workspace root is protected or not an authorized project workspace",
+    );
+  }
+  return resolved;
+}
+
 function resolveModelProjectContext(
   projectParam: string | undefined,
   workspaceParam: string | undefined,
   extraWorkspaces?: string[],
+  allowTempWorkspaces?: boolean,
 ): { projectId: string | null; projectRoot: string } {
+  const authOpts = { extraWorkspaces, allowTempWorkspaces };
   if (workspaceParam && workspaceParam.trim()) {
-    const abs = path.resolve(workspaceParam.trim());
+    const abs = assertAuthorizedWorkspaceRoot(workspaceParam.trim(), authOpts);
     let projectId: string | null = null;
     try {
       projectId = loadTeamManifest(abs).project.id;
@@ -603,10 +987,13 @@ function resolveModelProjectContext(
     const trimmed = projectParam.trim();
     try {
       const resolved = resolveProject(trimmed);
+      assertAuthorizedWorkspaceRoot(resolved.root, authOpts);
       return { projectId: resolved.id, projectRoot: resolved.root };
-    } catch {
+    } catch (err) {
+      if (err instanceof WorkspaceUnauthorizedError) throw err;
       const asDir = path.resolve(trimmed);
       if (fsSync.existsSync(asDir) && fsSync.statSync(asDir).isDirectory()) {
+        assertAuthorizedWorkspaceRoot(asDir, authOpts);
         return { projectId: path.basename(asDir), projectRoot: asDir };
       }
       throw new Error(`Project not found: ${trimmed}`);
@@ -631,21 +1018,28 @@ function resolveWorkspaceTargetRoot(params: {
   workspace?: string | null;
   project?: string | null;
   extraWorkspaces?: string[];
+  allowTempWorkspaces?: boolean;
 }): string {
+  const authOpts = {
+    extraWorkspaces: params.extraWorkspaces,
+    allowTempWorkspaces: params.allowTempWorkspaces,
+  };
   const ws = params.workspace?.trim();
-  if (ws) return path.resolve(ws);
+  if (ws) return assertAuthorizedWorkspaceRoot(ws, authOpts);
 
   const proj = params.project?.trim();
   if (proj && proj.toLowerCase() !== "all") {
     try {
-      return resolveProject(proj, undefined, {
+      const root = resolveProject(proj, undefined, {
         allowDefaultFallback: false,
         requireBoard: false,
       }).root;
+      return assertAuthorizedWorkspaceRoot(root, authOpts);
     } catch (err) {
+      if (err instanceof WorkspaceUnauthorizedError) throw err;
       const asDir = path.resolve(proj);
       if (fsSync.existsSync(asDir) && fsSync.statSync(asDir).isDirectory()) {
-        return asDir;
+        return assertAuthorizedWorkspaceRoot(asDir, authOpts);
       }
       throw err;
     }
@@ -664,30 +1058,185 @@ function resolveWorkspaceTargetRoot(params: {
   }
 }
 
-function resolveRealSafe(p: string): string {
-  try {
-    return fsSync.realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
+function buildMockupCspHeader(previewOrigin: string): string {
+  return [
+    "sandbox allow-scripts",
+    "default-src 'none'",
+    `script-src ${previewOrigin} 'unsafe-inline'`,
+    `style-src ${previewOrigin} 'unsafe-inline'`,
+    `img-src ${previewOrigin} data: blob:`,
+    `font-src ${previewOrigin} data:`,
+    `media-src ${previewOrigin} data: blob:`,
+    "connect-src 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    `base-uri ${previewOrigin}`,
+    "frame-ancestors 'self' vscode-webview:",
+  ].join("; ");
 }
 
-function isProtectedWorkspaceRoot(root: string): boolean {
-  const candidates = [path.resolve(root), resolveRealSafe(root)];
-  const homeCandidates = [
-    os.homedir(),
-    resolveRealSafe(os.homedir()),
-    ...(process.env.HOME?.trim()
-      ? [process.env.HOME.trim(), resolveRealSafe(process.env.HOME.trim())]
-      : []),
-  ].map((h) => normalizeComparePath(h));
-  const homeSet = new Set(homeCandidates);
+function injectMockupBridgeScript(
+  htmlRaw: Buffer | string,
+  previewOrigin: string,
+): string {
+  const html = typeof htmlRaw === "string" ? htmlRaw : htmlRaw.toString("utf8");
+  const safeOriginLiteral = JSON.stringify(previewOrigin).replace(
+    /</g,
+    "\\u003c",
+  );
+  const bridgeScript = `<script id="as-mockup-bridge">
+(function(){
+  if (!window.parent || window.parent === window) return;
+  var TARGET_ORIGIN = ${safeOriginLiteral};
+  var STYLE_ID = "as-pin-inspector-style";
+  var HOVER_ATTR = "data-as-pin-hover";
+  var ACTIVE_ATTR = "data-as-pin-active";
+  var pinActive = false;
+  var hoveredEl = null;
+  var scrollRaf = 0;
 
-  for (const cand of candidates) {
-    if (cand === path.parse(cand).root) return true;
-    if (homeSet.has(normalizeComparePath(cand))) return true;
+  function post(msg) {
+    try { window.parent.postMessage(msg, TARGET_ORIGIN); } catch (e) {}
   }
-  return false;
+  function sanitizeIdent(raw) {
+    return String(raw || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+  }
+  function extractContext(el) {
+    var tag = String(el.tagName || "div").toLowerCase().slice(0, 32);
+    var selector = tag;
+    var rawId = el.getAttribute && el.getAttribute("id");
+    if (rawId) {
+      var cleanId = sanitizeIdent(rawId.trim());
+      if (cleanId) selector += "#" + cleanId;
+    }
+    var cls = [];
+    if (el.classList) {
+      for (var i = 0; i < el.classList.length && cls.length < 2; i++) {
+        var c = sanitizeIdent(el.classList[i]);
+        if (c && c.indexOf("as-pin-") !== 0) cls.push(c);
+      }
+    }
+    if (cls.length) selector += "." + cls.join(".");
+    var rawText = el.innerText || el.textContent || (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title"))) || "";
+    var collapsed = String(rawText).replace(/\\s+/g, " ").trim();
+    var textPreview = collapsed.length > 48 ? collapsed.slice(0, 47).trimEnd() + "…" : collapsed;
+    var r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+    return {
+      selector: selector.slice(0, 256),
+      tag: tag,
+      textPreview: textPreview || undefined,
+      rect: {
+        x: Math.round(r.left || 0),
+        y: Math.round(r.top || 0),
+        width: Math.max(0, Math.round(r.width || 0)),
+        height: Math.max(0, Math.round(r.height || 0))
+      }
+    };
+  }
+  function clearHover() {
+    if (hoveredEl) {
+      try { hoveredEl.removeAttribute(HOVER_ATTR); } catch (e) {}
+      hoveredEl = null;
+    }
+  }
+  function onPointerMove(e) {
+    if (!pinActive) return;
+    var t = e.target instanceof Element ? e.target : null;
+    if (!t || t === document.documentElement || t === document.body) {
+      clearHover();
+      return;
+    }
+    if (t !== hoveredEl) {
+      clearHover();
+      hoveredEl = t;
+      try { hoveredEl.setAttribute(HOVER_ATTR, "1"); } catch (err) {}
+    }
+  }
+  function onClick(e) {
+    if (!pinActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    var t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    var ctx = extractContext(t);
+    clearHover();
+    post({ type: "as:mockup:pinSelect", context: ctx });
+  }
+  function onKeyDown(e) {
+    if (!pinActive) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      clearHover();
+      post({ type: "as:mockup:pinCancel" });
+    }
+  }
+  function setPinActive(next) {
+    var active = Boolean(next);
+    if (active === pinActive) return;
+    pinActive = active;
+    if (pinActive) {
+      if (!document.getElementById(STYLE_ID)) {
+        var st = document.createElement("style");
+        st.id = STYLE_ID;
+        st.textContent = "html[" + ACTIVE_ATTR + '=\\"1\\"], html[' + ACTIVE_ATTR + '=\\"1\\"] * { cursor: crosshair !important; } [' + HOVER_ATTR + '=\\"1\\"] { outline: 2px solid #06b6d4 !important; outline-offset: 2px !important; background-color: rgba(6, 182, 212, 0.08) !important; }';
+        (document.head || document.documentElement).appendChild(st);
+      }
+      document.documentElement.setAttribute(ACTIVE_ATTR, "1");
+      document.addEventListener("pointermove", onPointerMove, true);
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("keydown", onKeyDown, true);
+    } else {
+      clearHover();
+      document.removeEventListener("pointermove", onPointerMove, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.documentElement.removeAttribute(ACTIVE_ATTR);
+      var stEl = document.getElementById(STYLE_ID);
+      if (stEl) stEl.remove();
+    }
+  }
+  window.addEventListener("message", function(event) {
+    if (event.source !== window.parent || event.origin !== TARGET_ORIGIN) return;
+    var d = event.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "as:mockup:scrollTo") {
+      window.scrollTo(Number(d.x) || 0, Number(d.y) || 0);
+    } else if (d.type === "as:mockup:pinSetActive") {
+      setPinActive(Boolean(d.active));
+    }
+  });
+  window.addEventListener("scroll", function() {
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(function() {
+      scrollRaf = 0;
+      post({
+        type: "as:mockup:scroll",
+        x: Math.round(window.scrollX || document.documentElement.scrollLeft || 0),
+        y: Math.round(window.scrollY || document.documentElement.scrollTop || 0)
+      });
+    });
+  }, { passive: true });
+  function notifyReady() { post({ type: "as:mockup:ready" }); }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", notifyReady, { once: true });
+  } else {
+    notifyReady();
+  }
+})();
+</script>`;
+  let lastBodyIdx = -1;
+  const bodyCloseRe = /<\/body\s*>/gi;
+  let bodyMatch: RegExpExecArray | null;
+  while ((bodyMatch = bodyCloseRe.exec(html)) !== null) {
+    lastBodyIdx = bodyMatch.index;
+  }
+  if (lastBodyIdx >= 0) {
+    return `${html.slice(0, lastBodyIdx)}${bridgeScript}\n${html.slice(lastBodyIdx)}`;
+  }
+  return `${html}\n${bridgeScript}`;
 }
 
 function buildModelIndexSnapshot(
@@ -798,6 +1347,36 @@ export function createStudioServer(
   const extraMockupDirs = options.extraMockupDirs ?? [];
   const sseClients = new Set<SseClient>();
   let boundHost = options.host ?? "127.0.0.1";
+  let writtenTokenPort: number | null = null;
+
+  const envToken = process.env.AGENT_STUDIO_TOKEN?.trim();
+  const validEnvToken =
+    envToken && envToken.length >= 32 && !/\s/.test(envToken)
+      ? envToken
+      : undefined;
+  const authToken =
+    options.authToken && options.authToken.trim().length > 0
+      ? options.authToken.trim()
+      : (validEnvToken ?? generateAuthToken());
+  const mockupCapSecret = crypto.randomBytes(32);
+  const authFailLimiter = createSlidingWindowRateLimiter(
+    AUTH_FAIL_RATE_LIMIT,
+    AUTH_FAIL_RATE_WINDOW_MS,
+  );
+  const feedbackGithubLimiter =
+    options.feedbackDeps?.rateLimiter ??
+    createSlidingWindowRateLimiter(
+      FEEDBACK_GITHUB_ISSUE_RATE_LIMIT,
+      FEEDBACK_GITHUB_ISSUE_RATE_WINDOW_MS,
+    );
+  const feedbackNoteLimiter = createSlidingWindowRateLimiter(
+    FEEDBACK_NOTE_RATE_LIMIT,
+    FEEDBACK_NOTE_RATE_WINDOW_MS,
+  );
+  const wsAuthOpts = {
+    extraWorkspaces: options.extraWorkspaces,
+    allowTempWorkspaces: options.allowTempWorkspaces,
+  };
 
   let debounceTimer: NodeJS.Timeout | null = null;
   let heartbeatTimer: NodeJS.Timeout | null = null;
@@ -986,31 +1565,31 @@ export function createStudioServer(
     entry: MockupEntry,
   ): Promise<MockupFingerprint | null> => {
     try {
-      const htmlSt = await fs.stat(entry.file_path);
-      if (!htmlSt.isFile()) return null;
+      const htmlSt = await fs.lstat(entry.file_path);
+      if (htmlSt.isSymbolicLink() || !htmlSt.isFile()) return null;
       let assetMtimeMs = htmlSt.mtimeMs;
       let assetSize = htmlSt.size;
       const siblings = await fs
         .readdir(entry.abs_dir, { withFileTypes: true })
         .catch(() => []);
       for (const sib of siblings) {
-        if (!sib.isFile()) continue;
+        if (!sib.isFile() || sib.isSymbolicLink()) continue;
         const low = sib.name.toLowerCase();
         if (RENDER_ASSET_EXTS.some((ext) => low.endsWith(ext))) {
           const sst = await fs
-            .stat(path.join(entry.abs_dir, sib.name))
+            .lstat(path.join(entry.abs_dir, sib.name))
             .catch(() => null);
-          if (sst) {
+          if (sst && !sst.isSymbolicLink() && sst.isFile()) {
             assetMtimeMs = Math.max(assetMtimeMs, sst.mtimeMs);
             assetSize += sst.size;
           }
         }
       }
       const chatSt = await fs
-        .stat(path.join(entry.abs_dir, "CHAT.jsonl"))
+        .lstat(path.join(entry.abs_dir, "CHAT.jsonl"))
         .catch(() => null);
       const fbSt = await fs
-        .stat(path.join(entry.abs_dir, "FEEDBACK.md"))
+        .lstat(path.join(entry.abs_dir, "FEEDBACK.md"))
         .catch(() => null);
       const isStub = entry.is_stub ?? (await detectMockupStub(entry.file_path));
       return {
@@ -1020,8 +1599,12 @@ export function createStudioServer(
         abs_dir: entry.abs_dir,
         assetMtimeMs,
         assetSize,
-        chatMtimeMs: chatSt?.mtimeMs ?? 0,
-        feedbackMtimeMs: fbSt?.mtimeMs ?? 0,
+        chatMtimeMs:
+          chatSt && !chatSt.isSymbolicLink() && chatSt.isFile()
+            ? chatSt.mtimeMs
+            : 0,
+        feedbackMtimeMs:
+          fbSt && !fbSt.isSymbolicLink() && fbSt.isFile() ? fbSt.mtimeMs : 0,
         isStub,
       };
     } catch {
@@ -1915,9 +2498,21 @@ export function createStudioServer(
     return resolveMockupEntryByTarget(id);
   };
 
+  const getActualPort = (): number => {
+    const addr = server.address();
+    return addr && typeof addr === "object" ? addr.port : (options.port ?? 8767);
+  };
+
+  const getPreviewOrigin = (req: IncomingMessage): string => {
+    const reqHostHeader =
+      typeof req.headers.host === "string" ? req.headers.host.trim() : "";
+    return computePreviewOrigin(reqHostHeader, boundHost, getActualPort(), req);
+  };
+
   const serveMockupAssetOrHtml = async (
     res: ServerResponse,
     mockupId: string,
+    previewOrigin: string,
     relAsset?: string,
   ): Promise<void> => {
     const entry = await findMockupById(mockupId);
@@ -1926,7 +2521,10 @@ export function createStudioServer(
       return;
     }
     if (relAsset) {
-      const resolved = await resolveMockupAsset(entry.abs_dir, relAsset);
+      const resolved = await resolveMockupAsset(entry.abs_dir, relAsset, {
+        allowedExts: MOCKUP_SAFE_ASSET_EXTS,
+        maxBytes: MAX_MOCKUP_ASSET_BYTES,
+      });
       if (resolved.status !== 200 || !resolved.filePath) {
         sendBytes(
           res,
@@ -1939,13 +2537,33 @@ export function createStudioServer(
       const ext = path.extname(resolved.filePath).toLowerCase();
       const mime = MIME_TYPES[ext] ?? "application/octet-stream";
       const data = await fs.readFile(resolved.filePath);
-      sendBytes(res, 200, mime, data);
+      sendBytes(res, 200, mime, data, {
+        "Access-Control-Allow-Origin": "*",
+      });
       return;
     }
 
     try {
-      const html = await fs.readFile(entry.file_path);
-      sendBytes(res, 200, "text/html; charset=utf-8", html);
+      const lst = await fs.lstat(entry.file_path);
+      if (lst.isSymbolicLink() || !lst.isFile()) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      if (lst.size > MAX_MOCKUP_ASSET_BYTES) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Mockup too large");
+        return;
+      }
+      const realDir = await fs.realpath(entry.abs_dir);
+      const realFile = await fs.realpath(entry.file_path);
+      if (!pathMatchesRoot(realFile, realDir)) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      const rawHtml = await fs.readFile(entry.file_path, "utf8");
+      const injected = injectMockupBridgeScript(rawHtml, previewOrigin);
+      sendBytes(res, 200, "text/html; charset=utf-8", injected, {
+        "Content-Security-Policy": buildMockupCspHeader(previewOrigin),
+      });
     } catch {
       sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
     }
@@ -1956,29 +2574,47 @@ export function createStudioServer(
     pathname: string,
   ): Promise<void> => {
     const clean = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const resolved = await resolveMockupAsset(webDir, clean);
+    const resolved = await resolveMockupAsset(webDir, clean, {
+      allowedExts: STATIC_WEB_ASSET_EXTS,
+      maxBytes: MAX_MOCKUP_ASSET_BYTES,
+    });
     if (resolved.status === 200 && resolved.filePath) {
       const ext = path.extname(resolved.filePath).toLowerCase();
       const mime = MIME_TYPES[ext] ?? "application/octet-stream";
       const data = await fs.readFile(resolved.filePath);
-      sendBytes(res, 200, mime, data);
+      sendBytes(
+        res,
+        200,
+        mime,
+        data,
+        ext === ".html"
+          ? { "Content-Security-Policy": STUDIO_CSP_HTML }
+          : undefined,
+      );
       return;
     }
 
     // SPA fallback to dist/web/index.html if present
     const indexPath = path.join(webDir, "index.html");
     try {
-      const html = await fs.readFile(indexPath);
-      sendBytes(res, 200, "text/html; charset=utf-8", html);
-      return;
-    } catch {
-      // Fallback placeholder shell when dist/web is not yet built
-      if (pathname === "/" || !pathname.includes(".")) {
-        sendBytes(res, 200, "text/html; charset=utf-8", FALLBACK_STUDIO_HTML);
+      const lst = await fs.lstat(indexPath);
+      if (!lst.isSymbolicLink() && lst.isFile() && lst.size <= MAX_MOCKUP_ASSET_BYTES) {
+        const html = await fs.readFile(indexPath);
+        sendBytes(res, 200, "text/html; charset=utf-8", html, {
+          "Content-Security-Policy": STUDIO_CSP_HTML,
+        });
         return;
       }
-      sendBytes(res, 404, "text/plain; charset=utf-8", "Not Found");
+    } catch {
+      // Fallback placeholder shell when dist/web is not yet built
     }
+    if (pathname === "/" || !pathname.includes(".")) {
+      sendBytes(res, 200, "text/html; charset=utf-8", FALLBACK_STUDIO_HTML, {
+        "Content-Security-Policy": STUDIO_CSP_HTML,
+      });
+      return;
+    }
+    sendBytes(res, 404, "text/plain; charset=utf-8", "Not Found");
   };
 
   const handleRequest = async (
@@ -2048,47 +2684,199 @@ export function createStudioServer(
     }
     const method = (req.method ?? "GET").toUpperCase();
 
-    if (method === "OPTIONS") {
-      if (
-        pathname === "/api/prompts" ||
-        pathname.startsWith("/api/prompts/") ||
-        pathname === "/api/mockups/chat" ||
-        pathname.startsWith("/api/mockups/chat/") ||
-        pathname === "/api/mockups/stub" ||
-        pathname === "/api/workspace/init" ||
-        pathname.startsWith("/api/workspace/uninstall") ||
-        pathname.startsWith("/api/doctor/gitignore")
-      ) {
-        const originCheck = checkPromptOrigin(req, boundHost);
-        if (!originCheck.allowed) {
-          sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-          return;
-        }
+    const actualPort = getActualPort();
+
+    // Isolated signed capability mockup preview route (/api/mockup-p/<capToken>/*)
+    // Allows opaque sandbox origin (`Origin: null`) & iframe loads, guarded by Host + signed capToken.
+    if (pathname.startsWith("/api/mockup-p/")) {
+      const reqHostHeader =
+        typeof req.headers.host === "string"
+          ? req.headers.host.trim().toLowerCase()
+          : "";
+      if (!isValidHostHeader(reqHostHeader, boundHost, actualPort, req)) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      if (method === "OPTIONS") {
         res.writeHead(204, {
-          ...(originCheck.origin
-            ? {
-                "Access-Control-Allow-Origin": originCheck.origin,
-                Vary: "Origin",
-              }
-            : {}),
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
         });
         res.end();
         return;
       }
+      if (method !== "GET") {
+        sendBytes(res, 405, "text/plain; charset=utf-8", "Method Not Allowed");
+        return;
+      }
+      const rawAfterPrefix = rawPathOnly.slice("/api/mockup-p/".length);
+      const rawLow = rawAfterPrefix.toLowerCase();
+      if (
+        rawAfterPrefix.includes("..") ||
+        rawAfterPrefix.includes("\\") ||
+        rawLow.includes("%5c") ||
+        rawLow.includes("%2e%2e")
+      ) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      const afterPrefix = pathname.slice("/api/mockup-p/".length);
+      const slashIdx = afterPrefix.indexOf("/");
+      if (slashIdx <= 0) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      const capToken = afterPrefix.slice(0, slashIdx);
+      const rest = afterPrefix.slice(slashIdx + 1);
+      if (!rest || rest.includes("..") || rest.includes("\u0000")) {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+
+      const entries = await scanMockupEntries({
+        extraMockupDirs,
+        workspaceRoots: options.extraWorkspaces,
+      });
+      const previewOrigin = getPreviewOrigin(req);
+
+      const exact = entries.find((e) => e.id === rest);
+      if (exact) {
+        if (!verifyMockupCapabilityToken(mockupCapSecret, capToken, exact.id)) {
+          sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+          return;
+        }
+        await serveMockupAssetOrHtml(res, exact.id, previewOrigin);
+        return;
+      }
+
+      const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
+      for (const e of sorted) {
+        if (rest.startsWith(e.id + "/")) {
+          if (!verifyMockupCapabilityToken(mockupCapSecret, capToken, e.id)) {
+            sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+            return;
+          }
+          await serveMockupAssetOrHtml(
+            res,
+            e.id,
+            previewOrigin,
+            rest.slice(e.id.length + 1),
+          );
+          return;
+        }
+      }
+
+      const parentMatches = findMostSpecificParentMockupMatches(sorted, rest);
+      if (parentMatches.length > 0) {
+        for (const m of parentMatches) {
+          if (
+            verifyMockupCapabilityToken(mockupCapSecret, capToken, m.entry.id)
+          ) {
+            await serveMockupAssetOrHtml(
+              res,
+              m.entry.id,
+              previewOrigin,
+              rest.slice(m.parentPrefix.length),
+            );
+            return;
+          }
+        }
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
+      return;
+    }
+
+    const originCheck = checkPromptOrigin(req, boundHost, actualPort);
+    const sendApiJson = (
+      targetRes: ServerResponse,
+      status: number,
+      body: unknown,
+      extraHeaders?: Record<string, string>,
+    ): void => {
+      sendJson(targetRes, status, body, {
+        ...corsHeaders(originCheck.origin),
+        ...extraHeaders,
+      });
+    };
+    const sendJsonScoped = sendApiJson;
+    const sendPromptScoped = (
+      targetRes: ServerResponse,
+      status: number,
+      body: unknown,
+      _allowedOrigin?: string,
+    ): void => {
+      sendApiJson(targetRes, status, body);
+    };
+
+    const isApiRoute = pathname === "/api" || pathname.startsWith("/api/");
+
+    if (method === "OPTIONS") {
+      if (!originCheck.allowed || isSecFetchSiteBlocked(req, originCheck.origin)) {
+        sendApiJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
       res.writeHead(204, {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        ...corsHeaders(originCheck.origin),
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Content-Type, Authorization, X-Studio-Challenge",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
       });
       res.end();
       return;
     }
 
-    // 0. GET /api/health (pure in-memory liveness + workspace SSE matching)
+    if (!originCheck.allowed) {
+      if (isApiRoute) {
+        sendApiJson(res, 403, { ok: false, error: "Forbidden origin" });
+      } else {
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+      }
+      return;
+    }
+
+    if (isApiRoute && isSecFetchSiteBlocked(req, originCheck.origin)) {
+      sendApiJson(res, 403, { ok: false, error: "Forbidden cross-site request" });
+      return;
+    }
+
+    const providedBearer = extractBearerToken(req);
+    const isAuthenticated =
+      providedBearer !== null &&
+      verifyTokenTimingSafe(providedBearer, authToken);
+
+    // 0. GET /api/health (dual-tier: minimal public liveness vs authenticated challenge proof + telemetry)
     if (method === "GET" && pathname === "/api/health") {
+      const version = getAgentStudioVersion();
+      if (!isAuthenticated) {
+        sendJsonScoped(res, 200, {
+          ok: true,
+          service: "agent-studio",
+          version,
+          authRequired: true,
+        });
+        return;
+      }
+
       const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (
+        workspaceParam &&
+        isProtectedWorkspaceRoot(workspaceParam, {
+          allowTempSubdirs: options.allowTempWorkspaces !== false,
+        })
+      ) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: "Forbidden protected workspace root",
+        });
+        return;
+      }
       let openSseClients = 0;
       let matchingSseClients = 0;
       let wsProjectId: string | null | undefined;
@@ -2124,8 +2912,21 @@ export function createStudioServer(
           matchingSseClients++;
         }
       }
-      sendJson(res, 200, {
+      const rawChallenge = req.headers["x-studio-challenge"];
+      const challenge =
+        typeof rawChallenge === "string" ? rawChallenge.trim() : "";
+      const proof =
+        challenge.length > 0 && challenge.length <= 256
+          ? computeHealthProof(authToken, challenge)
+          : undefined;
+
+      sendJsonScoped(res, 200, {
         ok: true,
+        service: "agent-studio",
+        version,
+        authRequired: true,
+        authVerified: true,
+        ...(proof ? { proof } : {}),
         sseClients: openSseClients,
         matchingSseClients,
         hasActiveUi: matchingSseClients > 0,
@@ -2134,36 +2935,104 @@ export function createStudioServer(
       return;
     }
 
+    // 0a. POST /api/auth/verify
+    if (method === "POST" && pathname === "/api/auth/verify") {
+      const remoteKey = req.socket.remoteAddress || "unknown";
+      if (authFailLimiter.isLimited(remoteKey)) {
+        sendJsonScoped(res, 429, {
+          ok: false,
+          error: "Too many authentication attempts",
+        });
+        return;
+      }
+
+      let candidate = providedBearer ?? "";
+      if (!candidate) {
+        let body: unknown;
+        try {
+          body = await readJsonBody(req, MAX_AUTH_VERIFY_BYTES);
+        } catch (err) {
+          const code = err instanceof Error ? err.message : "";
+          if (code === "PAYLOAD_TOO_LARGE") {
+            sendJsonScoped(res, 413, {
+              ok: false,
+              error: "Payload exceeds 4 KB limit",
+            });
+            return;
+          }
+          sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
+          return;
+        }
+        if (
+          body &&
+          typeof body === "object" &&
+          !Array.isArray(body) &&
+          typeof (body as { token?: unknown }).token === "string"
+        ) {
+          candidate = (body as { token: string }).token.trim();
+        }
+      }
+
+      if (!candidate || !verifyTokenTimingSafe(candidate, authToken)) {
+        authFailLimiter.record(remoteKey);
+        sendJsonScoped(
+          res,
+          401,
+          { ok: false, error: "Unauthorized" },
+          { "WWW-Authenticate": "Bearer" },
+        );
+        return;
+      }
+
+      sendJsonScoped(res, 200, { ok: true });
+      return;
+    }
+
+    // Mandatory Bearer auth gate for all other /api/* routes
+    // (legacy GET /api/mockup* may also present a valid ?cap=<capToken> query param)
+    const legacyMockupCap =
+      method === "GET" &&
+      (pathname === "/api/mockup" || pathname.startsWith("/api/mockup/"))
+        ? url.searchParams.get("cap")?.trim()
+        : undefined;
+    if (isApiRoute && !isAuthenticated && !legacyMockupCap) {
+      sendJsonScoped(
+        res,
+        401,
+        { ok: false, error: "Unauthorized" },
+        { "WWW-Authenticate": "Bearer" },
+      );
+      return;
+    }
+
     // 0b. Direct Human Prompt Bridge (/api/prompts*)
     if (method === "GET" && pathname === "/api/prompts") {
-      const listOriginCheck = checkPromptOrigin(req, boundHost);
-      if (!listOriginCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendPromptScoped(res, 403, {
+          ok: false,
+          error: "Forbidden workspace root",
+        });
         return;
       }
       const prompts = aggregator.promptBridge.listPending({
         sessionId: url.searchParams.get("session")?.trim() || undefined,
         ide: url.searchParams.get("ide")?.trim() || undefined,
         project: url.searchParams.get("project")?.trim() || undefined,
-        workspace: url.searchParams.get("workspace")?.trim() || undefined,
+        workspace: wsParam,
       });
-      sendPromptJson(res, 200, { ok: true, prompts }, listOriginCheck.origin);
+      sendPromptScoped(res, 200, { ok: true, prompts }, originCheck.origin);
       return;
     }
 
     if (method === "POST" && pathname === "/api/prompts") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       let body: unknown;
       try {
         body = await readJsonBody(req, MAX_INGEST_BODY_BYTES);
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             413,
             { ok: false, error: "Payload exceeds 512 KB limit" },
@@ -2171,7 +3040,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Invalid JSON payload" },
@@ -2181,7 +3050,7 @@ export function createStudioServer(
       }
       const parsed = PromptBridgeCreateSchema.safeParse(body);
       if (!parsed.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -2190,6 +3059,18 @@ export function createStudioServer(
               .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
               .join("; "),
           },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (
+        parsed.data.workspacePath &&
+        !isAuthorizedWorkspaceRoot(parsed.data.workspacePath, wsAuthOpts)
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
           originCheck.origin,
         );
         return;
@@ -2226,7 +3107,7 @@ export function createStudioServer(
         createOpts,
       );
       if (!created.ok) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           created.statusCode,
           { ok: false, error: created.error },
@@ -2237,7 +3118,7 @@ export function createStudioServer(
       if (created.prompt.mockupId) {
         await promptMirrorChain.catch(() => undefined);
       }
-      sendPromptJson(
+      sendPromptScoped(
         res,
         201,
         { ok: true, prompt: created.prompt },
@@ -2247,17 +3128,12 @@ export function createStudioServer(
     }
 
     if (method === "POST" && pathname.startsWith("/api/prompts/")) {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       const isAnswer = pathname.endsWith("/answer");
       const isCancel = !isAnswer && pathname.endsWith("/cancel");
       if (isAnswer || isCancel) {
         const rawId = rawPromptId ?? "";
         if (!isValidPromptIdSegment(rawId)) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             { ok: false, error: "Invalid prompt id" },
@@ -2274,7 +3150,7 @@ export function createStudioServer(
         } catch (err) {
           const code = err instanceof Error ? err.message : "";
           if (code === "PAYLOAD_TOO_LARGE") {
-            sendPromptJson(
+            sendPromptScoped(
               res,
               413,
               {
@@ -2287,7 +3163,7 @@ export function createStudioServer(
             );
             return;
           }
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             { ok: false, error: "Invalid JSON payload" },
@@ -2299,7 +3175,7 @@ export function createStudioServer(
         if (isAnswer) {
           const parsed = PromptBridgeAnswerSchema.safeParse(body);
           if (!parsed.success) {
-            sendPromptJson(
+            sendPromptScoped(
               res,
               400,
               {
@@ -2318,7 +3194,7 @@ export function createStudioServer(
           );
           if (!result.ok) {
             if (result.notFound) {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 404,
                 { ok: false, error: "Prompt not found" },
@@ -2326,7 +3202,7 @@ export function createStudioServer(
               );
               return;
             }
-            sendPromptJson(
+            sendPromptScoped(
               res,
               409,
               {
@@ -2343,7 +3219,7 @@ export function createStudioServer(
           if (result.prompt.mockupId) {
             await promptMirrorChain.catch(() => undefined);
           }
-          sendPromptJson(
+          sendPromptScoped(
             res,
             200,
             { ok: true, prompt: result.prompt },
@@ -2354,7 +3230,7 @@ export function createStudioServer(
 
         const parsed = PromptBridgeCancelSchema.safeParse(body);
         if (!parsed.success) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             {
@@ -2373,7 +3249,7 @@ export function createStudioServer(
         );
         if (!result.ok) {
           if (result.notFound) {
-            sendPromptJson(
+            sendPromptScoped(
               res,
               404,
               { ok: false, error: "Prompt not found" },
@@ -2381,7 +3257,7 @@ export function createStudioServer(
             );
             return;
           }
-          sendPromptJson(
+          sendPromptScoped(
             res,
             409,
             {
@@ -2398,7 +3274,7 @@ export function createStudioServer(
         if (result.prompt.mockupId) {
           await promptMirrorChain.catch(() => undefined);
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           { ok: true, prompt: result.prompt },
@@ -2409,14 +3285,9 @@ export function createStudioServer(
     }
 
     if (method === "GET" && pathname.startsWith("/api/prompts/")) {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       const rawId = rawPromptId ?? "";
       if (!isValidPromptIdSegment(rawId)) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Invalid prompt id" },
@@ -2431,7 +3302,7 @@ export function createStudioServer(
         : 0;
       let prompt = aggregator.promptBridge.getPrompt(rawId);
       if (!prompt) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           404,
           { ok: false, error: "Prompt not found" },
@@ -2454,7 +3325,7 @@ export function createStudioServer(
         }
       }
       if (!prompt) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           404,
           { ok: false, error: "Prompt not found" },
@@ -2462,37 +3333,51 @@ export function createStudioServer(
         );
         return;
       }
-      sendPromptJson(res, 200, { ok: true, prompt }, originCheck.origin);
+      sendPromptScoped(res, 200, { ok: true, prompt }, originCheck.origin);
       return;
     }
 
     // 1. GET /api/sessions
     if (method === "GET" && pathname === "/api/sessions") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const limitParam = url.searchParams.get("limit");
+      const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : 100;
+      const clampedLimit = Number.isFinite(parsedLimit)
+        ? Math.max(1, Math.min(500, parsedLimit))
+        : 100;
       const sessions = await aggregator.discoverSessions({
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
         multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
-        limit: limitParam ? Number.parseInt(limitParam, 10) : 100,
+        limit: clampedLimit,
       });
       const projects = listProjects();
-      sendJson(res, 200, { sessions, projects });
+      sendJsonScoped(res, 200, { sessions, projects });
       return;
     }
 
     // 2. GET /api/state
     if (method === "GET" && pathname === "/api/state") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const payload = await aggregator.getSessionSnapshot(
         url.searchParams.get("session") ?? undefined,
         {
           ide: url.searchParams.get("ide") ?? undefined,
           project: url.searchParams.get("project") ?? undefined,
-          workspace: url.searchParams.get("workspace") ?? undefined,
+          workspace: wsParam,
           multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
         },
       );
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ...payload.snapshot,
         sessions: payload.sessions,
         board_projects: payload.boardProjects,
@@ -2502,6 +3387,11 @@ export function createStudioServer(
 
     // 2a. GET /api/telemetry/breakdown
     if (method === "GET" && pathname === "/api/telemetry/breakdown") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const rawWindow = url.searchParams.get("window")?.trim() || "session";
       if (
         rawWindow !== "session" &&
@@ -2509,7 +3399,7 @@ export function createStudioServer(
         rawWindow !== "7d" &&
         rawWindow !== "all"
       ) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: `Invalid window "${rawWindow}". Expected session, 24h, 7d, or all.`,
         });
@@ -2518,7 +3408,7 @@ export function createStudioServer(
       const result = await aggregator.getUsageBreakdown({
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
         multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
         sessionId:
           url.searchParams.get("session") ??
@@ -2530,7 +3420,7 @@ export function createStudioServer(
           undefined,
         window: rawWindow,
       });
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         ...result,
       });
@@ -2539,11 +3429,16 @@ export function createStudioServer(
 
     // 2a-1. GET /api/usage/insights
     if (method === "GET" && pathname === "/api/usage/insights") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const rawWindow = url.searchParams.get("window")?.trim() || "7d";
       if (
         !(USAGE_INSIGHTS_WINDOWS as readonly string[]).includes(rawWindow)
       ) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: `Invalid window "${rawWindow}". Expected 24h, 7d, 30d, or all.`,
         });
@@ -2554,7 +3449,7 @@ export function createStudioServer(
       if (rawLimit) {
         const parsedLimit = Number(rawLimit);
         if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
-          sendJson(res, 400, {
+          sendJsonScoped(res, 400, {
             ok: false,
             error: `Invalid limit "${rawLimit}". Expected integer between 1 and ${MAX_INSIGHTS_SESSIONS}.`,
           });
@@ -2565,17 +3460,22 @@ export function createStudioServer(
       const result = await aggregator.getUsageInsights({
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
         multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
         window: rawWindow as UsageInsightsWindow,
         limit,
       });
-      sendJson(res, 200, result);
+      sendJsonScoped(res, 200, result);
       return;
     }
 
     // 2a-2. GET /api/usage/retrospective
     if (method === "GET" && pathname === "/api/usage/retrospective") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const rawBaselineWindow =
         url.searchParams.get("baselineWindow")?.trim() ||
         url.searchParams.get("window")?.trim() ||
@@ -2585,7 +3485,7 @@ export function createStudioServer(
           rawBaselineWindow,
         )
       ) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: `Invalid baselineWindow "${rawBaselineWindow}". Expected 24h, 7d, 30d, or all.`,
         });
@@ -2599,13 +3499,13 @@ export function createStudioServer(
         baselineWindow: rawBaselineWindow as UsageInsightsWindow,
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
       });
       if (!packet.ok) {
-        sendJson(res, 404, packet);
+        sendJsonScoped(res, 404, packet);
         return;
       }
-      sendJson(res, 200, packet);
+      sendJsonScoped(res, 200, packet);
       return;
     }
 
@@ -2619,7 +3519,7 @@ export function createStudioServer(
       if (rawLimit) {
         const parsedLimit = Number(rawLimit);
         if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
-          sendJson(res, 400, {
+          sendJsonScoped(res, 400, {
             ok: false,
             error: `Invalid limit "${rawLimit}". Expected integer between 1 and ${MAX_RETROSPECTIVE_FILES_LIMIT}.`,
           });
@@ -2637,9 +3537,14 @@ export function createStudioServer(
           projectParam,
           workspaceParam,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
       } catch (err) {
-        sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -2656,7 +3561,7 @@ export function createStudioServer(
         try {
           const proj = resolveProject(projectParam.trim());
           if (!pathMatchesRoot(path.resolve(workspaceParam.trim()), proj.root)) {
-            sendJson(res, 403, {
+            sendJsonScoped(res, 403, {
               ok: false,
               error: `Workspace path "${workspaceParam}" escapes project "${proj.id}".`,
             });
@@ -2673,7 +3578,7 @@ export function createStudioServer(
           limit,
           requestedFile,
         );
-        sendJson(res, 200, {
+        sendJsonScoped(res, 200, {
           ok: true,
           projectId: ctx.projectId,
           projectRoot: ctx.projectRoot,
@@ -2681,7 +3586,7 @@ export function createStudioServer(
         });
       } catch (err) {
         if (err instanceof RetrospectiveContainmentError) {
-          sendJson(res, 403, {
+          sendJsonScoped(res, 403, {
             ok: false,
             error: err.message,
           });
@@ -2694,10 +3599,15 @@ export function createStudioServer(
 
     // 2b. GET /api/event-body
     if (method === "GET" && pathname === "/api/event-body") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const session = url.searchParams.get("session")?.trim();
       const eventId = url.searchParams.get("event")?.trim();
       if (!session || !eventId) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: "Missing session or event query parameter",
         });
@@ -2708,16 +3618,16 @@ export function createStudioServer(
         eventId,
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
       });
       if (!entry) {
-        sendJson(res, 404, {
+        sendJsonScoped(res, 404, {
           ok: false,
           error: "Event body not found",
         });
         return;
       }
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         sessionId: session,
         eventId,
@@ -2730,11 +3640,31 @@ export function createStudioServer(
 
     // 3. GET /api/stream (SSE)
     if (method === "GET" && pathname === "/api/stream") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
+      for (const existing of [...sseClients]) {
+        if (existing.res.writableEnded || existing.res.destroyed) {
+          removeSseClient(existing);
+        }
+      }
+      if (sseClients.size >= MAX_SSE_CLIENTS) {
+        sendJsonScoped(res, 503, {
+          ok: false,
+          error: "SSE client limit reached",
+        });
+        return;
+      }
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
-        "Access-Control-Allow-Origin": "*",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "frame-ancestors 'self' vscode-webview:",
+        ...corsHeaders(originCheck.origin),
       });
       safeWrite(res, ": connected\n\n");
 
@@ -2743,7 +3673,7 @@ export function createStudioServer(
         sessionId: url.searchParams.get("session") ?? undefined,
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
-        workspace: url.searchParams.get("workspace") ?? undefined,
+        workspace: wsParam,
         multiOnly: parseBoolParam(url.searchParams.get("multiOnly")),
         lastPayloadHash: "",
       };
@@ -2770,10 +3700,10 @@ export function createStudioServer(
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendJson(res, 413, { ok: false, error: "Payload exceeds 512 KB limit" });
+          sendJsonScoped(res, 413, { ok: false, error: "Payload exceeds 512 KB limit" });
           return;
         }
-        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
 
@@ -2788,14 +3718,14 @@ export function createStudioServer(
       try {
         const result = aggregator.ingest(items);
         const advisory = aggregator.evaluateIngestAdvisory(result.events);
-        sendJson(res, 202, {
+        sendJsonScoped(res, 202, {
           ok: true,
           accepted: result.accepted,
           deduped: result.deduped,
           ...(advisory ? { advisory } : {}),
         });
       } catch (err) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -2805,7 +3735,7 @@ export function createStudioServer(
 
     // 5. GET /api/projects
     if (method === "GET" && pathname === "/api/projects") {
-      sendJson(res, 200, { projects: listProjects() });
+      sendJsonScoped(res, 200, { projects: listProjects() });
       return;
     }
 
@@ -2818,26 +3748,56 @@ export function createStudioServer(
       const ide = parsedIde?.success ? parsedIde.data : undefined;
 
       try {
-        const targetRoot = resolveWorkspaceTargetRoot({
-          workspace: workspaceParam,
-          project: projectParam,
-          extraWorkspaces: options.extraWorkspaces,
-        });
+        let targetRoot: string;
+        if (workspaceParam && workspaceParam.trim()) {
+          targetRoot = path.resolve(workspaceParam.trim());
+          if (
+            isProtectedWorkspaceRoot(targetRoot, {
+              allowTempSubdirs: options.allowTempWorkspaces !== false,
+            })
+          ) {
+            sendJsonScoped(res, 403, {
+              ok: false,
+              error: "Forbidden protected workspace root",
+            });
+            return;
+          }
+          try {
+            const lst = fsSync.lstatSync(targetRoot);
+            if (lst.isSymbolicLink()) {
+              sendJsonScoped(res, 403, {
+                ok: false,
+                error: "Symlinked workspace root is forbidden",
+              });
+              return;
+            }
+          } catch {
+            // Let inspectWorkspaceSetup handle non-existent directories
+          }
+        } else {
+          targetRoot = resolveWorkspaceTargetRoot({
+            project: projectParam,
+            extraWorkspaces: options.extraWorkspaces,
+            allowTempWorkspaces: options.allowTempWorkspaces,
+          });
+        }
         const status = inspectWorkspaceSetup(
           targetRoot,
           ide ? { ide } : undefined,
         );
-        sendJson(res, 200, { ok: true, status });
+        sendJsonScoped(res, 200, { ok: true, status });
       } catch (err) {
-        if (err instanceof WorkspaceNotConfiguredError) {
-          sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+        } else if (err instanceof WorkspaceNotConfiguredError) {
+          sendJsonScoped(res, 404, {
             ok: false,
             errorCode: err.code,
             error: err.message,
             workspaceStatus: err.status,
           });
         } else {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             error: err instanceof Error ? err.message : String(err),
           });
@@ -2848,18 +3808,12 @@ export function createStudioServer(
 
     // 5c. POST /api/workspace/init
     if (method === "POST" && pathname === "/api/workspace/init") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
-
       let rawBody: unknown;
       try {
         rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendPromptJson(
+        sendPromptScoped(
           res,
           msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
           {
@@ -2876,7 +3830,7 @@ export function createStudioServer(
 
       const parsedBody = WorkspaceInitRequestSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -2895,8 +3849,12 @@ export function createStudioServer(
           process.cwd(),
       );
 
-      if (isProtectedWorkspaceRoot(targetRoot)) {
-        sendPromptJson(
+      if (
+        isProtectedWorkspaceRoot(targetRoot, {
+          allowTempSubdirs: options.allowTempWorkspaces !== false,
+        })
+      ) {
+        sendPromptScoped(
           res,
           400,
           {
@@ -2909,11 +3867,23 @@ export function createStudioServer(
         return;
       }
 
-      if (
-        !fsSync.existsSync(targetRoot) ||
-        !fsSync.statSync(targetRoot).isDirectory()
-      ) {
-        sendPromptJson(
+      try {
+        const lst = fsSync.lstatSync(targetRoot);
+        if (lst.isSymbolicLink() || !lst.isDirectory()) {
+          sendPromptScoped(
+            res,
+            403,
+            {
+              ok: false,
+              errorCode: "INVALID_WORKSPACE",
+              error: "Workspace root must be a real non-symlink directory",
+            },
+            originCheck.origin,
+          );
+          return;
+        }
+      } catch {
+        sendPromptScoped(
           res,
           400,
           {
@@ -2943,7 +3913,7 @@ export function createStudioServer(
       try {
         const result = await runInit(initArgs, { setExitCode: false });
         clearTeamDetailsCache();
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           {
@@ -2953,13 +3923,13 @@ export function createStudioServer(
           },
           originCheck.origin,
         );
-      } catch (err) {
-        sendPromptJson(
+      } catch {
+        sendPromptScoped(
           res,
           500,
           {
             ok: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: "Workspace initialization failed",
           },
           originCheck.origin,
         );
@@ -2969,18 +3939,12 @@ export function createStudioServer(
 
     // 5d. POST /api/workspace/uninstall/preview
     if (method === "POST" && pathname === "/api/workspace/uninstall/preview") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
-
       let rawBody: unknown;
       try {
         rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendPromptJson(
+        sendPromptScoped(
           res,
           msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
           {
@@ -2997,7 +3961,7 @@ export function createStudioServer(
 
       const parsedBody = WorkspaceUninstallPreviewSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -3018,6 +3982,7 @@ export function createStudioServer(
                 workspace: input.workspace,
                 project: input.project,
                 extraWorkspaces: options.extraWorkspaces,
+                allowTempWorkspaces: options.allowTempWorkspaces,
               });
         const plan = planUninstall({
           projectRoot,
@@ -3025,9 +3990,18 @@ export function createStudioServer(
           boardHandling: input.boardHandling,
           preserveModified: input.preserveModified,
         });
-        sendPromptJson(res, 200, { ok: true, plan }, originCheck.origin);
+        sendPromptScoped(res, 200, { ok: true, plan }, originCheck.origin);
       } catch (err) {
-        sendPromptJson(
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendPromptScoped(
+            res,
+            403,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptScoped(
           res,
           400,
           {
@@ -3042,18 +4016,12 @@ export function createStudioServer(
 
     // 5e. POST /api/workspace/uninstall
     if (method === "POST" && pathname === "/api/workspace/uninstall") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
-
       let rawBody: unknown;
       try {
         rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendPromptJson(
+        sendPromptScoped(
           res,
           msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
           {
@@ -3070,7 +4038,7 @@ export function createStudioServer(
 
       const parsedBody = WorkspaceUninstallExecuteSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -3084,7 +4052,7 @@ export function createStudioServer(
 
       const input = parsedBody.data;
       if (input.confirm !== true) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -3105,6 +4073,7 @@ export function createStudioServer(
                 workspace: input.workspace,
                 project: input.project,
                 extraWorkspaces: options.extraWorkspaces,
+                allowTempWorkspaces: options.allowTempWorkspaces,
               });
         const result = await executeUninstall({
           projectRoot,
@@ -3118,7 +4087,7 @@ export function createStudioServer(
         const workspaceStatus = projectRoot
           ? inspectWorkspaceSetup(projectRoot)
           : undefined;
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           {
@@ -3129,8 +4098,17 @@ export function createStudioServer(
           originCheck.origin,
         );
       } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendPromptScoped(
+            res,
+            403,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
         if (err instanceof UninstallPlanStaleError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             409,
             {
@@ -3143,7 +4121,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -3161,6 +4139,10 @@ export function createStudioServer(
       try {
         const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
         const projectParam = url.searchParams.get("project")?.trim() || undefined;
+        if (workspaceParam && !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)) {
+          sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+          return;
+        }
         const ref =
           projectParam && projectParam.toLowerCase() !== "all"
             ? projectParam
@@ -3171,6 +4153,7 @@ export function createStudioServer(
           allowDefaultFallback,
           requireBoard: true,
         });
+        assertAuthorizedWorkspaceRoot(project.root, wsAuthOpts);
         const ctx = { project };
         const [board, statusRes, gateRes, runsRes] = await Promise.all([
           readBoard(project.boardPath),
@@ -3181,7 +4164,7 @@ export function createStudioServer(
           boardGate(ctx),
           testrunList(ctx, { limit: 25 }),
         ]);
-        sendJson(res, 200, {
+        sendJsonScoped(res, 200, {
           project: {
             id: project.id,
             title: project.title,
@@ -3194,15 +4177,17 @@ export function createStudioServer(
           testruns: runsRes.data,
         });
       } catch (err) {
-        if (err instanceof WorkspaceNotConfiguredError) {
-          sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+        } else if (err instanceof WorkspaceNotConfiguredError) {
+          sendJsonScoped(res, 404, {
             ok: false,
             errorCode: err.code,
             error: err.status.friendlyMessage,
             workspaceStatus: err.status,
           });
         } else {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             error: err instanceof Error ? err.message : String(err),
           });
@@ -3218,6 +4203,13 @@ export function createStudioServer(
     ) => {
       const workspaceParam = workspaceRaw?.trim() || undefined;
       const projectParam = projectRaw?.trim() || undefined;
+      if (workspaceParam && !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: "Forbidden workspace root",
+        });
+        return null;
+      }
       const projectIsAll =
         !projectParam || projectParam.toLowerCase() === "all";
       const ref = !projectIsAll ? projectParam : workspaceParam;
@@ -3227,9 +4219,10 @@ export function createStudioServer(
           allowDefaultFallback,
           requireBoard: false,
         });
+        assertAuthorizedWorkspaceRoot(project.root, wsAuthOpts);
         if (!projectIsAll && workspaceParam) {
           if (!pathMatchesRoot(path.resolve(workspaceParam), project.root)) {
-            sendJson(res, 403, {
+            sendJsonScoped(res, 403, {
               ok: false,
               error: `Workspace path "${workspaceParam}" escapes project "${project.id}".`,
             });
@@ -3238,15 +4231,17 @@ export function createStudioServer(
         }
         return project;
       } catch (err) {
-        if (err instanceof WorkspaceNotConfiguredError) {
-          sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+        } else if (err instanceof WorkspaceNotConfiguredError) {
+          sendJsonScoped(res, 404, {
             ok: false,
             errorCode: err.code,
             error: err.status.friendlyMessage,
             workspaceStatus: err.status,
           });
         } else {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             error: err instanceof Error ? err.message : String(err),
           });
@@ -3266,7 +4261,7 @@ export function createStudioServer(
       let kind: ContextPoolEntryKind | undefined;
       if (rawKind) {
         if (!(CONTEXT_POOL_ENTRY_KINDS as readonly string[]).includes(rawKind)) {
-          sendJson(res, 400, {
+          sendJsonScoped(res, 400, {
             ok: false,
             error: `Invalid kind "${rawKind}". Expected one of: ${CONTEXT_POOL_ENTRY_KINDS.join(", ")}.`,
           });
@@ -3283,7 +4278,7 @@ export function createStudioServer(
         q: url.searchParams.get("q")?.trim() || undefined,
       });
 
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         projectId: project.id,
         workspaceRoot: project.root,
@@ -3303,19 +4298,19 @@ export function createStudioServer(
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendJson(res, 413, {
+          sendJsonScoped(res, 413, {
             ok: false,
             error: "Payload exceeds 64 KB limit",
           });
           return;
         }
-        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
 
       const parsed = ContextPoolPackBodySchema.safeParse(rawBody);
       if (!parsed.success) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: parsed.error.issues
             .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
@@ -3342,14 +4337,14 @@ export function createStudioServer(
           maxTokens: parsed.data.maxTokens,
           trackHit: parsed.data.trackHit ?? false,
         });
-        sendJson(res, 200, {
+        sendJsonScoped(res, 200, {
           ok: true,
           projectId: project.id,
           workspaceRoot: project.root,
           ...packRes,
         });
       } catch (err) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3364,19 +4359,19 @@ export function createStudioServer(
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendJson(res, 413, {
+          sendJsonScoped(res, 413, {
             ok: false,
             error: "Payload exceeds 16 KB limit",
           });
           return;
         }
-        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
 
       const parsed = ContextPoolInvalidateBodySchema.safeParse(rawBody);
       if (!parsed.success) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: parsed.error.issues
             .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
@@ -3455,7 +4450,7 @@ export function createStudioServer(
         };
         aggregator.ingest([ev]);
 
-        sendJson(res, 200, {
+        sendJsonScoped(res, 200, {
           ok: true,
           projectId: project.id,
           workspaceRoot: project.root,
@@ -3466,7 +4461,7 @@ export function createStudioServer(
           stats: invRes.stats,
         });
       } catch (err) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3478,6 +4473,10 @@ export function createStudioServer(
     if (method === "GET" && pathname === "/api/team") {
       const projectParam = url.searchParams.get("project") ?? undefined;
       const workspaceParam = url.searchParams.get("workspace") ?? undefined;
+      if (workspaceParam && !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       let resolvedRoot: string | undefined;
       if (projectParam && projectParam.toLowerCase() !== "all") {
         try {
@@ -3513,7 +4512,7 @@ export function createStudioServer(
         15_000,
       );
       const workspaceStatus = inspectWorkspaceSetup(primaryRoot);
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ...details,
         workspaceStatus,
       });
@@ -3527,7 +4526,7 @@ export function createStudioServer(
       if (rawIde) {
         const parsedIde = IdeTargetSchema.safeParse(rawIde);
         if (!parsedIde.success) {
-          sendJson(res, 400, {
+          sendJsonScoped(res, 400, {
             ok: false,
             error: `Invalid ide parameter "${rawIde}".`,
           });
@@ -3541,14 +4540,19 @@ export function createStudioServer(
           url.searchParams.get("project") ?? undefined,
           url.searchParams.get("workspace") ?? undefined,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
-        sendJson(
+        sendJsonScoped(
           res,
           200,
           buildModelIndexSnapshot(ctx.projectId, ctx.projectRoot, ideFilter),
         );
       } catch (err) {
-        sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3563,7 +4567,7 @@ export function createStudioServer(
         rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendJson(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
           ok: false,
           error:
             msg === "PAYLOAD_TOO_LARGE"
@@ -3575,7 +4579,7 @@ export function createStudioServer(
 
       const parsedBody = ModelIndexMutationSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: parsedBody.error.issues.map((i) => i.message).join("; "),
         });
@@ -3589,9 +4593,14 @@ export function createStudioServer(
           input.project ?? url.searchParams.get("project") ?? undefined,
           input.workspace ?? url.searchParams.get("workspace") ?? undefined,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
       } catch (err) {
-        sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3601,7 +4610,7 @@ export function createStudioServer(
       if (input.scope === "workspace") {
         const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
         if (!wsStatus.hasTeamYaml && !input.create) {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             errorCode: "WORKSPACE_NOT_CONFIGURED",
             error: wsStatus.friendlyMessage,
@@ -3644,7 +4653,7 @@ export function createStudioServer(
         ctx.projectRoot,
         input.ide,
       );
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ...snapshot,
         ...(compileResult ? { compileResult } : {}),
       });
@@ -3658,7 +4667,7 @@ export function createStudioServer(
         rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendJson(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
           ok: false,
           error:
             msg === "PAYLOAD_TOO_LARGE"
@@ -3670,7 +4679,7 @@ export function createStudioServer(
 
       const parsedBody = DiscoverModelsPayloadSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: parsedBody.error.issues.map((i) => i.message).join("; "),
         });
@@ -3684,9 +4693,14 @@ export function createStudioServer(
           input.project ?? url.searchParams.get("project") ?? undefined,
           input.workspace ?? url.searchParams.get("workspace") ?? undefined,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
       } catch (err) {
-        sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3696,7 +4710,7 @@ export function createStudioServer(
       if (input.scope === "workspace") {
         const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
         if (!wsStatus.hasTeamYaml && !input.create) {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             errorCode: "WORKSPACE_NOT_CONFIGURED",
             error: wsStatus.friendlyMessage,
@@ -3737,7 +4751,7 @@ export function createStudioServer(
         ignoreMalformedGlobal: true,
       });
 
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         ide: input.ide,
         scope: input.scope,
@@ -3754,7 +4768,7 @@ export function createStudioServer(
         rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendJson(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
           ok: false,
           error:
             msg === "PAYLOAD_TOO_LARGE"
@@ -3766,7 +4780,7 @@ export function createStudioServer(
 
       const parsedBody = PatchTeamRoutingSchema.safeParse(rawBody);
       if (!parsedBody.success) {
-        sendJson(res, 400, {
+        sendJsonScoped(res, 400, {
           ok: false,
           error: parsedBody.error.issues.map((i) => i.message).join("; "),
         });
@@ -3780,9 +4794,14 @@ export function createStudioServer(
           input.project ?? url.searchParams.get("project") ?? undefined,
           input.workspace ?? url.searchParams.get("workspace") ?? undefined,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
       } catch (err) {
-        sendJson(res, 404, {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -3792,7 +4811,7 @@ export function createStudioServer(
       const teamYamlPath = getTeamYamlPath(ctx.projectRoot);
       if (!fsSync.existsSync(teamYamlPath)) {
         const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
-        sendJson(res, 404, {
+        sendJsonScoped(res, 404, {
           ok: false,
           errorCode: "WORKSPACE_NOT_CONFIGURED",
           error: wsStatus.friendlyMessage,
@@ -3889,7 +4908,7 @@ export function createStudioServer(
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.startsWith("ROLE_NOT_FOUND:")) {
-          sendJson(res, 404, {
+          sendJsonScoped(res, 404, {
             ok: false,
             error: `Role "${msg.slice("ROLE_NOT_FOUND:".length)}" not found in team.yaml`,
           });
@@ -3907,7 +4926,7 @@ export function createStudioServer(
         ctx.projectRoot,
         input.ide,
       );
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         routing: snapshot.routing,
         effective: snapshot.effective,
@@ -3919,7 +4938,14 @@ export function createStudioServer(
 
     // 7. GET /api/mockups
     if (method === "GET" && pathname === "/api/mockups") {
-      const workspaceParam = url.searchParams.get("workspace") ?? undefined;
+      const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (
+        workspaceParam &&
+        !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)
+      ) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       const projectParam = url.searchParams.get("project") ?? undefined;
       const ideParam = url.searchParams.get("ide") ?? undefined;
       const activePrompts = aggregator.promptBridge
@@ -3938,21 +4964,17 @@ export function createStudioServer(
         activePrompts,
         getActivity: (mockupId, ide) =>
           mockupActivity.getActivity(mockupId, ide),
+        capabilitySecret: mockupCapSecret,
       });
-      sendJson(res, 200, result);
+      sendJsonScoped(res, 200, result);
       return;
     }
 
-    // 7b. GET /api/mockups/chat
+    // 7b. GET /api/mockups/chat (read-only; markRead happens solely via POST /api/mockups/chat/read)
     if (method === "GET" && pathname === "/api/mockups/chat") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       const id = url.searchParams.get("id")?.trim() ?? "";
       if (!id) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Missing id query parameter" },
@@ -3961,7 +4983,7 @@ export function createStudioServer(
         return;
       }
       if (id.includes("..") || id.includes("\u0000")) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           403,
           { ok: false, error: "Forbidden mockup target" },
@@ -3971,16 +4993,23 @@ export function createStudioServer(
       }
       const project = url.searchParams.get("project")?.trim() || undefined;
       const workspace = url.searchParams.get("workspace")?.trim() || undefined;
+      if (workspace && !isAuthorizedWorkspaceRoot(workspace, wsAuthOpts)) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
+          originCheck.origin,
+        );
+        return;
+      }
       const ide = url.searchParams.get("ide")?.trim() || undefined;
       const unreadOnly = parseBoolParam(url.searchParams.get("unreadOnly"));
-      const markRead = parseBoolParam(url.searchParams.get("markRead"));
-      const agentId = url.searchParams.get("agentId")?.trim() || undefined;
       const rawLimit = url.searchParams.get("limit")?.trim();
       let limit = 200;
       if (rawLimit) {
         const parsedLimit = Number.parseInt(rawLimit, 10);
         if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             { ok: false, error: "Invalid limit parameter" },
@@ -3993,7 +5022,7 @@ export function createStudioServer(
 
       const entry = await resolveMockupEntryByTarget(id, { project, workspace });
       if (!entry) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           404,
           { ok: false, error: "Mockup not found" },
@@ -4004,32 +5033,13 @@ export function createStudioServer(
 
       try {
         await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
-        if (markRead) {
-          const readRes = await markMockupChatRead(entry, { agentId });
-          if (readRes.markedCount > 0) {
-            const fallback = await resolveFallbackSessionHint(
-              workspace ?? entry.scan_root,
-              ide,
-              project ?? entry.project,
-            );
-            mockupActivity.recordQueuedConsumed(entry, {
-              agentId,
-              sessionId: fallback?.sessionId,
-              ide: (ide as IdeSource | undefined) ?? fallback?.ide,
-              count: readRes.markedCount,
-            });
-            notifyMockupChanged(entry.id, ["chat", "activity"], {
-              slug: entry.slug,
-              projectId: entry.project,
-              absDir: entry.abs_dir,
-            });
-          }
-        }
         const summary = await readMockupChatSummary(entry, {
           limit,
           unreadOnly,
         });
-        const hydrated = await hydrateMockup(entry, false);
+        const hydrated = await hydrateMockup(entry, false, {
+          capabilitySecret: mockupCapSecret,
+        });
         const pending = aggregator.promptBridge
           .listPending({
             mockupId: entry.id,
@@ -4044,7 +5054,7 @@ export function createStudioServer(
           workspace,
           ide,
         );
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           {
@@ -4070,7 +5080,7 @@ export function createStudioServer(
         );
       } catch (err) {
         if (err instanceof MockupChatSecurityError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             err.statusCode,
             { ok: false, error: err.message },
@@ -4085,18 +5095,13 @@ export function createStudioServer(
 
     // 7c. POST /api/mockups/chat
     if (method === "POST" && pathname === "/api/mockups/chat") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       let body: unknown;
       try {
         body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             413,
             { ok: false, error: "Payload exceeds 64 KB limit" },
@@ -4104,7 +5109,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Invalid JSON payload" },
@@ -4115,7 +5120,7 @@ export function createStudioServer(
 
       const parsed = MockupChatPostSchema.safeParse(body);
       if (!parsed.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -4130,10 +5135,22 @@ export function createStudioServer(
       }
       const data = parsed.data;
       if (data.id.includes("..") || data.id.includes("\u0000")) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           403,
           { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (
+        data.workspace &&
+        !isAuthorizedWorkspaceRoot(data.workspace, wsAuthOpts)
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
           originCheck.origin,
         );
         return;
@@ -4144,7 +5161,7 @@ export function createStudioServer(
         workspace: data.workspace,
       });
       if (!entry) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           404,
           { ok: false, error: "Mockup not found" },
@@ -4249,7 +5266,7 @@ export function createStudioServer(
           if (data.answerPromptId) {
             const rec = aggregator.promptBridge.getRecord(data.answerPromptId);
             if (!rec) {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 404,
                 { ok: false, error: "Prompt not found" },
@@ -4262,7 +5279,7 @@ export function createStudioServer(
               rec.mockupId.toLowerCase() !== entry.id.toLowerCase() &&
               rec.mockupSlug?.toLowerCase() !== entry.slug.toLowerCase()
             ) {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 409,
                 { ok: false, error: "Prompt belongs to another mockup" },
@@ -4275,7 +5292,7 @@ export function createStudioServer(
               rec.workspacePath &&
               !pathMatchesRoot(rec.workspacePath, data.workspace)
             ) {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 409,
                 { ok: false, error: "Prompt belongs to another workspace" },
@@ -4284,7 +5301,7 @@ export function createStudioServer(
               return;
             }
             if (rec.status !== "pending") {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 409,
                 {
@@ -4308,7 +5325,7 @@ export function createStudioServer(
               { mirrorToMockupChat: false },
             );
             if (!ansRes.ok) {
-              sendPromptJson(
+              sendPromptScoped(
                 res,
                 ansRes.notFound ? 404 : 409,
                 {
@@ -4436,7 +5453,7 @@ export function createStudioServer(
             },
           );
 
-          sendPromptJson(
+          sendPromptScoped(
             res,
             201,
             {
@@ -4485,7 +5502,7 @@ export function createStudioServer(
           projectId: entry.project,
           absDir: entry.abs_dir,
         });
-        sendPromptJson(
+        sendPromptScoped(
           res,
           201,
           {
@@ -4499,7 +5516,7 @@ export function createStudioServer(
         );
       } catch (err) {
         if (err instanceof MockupChatSecurityError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             err.statusCode,
             { ok: false, error: err.message },
@@ -4514,18 +5531,13 @@ export function createStudioServer(
 
     // 7d. POST /api/mockups/chat/read
     if (method === "POST" && pathname === "/api/mockups/chat/read") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       let body: unknown;
       try {
         body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             413,
             { ok: false, error: "Payload exceeds 64 KB limit" },
@@ -4533,7 +5545,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Invalid JSON payload" },
@@ -4543,7 +5555,7 @@ export function createStudioServer(
       }
       const parsed = MockupChatMarkReadSchema.safeParse(body);
       if (!parsed.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -4558,10 +5570,22 @@ export function createStudioServer(
       }
       const data = parsed.data;
       if (data.id.includes("..") || data.id.includes("\u0000")) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           403,
           { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (
+        data.workspace &&
+        !isAuthorizedWorkspaceRoot(data.workspace, wsAuthOpts)
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
           originCheck.origin,
         );
         return;
@@ -4571,7 +5595,7 @@ export function createStudioServer(
         workspace: data.workspace,
       });
       if (!entry) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           404,
           { ok: false, error: "Mockup not found" },
@@ -4606,7 +5630,7 @@ export function createStudioServer(
             absDir: entry.abs_dir,
           });
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           {
@@ -4619,7 +5643,7 @@ export function createStudioServer(
         );
       } catch (err) {
         if (err instanceof MockupChatSecurityError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             err.statusCode,
             { ok: false, error: err.message },
@@ -4634,18 +5658,13 @@ export function createStudioServer(
 
     // 7e. POST /api/mockups/stub
     if (method === "POST" && pathname === "/api/mockups/stub") {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
       let body: unknown;
       try {
         body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             413,
             { ok: false, error: "Payload exceeds 64 KB limit" },
@@ -4653,7 +5672,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Invalid JSON payload" },
@@ -4664,7 +5683,7 @@ export function createStudioServer(
 
       const parsed = MockupStubPostSchema.safeParse(body);
       if (!parsed.success) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -4680,7 +5699,7 @@ export function createStudioServer(
       const data = parsed.data;
       const rawTarget = (data.slug ?? data.mockupId ?? "").trim();
       if (!rawTarget) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           { ok: false, error: "Missing slug or mockupId" },
@@ -4689,7 +5708,7 @@ export function createStudioServer(
         return;
       }
       if (rawTarget.includes("..") || rawTarget.includes("\u0000")) {
-        sendPromptJson(
+        sendPromptScoped(
           res,
           403,
           { ok: false, error: "Forbidden mockup target" },
@@ -4704,9 +5723,19 @@ export function createStudioServer(
           data.project,
           data.workspace,
           options.extraWorkspaces,
+          options.allowTempWorkspaces,
         );
       } catch (err) {
-        sendPromptJson(
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendPromptScoped(
+            res,
+            403,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptScoped(
           res,
           404,
           {
@@ -4719,8 +5748,12 @@ export function createStudioServer(
       }
 
       const workspaceRoot = resolvedProject.projectRoot;
-      if (isProtectedWorkspaceRoot(workspaceRoot)) {
-        sendPromptJson(
+      if (
+        isProtectedWorkspaceRoot(workspaceRoot, {
+          allowTempSubdirs: options.allowTempWorkspaces !== false,
+        })
+      ) {
+        sendPromptScoped(
           res,
           403,
           { ok: false, error: "Forbidden workspace root" },
@@ -4757,7 +5790,7 @@ export function createStudioServer(
         });
       } catch (err) {
         if (err instanceof MockupStubError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             err.statusCode,
             { ok: false, error: err.message },
@@ -4823,6 +5856,7 @@ export function createStudioServer(
       const allActivity = mockupActivity.getActivity(entry.id);
       const hydrated = await hydrateMockup(entry, false, {
         activity: scopedActivity,
+        capabilitySecret: mockupCapSecret,
       });
 
       if (stubRes.created || stubRes.isStub) {
@@ -4849,7 +5883,7 @@ export function createStudioServer(
         );
       }
 
-      sendPromptJson(
+      sendPromptScoped(
         res,
         stubRes.created ? 201 : 200,
         {
@@ -4863,15 +5897,49 @@ export function createStudioServer(
       return;
     }
 
-    // 8. GET /api/mockup & GET /api/mockup/*
+    // 8. Legacy GET /api/mockup & GET /api/mockup/* (requires Bearer auth or ?cap=, enforced with CSP sandbox + bridge)
     if (method === "GET" && pathname === "/api/mockup") {
       const id = url.searchParams.get("id") ?? "";
       const asset = url.searchParams.get("asset") ?? undefined;
       if (!id) {
+        if (!isAuthenticated) {
+          sendJsonScoped(
+            res,
+            401,
+            { ok: false, error: "Unauthorized" },
+            { "WWW-Authenticate": "Bearer" },
+          );
+          return;
+        }
         sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
         return;
       }
-      await serveMockupAssetOrHtml(res, id, asset);
+      const resolvedEntry = await findMockupById(id);
+      if (!isAuthenticated) {
+        if (
+          !resolvedEntry ||
+          !legacyMockupCap ||
+          !verifyMockupCapabilityToken(
+            mockupCapSecret,
+            legacyMockupCap,
+            resolvedEntry.id,
+          )
+        ) {
+          sendJsonScoped(
+            res,
+            401,
+            { ok: false, error: "Unauthorized" },
+            { "WWW-Authenticate": "Bearer" },
+          );
+          return;
+        }
+      }
+      await serveMockupAssetOrHtml(
+        res,
+        id,
+        getPreviewOrigin(req),
+        asset,
+      );
       return;
     }
 
@@ -4885,30 +5953,107 @@ export function createStudioServer(
         extraMockupDirs,
         workspaceRoots: options.extraWorkspaces,
       });
-      // Exact match on mockup id
+      const previewOrigin = getPreviewOrigin(req);
       const exact = entries.find((e) => e.id === rest);
       if (exact) {
-        await serveMockupAssetOrHtml(res, exact.id);
-        return;
-      }
-      // Match <id>/<asset>
-      const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
-      for (const e of sorted) {
-        if (rest.startsWith(e.id + "/")) {
-          await serveMockupAssetOrHtml(res, e.id, rest.slice(e.id.length + 1));
-          return;
-        }
-        const parentPrefix = e.id.includes("/")
-          ? e.id.slice(0, e.id.lastIndexOf("/") + 1)
-          : "";
-        if (parentPrefix && rest.startsWith(parentPrefix)) {
-          await serveMockupAssetOrHtml(
+        if (
+          !isAuthenticated &&
+          (!legacyMockupCap ||
+            !verifyMockupCapabilityToken(
+              mockupCapSecret,
+              legacyMockupCap,
+              exact.id,
+            ))
+        ) {
+          sendJsonScoped(
             res,
-            e.id,
-            rest.slice(parentPrefix.length),
+            401,
+            { ok: false, error: "Unauthorized" },
+            { "WWW-Authenticate": "Bearer" },
           );
           return;
         }
+        await serveMockupAssetOrHtml(res, exact.id, previewOrigin);
+        return;
+      }
+      const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
+      for (const e of sorted) {
+        if (rest.startsWith(e.id + "/")) {
+          if (
+            !isAuthenticated &&
+            (!legacyMockupCap ||
+              !verifyMockupCapabilityToken(
+                mockupCapSecret,
+                legacyMockupCap,
+                e.id,
+              ))
+          ) {
+            sendJsonScoped(
+              res,
+              401,
+              { ok: false, error: "Unauthorized" },
+              { "WWW-Authenticate": "Bearer" },
+            );
+            return;
+          }
+          await serveMockupAssetOrHtml(
+            res,
+            e.id,
+            previewOrigin,
+            rest.slice(e.id.length + 1),
+          );
+          return;
+        }
+      }
+      const parentMatches = findMostSpecificParentMockupMatches(sorted, rest);
+      if (parentMatches.length > 0) {
+        for (const m of parentMatches) {
+          if (isAuthenticated) {
+            await serveMockupAssetOrHtml(
+              res,
+              m.entry.id,
+              previewOrigin,
+              rest.slice(m.parentPrefix.length),
+            );
+            return;
+          }
+          if (
+            legacyMockupCap &&
+            verifyMockupCapabilityToken(
+              mockupCapSecret,
+              legacyMockupCap,
+              m.entry.id,
+            )
+          ) {
+            await serveMockupAssetOrHtml(
+              res,
+              m.entry.id,
+              previewOrigin,
+              rest.slice(m.parentPrefix.length),
+            );
+            return;
+          }
+        }
+        if (!isAuthenticated) {
+          sendJsonScoped(
+            res,
+            401,
+            { ok: false, error: "Unauthorized" },
+            { "WWW-Authenticate": "Bearer" },
+          );
+          return;
+        }
+        sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
+        return;
+      }
+      if (!isAuthenticated) {
+        sendJsonScoped(
+          res,
+          401,
+          { ok: false, error: "Unauthorized" },
+          { "WWW-Authenticate": "Bearer" },
+        );
+        return;
       }
       sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
       return;
@@ -4916,42 +6061,55 @@ export function createStudioServer(
 
     // 9. POST /api/feedback
     if (method === "POST" && pathname === "/api/feedback") {
+      if (!feedbackNoteLimiter.checkAndConsume("feedback-note")) {
+        sendJsonScoped(res, 429, {
+          ok: false,
+          error: "Rate limit exceeded; please try again later",
+        });
+        return;
+      }
       let body: unknown;
       try {
-        body = await readJsonBody(req, MAX_INGEST_BODY_BYTES);
+        body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendJson(res, 413, { ok: false, error: "Payload exceeds limit" });
+          sendJsonScoped(res, 413, { ok: false, error: "Payload exceeds 64 KB limit" });
           return;
         }
-        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
-      const rec =
-        body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-      const id = typeof rec.id === "string" ? rec.id.trim() : "";
-      const note = typeof rec.note === "string" ? rec.note.trim() : "";
-      const view = typeof rec.view === "string" ? rec.view : "default";
-      const workspace =
-        typeof rec.workspace === "string" && rec.workspace.trim()
-          ? rec.workspace.trim()
-          : undefined;
-      const project =
-        typeof rec.project === "string" && rec.project.trim()
-          ? rec.project.trim()
-          : undefined;
-      if (!id || !note) {
-        sendJson(res, 400, { ok: false, error: "id and note are required" });
+      const rawRec =
+        body && typeof body === "object" && !Array.isArray(body)
+          ? (body as Record<string, unknown>)
+          : {};
+      const rawId = typeof rawRec.id === "string" ? rawRec.id.trim() : "";
+      const rawNote = typeof rawRec.note === "string" ? rawRec.note.trim() : "";
+      if (!rawId || !rawNote) {
+        sendJsonScoped(res, 400, { ok: false, error: "id and note are required" });
         return;
       }
+      const parsedNote = MockupFeedbackNoteSchema.safeParse(body);
+      if (!parsedNote.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          error: parsedNote.error.issues.map((i) => i.message).join("; "),
+        });
+        return;
+      }
+      const { id, note, view, workspace, project } = parsedNote.data;
       if (id.includes("..") || id.includes("\u0000")) {
-        sendJson(res, 403, { ok: false, error: "Forbidden mockup target" });
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden mockup target" });
+        return;
+      }
+      if (workspace && !isAuthorizedWorkspaceRoot(workspace, wsAuthOpts)) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
         return;
       }
       const entry = await resolveMockupEntryByTarget(id, { project, workspace });
       if (!entry) {
-        sendJson(res, 404, { ok: false, error: "Mockup not found" });
+        sendJsonScoped(res, 404, { ok: false, error: "Mockup not found" });
         return;
       }
 
@@ -5053,7 +6211,7 @@ export function createStudioServer(
             absDir: entry.abs_dir,
           },
         );
-        sendJson(res, 200, {
+        sendJsonScoped(res, 200, {
           ok: true,
           id,
           feedback: saved.feedback ?? "",
@@ -5062,7 +6220,7 @@ export function createStudioServer(
         });
       } catch (err) {
         if (err instanceof MockupChatSecurityError) {
-          sendJson(res, err.statusCode, { ok: false, error: err.message });
+          sendJsonScoped(res, err.statusCode, { ok: false, error: err.message });
           return;
         }
         throw err;
@@ -5073,7 +6231,7 @@ export function createStudioServer(
     // 9b. GET /api/feedback/status
     if (method === "GET" && pathname === "/api/feedback/status") {
       const status = await resolveFeedbackStatus(options.feedbackDeps);
-      sendJson(res, 200, status);
+      sendJsonScoped(res, 200, status);
       return;
     }
 
@@ -5085,14 +6243,17 @@ export function createStudioServer(
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         if (code === "PAYLOAD_TOO_LARGE") {
-          sendJson(res, 413, { ok: false, error: "Payload exceeds 32 KB limit" });
+          sendJsonScoped(res, 413, { ok: false, error: "Payload exceeds 32 KB limit" });
           return;
         }
-        sendJson(res, 400, { ok: false, error: "Invalid JSON payload" });
+        sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
         return;
       }
-      const result = await submitFeedbackGithubIssue(body, options.feedbackDeps);
-      sendJson(res, result.status, result.body);
+      const result = await submitFeedbackGithubIssue(body, {
+        ...options.feedbackDeps,
+        rateLimiter: feedbackGithubLimiter,
+      });
+      sendJsonScoped(res, result.status, result.body);
       return;
     }
 
@@ -5100,6 +6261,13 @@ export function createStudioServer(
     if (method === "GET" && pathname === "/api/doctor") {
       const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
       const projectParam = url.searchParams.get("project")?.trim() || undefined;
+      if (
+        workspaceParam &&
+        !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)
+      ) {
+        sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
+        return;
+      }
       let resolvedRoot: string | undefined;
       if (workspaceParam) {
         resolvedRoot = path.resolve(workspaceParam);
@@ -5124,7 +6292,7 @@ export function createStudioServer(
       if (options.doctorProvider) {
         try {
           const custom = await options.doctorProvider(resolvedRoot);
-          sendJson(res, 200, {
+          sendJsonScoped(res, 200, {
             ok: true,
             nodeVersion: process.version,
             adapters,
@@ -5132,10 +6300,10 @@ export function createStudioServer(
             doctor: custom,
           });
           return;
-        } catch (err) {
-          sendJson(res, 500, {
+        } catch {
+          sendJsonScoped(res, 500, {
             ok: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: "Doctor check failed",
             adapters,
             workspaceStatus,
           });
@@ -5143,7 +6311,7 @@ export function createStudioServer(
         }
       }
 
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         nodeVersion: process.version,
         registeredProjects: listProjects().length,
@@ -5161,9 +6329,20 @@ export function createStudioServer(
         const parsed = await readJsonBody(req, MAX_INGEST_BODY_BYTES);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           body = parsed as Record<string, unknown>;
+        } else {
+          sendJsonScoped(res, 400, { ok: false, error: "Invalid JSON payload" });
+          return;
         }
-      } catch {
-        // Optional body; defaults are fine.
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds body size limit"
+              : "Invalid JSON payload",
+        });
+        return;
       }
 
       const ideRaw = typeof body.ide === "string" ? body.ide : "mcp";
@@ -5208,7 +6387,7 @@ export function createStudioServer(
       };
 
       const result = aggregator.ingest([testEvent]);
-      sendJson(res, 200, {
+      sendJsonScoped(res, 200, {
         ok: true,
         accepted: result.accepted,
         event: testEvent,
@@ -5223,18 +6402,12 @@ export function createStudioServer(
         pathname === "/api/doctor/gitignore/apply" ||
         pathname === "/api/doctor/gitignore/remove")
     ) {
-      const originCheck = checkPromptOrigin(req, boundHost);
-      if (!originCheck.allowed) {
-        sendPromptJson(res, 403, { ok: false, error: "Forbidden origin" });
-        return;
-      }
-
       let rawBody: unknown;
       try {
         rawBody = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        sendPromptJson(
+        sendPromptScoped(
           res,
           msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
           {
@@ -5253,7 +6426,7 @@ export function createStudioServer(
         if (pathname === "/api/doctor/gitignore/preview") {
           const parsedBody = DoctorGitignorePreviewRequestSchema.safeParse(rawBody);
           if (!parsedBody.success) {
-            sendPromptJson(
+            sendPromptScoped(
               res,
               400,
               {
@@ -5265,13 +6438,36 @@ export function createStudioServer(
             return;
           }
           const input = parsedBody.data;
+          if (
+            input.workspace &&
+            isProtectedWorkspaceRoot(input.workspace, {
+              allowTempSubdirs: options.allowTempWorkspaces !== false,
+            })
+          ) {
+            sendPromptScoped(
+              res,
+              400,
+              {
+                ok: false,
+                errorCode: "PROTECTED_ROOT",
+                error: `Refusing to manage gitignore files on protected root: ${input.workspace}`,
+              },
+              originCheck.origin,
+            );
+            return;
+          }
           const projectRoot = resolveWorkspaceTargetRoot({
             workspace: input.workspace,
             project: input.project,
             extraWorkspaces: options.extraWorkspaces,
+            allowTempWorkspaces: options.allowTempWorkspaces,
           });
-          if (isProtectedWorkspaceRoot(projectRoot)) {
-            sendPromptJson(
+          if (
+            isProtectedWorkspaceRoot(projectRoot, {
+              allowTempSubdirs: options.allowTempWorkspaces !== false,
+            })
+          ) {
+            sendPromptScoped(
               res,
               400,
               {
@@ -5289,14 +6485,14 @@ export function createStudioServer(
             includeDocs: input.includeDocs,
             includeShared: input.includeShared,
           });
-          sendPromptJson(res, 200, { ok: true, preview }, originCheck.origin);
+          sendPromptScoped(res, 200, { ok: true, preview }, originCheck.origin);
           return;
         }
 
         if (pathname === "/api/doctor/gitignore/apply") {
           const parsedBody = DoctorGitignoreApplyRequestSchema.safeParse(rawBody);
           if (!parsedBody.success) {
-            sendPromptJson(
+            sendPromptScoped(
               res,
               400,
               {
@@ -5308,13 +6504,36 @@ export function createStudioServer(
             return;
           }
           const input = parsedBody.data;
+          if (
+            input.workspace &&
+            isProtectedWorkspaceRoot(input.workspace, {
+              allowTempSubdirs: options.allowTempWorkspaces !== false,
+            })
+          ) {
+            sendPromptScoped(
+              res,
+              400,
+              {
+                ok: false,
+                errorCode: "PROTECTED_ROOT",
+                error: `Refusing to manage gitignore files on protected root: ${input.workspace}`,
+              },
+              originCheck.origin,
+            );
+            return;
+          }
           const projectRoot = resolveWorkspaceTargetRoot({
             workspace: input.workspace,
             project: input.project,
             extraWorkspaces: options.extraWorkspaces,
+            allowTempWorkspaces: options.allowTempWorkspaces,
           });
-          if (isProtectedWorkspaceRoot(projectRoot)) {
-            sendPromptJson(
+          if (
+            isProtectedWorkspaceRoot(projectRoot, {
+              allowTempSubdirs: options.allowTempWorkspaces !== false,
+            })
+          ) {
+            sendPromptScoped(
               res,
               400,
               {
@@ -5332,7 +6551,7 @@ export function createStudioServer(
             expectedPlanHash: input.expectedPlanHash,
           });
           const report = buildDoctorGitignoreReport(projectRoot);
-          sendPromptJson(
+          sendPromptScoped(
             res,
             200,
             { ok: true, result, report },
@@ -5343,7 +6562,7 @@ export function createStudioServer(
 
         const parsedBody = DoctorGitignoreRemoveRequestSchema.safeParse(rawBody);
         if (!parsedBody.success) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             {
@@ -5355,13 +6574,36 @@ export function createStudioServer(
           return;
         }
         const input = parsedBody.data;
+        if (
+          input.workspace &&
+          isProtectedWorkspaceRoot(input.workspace, {
+            allowTempSubdirs: options.allowTempWorkspaces !== false,
+          })
+        ) {
+          sendPromptScoped(
+            res,
+            400,
+            {
+              ok: false,
+              errorCode: "PROTECTED_ROOT",
+              error: `Refusing to manage gitignore files on protected root: ${input.workspace}`,
+            },
+            originCheck.origin,
+          );
+          return;
+        }
         const projectRoot = resolveWorkspaceTargetRoot({
           workspace: input.workspace,
           project: input.project,
           extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
         });
-        if (isProtectedWorkspaceRoot(projectRoot)) {
-          sendPromptJson(
+        if (
+          isProtectedWorkspaceRoot(projectRoot, {
+            allowTempSubdirs: options.allowTempWorkspaces !== false,
+          })
+        ) {
+          sendPromptScoped(
             res,
             400,
             {
@@ -5378,15 +6620,24 @@ export function createStudioServer(
           expectedPlanHash: input.expectedPlanHash,
         });
         const report = buildDoctorGitignoreReport(projectRoot);
-        sendPromptJson(
+        sendPromptScoped(
           res,
           200,
           { ok: true, result, report },
           originCheck.origin,
         );
       } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendPromptScoped(
+            res,
+            403,
+            { ok: false, error: err.message },
+            originCheck.origin,
+          );
+          return;
+        }
         if (err instanceof DoctorGitignorePlanStaleError) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             409,
             {
@@ -5403,7 +6654,7 @@ export function createStudioServer(
           err instanceof DoctorGitignoreBlockError ||
           err instanceof DoctorGitignoreValidationError
         ) {
-          sendPromptJson(
+          sendPromptScoped(
             res,
             400,
             {
@@ -5415,7 +6666,7 @@ export function createStudioServer(
           );
           return;
         }
-        sendPromptJson(
+        sendPromptScoped(
           res,
           400,
           {
@@ -5430,7 +6681,7 @@ export function createStudioServer(
 
     // Reject unmatched /api/* routes as 404 JSON instead of falling through to SPA HTML
     if (pathname === "/api" || pathname.startsWith("/api/")) {
-      sendJson(res, 404, { ok: false, error: "Not found" });
+      sendJsonScoped(res, 404, { ok: false, error: "Not found" });
       return;
     }
 
@@ -5440,7 +6691,7 @@ export function createStudioServer(
       return;
     }
 
-    sendJson(res, 405, { ok: false, error: "Method Not Allowed" });
+    sendJsonScoped(res, 405, { ok: false, error: "Method Not Allowed" });
   };
 
   const server = http.createServer((req, res) => {
@@ -5495,11 +6746,39 @@ export function createStudioServer(
     const addr = server.address();
     const actualPort =
       addr && typeof addr === "object" ? addr.port : port;
+    if (
+      options.persistRuntimeToken !== false &&
+      actualPort >= 1 &&
+      actualPort <= 65535
+    ) {
+      writeRuntimeServerToken(
+        {
+          service: "agent-studio",
+          version: getAgentStudioVersion(),
+          pid: process.pid,
+          port: actualPort,
+          host,
+          token: authToken,
+          startedAt: new Date().toISOString(),
+        },
+        options.runtimeTokenHomeDir,
+      );
+      writtenTokenPort = actualPort;
+    }
     return { host, port: actualPort };
   };
 
   const close = async (): Promise<void> => {
     closed = true;
+    if (writtenTokenPort !== null) {
+      removeRuntimeServerTokenIfOwner(
+        writtenTokenPort,
+        process.pid,
+        authToken,
+        options.runtimeTokenHomeDir,
+      );
+      writtenTokenPort = null;
+    }
     aggregator.pushBus.off("ingest", onPushIngest);
     aggregator.promptBridge.off("change", onPromptChange);
     teardownMockupWatchers();
@@ -5536,6 +6815,7 @@ export function createStudioServer(
   return {
     server,
     aggregator,
+    authToken,
     listen,
     close,
     getActiveMockupWatcherCount: () => mockupWatchers.size,

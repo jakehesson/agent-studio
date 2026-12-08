@@ -3,7 +3,7 @@
   "displayName": "Agent Studio — Multi-Agent Monitor & Agile Board",
   "description": "IDE-agnostic live multi-agent topology monitor, QA-gated Agile Board, Agent Team inspector, and Setup/Doctor studio for VS Code and Antigravity.",
   "publisher": "agent-studio",
-  "version": "0.29.0",
+  "version": "0.29.1",
   "license": "MIT",
   "author": "Jake Hesson",
   "repository": {
@@ -33,6 +33,12 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Restricted in untrusted workspaces: server auto-start, MCP auto-registration, CLI shim sync, and workspace-scoped network overrides are disabled until the workspace is trusted."
+    }
+  },
   "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -118,6 +124,11 @@
         "command": "agentStudio.focusNativeChat",
         "title": "Jump to Native Chat",
         "category": "Agent Studio"
+      },
+      {
+        "command": "agentStudio.setExternalToken",
+        "title": "Set External Studio Token",
+        "category": "Agent Studio"
       }
     ],
     "configuration": {
@@ -126,32 +137,43 @@
         "agentStudio.port": {
           "type": "number",
           "default": 8767,
+          "restricted": true,
           "description": "Local TCP port for the Agent Studio HTTP/SSE server."
         },
         "agentStudio.host": {
           "type": "string",
           "default": "127.0.0.1",
+          "scope": "application",
           "description": "Bind host when Agent Studio spawns a managed local server (use 0.0.0.0 for LAN/Tailscale)."
         },
         "agentStudio.autoStart": {
           "type": "boolean",
           "default": true,
+          "restricted": true,
           "description": "Automatically start the bundled Agent Studio server if no server is already running on the configured port."
         },
         "agentStudio.externalUrl": {
           "type": "string",
           "default": "",
+          "scope": "application",
           "description": "Optional external Studio URL (for example a Tailscale HTTPS URL like https://your-host.tailnet.ts.net:8767) used for Open in Browser and fallback viewing."
         },
         "agentStudio.mcpAutoRegister": {
           "type": "boolean",
           "default": true,
+          "restricted": true,
           "description": "Automatically register the bundled Agent Studio stdio MCP server via VS Code's MCP provider API when supported by the host IDE."
         },
         "agentStudio.notifyOnPendingApproval": {
           "type": "boolean",
           "default": true,
           "description": "Show a VS Code notification toast with a Jump to Native Chat action when a session appears to be waiting for user input or tool approval."
+        },
+        "agentStudio.inheritGithubToken": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Opt-in to inherit GITHUB_TOKEN and GH_TOKEN into Agent Studio child processes. Disabled by default for credential isolation."
         }
       }
     },

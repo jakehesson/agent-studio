@@ -901,14 +901,18 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
 
     try {
       const base = `http://127.0.0.1:${port}`;
+      const authHeaders = { Authorization: `Bearer ${handle.authToken}` };
 
       // 1. Invalid window -> HTTP 400
-      const badWin = await fetch(`${base}/api/usage/insights?window=99d`);
+      const badWin = await fetch(`${base}/api/usage/insights?window=99d`, {
+        headers: authHeaders,
+      });
       assert.equal(badWin.status, 400);
 
       // 2. Scoped embed-style query: ide=antigravity + workspace=wsA excludes wsB AND excludes claude-code!
       const resScoped = await fetch(
         `${base}/api/usage/insights?window=7d&ide=antigravity&workspace=${encodeURIComponent(wsA)}`,
+        { headers: authHeaders },
       );
       assert.equal(resScoped.status, 200);
       const scopedBody = UsageInsightsReportSchema.parse(
@@ -925,6 +929,7 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
       // 3. multiOnly=true returns only sA1
       const resMulti = await fetch(
         `${base}/api/usage/insights?window=7d&ide=antigravity&workspace=${encodeURIComponent(wsA)}&multiOnly=true`,
+        { headers: authHeaders },
       );
       assert.equal(resMulti.status, 200);
       const multiBody = UsageInsightsReportSchema.parse(await resMulti.json());
@@ -933,6 +938,7 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
       // 4. limit truncation check
       const resLimit = await fetch(
         `${base}/api/usage/insights?window=7d&ide=antigravity&workspace=${encodeURIComponent(wsA)}&limit=1`,
+        { headers: authHeaders },
       );
       assert.equal(resLimit.status, 200);
       const limitBody = UsageInsightsReportSchema.parse(await resLimit.json());
@@ -943,6 +949,7 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
       // 5. GET /api/usage/retrospective compares sA1 against sA2 baseline and includes priorRetrospectives
       const resRetro = await fetch(
         `${base}/api/usage/retrospective?session=${sA1}&baselineWindow=7d&ide=antigravity&workspace=${encodeURIComponent(wsA)}`,
+        { headers: authHeaders },
       );
       assert.equal(resRetro.status, 200);
       const retroBody = SessionRetrospectivePacketSchema.parse(
@@ -959,12 +966,14 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
       // 6. GET /api/usage/retrospective blocks cross-workspace session leak
       const resCrossWs = await fetch(
         `${base}/api/usage/retrospective?session=${sB1}&ide=antigravity&workspace=${encodeURIComponent(wsA)}`,
+        { headers: authHeaders },
       );
       assert.equal(resCrossWs.status, 404);
 
       // 7. GET /api/retrospectives returns safe markdown only, blocks .. traversal
       const resListRetro = await fetch(
         `${base}/api/retrospectives?project=proj-a`,
+        { headers: authHeaders },
       );
       assert.equal(resListRetro.status, 200);
       const listRetroJson = (await resListRetro.json()) as {
@@ -990,16 +999,19 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
 
       const resTraversal = await fetch(
         `${base}/api/retrospectives?project=proj-a&file=${encodeURIComponent("../secret.md")}`,
+        { headers: authHeaders },
       );
       assert.equal(resTraversal.status, 403);
 
       const resSepReject = await fetch(
         `${base}/api/retrospectives?project=proj-a&file=${encodeURIComponent("sub/2026-12-01-sess-a.md")}`,
+        { headers: authHeaders },
       );
       assert.equal(resSepReject.status, 403);
 
       const resWsEscape = await fetch(
         `${base}/api/retrospectives?project=proj-a&workspace=${encodeURIComponent(outsideDir)}`,
+        { headers: authHeaders },
       );
       assert.equal(resWsEscape.status, 403);
 

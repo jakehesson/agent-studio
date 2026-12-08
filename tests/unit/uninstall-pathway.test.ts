@@ -468,11 +468,12 @@ describe("Safe uninstall pathway, provenance manifest & pre-execution review (S1
     });
     const addr = await studio.listen(0, "127.0.0.1");
     const base = `http://${addr.host}:${addr.port}`;
+    const authHeaders = { Authorization: `Bearer ${studio.authToken}` };
 
     try {
       const previewRes = await fetch(`${base}/api/workspace/uninstall/preview`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ workspace: repo }),
       });
       assert.equal(previewRes.status, 200);
@@ -489,6 +490,7 @@ describe("Safe uninstall pathway, provenance manifest & pre-execution review (S1
         headers: {
           "Content-Type": "application/json",
           Origin: "https://evil.example",
+          ...authHeaders,
         },
         body: JSON.stringify({
           workspace: repo,
@@ -501,7 +503,7 @@ describe("Safe uninstall pathway, provenance manifest & pre-execution review (S1
       // Missing confirm: true -> 400
       const noConfirmRes = await fetch(`${base}/api/workspace/uninstall`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           workspace: repo,
           confirm: false,
@@ -513,7 +515,7 @@ describe("Safe uninstall pathway, provenance manifest & pre-execution review (S1
       // Stale planHash -> 409 PLAN_STALE
       const staleRes = await fetch(`${base}/api/workspace/uninstall`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           workspace: repo,
           confirm: true,
@@ -527,7 +529,7 @@ describe("Safe uninstall pathway, provenance manifest & pre-execution review (S1
       // Valid execute -> 200 and transitions workspaceStatus to unconfigured
       const execRes = await fetch(`${base}/api/workspace/uninstall`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           workspace: repo,
           confirm: true,

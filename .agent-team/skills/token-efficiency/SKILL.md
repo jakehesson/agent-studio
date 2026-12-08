@@ -16,10 +16,10 @@ description: Core playbook for minimizing token and context usage across all age
   - **Search (PowerShell):** `Select-String -Path src\**\*.ts -Pattern 'symbolName' | Select-Object -First 30`
   - **Search (Bash / rg):** `rg -n 'symbolName' src/ | head -n 30`
 - **Cap shell, build, test & diff output** so stdout never floods context:
-  - Run targeted single-file or filtered tests while iterating (`npx vitest run path/to/file`, `node --test path/to/file.test.js`, `pytest -q tests/test_x.py`, `cargo test -q <filter>`, `go test ./... -run TestName`); run full suites once at handoff/QA.
+  - Run targeted tests while iterating (`vitest`, `node --test`, `pytest -q`, `cargo test -q`, `go test -run`); run full suites once at QA/handoff.
   - Use quiet/concise flags (`--quiet`, `-q`, `--silent`, `--reporter=dot`, `--logLevel warn`) and cap combined stdout+stderr while preserving exit codes:
     - **PowerShell:** `<cmd> 2>&1 | Select-Object -Last 60; "EXIT=$LASTEXITCODE"`
-    - **Bash / POSIX:** `<cmd> 2>&1 | tail -n 60` (or redirect noisy logs to a scratch file and inspect only failing slices on non-zero exit)
+    - **Bash / POSIX:** `<cmd> 2>&1 | tail -n 60` (or log to scratch and inspect failing slices on error)
   - Start git reviews with `git diff --stat` before scoped `git diff -- <path>`.
 - Inspect large JSON keys without dumping payloads:
   - **PowerShell:** `(Get-Content file.json -Raw | ConvertFrom-Json).PSObject.Properties.Name`
@@ -28,9 +28,9 @@ description: Core playbook for minimizing token and context usage across all age
 
 ## 3. Delegation, Model-Tier & Batching Discipline
 - Batch independent read, search, and edit calls in parallel in a single turn; chain related shell steps with `;` or `&&`.
-- For broad surveys (5+ files or multi-session log mining), delegate to a scoped `fast`/`balanced` subagent with an explicit **word cap** and compact table/bullet output format.
-- **No reasoning tier on routine work:** Route read/search exploration, deterministic QA checkpoints, board/MCP triage, and mechanical shell/build tasks to `balanced` (`flash`/`sonnet`) or `fast` (`flash_lite`/`haiku`)—never let routine subagents inherit a Coordinator's `reasoning` model unless explicitly requested.
-- **Reuse verified read-only checks:** Pass verified diagnostic results forward into subsequent agent briefs rather than repeating identical read-only probes.
+- For 5+ file surveys or log mining, delegate to a scoped `fast`/`balanced` subagent with an explicit **word cap** and compact bullet/table output.
+- **No reasoning tier on routine work:** Route exploration, QA checkpoints, board/MCP triage, and shell/build tasks to `balanced` (`flash`/`sonnet`) or `fast` (`flash_lite`/`haiku`)—never inherit a Coordinator's `reasoning` model on routine work.
+- **Reuse verified read-only checks:** Forward verified diagnostics instead of repeating probes. Parallel read-only reviewers (`code-reviewer`, platform specialists) must inspect `git diff` + source and reuse worker check digests rather than re-running full `npm test` suites, leaving full CP0/CP1/CP2 runs to `qa-validator` after sign-off.
 
 ## 4. Workspace Quickref Memory (`*-quickref/SKILL.md`)
 - Persist durable, non-obvious verified facts (working build/test commands, port numbers, architecture quirks, resolved root causes) as crisp one-liners.
@@ -43,12 +43,13 @@ description: Core playbook for minimizing token and context usage across all age
 
 ## 6. Zero Redundant Calls & Error-Churn Circuit Breaker
 - **Reuse session results:** Keep verified file slices, search hits, `git status`, and `board { op: "status" }` snapshots in working memory; never repeat an identical read, search, diff, or status check unless state actually changed.
-- **Verify paths & read cohesively:** Confirm exact file paths via search/listing before calling `read_file`, and read cohesive line ranges once rather than small repeated sequential slices.
-- **Windowed reads & >= 60s build waits:** Read cohesive 150–300 line windows once instead of sequential tiny `read_file` slices, and size blocking command wait timeouts (`>= 60s` for builds/tests) to avoid `manage_task` polling bursts.
+- **Verify paths & read cohesively:** Confirm paths via search/listing before `read_file`; read cohesive ranges once instead of repeated tiny slices.
+- **Windowed reads & >= 60s build waits:** Read 150–300 line windows once and size blocking command waits (`>= 60s` for builds/tests) to avoid `manage_task` polling.
+- **Monolith files (`> 1,000` lines) & diff-first reviews:** Run one `rg -n` / `Select-String` index pass first, then batch cohesive 300–500 line `read_file` windows in parallel rather than sequential 50–100 line slices; during reviews, inspect `git diff -- <owned-files>` first before reading surrounding source lines.
 - **Schema-first MCP calls:** Read and verify MCP tool schemas once before calling `call_mcp_tool` to prevent repeated argument-validation errors.
-- **Reactive & blocking waits (zero polling):** Idle wall-clock time inside a blocking tool call or reactive subagent/task wait costs 0 tokens, whereas polling burns a full-context turn per check. Size command wait timeouts appropriately and stop calling tools while waiting on background tasks or subagents.
-- **Batch & silence `ask_human` waits:** Group related questions into a single `ask_human` `questions[]` call (keeps Q&A inside one Copilot Premium Request and avoids extra full-context turns). When `ask_human` checkpoints with `status: "pending"`, re-attach immediately via bare `ask_human({ promptId })` with **zero prose and zero side reads**—keeping output tokens near zero while the 150s slice refreshes the ~5-minute prompt cache.
-- **Avoid heavy-context cache cliffs:** Ask blocking human questions while context is lean (after batching non-blocked prep work); if context is already `>= 45–55%` before an async pause likely to exceed ~5 minutes (prompt-cache TTL), checkpoint via `board { op: "handoff", kind: "fresh_context" }` so resumption avoids an uncached full-transcript re-read.
+- **Reactive & blocking waits (zero polling):** Waiting inside a blocking call or reactive subagent/task wait costs 0 tokens; polling burns a full turn per check. Stop calling tools while waiting.
+- **Batch & silence `ask_human` waits:** Group questions into one `ask_human` `questions[]` call. On `status: "pending"`, re-attach immediately via bare `ask_human({ promptId })` with **zero prose and zero side reads** while the 150s slice refreshes the ~5-min prompt cache.
+- **Avoid heavy-context cache cliffs:** Ask blocking questions while context is lean; if context is `>= 45–55%` before a >5-min async pause, checkpoint via `board { op: "handoff", kind: "fresh_context" }` to avoid an uncached re-read.
 - **2-strike root-cause pause:** If any tool call, `edit_file` target match, MCP call, or shell command fails **twice** with the same error, STOP retrying blindly. Pause to inspect the exact root cause (surrounding 20 lines for edit whitespace/context, MCP schema arguments, shell quoting, or stderr) and change approach before a 3rd attempt. After 3 failed attempts on the same blocker, escalate or hand off cleanly.
 
 ## 7. Context-Budget Handoff & Task-Splitting (`>= 55%` / `PreCompact`)

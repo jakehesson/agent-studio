@@ -907,10 +907,12 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
 
     try {
       const base = `http://127.0.0.1:${port}`;
+      const authHeaders = { Authorization: `Bearer ${handle.authToken}` };
 
       // 1. Default session window scoped to project proj-a (excludes wsB!)
       const res1 = await fetch(
         `${base}/api/telemetry/breakdown?ide=antigravity&project=proj-a`,
+        { headers: authHeaders },
       );
       assert.equal(res1.status, 200);
       const body1 = (await res1.json()) as {
@@ -931,6 +933,7 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
       // 2. Agent filter on sRecentA
       const resAgent = await fetch(
         `${base}/api/telemetry/breakdown?ide=antigravity&project=proj-a&agent=backend-engineer`,
+        { headers: authHeaders },
       );
       assert.equal(resAgent.status, 200);
       const bodyAgent = (await resAgent.json()) as {
@@ -946,6 +949,7 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
       // 3. 7d window includes both sRecentA and sOldA, still strictly excludes wsB
       const res7d = await fetch(
         `${base}/api/telemetry/breakdown?ide=antigravity&project=proj-a&window=7d`,
+        { headers: authHeaders },
       );
       assert.equal(res7d.status, 200);
       const body7d = (await res7d.json()) as {
@@ -962,6 +966,7 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
       // 4. Invalid window returns 400
       const resBad = await fetch(
         `${base}/api/telemetry/breakdown?window=invalid`,
+        { headers: authHeaders },
       );
       assert.equal(resBad.status, 400);
 

@@ -12,6 +12,7 @@ import type {
   WorkspaceSetupStatus,
 } from "../types.js";
 import { copyTextSafe, escHtml } from "../utils.js";
+import { postToHostParent } from "../utils/hostBridge.js";
 
 export interface UninstallDialogOptions {
   onUninstalled?: (nextStatus?: WorkspaceSetupStatus) => void | Promise<void>;
@@ -260,14 +261,11 @@ export class UninstallDialog {
         typeof window !== "undefined" &&
         window.parent !== window
       ) {
-        window.parent.postMessage(
-          {
-            type: "agentStudio:workspaceChanged",
-            workspace: this.workspace,
-            status: res.workspaceStatus,
-          },
-          "*"
-        );
+        postToHostParent({
+          type: "agentStudio:workspaceChanged",
+          workspace: this.workspace,
+          status: res.workspaceStatus,
+        });
       }
 
       await this.onUninstalled?.(res.workspaceStatus);

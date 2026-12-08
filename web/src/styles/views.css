@@ -1486,6 +1486,11 @@ dialog.board-sheet-dialog .sheet-body {
   text-decoration: none;
 }
 
+.mockups-raw-link[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .msc-rev-pill {
   display: inline-flex;
   align-items: center;
@@ -1706,6 +1711,42 @@ dialog.board-sheet-dialog .sheet-body {
   border-radius: 10px;
   background: #0f172a;
   transition: width 160ms ease;
+}
+
+.mockup-frame[hidden] {
+  display: none;
+}
+
+.mockup-stage-fallback {
+  margin: auto;
+  max-width: 440px;
+  width: 100%;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mockup-stage-fallback[hidden] {
+  display: none;
+}
+
+.mockup-stage-fallback-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.mockup-stage-fallback-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 /* Session Chat Pane (.msc-shell) */
@@ -7760,6 +7801,238 @@ legend.gi-group-title {
   .gi-preview-box:focus-visible,
   .gi-code-box:focus-visible,
   .gi-tracked-list:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.mockups-raw-link.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Unlock Studio Modal (Three-Tier Galaxy Z Fold 7 + Desktop + Forced Colors)
+   ========================================================================== */
+.unlock-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(460px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-width: 100%;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-elevated, 0 20px 56px rgba(0, 0, 0, 0.55));
+  overflow-y: auto;
+}
+
+.unlock-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.unlock-dialog::backdrop {
+  background: rgba(2, 6, 16, 0.78);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.unlock-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: max(18px, env(safe-area-inset-top, 0px))
+    max(18px, env(safe-area-inset-right, 0px))
+    max(18px, env(safe-area-inset-bottom, 0px))
+    max(18px, env(safe-area-inset-left, 0px));
+}
+
+.unlock-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.unlock-head-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.unlock-head-copy h1 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  line-height: 1.25;
+}
+
+.unlock-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.unlock-sub code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--text-strong);
+}
+
+.unlock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.unlock-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.unlock-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.unlock-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.unlock-input {
+  flex: 1;
+  min-width: 0;
+  min-block-size: 38px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.unlock-input::placeholder {
+  color: var(--muted);
+}
+
+.unlock-input:focus-visible,
+.unlock-toggle-btn:focus-visible,
+.unlock-submit-btn:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.unlock-input[aria-invalid="true"] {
+  border-color: var(--rose);
+}
+
+.unlock-toggle-btn {
+  flex-shrink: 0;
+  min-block-size: 38px;
+  padding: 0 12px;
+}
+
+.unlock-error {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(244, 63, 94, 0.48);
+  background: rgba(244, 63, 94, 0.12);
+  color: var(--step-failed-text, #fda4af);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.unlock-error:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.unlock-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.unlock-submit-btn {
+  min-block-size: 38px;
+  padding: 0 16px;
+}
+
+@media (max-width: 639px) {
+  .unlock-dialog {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 16px 16px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+  }
+
+  .unlock-shell {
+    padding: 18px max(16px, env(safe-area-inset-right, 0px))
+      max(18px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  .unlock-submit-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1020px) {
+  .unlock-dialog {
+    width: min(440px, calc(100vw - 32px));
+  }
+}
+
+@media (pointer: coarse) {
+  .unlock-input,
+  .unlock-toggle-btn,
+  .unlock-submit-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+  .unlock-input {
+    font-size: max(1rem, 1em);
+  }
+}
+
+@media (forced-colors: active) {
+  .unlock-dialog,
+  .unlock-input,
+  .unlock-toggle-btn,
+  .unlock-error:not(:empty),
+  .mockup-stage-fallback {
+    border: 1px solid CanvasText;
+  }
+
+  .unlock-input:focus-visible,
+  .unlock-toggle-btn:focus-visible,
+  .unlock-submit-btn:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }

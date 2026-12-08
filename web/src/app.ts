@@ -1,13 +1,19 @@
 import {
   answerPendingPrompt,
+  bootstrapAuthTokenFromHash,
   cancelPendingPrompt,
   fetchBoard,
   fetchSessions,
   fetchState,
   fetchTeam,
   fetchWorkspaceStatus,
+  getStudioAuthToken,
   normalizeWorkspaceSetupStatus,
+  onStudioAuthRequired,
+  setHostParentBridge,
+  setStudioAuthToken,
   StudioStreamClient,
+  verifyStudioAuthToken,
 } from "./api.js";
 import { ContextBar } from "./components/ContextBar.js";
 import { FeedbackDialog } from "./components/FeedbackDialog.js";
@@ -34,6 +40,10 @@ import type {
   WorkspaceSetupStatus,
 } from "./types.js";
 import { copyTextSafe } from "./utils.js";
+import {
+  isTrustedHostParentEvent,
+  postToHostParent,
+} from "./utils/hostBridge.js";
 import { AgileBoardView } from "./views/AgileBoard.js";
 import { DoctorView } from "./views/Doctor.js";
 import { LiveStudioView } from "./views/LiveStudio.js";
@@ -128,6 +138,18 @@ export class AgentStudioApp {
       : "Agent Studio";
   private mcpReplyCapabilitiesGetter?: () => ReplyCapabilities;
   private mcpReplyHandler?: (req: ReplyToHostRequest) => Promise<ReplyToHostResult>;
+  private unlockDialog: HTMLDialogElement | null = null;
+  private unlockInputEl: HTMLInputElement | null = null;
+  private unlockToggleBtnEl: HTMLButtonElement | null = null;
+  private unlockSubmitBtnEl: HTMLButtonElement | null = null;
+  private unlockErrorEl: HTMLElement | null = null;
+  private unlockErrorRaf: number | null = null;
+  private unlockVerifying = false;
+  private awaitingAuth = false;
+  private embedAuthTimer: number | null = null;
+  private bootstrapSeq = 0;
+  private disposed = false;
+  private unsubscribeAuthRequired: (() => void) | null = null;
 
   constructor(mountEl: HTMLElement, opts: AgentStudioBootOptions = {}) {
     this.mcpAppMode = Boolean(opts.mcpAppMode);
@@ -343,9 +365,19 @@ export class AgentStudioApp {
       },
     });
 
+    setHostParentBridge({
+      isTrustedHostParentEvent,
+      postToHostParent,
+    });
+    this.unsubscribeAuthRequired = onStudioAuthRequired(() => {
+      this.handleAuthRequired();
+    });
+
     this.bindCoverNav();
     this.bindHostFocusMessages();
+    this.initUnlockModal();
     if (!this.mcpAppMode) {
+      bootstrapAuthTokenFromHash();
       this.restoreFromUrl();
     } else {
       this.applyShellAttributes();
@@ -360,10 +392,256 @@ export class AgentStudioApp {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    if (this.unlockErrorRaf !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(this.unlockErrorRaf);
+      this.unlockErrorRaf = null;
+    }
+    if (this.embedAuthTimer !== null) {
+      window.clearTimeout(this.embedAuthTimer);
+      this.embedAuthTimer = null;
+    }
+    this.unsubscribeAuthRequired?.();
+    this.unsubscribeAuthRequired = null;
+    this.unlockDialog?.remove();
+    this.unlockDialog = null;
+    this.stream.dispose();
     this.konamiEgg.dispose();
     this.contextBar.dispose();
     this.boardView.dispose();
     this.mockupsView.dispose();
+  }
+
+  private initUnlockModal(): void {
+    if (this.mcpAppMode || typeof document === "undefined") return;
+    if (typeof document.createElement !== "function" || !document.body) return;
+
+    const dlg = document.createElement("dialog");
+    dlg.className = "unlock-dialog";
+    dlg.setAttribute("role", "dialog");
+    dlg.setAttribute("aria-modal", "true");
+    dlg.setAttribute("closedby", "none");
+    dlg.setAttribute("aria-labelledby", "unlockStudioTitle");
+    dlg.setAttribute("aria-describedby", "unlockStudioDesc");
+    dlg.setAttribute("data-unlock-dialog", "");
+    dlg.innerHTML = `
+      <div class="unlock-shell">
+        <div class="unlock-head">
+          <span class="brand-mark" aria-hidden="true">AS</span>
+          <div class="unlock-head-copy">
+            <h1 id="unlockStudioTitle">Unlock Agent Studio</h1>
+            <p id="unlockStudioDesc" class="unlock-sub">
+              Paste the session access token printed in your
+              <code>agent-studio serve</code> terminal output.
+            </p>
+          </div>
+        </div>
+
+        <form class="unlock-form" novalidate data-unlock-form>
+          <div class="unlock-field">
+            <label class="unlock-label" for="unlockTokenInput">Access Token</label>
+            <div class="unlock-input-row">
+              <input
+                id="unlockTokenInput"
+                class="unlock-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                autocapitalize="off"
+                placeholder="Paste Bearer token…"
+                autofocus
+                data-unlock-input
+              />
+              <button
+                type="button"
+                class="btn-secondary unlock-toggle-btn"
+                data-unlock-toggle
+                aria-pressed="false"
+                aria-label="Show access token"
+              >Show</button>
+            </div>
+          </div>
+
+          <p class="unlock-error" role="status" aria-live="polite" aria-atomic="true" data-unlock-error></p>
+
+          <div class="unlock-actions">
+            <button type="submit" class="btn-primary unlock-submit-btn" data-unlock-submit>
+              Unlock Studio
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    dlg.addEventListener("cancel", (e) => {
+      // Prevent Esc from dismissing an unauthenticated auth gate
+      if (!getStudioAuthToken()) {
+        e.preventDefault();
+      }
+    });
+
+    const form = dlg.querySelector<HTMLFormElement>("[data-unlock-form]");
+    const input = dlg.querySelector<HTMLInputElement>("[data-unlock-input]");
+    const toggleBtn = dlg.querySelector<HTMLButtonElement>("[data-unlock-toggle]");
+    const submitBtn = dlg.querySelector<HTMLButtonElement>("[data-unlock-submit]");
+    const errorEl = dlg.querySelector<HTMLElement>("[data-unlock-error]");
+
+    toggleBtn?.addEventListener("click", () => {
+      if (!input || !toggleBtn) return;
+      const nextShow = input.type === "password";
+      input.type = nextShow ? "text" : "password";
+      toggleBtn.setAttribute("aria-pressed", nextShow ? "true" : "false");
+      toggleBtn.setAttribute(
+        "aria-label",
+        nextShow ? "Hide access token" : "Show access token"
+      );
+      toggleBtn.textContent = nextShow ? "Hide" : "Show";
+      input.focus({ preventScroll: true });
+    });
+
+    form?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleUnlockSubmit();
+    });
+
+    document.body.appendChild(dlg);
+    this.unlockDialog = dlg;
+    this.unlockInputEl = input;
+    this.unlockToggleBtnEl = toggleBtn;
+    this.unlockSubmitBtnEl = submitBtn;
+    this.unlockErrorEl = errorEl;
+  }
+
+  private setUnlockError(message: string | null): void {
+    if (!this.unlockErrorEl || !this.unlockInputEl) return;
+    if (
+      this.unlockErrorRaf !== null &&
+      typeof window !== "undefined" &&
+      typeof window.cancelAnimationFrame === "function"
+    ) {
+      window.cancelAnimationFrame(this.unlockErrorRaf);
+      this.unlockErrorRaf = null;
+    }
+    this.unlockErrorEl.hidden = false;
+    if (message) {
+      this.unlockInputEl.setAttribute("aria-invalid", "true");
+      this.unlockErrorEl.textContent = "";
+      const apply = () => {
+        this.unlockErrorRaf = null;
+        if (!this.disposed && this.unlockErrorEl) {
+          this.unlockErrorEl.textContent = message;
+        }
+      };
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        this.unlockErrorRaf = window.requestAnimationFrame(apply);
+      } else {
+        apply();
+      }
+    } else {
+      this.unlockErrorEl.textContent = "";
+      this.unlockInputEl.removeAttribute("aria-invalid");
+    }
+  }
+
+  private openUnlockModal(errorMessage?: string): void {
+    if (this.mcpAppMode || this.disposed) return;
+    const dlg = this.unlockDialog;
+    if (!dlg) return;
+    this.setUnlockError(errorMessage ?? null);
+    if (!dlg.open) {
+      if (typeof dlg.showModal === "function") {
+        try {
+          dlg.showModal();
+        } catch {
+          dlg.setAttribute("open", "");
+        }
+      } else {
+        dlg.setAttribute("open", "");
+      }
+    }
+    try {
+      this.unlockInputEl?.focus({ preventScroll: true });
+    } catch {
+      // Ignore focus errors in headless environments
+    }
+  }
+
+  private closeUnlockModal(): void {
+    const dlg = this.unlockDialog;
+    if (!dlg) return;
+    this.setUnlockError(null);
+    if (this.unlockInputEl) {
+      this.unlockInputEl.value = "";
+      this.unlockInputEl.type = "password";
+    }
+    if (this.unlockToggleBtnEl) {
+      this.unlockToggleBtnEl.setAttribute("aria-pressed", "false");
+      this.unlockToggleBtnEl.setAttribute("aria-label", "Show access token");
+      this.unlockToggleBtnEl.textContent = "Show";
+    }
+    if (dlg.open || dlg.hasAttribute("open")) {
+      if (typeof dlg.close === "function") {
+        try {
+          dlg.close();
+        } catch {
+          dlg.removeAttribute("open");
+        }
+      } else {
+        dlg.removeAttribute("open");
+      }
+    }
+  }
+
+  private async handleUnlockSubmit(): Promise<void> {
+    if (this.unlockVerifying || !this.unlockInputEl) return;
+    const candidate = this.unlockInputEl.value.trim();
+    if (!candidate) {
+      this.setUnlockError("Please paste your Studio access token.");
+      this.unlockInputEl.focus({ preventScroll: true });
+      return;
+    }
+
+    this.unlockVerifying = true;
+    this.setUnlockError(null);
+    if (this.unlockSubmitBtnEl) {
+      this.unlockSubmitBtnEl.disabled = true;
+      this.unlockSubmitBtnEl.textContent = "Verifying…";
+    }
+    try {
+      const check = await verifyStudioAuthToken(candidate);
+      if (this.disposed) return;
+      if (check.ok) {
+        setStudioAuthToken(candidate);
+        this.closeUnlockModal();
+        void this.bootstrap();
+        return;
+      }
+      this.setUnlockError(
+        check.error || "Invalid access token. Check the token printed by agent-studio serve."
+      );
+      this.unlockInputEl.focus({ preventScroll: true });
+    } finally {
+      this.unlockVerifying = false;
+      if (this.unlockSubmitBtnEl) {
+        this.unlockSubmitBtnEl.disabled = false;
+        this.unlockSubmitBtnEl.textContent = "Unlock Studio";
+      }
+    }
+  }
+
+  private handleAuthRequired(): void {
+    if (this.mcpAppMode || this.disposed) return;
+    this.awaitingAuth = true;
+    if (this.embedAuthTimer !== null) {
+      window.clearTimeout(this.embedAuthTimer);
+      this.embedAuthTimer = null;
+    }
+    if (this.embedMode && typeof window !== "undefined" && window.parent !== window) {
+      postToHostParent({ type: "agentStudio:authRequest" });
+    }
+    this.openUnlockModal(
+      "Session locked or token rejected. Enter a valid Studio access token to reconnect."
+    );
   }
 
   private propagateEmbedScope(): void {
@@ -774,12 +1052,36 @@ export class AgentStudioApp {
   private bindHostFocusMessages(): void {
     if (typeof window === "undefined") return;
     window.addEventListener("message", (event: MessageEvent) => {
-      if (window.parent === window || event.source !== window.parent) {
+      if (!isTrustedHostParentEvent(event)) {
         return;
       }
       const data = event.data;
       if (!data || typeof data !== "object" || Array.isArray(data)) return;
       const rec = data as Record<string, unknown>;
+
+      if (rec.type === "agentStudio:hostReady") {
+        return;
+      }
+
+      if (rec.type === "agentStudio:authToken") {
+        const incoming = typeof rec.token === "string" ? rec.token.trim() : "";
+        if (incoming) {
+          if (this.embedAuthTimer !== null) {
+            window.clearTimeout(this.embedAuthTimer);
+            this.embedAuthTimer = null;
+          }
+          const wasWaitingOrLocked =
+            this.awaitingAuth ||
+            !getStudioAuthToken() ||
+            Boolean(this.unlockDialog?.open || this.unlockDialog?.hasAttribute("open"));
+          setStudioAuthToken(incoming);
+          this.closeUnlockModal();
+          if (wasWaitingOrLocked) {
+            void this.bootstrap();
+          }
+        }
+        return;
+      }
 
       if (rec.type === "agentStudio:replyResult") {
         const reqId = typeof rec.requestId === "string" ? rec.requestId : "";
@@ -1036,18 +1338,15 @@ export class AgentStudioApp {
         }, 4000);
 
         this.pendingReplyResolvers.set(requestId, settle);
-        window.parent.postMessage(
-          {
-            type: "agentStudio:replyToAgent",
-            requestId,
-            sessionId: req.sessionId || this.selectedSessionId || "",
-            agentId: req.agentId,
-            promptId: req.promptId,
-            text,
-            blockingToolCall: req.blockingToolCall,
-          },
-          "*"
-        );
+        postToHostParent({
+          type: "agentStudio:replyToAgent",
+          requestId,
+          sessionId: req.sessionId || this.selectedSessionId || "",
+          agentId: req.agentId,
+          promptId: req.promptId,
+          text,
+          blockingToolCall: req.blockingToolCall,
+        });
       });
 
       if (bridgeRes && bridgeRes.ok) {
@@ -1107,14 +1406,11 @@ export class AgentStudioApp {
           }, 3000);
 
           this.pendingFocusChatResolvers.set(requestId, settle);
-          window.parent.postMessage(
-            {
-              type: "agentStudio:focusNativeChat",
-              requestId,
-              sessionId: sessionId || this.selectedSessionId || "",
-            },
-            "*"
-          );
+          postToHostParent({
+            type: "agentStudio:focusNativeChat",
+            requestId,
+            sessionId: sessionId || this.selectedSessionId || "",
+          });
         }
       );
 
@@ -1292,9 +1588,12 @@ export class AgentStudioApp {
   }
 
   private async bootstrap(): Promise<void> {
+    const seq = ++this.bootstrapSeq;
+
     // In MCP App mode, keep initial calls lean (max 2 concurrent) — loadCurrentSnapshot already returns sessions & boardProjects
     if (this.mcpAppMode) {
       await this.loadCurrentSnapshot();
+      if (seq !== this.bootstrapSeq || this.disposed) return;
       if (!this.workspaceStatus) {
         void this.refreshWorkspaceStatus();
       }
@@ -1309,6 +1608,27 @@ export class AgentStudioApp {
       return;
     }
 
+    if (!getStudioAuthToken()) {
+      this.awaitingAuth = true;
+      if (this.embedMode && typeof window !== "undefined" && window.parent !== window) {
+        postToHostParent({ type: "agentStudio:authRequest" });
+        if (this.embedAuthTimer === null) {
+          this.embedAuthTimer = window.setTimeout(() => {
+            this.embedAuthTimer = null;
+            if (!this.disposed && !getStudioAuthToken()) {
+              this.openUnlockModal();
+            }
+          }, 900);
+        }
+      } else {
+        this.openUnlockModal();
+      }
+      return;
+    }
+
+    this.awaitingAuth = false;
+    this.closeUnlockModal();
+
     const [, boardRes, wsRes] = await Promise.allSettled([
       this.refreshSessions(),
       fetchBoard({
@@ -1320,6 +1640,10 @@ export class AgentStudioApp {
         workspace: this.lockedWorkspace || undefined,
       }),
     ]);
+
+    if (seq !== this.bootstrapSeq || this.disposed || !getStudioAuthToken()) {
+      return;
+    }
 
     if (wsRes.status === "fulfilled") {
       this.applyWorkspaceStatus(wsRes.value);
@@ -1336,6 +1660,9 @@ export class AgentStudioApp {
     }
 
     await this.loadCurrentSnapshot();
+    if (seq !== this.bootstrapSeq || this.disposed || !getStudioAuthToken()) {
+      return;
+    }
     this.stream.updateParams({
       session: this.selectedSessionId,
       ide: this.ideFilter,

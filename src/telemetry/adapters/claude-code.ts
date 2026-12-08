@@ -2,6 +2,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  MAX_TELEMETRY_TRANSCRIPT_BYTES,
+  lstatRegularFile,
+  readBoundedRegularFile,
+  redactJsonValue,
+  redactSecrets,
+} from "../redact.js";
+import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -162,12 +169,12 @@ function decodeEncodedCwd(encodedDirName: string): string | undefined {
 }
 
 async function readClaudeJsonl(filePath: string): Promise<ClaudeRow[]> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(filePath, "utf8");
-  } catch {
-    return [];
-  }
+  const raw = await readBoundedRegularFile(
+    filePath,
+    MAX_TELEMETRY_TRANSCRIPT_BYTES,
+    { tailOnOverflow: true },
+  );
+  if (raw === null) return [];
   const rows: ClaudeRow[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -286,8 +293,8 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
       const folderPath = path.join(this.projectsDir, folder);
       let st;
       try {
-        st = await fs.stat(folderPath);
-        if (!st.isDirectory()) continue;
+        st = await fs.lstat(folderPath);
+        if (st.isSymbolicLink() || !st.isDirectory()) continue;
       } catch {
         continue;
       }
@@ -302,13 +309,8 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
       for (const fname of files) {
         if (!fname.endsWith(".jsonl")) continue;
         const filePath = path.join(folderPath, fname);
-        let fst;
-        try {
-          fst = await fs.stat(filePath);
-          if (!fst.isFile() || fst.size === 0) continue;
-        } catch {
-          continue;
-        }
+        const fst = await lstatRegularFile(filePath);
+        if (!fst || fst.size === 0) continue;
 
         const sessionId = fname.slice(0, -".jsonl".length);
         let maxMtimeMs = fst.mtimeMs;
@@ -318,14 +320,12 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
           const subFiles = await fs.readdir(subDir);
           for (const sf of subFiles) {
             if (!sf.endsWith(".jsonl")) continue;
-            hasSubagentFiles = true;
-            try {
-              const sst = await fs.stat(path.join(subDir, sf));
-              if (sst.isFile() && sst.mtimeMs > maxMtimeMs) {
+            const sst = await lstatRegularFile(path.join(subDir, sf));
+            if (sst) {
+              hasSubagentFiles = true;
+              if (sst.mtimeMs > maxMtimeMs) {
                 maxMtimeMs = sst.mtimeMs;
               }
-            } catch {
-              // ignore unreadable subagent stat
             }
           }
         } catch {
@@ -792,6 +792,18 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
           fullBody?: string;
           inlineBody?: string;
         }): EnrichedEvent => {
+          const safeSummary = redactSecrets(input.summary);
+          const safePayload = input.payload
+            ? (redactJsonValue(input.payload) as Record<string, unknown>)
+            : undefined;
+          const safeFullBody =
+            typeof input.fullBody === "string"
+              ? redactSecrets(input.fullBody)
+              : undefined;
+          const safeInlineBody =
+            typeof input.inlineBody === "string"
+              ? redactSecrets(input.inlineBody)
+              : undefined;
           const evEpoch = epoch + (input.offset ?? 0);
           const id = computeDeterministicEventId({
             ide: this.ide,
@@ -801,7 +813,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             toolCallId: input.toolCallId,
             toolName: input.toolName,
             epoch: evEpoch,
-            summary: input.summary,
+            summary: safeSummary,
           });
           const mergeKey = computeMergeKey({
             sessionId: session.sessionId,
@@ -812,10 +824,10 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             epoch: evEpoch,
           });
           const hasBody =
-            typeof input.fullBody === "string" && input.fullBody.length > 0;
-          const bodyLength = hasBody ? input.fullBody!.length : undefined;
+            typeof safeFullBody === "string" && safeFullBody.length > 0;
+          const bodyLength = hasBody ? safeFullBody.length : undefined;
           const bodyTruncated = hasBody
-            ? input.fullBody!.length > (input.inlineBody?.length ?? 0)
+            ? safeFullBody.length > (safeInlineBody?.length ?? 0)
             : undefined;
           const ev: EnrichedEvent = {
             id,
@@ -834,8 +846,8 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             toolName: input.toolName,
             toolCallId: input.toolCallId,
             targetAgentId: input.targetAgentId,
-            summary: input.summary,
-            payload: input.payload,
+            summary: safeSummary,
+            payload: safePayload,
             ...(bodyLength !== undefined ? { bodyLength } : {}),
             ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
             status: input.status,
@@ -845,7 +857,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
           };
           events.push(ev);
           if (hasBody) {
-            opts?.onFullBody?.(id, input.fullBody!);
+            opts?.onFullBody?.(id, safeFullBody);
           }
           return ev;
         };

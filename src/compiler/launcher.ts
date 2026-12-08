@@ -7,21 +7,24 @@ function buildLauncherBody(argsExpr: string, onMissing: "fail-open" | "mcp-error
   const fallback =
     onMissing === "fail-open"
       ? "process.exit(0);"
-      : "console.error('agent-studio CLI not found. Install the Agent Studio VS Code/Antigravity extension or run: npm i -g agent-studio');process.exit(1);";
+      : "console.error('agent-studio CLI not found. Install the Agent Studio VS Code/Antigravity extension or run: npm i -g @jakehesson/agent-studio');process.exit(1);";
 
   const body = [
     "const f=require('node:fs'),p=require('node:path'),o=require('node:os'),c=require('node:child_process');",
     `const a=${argsExpr};`,
-    "const h=(process.env.AGENT_STUDIO_HOME||'').trim()||p.join(o.homedir(),'.agent-studio');",
-    "const s=p.join(h,'bin','studio-cli.mjs');",
-    "if(f.existsSync(s)){const r=c.spawnSync(process.execPath,[s,...a],{stdio:'inherit'});if(!r.error)process.exit(r.status===null?1:r.status);}",
     "const w=process.platform==='win32';",
     "const q=String.fromCharCode(34);",
-    "const run=(x)=>{const l=x.toLowerCase();const r=w&&(l.endsWith('.cmd')||l.endsWith('.bat'))?c.spawnSync(process.env.ComSpec||p.join(process.env.SystemRoot||p.join('C:','Windows'),'System32','cmd.exe'),['/d','/s','/c',q+q+x+q+' '+a.join(' ')+q],{stdio:'inherit',windowsVerbatimArguments:true}):c.spawnSync(x,a,{stdio:'inherit'});if(!r.error)process.exit(r.status===null?1:r.status);};",
-    "const lb=p.join(process.cwd(),'node_modules','.bin',w?'agent-studio.cmd':'agent-studio');",
-    "if(f.existsSync(lb))run(lb);",
-    "const ns=w?['agent-studio.cmd','agent-studio.exe']:['agent-studio'];",
-    "for(const d of (process.env.PATH||'').split(p.delimiter)){const t=d.trim().replaceAll(q,'');if(!t)continue;for(const n of ns){const e=p.join(t,n);try{f.accessSync(e,w?f.constants.F_OK:f.constants.X_OK);if(f.statSync(e).isFile())run(e);}catch{}}}",
+    "const cw=p.resolve(process.cwd());",
+    "const norm=(x)=>{const r=p.resolve(x);return w?r.toLowerCase():r;};",
+    "const real=(x)=>{try{return norm(f.realpathSync(x));}catch{return norm(x);}};",
+    "const sep=(x)=>x.endsWith(p.sep)?x:x+p.sep;",
+    "const inCwd=(x)=>{const b=norm(cw),rb=real(cw),ax=norm(x),rx=real(x);return ax===b||ax.startsWith(sep(b))||rx===rb||rx.startsWith(sep(rb));};",
+    "const h0=(process.env.AGENT_STUDIO_HOME||'').trim();",
+    "const h=h0&&p.isAbsolute(h0)&&!inCwd(h0)?h0:p.join(o.homedir(),'.agent-studio');",
+    "const runNode=(x)=>{try{if(f.statSync(x).isFile()){const r=c.spawnSync(process.execPath,[x,...a],{stdio:'inherit'});if(!r.error)process.exit(r.status===null?1:r.status);}}catch{}};",
+    "const runBin=(x)=>{try{f.accessSync(x,w?f.constants.F_OK:f.constants.X_OK);if(f.statSync(x).isFile()){const r=c.spawnSync(x,a,{stdio:'inherit',shell:false});if(!r.error)process.exit(r.status===null?1:r.status);}}catch{}};",
+    "runNode(p.join(h,'bin','studio-cli.mjs'));",
+    "for(const d of (process.env.PATH||'').split(p.delimiter)){const t=d.trim().replaceAll(q,'');if(!t||!p.isAbsolute(t)||inCwd(t))continue;runNode(p.join(t,'studio-cli.mjs'));if(f.existsSync(p.join(t,w?'agent-studio.cmd':'agent-studio'))){for(const j of [p.join(t,'node_modules','@jakehesson','agent-studio','dist','cli','index.js'),p.join(t,'node_modules','agent-studio','dist','cli','index.js'),p.join(t,'..','lib','node_modules','@jakehesson','agent-studio','dist','cli','index.js'),p.join(t,'..','lib','node_modules','agent-studio','dist','cli','index.js')])runNode(j);}runBin(p.join(t,w?'agent-studio.exe':'agent-studio'));}",
     fallback,
   ].join("");
 

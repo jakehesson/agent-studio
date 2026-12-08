@@ -1182,7 +1182,7 @@ export function renderDoctorGitignoreCard(
             >${
               busy === "applying"
                 ? "Applying…"
-                : `Apply to ${targetDisplay}`
+                : `Apply to ${escHtml(targetDisplay)}`
             }</button>
           </div>
         </div>

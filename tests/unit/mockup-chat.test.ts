@@ -26,6 +26,16 @@ import {
 } from "../../src/server/mockups.js";
 import { TelemetryAggregator } from "../../src/telemetry/index.js";
 
+function createAuthedFetch(token: string): typeof globalThis.fetch {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (!headers.has("authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    return globalThis.fetch(input, { ...init, headers });
+  };
+}
+
 function parseSseMockupFrames(buffer: string): Array<Record<string, unknown>> {
   const events: Array<Record<string, unknown>> = [];
   for (const rawBlock of buffer.split(/\r?\n\r?\n/)) {
@@ -52,6 +62,7 @@ function parseSseMockupFrames(buffer: string): Array<Record<string, unknown>> {
 
 describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
   let tmpDir: string;
+  let tokenHome: string;
   let projADir: string;
   let projBDir: string;
   let origHome: string | undefined;
@@ -60,10 +71,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "av-mockup-chat-"));
+    tokenHome = path.join(tmpDir, "token-home");
     origHome = process.env.AGENT_STUDIO_HOME;
     origPort = process.env.AGENT_STUDIO_PORT;
     origNoHttp = process.env.AGENT_STUDIO_MCP_NO_HTTP;
-    process.env.AGENT_STUDIO_HOME = path.join(tmpDir, "studio-home");
+    process.env.AGENT_STUDIO_HOME = path.join(tokenHome, ".agent-studio");
 
     projADir = path.join(tmpDir, "repo-alpha");
     projBDir = path.join(tmpDir, "repo-beta");
@@ -241,9 +253,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir, projBDir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       const unscoped = (await (await fetch(`${base}/api/mockups`)).json()) as {
         mockups: Array<{ id: string; project: string; slug: string; url: string }>;
@@ -251,7 +265,7 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       };
       assert.equal(unscoped.mockups.length, 2);
       assert.equal(unscoped.projects.length, 2);
-      assert.ok(unscoped.mockups.every((m) => m.slug === "checkout-flow" && m.url.includes("/api/mockup?id=")));
+      assert.ok(unscoped.mockups.every((m) => m.slug === "checkout-flow" && m.url.startsWith("/api/mockup-p/")));
 
       const scopedA = (await (
         await fetch(`${base}/api/mockups?workspace=${encodeURIComponent(projADir)}`)
@@ -287,9 +301,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       // Legacy backfill appears idempotently with unreadByAgent=false
       const initChat = (await (
@@ -372,9 +388,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       // Untrusted Origin -> 403
       const evilOriginRes = await fetch(`${base}/api/mockups/chat?id=checkout-flow`, {
@@ -445,9 +463,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       // Seed an active PushBus session for projA
       srv.aggregator.ingest([
@@ -509,9 +529,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     process.env.AGENT_STUDIO_PORT = String(port);
     delete process.env.AGENT_STUDIO_MCP_NO_HTTP;
 
@@ -783,9 +805,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       await fetch(`${base}/api/mockups/chat`, {
         method: "POST",
@@ -828,9 +852,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir, projBDir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
 
     const sseA = new AbortController();
     const sseB = new AbortController();
@@ -998,9 +1024,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir, projBDir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     const sseA = new AbortController();
     const sseB = new AbortController();
     try {
@@ -1114,9 +1142,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       // Seed prior claude-code agent message in CHAT.jsonl
       await fetch(`${base}/api/mockups/chat`, {
@@ -1226,9 +1256,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     const sseAll = new AbortController();
     const sseCopilot = new AbortController();
     try {
@@ -1395,9 +1427,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       srv.aggregator.ingest([
         {
@@ -1449,9 +1483,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     const sseAbort = new AbortController();
     try {
       const sseRes = await fetch(
@@ -1565,9 +1601,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       const ccPrompt = await srv.aggregator.promptBridge.createPrompt({
         agentId: "ux-designer",
@@ -1650,9 +1688,11 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [projADir],
       includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     try {
       const nowSec = Date.now() / 1000;
       // Older DONE session + newer WORKING session for same (ux-designer, antigravity)
@@ -1826,9 +1866,12 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
       vscodeDir: path.join(emptyDir, "vscode"),
       webDir: path.join(emptyDir, "web"),
       extraWorkspaces: [emptyProjDir],
+      includeGlobalTelemetryFile: false,
+      runtimeTokenHomeDir: tokenHome,
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const fetch = createAuthedFetch(srv.authToken);
     const prevPort = process.env.AGENT_STUDIO_PORT;
     const prevNoHttp = process.env.AGENT_STUDIO_MCP_NO_HTTP;
     process.env.AGENT_STUDIO_PORT = String(port);

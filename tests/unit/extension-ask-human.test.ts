@@ -130,6 +130,9 @@ function createMockTransport(overrides?: {
     getLocalBaseUrl() {
       return localBaseUrl;
     },
+    getAuthHeaders() {
+      return { Authorization: "Bearer test-ask-human-token" };
+    },
     detectHostIde() {
       return overrides?.ide ?? "copilot-vscode";
     },
@@ -934,12 +937,19 @@ describe("Extension ask_human language model tool (S1-77)", () => {
     let currentTime = 1_000_000;
     const pollUrls: string[] = [];
     const cancelPosts: Array<{ url: string; body: unknown }> = [];
+    const authHeadersSeen: Array<{ method: string; path: string; auth: string | undefined }> = [];
 
     const handler = mod.createAskHumanToolHandler(transport, output, {
       now: () => currentTime,
       fetchImpl: async (input, init) => {
         const url = String(input);
         const method = init?.method ?? "GET";
+        const headers = init?.headers as Record<string, string> | undefined;
+        authHeadersSeen.push({
+          method,
+          path: new URL(url).pathname,
+          auth: headers?.Authorization,
+        });
 
         if (method === "POST" && url.endsWith("/api/prompts")) {
           return jsonResponse(201, {
@@ -992,6 +1002,14 @@ describe("Extension ask_human language model tool (S1-77)", () => {
       reason: "Timed out waiting for human response",
     });
     assert.equal(ctrl.getStats().activeListeners, 0);
+    assert.deepEqual(
+      authHeadersSeen.map((h) => h.auth),
+      [
+        "Bearer test-ask-human-token",
+        "Bearer test-ask-human-token",
+        "Bearer test-ask-human-token",
+      ],
+    );
 
     const text = extractResultText(res);
     assert.ok(text.includes('"status":"expired"'));

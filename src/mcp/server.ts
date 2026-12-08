@@ -104,10 +104,16 @@ import {
 import {
   MockupStubError,
   createMockupStub,
+  isProtectedWorkspaceRoot,
   resolveMockupTarget,
   scanMockupEntries,
   type MockupEntry,
 } from "../server/mockups.js";
+import {
+  generateAuthToken,
+  readRuntimeServerToken,
+  verifyTokenTimingSafe,
+} from "../server/runtime-token.js";
 import { pathMatchesRoot } from "../telemetry/adapters/project-match.js";
 
 declare const __AGENT_STUDIO_VERSION__: string | undefined;
@@ -148,7 +154,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.29.0";
+  return "0.29.1";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -178,6 +184,12 @@ const FALLBACK_MCP_APP_HTML = `<!doctype html>
 </html>
 `;
 
+export const MCP_APP_CSP = {
+  connectDomains: [] as string[],
+  resourceDomains: [] as string[],
+  frameDomains: [] as string[],
+} as const;
+
 export const MCP_RESOURCES = [
   {
     uri: MCP_APP_RESOURCE_URI,
@@ -188,10 +200,46 @@ export const MCP_RESOURCES = [
     _meta: {
       ui: {
         prefersBorder: false,
+        csp: MCP_APP_CSP,
       },
     },
   },
 ] as const;
+
+export interface McpSessionState {
+  appToken: string;
+  uiResourceServed: boolean;
+}
+
+export function createMcpSessionState(): McpSessionState {
+  return {
+    appToken: generateAuthToken(),
+    uiResourceServed: false,
+  };
+}
+
+const MUTATING_APP_TOOLS = new Set([
+  "app_answer_prompt",
+  "app_cancel_prompt",
+  "app_invalidate_context_pool",
+  "app_send_test_event",
+]);
+
+function escapeUntrustedTagClose(raw: string): string {
+  return raw
+    .replace(/<!--/g, "&lt;!--")
+    .replace(/-->/g, "--&gt;")
+    .replace(
+      /<\/untrusted_workspace_data>/gi,
+      "&lt;/untrusted_workspace_data&gt;",
+    )
+    .replace(/<untrusted_workspace_data\b/gi, "&lt;untrusted_workspace_data");
+}
+
+function wrapUntrustedWorkspaceData(source: string, raw: string): string {
+  const safeSource = source.replace(/[^a-zA-Z0-9._:-]/g, "_");
+  return `<untrusted_workspace_data source="${safeSource}">${escapeUntrustedTagClose(raw)}</untrusted_workspace_data>`;
+}
 
 export const MCP_SERVER_INFO: { readonly name: string; readonly version: string } = {
   name: "agent-studio",
@@ -206,6 +254,10 @@ export interface McpServerOptions {
   signal?: AbortSignal;
   /** Host IDE inferred from MCP `initialize` `clientInfo.name` (default `ide`). */
   clientIde?: IdeSource;
+  /** Optional explicit HTTP Bearer token for communicating with local Studio HTTP server. */
+  authToken?: string;
+  /** Per-session state tracking MCP App UI token capability. */
+  sessionState?: McpSessionState;
 }
 
 export function mapMcpClientNameToIde(
@@ -979,6 +1031,10 @@ export const MCP_TOOLS = [
         project: { type: "string" },
         sessionId: { type: "string" },
         summary: { type: "string" },
+        _appToken: {
+          type: "string",
+          description: "Session-scoped MCP App authorization token.",
+        },
       },
     },
     _meta: {
@@ -998,6 +1054,10 @@ export const MCP_TOOLS = [
         answerText: { type: "string" },
         answers: { type: "object" },
         responder: { type: "string" },
+        _appToken: {
+          type: "string",
+          description: "Session-scoped MCP App authorization token.",
+        },
       },
       required: ["promptId", "answerText"],
     },
@@ -1016,6 +1076,10 @@ export const MCP_TOOLS = [
       properties: {
         promptId: { type: "string" },
         reason: { type: "string" },
+        _appToken: {
+          type: "string",
+          description: "Session-scoped MCP App authorization token.",
+        },
       },
       required: ["promptId"],
     },
@@ -1125,6 +1189,10 @@ export const MCP_TOOLS = [
         key: { type: "string" },
         project: { type: "string" },
         workspace: { type: "string" },
+        _appToken: {
+          type: "string",
+          description: "Session-scoped MCP App authorization token.",
+        },
       },
       required: ["mode"],
     },
@@ -1377,7 +1445,7 @@ async function maybeAppendContextAdvisory(params: {
 
   // 2. Fast <= 80ms HTTP probe to active Studio daemon when enabled
   if (process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1") {
-    const port = process.env.AGENT_STUDIO_PORT ?? "8767";
+    const port = resolveStudioPort();
     const qs = new URLSearchParams();
     if (params.sessionId) qs.set("session", params.sessionId);
     if (params.project?.id) qs.set("project", params.project.id);
@@ -1387,6 +1455,7 @@ async function maybeAppendContextAdvisory(params: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const fetchPromise = fetch(stateUrl, {
+        headers: getStudioHttpHeaders(params.options),
         signal: AbortSignal.timeout(70),
       })
         .then(async (resp) => {
@@ -2037,7 +2106,9 @@ function formatRetrospectiveMarkdown(packet: SessionRetrospectivePacket): string
   if (packet.priorRetrospectives.length > 0) {
     lines.push("", "### Prior Retrospectives (Latest 3)");
     for (const pr of packet.priorRetrospectives.slice(0, 3)) {
-      lines.push(`- **${pr.date}** (\`${pr.fileName}\`): ${pr.summaryLine}`);
+      lines.push(
+        `- **${pr.date}** (\`${pr.fileName}\`): ${wrapUntrustedWorkspaceData("retrospective", pr.summaryLine)}`,
+      );
     }
   }
 
@@ -2258,25 +2329,69 @@ function getMcpAggregator(): TelemetryAggregator {
   return lazyAggregator;
 }
 
+export function injectAppTokenMeta(html: string, appToken: string): string {
+  const metaTag = `<meta name="as-app-token" content="${appToken}">`;
+  const headOpenMatch = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (headOpenMatch) {
+    const insertAt = headOpenMatch.index + headOpenMatch[0].length;
+    return `${html.slice(0, insertAt)}\n  ${metaTag}${html.slice(insertAt)}`;
+  }
+  const headCloseMatch = /<\/head>/i.exec(html);
+  if (headCloseMatch) {
+    return `${html.slice(0, headCloseMatch.index)}  ${metaTag}\n${html.slice(headCloseMatch.index)}`;
+  }
+  return `${metaTag}\n${html}`;
+}
+
 async function readMcpAppHtml(): Promise<string> {
-  const candidates: string[] = [];
+  const candidates: Array<{ path: string; explicitEnv: boolean }> = [];
   const envHtml = process.env.AGENT_STUDIO_APP_HTML?.trim();
   if (envHtml) {
-    candidates.push(path.resolve(envHtml));
+    if (envHtml.includes("\u0000") || !/\.html?$/i.test(envHtml)) {
+      throw new Error(
+        "AGENT_STUDIO_APP_HTML must point to a regular .html file.",
+      );
+    }
+    candidates.push({ path: path.resolve(envHtml), explicitEnv: true });
   }
   const thisDir = path.dirname(fileURLToPath(import.meta.url));
-  candidates.push(
+  for (const rel of [
     path.join(thisDir, "app.html"),
     path.resolve(thisDir, "../../dist/mcp-app/app.html"),
     path.resolve(thisDir, "../../../dist/mcp-app/app.html"),
-  );
+  ]) {
+    candidates.push({ path: rel, explicitEnv: false });
+  }
 
   let html = FALLBACK_MCP_APP_HTML;
   for (const candidate of candidates) {
-    if (fsSync.existsSync(candidate)) {
-      html = await fs.readFile(candidate, "utf8");
-      break;
+    let lst: fsSync.Stats;
+    try {
+      lst = await fs.lstat(candidate.path);
+    } catch (err) {
+      if (
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "ENOENT"
+      ) {
+        continue;
+      }
+      if (candidate.explicitEnv) throw err;
+      continue;
     }
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new Error(
+        `Refusing symlink or non-regular MCP App HTML: ${candidate.path}`,
+      );
+    }
+    if (lst.size > MAX_MCP_APP_HTML_BYTES) {
+      throw new Error(
+        `MCP App HTML exceeds 10 MiB limit (${lst.size} bytes).`,
+      );
+    }
+    html = await fs.readFile(candidate.path, "utf8");
+    break;
   }
 
   const sizeBytes = Buffer.byteLength(html, "utf8");
@@ -2343,7 +2458,7 @@ async function executeOpenStudioTool(
     | undefined;
   let effectiveMockupId = mockupId;
 
-  if (createStub && mockupId) {
+  if (createStub && mockupId && effectiveIde !== "antigravity") {
     if (!resolvedWorkspace) {
       try {
         const proj = resolveProject(
@@ -2355,6 +2470,73 @@ async function executeOpenStudioTool(
       } catch {
         resolvedWorkspace = options.cwd ?? process.cwd();
       }
+    }
+
+    const stubTargetWs = resolvedWorkspace ?? options.cwd ?? process.cwd();
+    if (isProtectedWorkspaceRoot(stubTargetWs)) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: `Refusing mockup stub creation in protected workspace root: ${stubTargetWs}`,
+          },
+        ],
+      };
+    }
+    let realTargetWs: string;
+    try {
+      realTargetWs = fsSync.realpathSync(path.resolve(stubTargetWs));
+    } catch {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: `Workspace directory does not exist for mockup stub creation: ${stubTargetWs}`,
+          },
+        ],
+      };
+    }
+    const allowedByCwd = options.cwd
+      ? (() => {
+          try {
+            return pathMatchesRoot(
+              realTargetWs,
+              fsSync.realpathSync(path.resolve(options.cwd)),
+            );
+          } catch {
+            return false;
+          }
+        })()
+      : false;
+    const allowedByRegistered = listProjects().some((p) => {
+      try {
+        return pathMatchesRoot(
+          realTargetWs,
+          fsSync.realpathSync(path.resolve(p.root)),
+        );
+      } catch {
+        return false;
+      }
+    });
+    const teamMarker = path.join(realTargetWs, ".agent-team", "team.yaml");
+    const boardMarker = path.join(realTargetWs, "pipeline", "board.json");
+    const hasWorkspaceMarker =
+      (fsSync.existsSync(teamMarker) &&
+        !fsSync.lstatSync(teamMarker).isSymbolicLink()) ||
+      (fsSync.existsSync(boardMarker) &&
+        !fsSync.lstatSync(boardMarker).isSymbolicLink());
+    if (!allowedByCwd && !allowedByRegistered && !hasWorkspaceMarker) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: `Refusing mockup stub creation outside configured/registered workspace: ${stubTargetWs}`,
+          },
+        ],
+      };
     }
 
     const title = str(args.title);
@@ -2370,7 +2552,9 @@ async function executeOpenStudioTool(
       try {
         const res = await fetch(`${getStudioHttpBaseUrl()}/api/mockups/stub`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getStudioHttpHeaders(options, {
+            "Content-Type": "application/json",
+          }),
           body: JSON.stringify({
             ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
             ...(resolvedProjectId ? { project: resolvedProjectId } : {}),
@@ -2551,7 +2735,10 @@ async function executeAppGetStateTool(
       if (workspace) qs.set("workspace", workspace);
       const res = await fetch(
         `${getStudioHttpBaseUrl()}/api/prompts?${qs.toString()}`,
-        { signal: AbortSignal.timeout(80) },
+        {
+          headers: getStudioHttpHeaders(options),
+          signal: AbortSignal.timeout(80),
+        },
       );
       if (res.ok) {
         const data = (await res.json()) as { prompts?: PendingHumanPrompt[] };
@@ -3067,7 +3254,9 @@ async function emitContextPoolTelemetry(params: {
     } else if (process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1") {
       void fetch(`${getStudioHttpBaseUrl()}/api/ingest`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getStudioHttpHeaders(params.options, {
+          "Content-Type": "application/json",
+        }),
         body: JSON.stringify(event),
         signal: AbortSignal.timeout(75),
       }).catch(() => undefined);
@@ -3108,7 +3297,10 @@ async function executeContextPoolTool(
         const res = await poolGet(project.root, project.id, key);
         const text =
           res.hit && res.entry
-            ? `HIT [${res.entry.kind}] ${res.entry.key} — ${res.entry.title}\n\n${res.entry.summary}`
+            ? wrapUntrustedWorkspaceData(
+                "context-pool",
+                `HIT [${res.entry.kind}] ${res.entry.key} — ${res.entry.title}\n\n${res.entry.summary}`,
+              )
             : `MISS (${res.status}): ${key}${res.reason ? ` — ${res.reason}` : ""}`;
         await emitContextPoolTelemetry({
           project,
@@ -3200,12 +3392,15 @@ async function executeContextPoolTool(
         const text =
           res.entries.length === 0
             ? `No matching entries (${res.counts.total} total).`
-            : res.entries
-                .map(
-                  (e) =>
-                    `[${e.freshness}] (${e.kind}) ${e.key} — ${e.title} (${e.tokenEstimate} tok)`,
-                )
-                .join("\n");
+            : wrapUntrustedWorkspaceData(
+                "context-pool",
+                res.entries
+                  .map(
+                    (e) =>
+                      `[${e.freshness}] (${e.kind}) ${e.key} — ${e.title} (${e.tokenEstimate} tok)`,
+                  )
+                  .join("\n"),
+              );
         await emitContextPoolTelemetry({
           project,
           op,
@@ -3492,9 +3687,34 @@ async function executeAppInvalidateContextPoolTool(
   };
 }
 
+function resolveStudioPort(): number {
+  const raw = process.env.AGENT_STUDIO_PORT?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return 8767;
+}
+
 function getStudioHttpBaseUrl(): string {
-  const port = process.env.AGENT_STUDIO_PORT?.trim() || "8767";
-  return `http://127.0.0.1:${port}`;
+  return `http://127.0.0.1:${resolveStudioPort()}`;
+}
+
+function getStudioHttpHeaders(
+  options?: Pick<McpServerOptions, "authToken">,
+  extra?: Record<string, string>,
+): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token =
+    options?.authToken?.trim() ||
+    process.env.AGENT_STUDIO_TOKEN?.trim() ||
+    readRuntimeServerToken(resolveStudioPort())?.token;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 function createCombinedSignal(
@@ -3548,7 +3768,12 @@ function formatResolvedAskHumanResult(
         : {}),
     };
     return {
-      content: [{ type: "text", text: answerText }],
+      content: [
+        {
+          type: "text",
+          text: wrapUntrustedWorkspaceData("ask_human", answerText),
+        },
+      ],
       structuredContent,
     };
   }
@@ -3579,7 +3804,12 @@ function formatQueuedMockupFeedbackResult(opts: {
     })
     .join("\n\n");
   return {
-    content: [{ type: "text", text: formattedQueuedSummary }],
+    content: [
+      {
+        type: "text",
+        text: wrapUntrustedWorkspaceData("mockup-chat", formattedQueuedSummary),
+      },
+    ],
     structuredContent: {
       ok: true,
       status: "answered",
@@ -3611,11 +3841,14 @@ async function cancelHttpPromptBestEffort(
   baseUrl: string,
   promptId: string,
   reason: string,
+  options?: McpServerOptions,
 ): Promise<void> {
   try {
     await fetch(`${baseUrl}/api/prompts/${encodeURIComponent(promptId)}/cancel`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getStudioHttpHeaders(options, {
+        "Content-Type": "application/json",
+      }),
       body: JSON.stringify({ reason }),
       signal: AbortSignal.timeout(1000),
     });
@@ -3726,14 +3959,22 @@ async function waitForHttpPromptLoop(opts: {
   callDeadlineMs: number;
   waitSliceMs: number;
   signal?: AbortSignal;
+  options?: McpServerOptions;
 }): Promise<McpToolCallResult> {
-  const { baseUrl, promptId, promptDeadlineMs, callDeadlineMs, waitSliceMs, signal } =
-    opts;
+  const {
+    baseUrl,
+    promptId,
+    promptDeadlineMs,
+    callDeadlineMs,
+    waitSliceMs,
+    signal,
+    options,
+  } = opts;
   let latestPrompt = opts.initialPrompt;
 
   while (latestPrompt.status === "pending") {
     if (signal?.aborted) {
-      await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+      await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled", options);
       return {
         isError: true,
         content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
@@ -3743,7 +3984,7 @@ async function waitForHttpPromptLoop(opts: {
     const now = Date.now();
     const remainingPromptMs = promptDeadlineMs - now;
     if (remainingPromptMs <= 0) {
-      await cancelHttpPromptBestEffort(baseUrl, promptId, "timeout");
+      await cancelHttpPromptBestEffort(baseUrl, promptId, "timeout", options);
       return {
         isError: true,
         content: [{ type: "text", text: `Prompt expired (promptId=${promptId}).` }],
@@ -3762,7 +4003,10 @@ async function waitForHttpPromptLoop(opts: {
     try {
       const pollRes = await fetch(
         `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}?waitMs=${waitSlice}`,
-        { signal: pollSig.signal },
+        {
+          headers: getStudioHttpHeaders(options),
+          signal: pollSig.signal,
+        },
       );
       if (pollRes.status === 404) {
         return {
@@ -3781,7 +4025,7 @@ async function waitForHttpPromptLoop(opts: {
       }
     } catch {
       if (signal?.aborted) {
-        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled", options);
         return {
           isError: true,
           content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
@@ -3915,11 +4159,14 @@ async function executeAskHumanReattach(
     try {
       firstRes = await fetch(
         `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}`,
-        { signal: probeSig.signal },
+        {
+          headers: getStudioHttpHeaders(options),
+          signal: probeSig.signal,
+        },
       );
     } catch {
       if (options.signal?.aborted) {
-        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled");
+        await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled", options);
         return {
           isError: true,
           content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
@@ -3986,6 +4233,7 @@ async function executeAskHumanReattach(
         callDeadlineMs,
         waitSliceMs,
         signal: options.signal,
+        options,
       });
     }
   }
@@ -4154,6 +4402,7 @@ async function executeAskHumanTool(
         if (resolvedWorkspace) qs.set("workspace", resolvedWorkspace);
         if (projectArg) qs.set("project", projectArg);
         chatRes = await fetch(`${baseUrl}/api/mockups/chat?${qs.toString()}`, {
+          headers: getStudioHttpHeaders(options),
           signal: chatProbe.signal,
         });
       } catch {
@@ -4177,7 +4426,9 @@ async function executeAskHumanTool(
           const lastEpochMs = unread[unread.length - 1]!.epochMs;
           await fetch(`${baseUrl}/api/mockups/chat/read`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getStudioHttpHeaders(options, {
+              "Content-Type": "application/json",
+            }),
             body: JSON.stringify({
               id: resolvedId,
               ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
@@ -4199,13 +4450,15 @@ async function executeAskHumanTool(
       }
     }
 
-    const createProbe = createCombinedSignal(options.signal, 250);
+    const createProbe = createCombinedSignal(options.signal, 1500);
     let createRes: Response | null = null;
     let httpOffline = false;
     try {
       createRes = await fetch(`${baseUrl}/api/prompts`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getStudioHttpHeaders(options, {
+          "Content-Type": "application/json",
+        }),
         body: JSON.stringify(input),
         signal: createProbe.signal,
       });
@@ -4225,7 +4478,7 @@ async function executeAskHumanTool(
           const orphanId =
             typeof orphan.prompt?.id === "string" ? orphan.prompt.id : undefined;
           if (orphanId) {
-            await cancelHttpPromptBestEffort(baseUrl, orphanId, "cancelled");
+            await cancelHttpPromptBestEffort(baseUrl, orphanId, "cancelled", options);
           }
         } catch {
           // ignore unreadable body
@@ -4275,6 +4528,7 @@ async function executeAskHumanTool(
         callDeadlineMs,
         waitSliceMs,
         signal: options.signal,
+        options,
       });
     }
   }
@@ -4425,7 +4679,9 @@ async function executeAppAnswerPromptTool(
         `${getStudioHttpBaseUrl()}/api/prompts/${encodeURIComponent(promptId)}/answer`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getStudioHttpHeaders(options, {
+            "Content-Type": "application/json",
+          }),
           body: JSON.stringify(parsed.data),
           signal: AbortSignal.timeout(1000),
         },
@@ -4522,7 +4778,9 @@ async function executeAppCancelPromptTool(
         `${getStudioHttpBaseUrl()}/api/prompts/${encodeURIComponent(promptId)}/cancel`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getStudioHttpHeaders(options, {
+            "Content-Type": "application/json",
+          }),
           body: JSON.stringify(parsed.data),
           signal: AbortSignal.timeout(1000),
         },
@@ -4590,6 +4848,28 @@ export async function dispatchToolCall(
   args: Record<string, unknown>,
   options: McpServerOptions = {},
 ): Promise<McpToolCallResult> {
+  if (MUTATING_APP_TOOLS.has(name)) {
+    const sessionState = options.sessionState;
+    const providedToken =
+      typeof args._appToken === "string" ? args._appToken.trim() : "";
+    const authorized =
+      Boolean(sessionState?.uiResourceServed) &&
+      providedToken.length > 0 &&
+      verifyTokenTimingSafe(providedToken, sessionState!.appToken);
+    if (!authorized) {
+      const errMsg = `Unauthorized: ${name} requires a valid _appToken from an active MCP App session (resources/read).`;
+      return {
+        isError: true,
+        content: [{ type: "text", text: errMsg }],
+        structuredContent: {
+          ok: false,
+          errorCode: "APP_TOKEN_UNAUTHORIZED",
+          error: errMsg,
+        },
+      };
+    }
+  }
+
   try {
     switch (name) {
       case "projects":
@@ -4769,7 +5049,14 @@ export async function handleJsonRpcMessage(
         };
       }
       try {
-        const html = await readMcpAppHtml();
+        const rawHtml = await readMcpAppHtml();
+        const sessionState = options.sessionState;
+        const html = sessionState
+          ? injectAppTokenMeta(rawHtml, sessionState.appToken)
+          : rawHtml;
+        if (sessionState) {
+          sessionState.uiResourceServed = true;
+        }
         return {
           jsonrpc: "2.0",
           id,
@@ -4782,6 +5069,7 @@ export async function handleJsonRpcMessage(
                 _meta: {
                   ui: {
                     prefersBorder: false,
+                    csp: MCP_APP_CSP,
                   },
                 },
               },
@@ -4845,6 +5133,10 @@ export async function handleJsonRpcMessage(
 export async function startMcpStdioServer(
   options: McpServerOptions = {},
 ): Promise<void> {
+  const sessionOptions: McpServerOptions = {
+    ...options,
+    sessionState: options.sessionState ?? createMcpSessionState(),
+  };
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity,
@@ -4948,7 +5240,7 @@ export async function startMcpStdioServer(
       const task = (async () => {
         try {
           const resp = await handleJsonRpcMessage(parsed, {
-            ...options,
+            ...sessionOptions,
             signal: ac.signal,
           });
           if (resp !== null && !ac.signal.aborted && !stdinClosed) {
@@ -4981,7 +5273,7 @@ export async function startMcpStdioServer(
 
     queue = queue.then(async () => {
       try {
-        const resp = await handleJsonRpcMessage(parsed, options);
+        const resp = await handleJsonRpcMessage(parsed, sessionOptions);
         if (resp !== null) {
           writeLine(resp);
         }

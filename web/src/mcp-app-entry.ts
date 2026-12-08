@@ -16,7 +16,7 @@ import {
   type McpAppClientLike,
 } from "./api.js";
 import { AgentStudioApp, type StudioExternalDirective } from "./app.js";
-import { copyTextSafe } from "./utils.js";
+import { copyTextSafe, escHtml } from "./utils.js";
 
 function extractDirective(raw: unknown): StudioExternalDirective {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -45,7 +45,7 @@ async function bootMcpApp(): Promise<void> {
   const mountEl = document.getElementById("app");
   if (!mountEl) return;
 
-  const mcpApp = new App({ name: "Agent Studio", version: "0.29.0" }, {});
+  const mcpApp = new App({ name: "Agent Studio", version: "0.29.1" }, {});
   setMcpAppTransport(mcpApp as unknown as McpAppClientLike);
 
   let studioApp: AgentStudioApp | null = null;
@@ -108,11 +108,12 @@ async function bootMcpApp(): Promise<void> {
     await mcpApp.connect();
     applyHostContext(mcpApp.getHostContext());
   } catch (err) {
+    const safeMsg = escHtml(err instanceof Error ? err.message : String(err));
     mountEl.innerHTML = `
       <div class="view-empty-wrap">
         <div class="view-empty-card">
           <h2>MCP App Handshake Failed</h2>
-          <p class="muted">${String(err instanceof Error ? err.message : err)}</p>
+          <p class="muted">${safeMsg}</p>
         </div>
       </div>
     `;

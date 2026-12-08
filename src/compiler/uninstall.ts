@@ -442,7 +442,13 @@ function planWorkspaceUninstall(
     if (!fs.existsSync(absPath) && !isSymlinkEscapingBase(root, absPath)) {
       continue;
     }
-    if (isSymlinkEscapingBase(root, absPath)) {
+    let mergedContained = true;
+    try {
+      assertContainedPath(root, mergedRel, "merged workspace file");
+    } catch {
+      mergedContained = false;
+    }
+    if (!mergedContained || isSymlinkEscapingBase(root, absPath)) {
       pushItem({
         kind: "manual-review",
         scope: "workspace",
@@ -513,14 +519,20 @@ function planWorkspaceUninstall(
 
   // 2. Agile Board handling (confirmed product decisions)
   if (fs.existsSync(boardAbsPath) || isSymlinkEscapingBase(root, boardAbsPath)) {
-    if (isSymlinkEscapingBase(root, boardAbsPath)) {
+    let boardContained = true;
+    try {
+      assertContainedPath(root, boardRelPath, "board file");
+    } catch {
+      boardContained = false;
+    }
+    if (!boardContained || isSymlinkEscapingBase(root, boardAbsPath)) {
       pushItem({
         kind: "manual-review",
         scope: "workspace",
         path: boardRelPath,
         absPath: boardAbsPath,
         category: "board",
-        reason: "Board file is a symlink escaping project root; leaving untouched.",
+        reason: "Board file fails containment or symlink safety check; leaving untouched.",
       });
     } else {
       const counts = inspectBoardCounts(boardAbsPath);
@@ -617,15 +629,32 @@ function planWorkspaceUninstall(
 
   const boardLockRel = `${boardRelPath}.lock`;
   const boardLockAbs = path.resolve(root, boardLockRel);
-  if (fs.existsSync(boardLockAbs) && !isSymlinkEscapingBase(root, boardLockAbs)) {
-    pushItem({
-      kind: "delete",
-      scope: "workspace",
-      path: boardLockRel,
-      absPath: boardLockAbs,
-      category: "runtime",
-      reason: "Board lock file.",
-    });
+  if (fs.existsSync(boardLockAbs) || isSymlinkEscapingBase(root, boardLockAbs)) {
+    let lockContained = true;
+    try {
+      assertContainedPath(root, boardLockRel, "board lock file");
+    } catch {
+      lockContained = false;
+    }
+    if (!lockContained || isSymlinkEscapingBase(root, boardLockAbs)) {
+      pushItem({
+        kind: "manual-review",
+        scope: "workspace",
+        path: boardLockRel,
+        absPath: boardLockAbs,
+        category: "runtime",
+        reason: "Board lock file fails containment or symlink safety check; leaving untouched.",
+      });
+    } else {
+      pushItem({
+        kind: "delete",
+        scope: "workspace",
+        path: boardLockRel,
+        absPath: boardLockAbs,
+        category: "runtime",
+        reason: "Board lock file.",
+      });
+    }
   }
 
   // 3. Manifest-backed entries (excluding merged files & board already handled)
@@ -1142,6 +1171,27 @@ function collectFilesInDir(dirPath: string): string[] {
   return out;
 }
 
+function isContainedInAnyTrustedRoot(
+  candidateAbs: string,
+  trustedRoots: readonly string[],
+): boolean {
+  const resolved = path.resolve(candidateAbs);
+  for (const root of trustedRoots) {
+    const resolvedRoot = path.resolve(root);
+    const rel = path.relative(resolvedRoot, resolved);
+    if (!rel || rel === "." || rel.startsWith("..") || path.isAbsolute(rel)) {
+      continue;
+    }
+    try {
+      assertContainedPath(resolvedRoot, rel, "global uninstall target");
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
 function planGlobalUninstall(options: PlanUninstallOptions): {
   items: UninstallPlanItem[];
   warnings: string[];
@@ -1181,10 +1231,41 @@ function planGlobalUninstall(options: PlanUninstallOptions): {
     items.push(item);
   };
 
+  const agyPluginDir = path.join(
+    homeDir,
+    ".gemini",
+    "config",
+    "plugins",
+    "agent-studio",
+  );
+  const trustedGlobalRoots = [
+    studioHome,
+    agyPluginDir,
+    path.join(homeDir, ".claude"),
+    copilotHomeDir,
+    vscodeUserDir,
+  ];
+
   // 1. Entries explicitly tracked in .global-install-manifest.json
   if (globalManifest) {
     for (const entry of Object.values(globalManifest.entries)) {
       const absPath = path.resolve(entry.absPath);
+      if (!isContainedInAnyTrustedRoot(absPath, trustedGlobalRoots)) {
+        warnings.push(
+          `Blocked global manifest entry outside trusted Agent Studio directories: ${absPath}`,
+        );
+        pushGlobal({
+          kind: "manual-review",
+          scope: "global",
+          path: absPath,
+          absPath,
+          category: "global-plugin",
+          ide: entry.ide ?? "global",
+          reason:
+            "Global install manifest entry is outside trusted Agent Studio directories; skipped for safety.",
+        });
+        continue;
+      }
       if (!fs.existsSync(absPath)) continue;
       let st: fs.Stats;
       try {
@@ -1247,13 +1328,6 @@ function planGlobalUninstall(options: PlanUninstallOptions): {
   }
 
   // 2. Fallback scan of known global Antigravity plugin directory
-  const agyPluginDir = path.join(
-    homeDir,
-    ".gemini",
-    "config",
-    "plugins",
-    "agent-studio",
-  );
   const standardAgyPluginFiles = new Set([
     "plugin.json",
     "mcp_config.json",
@@ -1454,7 +1528,12 @@ function planGlobalUninstall(options: PlanUninstallOptions): {
   walkGlobalPluginDirs(agyPluginDir);
 
   const sortedGlobalDirs = [...candidateGlobalDirs]
-    .filter((d) => !protectedGlobalRoots.has(normalizeComparePath(d)))
+    .filter(
+      (d) =>
+        !protectedGlobalRoots.has(normalizeComparePath(d)) &&
+        (normalizeComparePath(d) === normalizeComparePath(agyPluginDir) ||
+          isContainedInAnyTrustedRoot(d, trustedGlobalRoots)),
+    )
     .sort((a, b) => {
       const dDiff = b.split(path.sep).length - a.split(path.sep).length;
       if (dDiff !== 0) return dDiff;
@@ -1697,7 +1776,16 @@ export async function executeUninstall(
   // 2. Surgical unmerge
   for (const item of plan.items.filter((i) => i.kind === "unmerge")) {
     try {
-      if (!fs.existsSync(item.absPath)) continue;
+      let unmergeSt: fs.Stats;
+      try {
+        unmergeSt = fs.lstatSync(item.absPath);
+      } catch {
+        continue;
+      }
+      if (unmergeSt.isSymbolicLink() || !unmergeSt.isFile()) {
+        manualReview.push(item.path);
+        continue;
+      }
       if (
         item.scope === "workspace" &&
         plan.projectRoot &&
@@ -1761,11 +1849,28 @@ export async function executeUninstall(
       continue;
     }
     try {
-      if (!fs.existsSync(item.absPath)) continue;
+      let delSt: fs.Stats;
+      try {
+        delSt = fs.lstatSync(item.absPath);
+      } catch {
+        continue;
+      }
+      if (delSt.isSymbolicLink()) {
+        manualReview.push(item.path);
+        continue;
+      }
       if (
         item.scope === "workspace" &&
         plan.projectRoot &&
-        isSymlinkEscapingBase(plan.projectRoot, item.absPath)
+        (isSymlinkEscapingBase(plan.projectRoot, item.absPath) ||
+          (() => {
+            try {
+              assertContainedPath(plan.projectRoot, item.path, "delete target");
+              return false;
+            } catch {
+              return true;
+            }
+          })())
       ) {
         manualReview.push(item.path);
         continue;
@@ -1785,7 +1890,24 @@ export async function executeUninstall(
   // 4. Empty directory cleanup (deepest first)
   for (const item of plan.items.filter((i) => i.kind === "rmdir")) {
     try {
-      if (!fs.existsSync(item.absPath)) continue;
+      let dirSt: fs.Stats;
+      try {
+        dirSt = fs.lstatSync(item.absPath);
+      } catch {
+        continue;
+      }
+      if (dirSt.isSymbolicLink() || !dirSt.isDirectory()) {
+        manualReview.push(item.path);
+        continue;
+      }
+      if (item.scope === "workspace" && plan.projectRoot) {
+        try {
+          assertContainedPath(plan.projectRoot, item.path, "rmdir target");
+        } catch {
+          manualReview.push(item.path);
+          continue;
+        }
+      }
       const entries = fs.readdirSync(item.absPath);
       if (entries.length > 0) continue;
       await withRetry(() => {

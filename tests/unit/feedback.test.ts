@@ -221,7 +221,12 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         feedbackDeps,
       });
       const { port } = await srv.listen(0, "127.0.0.1");
-      return { srv, base: `http://127.0.0.1:${port}` };
+      const authFetch = (input: string, init: RequestInit = {}) => {
+        const headers = new Headers(init.headers);
+        headers.set("Authorization", `Bearer ${srv.authToken}`);
+        return fetch(input, { ...init, headers });
+      };
+      return { srv, base: `http://127.0.0.1:${port}`, authFetch };
     }
 
     it("GET /api/feedback/status detects github-token, gh-cli, and none", async () => {
@@ -231,7 +236,9 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         appVersion: "0.11.1",
       });
       try {
-        const res = await fetch(`${s1.base}/api/feedback/status`);
+        const unauthed = await fetch(`${s1.base}/api/feedback/status`);
+        assert.equal(unauthed.status, 401);
+        const res = await s1.authFetch(`${s1.base}/api/feedback/status`);
         assert.equal(res.status, 200);
         const data = (await res.json()) as Record<string, unknown>;
         assert.deepEqual(data, {
@@ -257,7 +264,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         },
       });
       try {
-        const res = await fetch(`${s2.base}/api/feedback/status`);
+        const res = await s2.authFetch(`${s2.base}/api/feedback/status`);
         assert.equal(res.status, 200);
         const data = (await res.json()) as Record<string, unknown>;
         assert.equal(data.method, "gh-cli");
@@ -278,7 +285,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         },
       });
       try {
-        const res = await fetch(`${s3.base}/api/feedback/status`);
+        const res = await s3.authFetch(`${s3.base}/api/feedback/status`);
         assert.equal(res.status, 200);
         const data = (await res.json()) as Record<string, unknown>;
         assert.equal(data.method, "none");
@@ -289,7 +296,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
     });
 
     it("POST /api/feedback/github-issue enforces validation, length caps, 32KB limit, and rejects target overrides", async () => {
-      const { srv, base } = await startServer({
+      const { srv, base, authFetch } = await startServer({
         env: {},
         execFile: async () => {
           throw Object.assign(new Error("not found"), { code: "ENOENT" });
@@ -304,7 +311,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
           { apiUrl: "https://evil.example/api" },
           { gh: "--hostname evil" },
         ]) {
-          const r = await fetch(`${base}/api/feedback/github-issue`, {
+          const r = await authFetch(`${base}/api/feedback/github-issue`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -318,7 +325,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         }
 
         // Rejects empty/over-length title & description
-        const rEmpty = await fetch(`${base}/api/feedback/github-issue`, {
+        const rEmpty = await authFetch(`${base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -329,7 +336,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         });
         assert.equal(rEmpty.status, 400);
 
-        const rLongTitle = await fetch(`${base}/api/feedback/github-issue`, {
+        const rLongTitle = await authFetch(`${base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -340,7 +347,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         });
         assert.equal(rLongTitle.status, 400);
 
-        const rLongDesc = await fetch(`${base}/api/feedback/github-issue`, {
+        const rLongDesc = await authFetch(`${base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -352,7 +359,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         assert.equal(rLongDesc.status, 400);
 
         // Rejects > 32 KB body
-        const rTooBig = await fetch(`${base}/api/feedback/github-issue`, {
+        const rTooBig = await authFetch(`${base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -363,8 +370,8 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         });
         assert.equal(rTooBig.status, 413);
 
-        // Keeps existing POST /api/feedback (Mockups) untouched
-        const rMockup = await fetch(`${base}/api/feedback`, {
+        // Keeps existing POST /api/feedback (Mockups) validation untouched
+        const rMockup = await authFetch(`${base}/api/feedback`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({}),
@@ -379,7 +386,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
 
     it("POST /api/feedback/github-issue submits directly via GITHUB_TOKEN and strips forbidden diagnostics", async () => {
       const fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
-      const { srv, base } = await startServer({
+      const { srv, base, authFetch } = await startServer({
         env: { GITHUB_TOKEN: "ghp_super_secret_token_value" },
         appVersion: "0.11.1",
         platform: "win32",
@@ -397,7 +404,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         },
       });
       try {
-        const res = await fetch(`${base}/api/feedback/github-issue`, {
+        const res = await authFetch(`${base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -468,7 +475,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         },
       });
       try {
-        const res = await fetch(`${sGh.base}/api/feedback/github-issue`, {
+        const res = await sGh.authFetch(`${sGh.base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -513,7 +520,7 @@ describe("In-App GitHub Feedback (S1-57)", () => {
         },
       });
       try {
-        const res = await fetch(`${sFallback.base}/api/feedback/github-issue`, {
+        const res = await sFallback.authFetch(`${sFallback.base}/api/feedback/github-issue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

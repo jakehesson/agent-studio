@@ -429,9 +429,11 @@ function loadExtensionServerManagerModule(
   const srcPath = path.join(EXT_ROOT, "src", "serverManager.ts");
   const localRequire = createRequire(srcPath);
   const scopingExports = loadExtensionScopingModule();
+  const cliShimExports = loadExtensionCliShimModule();
   return transpileTsFile(srcPath, (id) => {
     if (id === "vscode") return vscodeMock;
     if (id === "./scoping") return scopingExports;
+    if (id === "./cliShim") return cliShimExports;
     return localRequire(id);
   }) as unknown as typeof ServerManagerModule;
 }
@@ -906,13 +908,16 @@ describe("VS Code / Antigravity IDE Extension (.vsix)", () => {
 
       const cmdPath = path.join(firstRes.binDir, "agent-studio.cmd");
       const shPath = path.join(firstRes.binDir, "agent-studio");
+      const expectedCmdContent = `@echo off\r\n"${process.execPath}" "%~dp0studio-cli.mjs" %*\r\n`;
+      const expectedShContent = `#!/usr/bin/env sh\nexec '${process.execPath.replace(/'/g, "'\\''")}' "$(dirname "$0")/studio-cli.mjs" "$@"\n`;
       assert.equal(
         fs.readFileSync(cmdPath, "utf8"),
-        '@echo off\r\nnode "%~dp0studio-cli.mjs" %*\r\n',
+        expectedCmdContent,
       );
+      assert.doesNotMatch(fs.readFileSync(cmdPath, "utf8"), /\r?\nnode\s/);
       assert.equal(
         fs.readFileSync(shPath, "utf8"),
-        '#!/usr/bin/env sh\nexec node "$(dirname "$0")/studio-cli.mjs" "$@"\n',
+        expectedShContent,
       );
       if (process.platform !== "win32") {
         const mode = fs.statSync(shPath).mode & 0o777;
@@ -937,7 +942,7 @@ describe("VS Code / Antigravity IDE Extension (.vsix)", () => {
       assert.deepEqual(thirdRes.written, [cmdPath]);
       assert.equal(
         fs.readFileSync(cmdPath, "utf8"),
-        '@echo off\r\nnode "%~dp0studio-cli.mjs" %*\r\n',
+        expectedCmdContent,
       );
       const leftoverTemps = fs
         .readdirSync(firstRes.binDir)

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -42,6 +43,7 @@ export function getDefaultAllowedRoots(
     ),
     path.join(homeDir, ".gemini"),
     path.join(homeDir, ".claude"),
+    path.join(homeDir, ".copilot"),
   ];
 }
 
@@ -129,13 +131,61 @@ export function parseFileUri(
   };
 }
 
+function resolveRealContainmentPath(
+  targetPath: string,
+  pathImpl: typeof path.posix | typeof path.win32,
+): string | null {
+  const resolved = pathImpl.resolve(targetPath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    // Check if the leaf itself is a dangling symlink; refuse dangling symlinks.
+    try {
+      const st = fs.lstatSync(resolved);
+      if (st.isSymbolicLink()) {
+        return null;
+      }
+    } catch {
+      // Leaf does not exist; inspect ancestors below.
+    }
+  }
+
+  const trailing: string[] = [];
+  let cur = resolved;
+  while (true) {
+    const parent = pathImpl.dirname(cur);
+    if (parent === cur) {
+      // Virtual path whose root/ancestors do not exist on this host (e.g. POSIX test path on Windows)
+      return resolved;
+    }
+    trailing.unshift(pathImpl.basename(cur));
+    cur = parent;
+    try {
+      const real = fs.realpathSync(cur);
+      return pathImpl.join(real, ...trailing);
+    } catch {
+      try {
+        const st = fs.lstatSync(cur);
+        if (st.isSymbolicLink()) {
+          return null;
+        }
+      } catch {
+        // Continue walking up
+      }
+    }
+  }
+}
+
 export function isPathContainedInRoots(
   targetFsPath: string,
   allowedRoots: ReadonlyArray<string>,
 ): boolean {
   const useWin = isWindowsDrivePath(targetFsPath);
   const pathImpl = useWin ? path.win32 : path;
-  const resolvedTarget = pathImpl.resolve(targetFsPath);
+  const resolvedTarget = resolveRealContainmentPath(targetFsPath, pathImpl);
+  if (!resolvedTarget) {
+    return false;
+  }
   const targetCmp =
     useWin || process.platform === "win32"
       ? resolvedTarget.toLowerCase()
@@ -148,7 +198,10 @@ export function isPathContainedInRoots(
       continue;
     }
     const rootImpl = useWin || rootIsWin ? path.win32 : path;
-    const resolvedRoot = rootImpl.resolve(root);
+    const resolvedRoot = resolveRealContainmentPath(root, rootImpl);
+    if (!resolvedRoot) {
+      continue;
+    }
     const rootCmp =
       useWin || rootIsWin || process.platform === "win32"
         ? resolvedRoot.toLowerCase()
@@ -174,7 +227,7 @@ export function resolveAllowedFileUri(
   if (!isPathContainedInRoots(parsed.value.fsPath, allowedRoots)) {
     return {
       ok: false,
-      reason: `Blocked opening path outside workspace/.gemini/.claude: ${parsed.value.fsPath}`,
+      reason: `Blocked opening path outside workspace/.gemini/.claude/.copilot: ${parsed.value.fsPath}`,
     };
   }
   return {

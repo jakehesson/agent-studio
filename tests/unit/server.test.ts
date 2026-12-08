@@ -15,6 +15,16 @@ import { runInit } from "../../src/cli/commands/init.js";
 import { createStudioServer } from "../../src/server/index.js";
 import { MAX_ACTIVE_PROMPTS } from "../../src/telemetry/index.js";
 
+function authedFetch(
+  token: string,
+  input: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  return fetch(input, { ...init, headers });
+}
+
 describe("Unified Single-Port HTTP & SSE Server", () => {
   let tmpDir: string;
   let projDir: string;
@@ -161,22 +171,33 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const af = (url: string, init?: RequestInit) =>
+      authedFetch(srv.authToken, url, init);
 
     try {
-      // 1. Root fallback HTML
+      // 1. Root fallback HTML (with security headers) + unauthenticated API rejection
       const rootResp = await fetch(`${base}/`);
       assert.equal(rootResp.status, 200);
+      assert.equal(rootResp.headers.get("x-content-type-options"), "nosniff");
+      assert.match(
+        rootResp.headers.get("content-security-policy") ?? "",
+        /frame-ancestors 'self' vscode-webview:/,
+      );
       assert.match(await rootResp.text(), /Agent Studio/);
 
+      const unauthedProj = await fetch(`${base}/api/projects`);
+      assert.equal(unauthedProj.status, 401);
+
       // 2. /api/projects & /api/board
-      const projResp = await fetch(`${base}/api/projects`);
+      const projResp = await af(`${base}/api/projects`);
       assert.equal(projResp.status, 200);
+      assert.equal(projResp.headers.get("access-control-allow-origin"), null);
       const projData = (await projResp.json()) as {
         projects: Array<{ id: string }>;
       };
       assert.equal(projData.projects[0]?.id, "studio-demo");
 
-      const boardResp = await fetch(`${base}/api/board?project=studio-demo`);
+      const boardResp = await af(`${base}/api/board?project=studio-demo`);
       assert.equal(boardResp.status, 200);
       const boardData = (await boardResp.json()) as {
         board: { items: Array<{ id: string }> };
@@ -187,7 +208,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(boardData.gate.passed, false);
 
       // 2b. GET /api/team (canonical roster, skills, workflow enforcement, multi-IDE definitions)
-      const teamResp = await fetch(`${base}/api/team?project=studio-demo`);
+      const teamResp = await af(`${base}/api/team?project=studio-demo`);
       assert.equal(teamResp.status, 200);
       const teamData = (await teamResp.json()) as {
         project: { id: string; title: string; description: string; root: string };
@@ -258,36 +279,41 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       );
 
       // 3. /api/mockups, /api/mockup, sibling CSS, traversal guard, POST /api/feedback
-      const mockupsResp = await fetch(`${base}/api/mockups?project=studio-demo`);
+      const mockupsResp = await af(`${base}/api/mockups?project=studio-demo`);
       assert.equal(mockupsResp.status, 200);
       const mockupsData = (await mockupsResp.json()) as {
-        mockups: Array<{ id: string }>;
+        mockups: Array<{ id: string; url: string }>;
       };
       assert.equal(mockupsData.mockups.length, 1);
       const mockupId = mockupsData.mockups[0]!.id;
+      assert.ok(mockupsData.mockups[0]!.url.startsWith("/api/mockup-p/"));
 
-      const htmlResp = await fetch(
+      const htmlResp = await af(
         `${base}/api/mockup?id=${encodeURIComponent(mockupId)}`,
       );
       assert.equal(htmlResp.status, 200);
       assert.equal(htmlResp.headers.get("cache-control"), "no-store");
+      assert.match(
+        htmlResp.headers.get("content-security-policy") ?? "",
+        /sandbox allow-scripts/,
+      );
       assert.match(await htmlResp.text(), /Demo Mockup/);
 
-      const cssResp = await fetch(
+      const cssResp = await af(
         `${base}/api/mockup?id=${encodeURIComponent(mockupId)}&asset=style.css`,
       );
       assert.equal(cssResp.status, 200);
       assert.match(await cssResp.text(), /background: #111/);
 
-      const traversalResp = await fetch(
+      const traversalResp = await af(
         `${base}/api/mockup?id=${encodeURIComponent(mockupId)}&asset=../../pipeline/board.json`,
       );
       assert.equal(traversalResp.status, 403);
 
-      const missingResp = await fetch(`${base}/api/mockup?id=nonexistent/MOCKUP.html`);
+      const missingResp = await af(`${base}/api/mockup?id=nonexistent/MOCKUP.html`);
       assert.equal(missingResp.status, 404);
 
-      const fbResp = await fetch(`${base}/api/feedback`, {
+      const fbResp = await af(`${base}/api/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -302,7 +328,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.match(fbJson.feedback, /Increase contrast on header badges/);
 
       // 4. GET /api/doctor (verifies custom doctorProvider integration)
-      const docResp = await fetch(`${base}/api/doctor?project=studio-demo`);
+      const docResp = await af(`${base}/api/doctor?project=studio-demo`);
       assert.equal(docResp.status, 200);
       const docJson = (await docResp.json()) as {
         ok: boolean;
@@ -315,7 +341,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
       // 5. Connect SSE /api/stream, push POST /api/ingest + POST /api/doctor/test-event, verify live SSE frame
       const sseController = new AbortController();
-      const sseResp = await fetch(`${base}/api/stream?session=live-sse-1`, {
+      const sseResp = await af(`${base}/api/stream?session=live-sse-1`, {
         signal: sseController.signal,
       });
       assert.equal(sseResp.status, 200);
@@ -358,7 +384,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       await readUntil((b) => b.includes("event: state"));
 
       // Push live event via POST /api/ingest
-      const ingestResp = await fetch(`${base}/api/ingest`, {
+      const ingestResp = await af(`${base}/api/ingest`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -387,7 +413,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       await readUntil((b) => b.includes("Editing live SSE stream"));
 
       // Verify POST /api/doctor/test-event also flows through PushBus
-      const probeResp = await fetch(`${base}/api/doctor/test-event`, {
+      const probeResp = await af(`${base}/api/doctor/test-event`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: "live-sse-1", project: "studio-demo" }),
@@ -398,14 +424,14 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       sseController.abort();
 
       // 6. Verify /api/sessions and /api/state reflect the live ingested session
-      const sessResp = await fetch(`${base}/api/sessions?project=studio-demo`);
+      const sessResp = await af(`${base}/api/sessions?project=studio-demo`);
       assert.equal(sessResp.status, 200);
       const sessData = (await sessResp.json()) as {
         sessions: Array<{ sessionId: string }>;
       };
       assert.ok(sessData.sessions.some((s) => s.sessionId === "live-sse-1"));
 
-      const stateResp = await fetch(
+      const stateResp = await af(
         `${base}/api/state?session=live-sse-1&workspace=${encodeURIComponent(projDir)}`,
       );
       assert.equal(stateResp.status, 200);
@@ -426,7 +452,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       );
 
       // 7. Reject oversized (>512KB) ingest payload with 413
-      const bigResp = await fetch(`${base}/api/ingest`, {
+      const bigResp = await af(`${base}/api/ingest`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ summary: "x".repeat(530_000) }),
@@ -434,7 +460,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(bigResp.status, 413);
 
       // 8. Model Index & Per-Role Routing REST endpoints (/api/model-index, /discover, /api/team/routing)
-      const miResp = await fetch(
+      const miResp = await af(
         `${base}/api/model-index?project=studio-demo&ide=copilot-vscode`,
       );
       assert.equal(miResp.status, 200);
@@ -448,10 +474,26 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.ok(miData.effective.ides["copilot-vscode"]);
       assert.equal(miData.effective.ides["antigravity"], undefined);
 
-      // 404 when workspace has no .agent-team/ on PUT /api/model-index without create:true
+      // 403 when workspace is uninitialized/unauthorized, and 404 when board-only workspace has no .agent-team/
+      const unauthWsDir = path.join(tmpDir, "unauth-ws");
+      await fs.mkdir(unauthWsDir, { recursive: true });
+      const unauthPut = await af(`${base}/api/model-index`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "workspace",
+          workspace: unauthWsDir,
+          patch: { schemaVersion: 1 },
+        }),
+      });
+      assert.equal(unauthPut.status, 403);
+
       const missingWsDir = path.join(tmpDir, "no-agent-team");
-      await fs.mkdir(missingWsDir, { recursive: true });
-      const missingPut = await fetch(`${base}/api/model-index`, {
+      await initBoardFile(path.join(missingWsDir, "pipeline", "board.json"), {
+        projectId: "no-agent-team",
+        suites: { smoke: ["CP0"] },
+      });
+      const missingPut = await af(`${base}/api/model-index`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -463,7 +505,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(missingPut.status, 404);
 
       // POST /api/model-index/discover (infers tiers and marks stale vscode-lm unavailable)
-      const disc1 = await fetch(`${base}/api/model-index/discover`, {
+      const disc1 = await af(`${base}/api/model-index/discover`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -500,7 +542,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       );
 
       // Second discover omits Retired Model -> marks it available: false
-      const disc2 = await fetch(`${base}/api/model-index/discover`, {
+      const disc2 = await af(`${base}/api/model-index/discover`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -521,7 +563,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       );
 
       // PATCH /api/model-index workspace tier override + sync
-      const patchMi = await fetch(`${base}/api/model-index`, {
+      const patchMi = await af(`${base}/api/model-index`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -541,7 +583,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(patchMi.status, 200);
 
       // PATCH /api/team/routing updates workflow policy and role tier & syncs IDE files
-      const patchRouting = await fetch(`${base}/api/team/routing`, {
+      const patchRouting = await af(`${base}/api/team/routing`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -574,7 +616,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(backendRole?.resolved["claude-code"]?.primaryModel, "opus");
 
       // Verify GET /api/team reflects updated array model & model-policy from compiled Copilot file
-      const teamAfterResp = await fetch(`${base}/api/team?project=studio-demo`);
+      const teamAfterResp = await af(`${base}/api/team?project=studio-demo`);
       assert.equal(teamAfterResp.status, 200);
       const teamAfterData = (await teamAfterResp.json()) as {
         modelRouting?: { policy: string };
@@ -595,7 +637,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(vscBackendDef.modelPolicy, "preferred");
 
       // PATCH /api/team/routing with humanQuestions: "native-ide"
-      const patchQuestions = await fetch(`${base}/api/team/routing`, {
+      const patchQuestions = await af(`${base}/api/team/routing`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -605,7 +647,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         }),
       });
       assert.equal(patchQuestions.status, 200);
-      const teamAfterQuestions = await fetch(`${base}/api/team?project=studio-demo`);
+      const teamAfterQuestions = await af(`${base}/api/team?project=studio-demo`);
       assert.equal(teamAfterQuestions.status, 200);
       const teamQuestionsData = (await teamAfterQuestions.json()) as {
         workflow?: { humanQuestions?: string };
@@ -665,9 +707,11 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const af = (url: string, init?: RequestInit) =>
+      authedFetch(srv.authToken, url, init);
 
     try {
-      const boardWs2 = await fetch(
+      const boardWs2 = await af(
         `${base}/api/board?workspace=${encodeURIComponent(ws2)}`,
       );
       assert.equal(boardWs2.status, 200);
@@ -678,7 +722,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(boardWs2Json.project.id, "ws-two");
       assert.equal(boardWs2Json.board.items[0]?.title, "Workspace Two Story");
 
-      const docWs2 = await fetch(
+      const docWs2 = await af(
         `${base}/api/doctor?workspace=${encodeURIComponent(ws2)}`,
       );
       assert.equal(docWs2.status, 200);
@@ -692,7 +736,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
       // Connect SSE /api/stream to passive session and append a new row on disk -> heartbeat pushes new state!
       const sseController = new AbortController();
-      const sseResp = await fetch(`${base}/api/stream?session=${cid}`, {
+      const sseResp = await af(`${base}/api/stream?session=${cid}`, {
         signal: sseController.signal,
       });
       assert.equal(sseResp.status, 200);
@@ -765,26 +809,40 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const af = (url: string, init?: RequestInit) =>
+      authedFetch(srv.authToken, url, init);
 
     try {
-      // 1. /api/health with zero SSE clients
-      const h0 = await fetch(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`);
+      // 1. Unauthenticated /api/health returns minimal public liveness only
+      const hPub = await fetch(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`);
+      assert.equal(hPub.status, 200);
+      const hPubJson = (await hPub.json()) as Record<string, unknown>;
+      assert.equal(hPubJson.ok, true);
+      assert.equal(hPubJson.service, "agent-studio");
+      assert.equal(hPubJson.authRequired, true);
+      assert.equal(hPubJson.sseClients, undefined);
+      assert.equal(hPubJson.activePromptCount, undefined);
+
+      // Authenticated /api/health with zero SSE clients
+      const h0 = await af(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`);
       assert.equal(h0.status, 200);
       const h0Json = (await h0.json()) as {
         ok: boolean;
+        authVerified: boolean;
         sseClients: number;
         matchingSseClients: number;
         hasActiveUi: boolean;
         activePromptCount: number;
       };
       assert.equal(h0Json.ok, true);
+      assert.equal(h0Json.authVerified, true);
       assert.equal(h0Json.sseClients, 0);
       assert.equal(h0Json.hasActiveUi, false);
       assert.equal(h0Json.activePromptCount, 0);
 
       // Connect SSE client scoped to ws1
       const sseAc = new AbortController();
-      const sseResp = await fetch(
+      const sseResp = await af(
         `${base}/api/stream?workspace=${encodeURIComponent(ws1)}`,
         { signal: sseAc.signal },
       );
@@ -793,20 +851,20 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       await sseReader.read();
 
       const hWs1 = await (
-        await fetch(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`)
+        await af(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`)
       ).json() as { hasActiveUi: boolean; matchingSseClients: number };
       assert.equal(hWs1.hasActiveUi, true);
       assert.equal(hWs1.matchingSseClients, 1);
 
       const hWs2 = await (
-        await fetch(`${base}/api/health?workspace=${encodeURIComponent(ws2)}`)
+        await af(`${base}/api/health?workspace=${encodeURIComponent(ws2)}`)
       ).json() as { hasActiveUi: boolean; matchingSseClients: number; sseClients: number };
       assert.equal(hWs2.sseClients, 1);
       assert.equal(hWs2.matchingSseClients, 0);
       assert.equal(hWs2.hasActiveUi, false);
 
       // 2. Origin guard rejects non-loopback Origin with 403 & no wildcard CORS
-      const evilCreate = await fetch(`${base}/api/prompts`, {
+      const evilCreate = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -818,7 +876,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.notEqual(evilCreate.headers.get("access-control-allow-origin"), "*");
 
       // Loopback and vscode-webview origins are allowed
-      const webviewCreate = await fetch(`${base}/api/prompts`, {
+      const webviewCreate = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -851,11 +909,11 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
       // 3. GET /api/prompts filters & /:id path traversal guards
       const listWs1 = (await (
-        await fetch(`${base}/api/prompts?workspace=${encodeURIComponent(ws1)}`)
+        await af(`${base}/api/prompts?workspace=${encodeURIComponent(ws1)}`)
       ).json()) as { prompts: Array<{ id: string }> };
       assert.equal(listWs1.prompts.length, 1);
       const listWs2 = (await (
-        await fetch(`${base}/api/prompts?workspace=${encodeURIComponent(ws2)}`)
+        await af(`${base}/api/prompts?workspace=${encodeURIComponent(ws2)}`)
       ).json()) as { prompts: Array<{ id: string }> };
       assert.equal(listWs2.prompts.length, 0);
 
@@ -864,13 +922,19 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         "/api/prompts/foo%5Cbar",
         "/api/prompts/foo..bar",
       ]) {
-        const badRes = await fetch(`${base}${badPath}`);
+        const badRes = await af(`${base}${badPath}`);
         assert.equal(badRes.status, 400);
       }
       for (const rawBadPath of ["/api/prompts/..", "/api/prompts/%2e%2e"]) {
         const status = await new Promise<number>((resolve, reject) => {
           const r = http.request(
-            { host: "127.0.0.1", port, path: rawBadPath, method: "GET" },
+            {
+              host: "127.0.0.1",
+              port,
+              path: rawBadPath,
+              method: "GET",
+              headers: { Authorization: `Bearer ${srv.authToken}` },
+            },
             (resp) => {
               resp.resume();
               resolve(resp.statusCode ?? 0);
@@ -881,13 +945,13 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         });
         assert.equal(status, 400, `raw path ${rawBadPath} must return 400`);
       }
-      const missingRes = await fetch(`${base}/api/prompts/pb_nonexistent`);
+      const missingRes = await af(`${base}/api/prompts/pb_nonexistent`);
       assert.equal(missingRes.status, 404);
 
       // 4. Long-poll waitMs wakes immediately when answered, and repeat answer returns 409
-      const waitPromise = fetch(`${base}/api/prompts/${pid}?waitMs=5000`);
+      const waitPromise = af(`${base}/api/prompts/${pid}?waitMs=5000`);
       await new Promise((r) => setTimeout(r, 40));
-      const ansRes = await fetch(`${base}/api/prompts/${pid}/answer`, {
+      const ansRes = await af(`${base}/api/prompts/${pid}/answer`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -902,14 +966,14 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(waitedJson.prompt.status, "answered");
       assert.equal(waitedJson.prompt.answerText, "Postgres");
 
-      const repeatAns = await fetch(`${base}/api/prompts/${pid}/answer`, {
+      const repeatAns = await af(`${base}/api/prompts/${pid}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answerText: "SQLite" }),
       });
       assert.equal(repeatAns.status, 409);
 
-      const repeatCancel = await fetch(`${base}/api/prompts/${pid}/cancel`, {
+      const repeatCancel = await af(`${base}/api/prompts/${pid}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: "too late" }),
@@ -917,7 +981,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(repeatCancel.status, 409);
 
       // 5. Payload caps: 64 KB on /answer and 8 KB on /cancel
-      const c2Res = await fetch(`${base}/api/prompts`, {
+      const c2Res = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ questions: [{ question: "Cap test?" }], workspacePath: ws1 }),
@@ -925,21 +989,21 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(c2Res.status, 201);
       const c2Id = ((await c2Res.json()) as { prompt: { id: string } }).prompt.id;
 
-      const tooLargeAns = await fetch(`${base}/api/prompts/${c2Id}/answer`, {
+      const tooLargeAns = await af(`${base}/api/prompts/${c2Id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answerText: "x".repeat(70 * 1024) }),
       });
       assert.equal(tooLargeAns.status, 413);
 
-      const tooLargeCancel = await fetch(`${base}/api/prompts/${c2Id}/cancel`, {
+      const tooLargeCancel = await af(`${base}/api/prompts/${c2Id}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: "y".repeat(9 * 1024) }),
       });
       assert.equal(tooLargeCancel.status, 413);
 
-      const okCancel = await fetch(`${base}/api/prompts/${c2Id}/cancel`, {
+      const okCancel = await af(`${base}/api/prompts/${c2Id}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: "Aborted by user" }),
@@ -948,14 +1012,14 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
       // 6. Active prompt limit (64 -> 429)
       for (let i = 0; i < MAX_ACTIVE_PROMPTS; i++) {
-        const r = await fetch(`${base}/api/prompts`, {
+        const r = await af(`${base}/api/prompts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ questions: [{ question: `Cap ${i}` }] }),
         });
         assert.equal(r.status, 201);
       }
-      const cap429 = await fetch(`${base}/api/prompts`, {
+      const cap429 = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ questions: [{ question: "Over cap" }] }),
@@ -983,6 +1047,8 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
     });
     const { port } = await srv.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const af = (url: string, init?: RequestInit) =>
+      authedFetch(srv.authToken, url, init);
 
     const raw = (opts: {
       method?: string;
@@ -997,7 +1063,10 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
             port,
             path: opts.path,
             method: opts.method ?? "GET",
-            headers: opts.headers,
+            headers: {
+              Authorization: `Bearer ${srv.authToken}`,
+              ...opts.headers,
+            },
           },
           (resp) => {
             const chunks: Buffer[] = [];
@@ -1047,7 +1116,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       assert.equal(rebindOptions.status, 403);
 
       // Origin: null -> 403
-      const nullOrigin = await fetch(`${base}/api/prompts`, {
+      const nullOrigin = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: "null" },
         body: createBody,
@@ -1061,7 +1130,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         "vscode-webview://abc?x=1",
         "vscode-webviewx://abc",
       ]) {
-        const r = await fetch(`${base}/api/prompts`, {
+        const r = await af(`${base}/api/prompts`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Origin: bad },
           body: createBody,
@@ -1070,7 +1139,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       }
 
       // Valid loopback create
-      const created = await fetch(`${base}/api/prompts`, {
+      const created = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: createBody,
@@ -1079,7 +1148,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       const pid = ((await created.json()) as { prompt: { id: string } }).prompt.id;
 
       // No wildcard ACAO on GET list / GET :id / OPTIONS
-      const listRes = await fetch(`${base}/api/prompts`, {
+      const listRes = await af(`${base}/api/prompts`, {
         headers: { Origin: "http://127.0.0.1:5173" },
       });
       assert.equal(listRes.status, 200);
@@ -1087,12 +1156,12 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         listRes.headers.get("access-control-allow-origin"),
         "http://127.0.0.1:5173",
       );
-      const listNoOrigin = await fetch(`${base}/api/prompts`);
+      const listNoOrigin = await af(`${base}/api/prompts`);
       assert.equal(listNoOrigin.headers.get("access-control-allow-origin"), null);
-      const getRes = await fetch(`${base}/api/prompts/${pid}`);
+      const getRes = await af(`${base}/api/prompts/${pid}`);
       assert.equal(getRes.status, 200);
       assert.notEqual(getRes.headers.get("access-control-allow-origin"), "*");
-      const evilGet = await fetch(`${base}/api/prompts/${pid}`, {
+      const evilGet = await af(`${base}/api/prompts/${pid}`, {
         headers: { Origin: "https://evil.example.com" },
       });
       assert.equal(evilGet.status, 403);
@@ -1117,13 +1186,13 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         });
         assert.equal(r.status, 400, `${badPath} must be rejected`);
       }
-      const stillPending = (await (await fetch(`${base}/api/prompts/${pid}`)).json()) as {
+      const stillPending = (await (await af(`${base}/api/prompts/${pid}`)).json()) as {
         prompt: { status: string };
       };
       assert.equal(stillPending.prompt.status, "pending");
 
       // >512 KB create -> 413
-      const huge = await fetch(`${base}/api/prompts`, {
+      const huge = await af(`${base}/api/prompts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1135,15 +1204,15 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
       // Health: empty-workspace SSE client (no project) does not count for ?workspace=
       const sseAc = new AbortController();
-      const sseResp = await fetch(`${base}/api/stream`, { signal: sseAc.signal });
+      const sseResp = await af(`${base}/api/stream`, { signal: sseAc.signal });
       const reader = sseResp.body!.getReader();
       await reader.read();
-      const hAll = (await (await fetch(`${base}/api/health`)).json()) as {
+      const hAll = (await (await af(`${base}/api/health`)).json()) as {
         matchingSseClients: number;
       };
       assert.equal(hAll.matchingSseClients, 1);
       const hWs = (await (
-        await fetch(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`)
+        await af(`${base}/api/health?workspace=${encodeURIComponent(ws1)}`)
       ).json()) as { matchingSseClients: number; hasActiveUi: boolean };
       assert.equal(hWs.matchingSseClients, 0);
       assert.equal(hWs.hasActiveUi, false);
@@ -1178,10 +1247,12 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
       });
       const { port } = await srv.listen(0, "127.0.0.1");
       const base = `http://127.0.0.1:${port}`;
+      const af = (url: string, init?: RequestInit) =>
+        authedFetch(srv.authToken, url, init);
 
       try {
         // 1. GET /api/doctor includes doctor.gitignore
-        const docRes = await fetch(
+        const docRes = await af(
           `${base}/api/doctor?workspace=${encodeURIComponent(ws)}`,
         );
         assert.equal(docRes.status, 200);
@@ -1202,7 +1273,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         );
 
         // 2. Origin guard on POST & OPTIONS preflight
-        const evilPreview = await fetch(`${base}/api/doctor/gitignore/preview`, {
+        const evilPreview = await af(`${base}/api/doctor/gitignore/preview`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1229,7 +1300,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         );
 
         // 3. Payload > 64 KB -> 413
-        const tooBig = await fetch(`${base}/api/doctor/gitignore/preview`, {
+        const tooBig = await af(`${base}/api/doctor/gitignore/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1240,7 +1311,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.equal(tooBig.status, 413);
 
         // 4. Protected root ($HOME) -> 400
-        const protectedRes = await fetch(`${base}/api/doctor/gitignore/preview`, {
+        const protectedRes = await af(`${base}/api/doctor/gitignore/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ workspace: fakeHome, target: "gitignore" }),
@@ -1249,7 +1320,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
 
         // 5. Unsafe pattern -> 400
         for (const badPat of ["../secret", "*", "!foo"]) {
-          const badRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+          const badRes = await af(`${base}/api/doctor/gitignore/apply`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1262,7 +1333,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         }
 
         // 6. Preview -> Apply -> Stale 409 -> Remove happy path
-        const prevRes = await fetch(`${base}/api/doctor/gitignore/preview`, {
+        const prevRes = await af(`${base}/api/doctor/gitignore/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ workspace: ws, target: "gitignore" }),
@@ -1275,7 +1346,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.equal(prevJson.ok, true);
         assert.equal(prevJson.preview.canApply, true);
 
-        const applyRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+        const applyRes = await af(`${base}/api/doctor/gitignore/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1296,7 +1367,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.equal(applyJson.report.status, "isolated");
 
         // Reusing old planHash now returns 409 PLAN_STALE with refreshed preview
-        const staleRes = await fetch(`${base}/api/doctor/gitignore/apply`, {
+        const staleRes = await af(`${base}/api/doctor/gitignore/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1316,7 +1387,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.ok(staleJson.preview.planHash);
 
         // Remove with refreshed planHash succeeds
-        const remRes = await fetch(`${base}/api/doctor/gitignore/remove`, {
+        const remRes = await af(`${base}/api/doctor/gitignore/remove`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1335,7 +1406,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.equal(remJson.report.status, "not_configured");
 
         // 7. NOT_A_GIT_REPO: preview returns 200 blocked; apply/remove return 400 NOT_A_GIT_REPO
-        const exPrev = await fetch(`${base}/api/doctor/gitignore/preview`, {
+        const exPrev = await af(`${base}/api/doctor/gitignore/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ workspace: ws, target: "exclude" }),
@@ -1348,7 +1419,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
         assert.equal(exPrevJson.preview.canApply, false);
         assert.equal(exPrevJson.preview.action, "blocked");
 
-        const exApply = await fetch(`${base}/api/doctor/gitignore/apply`, {
+        const exApply = await af(`${base}/api/doctor/gitignore/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1363,7 +1434,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
           "NOT_A_GIT_REPO",
         );
 
-        const exRem = await fetch(`${base}/api/doctor/gitignore/remove`, {
+        const exRem = await af(`${base}/api/doctor/gitignore/remove`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ workspace: ws, target: "exclude" }),
@@ -1380,7 +1451,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
           "# >>> agent-studio artifacts (managed by doctor) >>>\n.agent-team/\n",
           "utf8",
         );
-        const malApply = await fetch(`${base}/api/doctor/gitignore/apply`, {
+        const malApply = await af(`${base}/api/doctor/gitignore/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1395,7 +1466,7 @@ describe("Unified Single-Port HTTP & SSE Server", () => {
           "MALFORMED_MANAGED_BLOCK",
         );
 
-        const malRem = await fetch(`${base}/api/doctor/gitignore/remove`, {
+        const malRem = await af(`${base}/api/doctor/gitignore/remove`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ workspace: ws, target: "gitignore" }),

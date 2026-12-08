@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { assertContainedPath } from "../compiler/shared.js";
 import {
   BOARD_STATES,
   BUG_RESOLUTIONS,
@@ -1112,7 +1113,12 @@ export async function boardReport(
   opts?: { sprint?: string; writeFile?: boolean },
 ): Promise<EngineResult<{ sprint: string; markdown: string; path?: string; doneCount: number; openCount: number }>> {
   const board = await readBoard(ctx.project.boardPath);
-  const sp = opts?.sprint ?? board.active_sprint ?? "S1";
+  const sp = (opts?.sprint ?? board.active_sprint ?? "S1").trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sp) || sp.includes("..")) {
+    throw new Error(
+      `Invalid sprint identifier "${sp}": must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/ without '..'.`,
+    );
+  }
   const sprintInfo = board.sprints[sp];
   const items = board.items.filter((i) => i.sprint === sp);
   const done = items.filter((i) => i.state === "done");
@@ -1152,8 +1158,36 @@ export async function boardReport(
   let writtenPath: string | undefined;
 
   if (opts?.writeFile) {
-    writtenPath = path.join(ctx.project.root, "docs", "sprints", `${sp}-review.md`);
-    await fs.mkdir(path.dirname(writtenPath), { recursive: true });
+    const docsDir = assertContainedPath(ctx.project.root, "docs", "docs directory");
+    const sprintsDir = assertContainedPath(
+      ctx.project.root,
+      path.join("docs", "sprints"),
+      "sprints directory",
+    );
+    writtenPath = assertContainedPath(
+      sprintsDir,
+      `${sp}-review.md`,
+      "sprint report",
+    );
+    for (const checkPath of [docsDir, sprintsDir, writtenPath]) {
+      try {
+        const lst = await fs.lstat(checkPath);
+        if (lst.isSymbolicLink()) {
+          throw new Error(`Refusing symlink in sprint report path: ${checkPath}`);
+        }
+      } catch (err) {
+        if (
+          err &&
+          typeof err === "object" &&
+          "code" in err &&
+          (err as { code?: unknown }).code === "ENOENT"
+        ) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    await fs.mkdir(sprintsDir, { recursive: true });
     await fs.writeFile(writtenPath, markdown, "utf8");
   }
 

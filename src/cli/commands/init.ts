@@ -11,6 +11,7 @@ import {
   type GlobalInstallResult,
 } from "../../compiler/global-install.js";
 import { compileTeam, type CompileResult } from "../../compiler/index.js";
+import { assertContainedPath } from "../../compiler/shared.js";
 import {
   assertSafeRelativeKey,
   readInstallManifestSync,
@@ -18,6 +19,7 @@ import {
   writeInstallManifestSync,
 } from "../../schema/install-manifest.js";
 import { IdeTargetSchema, type IdeTarget } from "../../schema/team.js";
+import { isProtectedWorkspaceRoot } from "../../server/mockups.js";
 import {
   ensureWorkspaceGitignore,
   scaffoldAgentTeam,
@@ -161,6 +163,11 @@ export async function runInit(
   }
 
   const projectRoot = path.resolve(parsed.projectDir ?? process.cwd());
+  if (isProtectedWorkspaceRoot(projectRoot)) {
+    throw new Error(
+      `Refusing to initialize Agent Studio inside protected system or home directory: ${projectRoot}`,
+    );
+  }
   fs.mkdirSync(projectRoot, { recursive: true });
 
   const scaffold = scaffoldAgentTeam(projectRoot, {
@@ -171,12 +178,43 @@ export async function runInit(
   });
 
   const boardRelPath = assertSafeRelativeKey(scaffold.manifest.workflow.boardPath);
-  const boardAbsPath = path.resolve(projectRoot, boardRelPath);
+  const boardAbsPath = assertContainedPath(
+    projectRoot,
+    boardRelPath,
+    "boardPath",
+  );
+  let boardLstat: fs.Stats | null = null;
+  try {
+    boardLstat = fs.lstatSync(boardAbsPath);
+  } catch (err) {
+    if (
+      !(
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "ENOENT"
+      )
+    ) {
+      throw err;
+    }
+  }
+  if (boardLstat) {
+    if (boardLstat.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to access symlinked board file: ${boardAbsPath}`,
+      );
+    }
+    if (!boardLstat.isFile()) {
+      throw new Error(
+        `Refusing to use non-file board path: ${boardAbsPath}`,
+      );
+    }
+  }
   const boardDirExistedBefore = fs.existsSync(path.dirname(boardAbsPath));
   let boardCreated = false;
   let boardPreserved = false;
 
-  if (fs.existsSync(boardAbsPath)) {
+  if (boardLstat) {
     boardPreserved = true;
   } else {
     await initBoardFile(boardAbsPath, {

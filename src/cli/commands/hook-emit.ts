@@ -1,7 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { resolveRealWithMissingTail } from "../../compiler/shared.js";
 import { parseTeamYaml, type TeamManifest } from "../../schema/team.js";
 import type { EventKind, IdeSource } from "../../schema/telemetry.js";
+import { readRuntimeServerToken } from "../../server/runtime-token.js";
+import { redactJsonValue } from "../../telemetry/redact.js";
 import {
   buildContextAdvisoryMessage,
   DEFAULT_CONTEXT_THRESHOLDS,
@@ -150,10 +154,57 @@ function readStdinWithCap(
   });
 }
 
-function loadTeamManifestBestEffort(cwd: string): TeamManifest | null {
+function resolveValidatedPort(raw: string | undefined): number {
+  if (!raw) return 8767;
+  const trimmed = raw.trim();
+  if (!/^\d{1,5}$/.test(trimmed)) return 8767;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return 8767;
+  return parsed;
+}
+
+function resolveWorkspaceRootFromCwd(startCwd: string): string {
+  const resolvedStart = path.resolve(startCwd);
+  const homeBoundaries = new Set<string>([
+    normalizeForBoardCompare(os.homedir()),
+    ...(process.env.HOME?.trim()
+      ? [normalizeForBoardCompare(process.env.HOME.trim())]
+      : []),
+    ...(process.env.USERPROFILE?.trim()
+      ? [normalizeForBoardCompare(process.env.USERPROFILE.trim())]
+      : []),
+  ]);
+  const startNorm = normalizeForBoardCompare(resolvedStart);
+  let curr = resolvedStart;
+
+  for (;;) {
+    const currNorm = normalizeForBoardCompare(curr);
+    if (currNorm !== startNorm && homeBoundaries.has(currNorm)) {
+      return resolvedStart;
+    }
+    if (
+      fs.existsSync(path.join(curr, ".agent-team", "team.yaml")) ||
+      fs.existsSync(path.join(curr, "pipeline", "board.json"))
+    ) {
+      return curr;
+    }
+    if (currNorm === startNorm && homeBoundaries.has(currNorm)) {
+      return resolvedStart;
+    }
+    const parent = path.dirname(curr);
+    if (parent === curr) {
+      return resolvedStart;
+    }
+    curr = parent;
+  }
+}
+
+function loadTeamManifestBestEffort(workspaceRoot: string): TeamManifest | null {
   try {
-    const p = path.join(cwd, ".agent-team", "team.yaml");
+    const p = path.join(workspaceRoot, ".agent-team", "team.yaml");
     if (!fs.existsSync(p)) return null;
+    const st = fs.lstatSync(p);
+    if (st.isSymbolicLink() || !st.isFile()) return null;
     return parseTeamYaml(fs.readFileSync(p, "utf8"));
   } catch {
     return null;
@@ -459,29 +510,51 @@ function normalizeForBoardCompare(p: string): string {
   return path.normalize(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
+function resolveRealPathSafe(targetPath: string): string {
+  try {
+    return resolveRealWithMissingTail(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
 function matchesRelPath(
   rawCandidate: string,
   relPath: string,
-  cwd: string,
+  workspaceRoot: string,
+  toolCwd: string = workspaceRoot,
 ): boolean {
   const cleaned = stripFileUri(rawCandidate);
   if (!cleaned) return false;
-  const resolvedTarget = normalizeForBoardCompare(path.resolve(cwd, relPath));
-  const resolvedCandidate = normalizeForBoardCompare(path.resolve(cwd, cleaned));
-  if (resolvedCandidate === resolvedTarget) {
-    return true;
+  const resolvedTarget = normalizeForBoardCompare(
+    resolveRealPathSafe(path.resolve(workspaceRoot, relPath)),
+  );
+  const candBases =
+    normalizeForBoardCompare(toolCwd) === normalizeForBoardCompare(workspaceRoot)
+      ? [toolCwd]
+      : [toolCwd, workspaceRoot];
+  for (const base of candBases) {
+    const resolvedCandidate = normalizeForBoardCompare(
+      resolveRealPathSafe(path.resolve(base, cleaned)),
+    );
+    if (resolvedCandidate === resolvedTarget) {
+      return true;
+    }
   }
-  const normRelTarget = relPath
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-  const normPosixCand = path.posix
-    .normalize(cleaned.replace(/\\/g, "/"))
-    .replace(/^\.\//, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-  return normPosixCand === normRelTarget;
+  if (normalizeForBoardCompare(toolCwd) === normalizeForBoardCompare(workspaceRoot)) {
+    const normRelTarget = relPath
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+    const normPosixCand = path.posix
+      .normalize(cleaned.replace(/\\/g, "/"))
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+    return normPosixCand === normRelTarget;
+  }
+  return false;
 }
 
 function extractPathsFromPatchText(patchText: string): string[] {
@@ -572,19 +645,27 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * Cooperative PreToolUse shell-write heuristic.
+ *
+ * NOTE: This is a cooperative workflow guardrail for IDE coding agents — NOT an
+ * OS-level security sandbox. It prevents accidental or naive shell/tool mutations
+ * to protected Agent Studio state files (`pipeline/board.json`, `pipeline/context-pool.json`).
+ */
 function looksLikeShellFileWrite(
   rawCmd: string,
   targetRelPath: string,
   extraLiteralMatches: readonly string[] = [],
 ): boolean {
-  const cmdNorm = rawCmd.replace(/\\/g, "/").toLowerCase();
+  const cmdSlashed = rawCmd.replace(/\\/g, "/");
+  const cmdNorm = cmdSlashed.toLowerCase();
   const normTarget = targetRelPath
     .replace(/\\/g, "/")
     .replace(/^\.\//, "")
     .toLowerCase();
   const targetBase = path.posix.basename(normTarget);
   const targetBaseRe = new RegExp(
-    `(?:^|[\\s/"'\`=,(])${escapeRegExp(targetBase)}(?:$|[\\s"'\`,);&|])`,
+    `(?:^|[\\s/"'\`=,(>])${escapeRegExp(targetBase)}(?:$|[\\s"'\`,);&|])`,
     "i",
   );
   const mentionsTarget =
@@ -596,22 +677,32 @@ function looksLikeShellFileWrite(
   const cmdNoDevNull = cmdNorm
     .replace(/\b\d*>&\d+\b/g, " ")
     .replace(/\b\d*>\s*(?:\/dev\/null|nul)\b/g, " ");
-  const hasRedirect = /(?:^|[^=-])>{1,2}/.test(cmdNoDevNull);
+  const hasRedirect = /(?:^|[^=-])>{1,2}(?!=)/.test(cmdNoDevNull);
   const hasScriptRuntime =
-    /\b(?:node|nodejs|tsx|ts-node)\s+(?:--eval|-e)\b/.test(cmdNorm) ||
-    /\bpython[23]?\s+-c\b/.test(cmdNorm) ||
-    /\bruby\s+-e\b/.test(cmdNorm) ||
-    /\bperl\s+-[a-z]*e\b/.test(cmdNorm) ||
-    /\b(?:pwsh|powershell)\s+(?:-[a-z]*c|-command|-encodedcommand|-enc)\b/.test(
+    /\b(?:node|nodejs|tsx|ts-node|bun)(?:\.exe)?\s+(?:--eval|-e)\b/.test(cmdNorm) ||
+    /\bdeno(?:\.exe)?\s+eval\b/.test(cmdNorm) ||
+    /\bpython(?:\d+(?:\.\d+)*)?(?:\.exe)?\s+-c\b/.test(cmdNorm) ||
+    /\bruby(?:\d+(?:\.\d+)*)?(?:\.exe)?\s+-e\b/.test(cmdNorm) ||
+    /\bperl(?:\d+(?:\.\d+)*)?(?:\.exe)?\s+-[a-z]*e\b/.test(cmdNorm) ||
+    /\b(?:pwsh|powershell)(?:\.exe)?\s+(?:-[a-z]*c|-command|-encodedcommand|-enc)\b/.test(
       cmdNorm,
-    );
+    ) ||
+    /\b(?:ba|z|da|a)?sh(?:\.exe)?\s+-c\b/.test(cmdNorm);
   const hasFileOp =
-    /\b(?:cp|mv|rm|tee|truncate|install|touch)\b/.test(cmdNorm) ||
+    /\b(?:cp|mv|rm|tee|truncate|install|touch|ln|patch)\b/.test(cmdNorm) ||
     /\bsed\s+(?:-[a-z]*i|--in-place)\b/.test(cmdNorm) ||
+    /\b(?:g|m|n)?awk\b[^\n]*\s-i\s*inplace\b/.test(cmdNorm) ||
     /\bdd\b.*\bof=/.test(cmdNorm) ||
+    /\bgit\s+(?:checkout(?:\s+[^\n]*?)?\s+--(?=\s|$)|restore\b)/.test(cmdNorm) ||
+    /\bcurl\b[^\n]*\s(?:-o|--output)(?:=|\s|$)/.test(cmdNorm) ||
+    /\bwget\b[^\n]*\s(?:-O|--output-document)(?:=|\s|$)/.test(cmdSlashed) ||
     /\b(?:write_text|writefilesync|writefile)\b/.test(cmdNorm);
   const hasPowerShellWrite =
     /\b(?:set-content|out-file|add-content|remove-item|move-item|copy-item|rename-item|clear-content|new-item)\b/.test(
+      cmdNorm,
+    ) ||
+    /(?:^|[;|&(\n]\s*)(?:sc|ac|ri)\b/.test(cmdNorm) ||
+    /\[(?:system\.)?io\.file\]::(?:writealltext|writeallbytes|writealllines|appendalltext|appendalllines|delete|move|copy|replace)\b/.test(
       cmdNorm,
     );
 
@@ -622,14 +713,17 @@ function targetsProtectedFile(
   toolName: string,
   toolInput: Record<string, unknown>,
   targetRelPath: string,
-  cwd: string,
+  workspaceRoot: string,
+  toolCwd: string,
   extraShellAliases: readonly string[] = [],
 ): boolean {
   const lowTool = toolName.toLowerCase();
 
   if (isEditOrWriteToolCall(toolName, toolInput)) {
     const candidates = collectCandidatePathsFromInput(toolInput, lowTool);
-    return candidates.some((cand) => matchesRelPath(cand, targetRelPath, cwd));
+    return candidates.some((cand) =>
+      matchesRelPath(cand, targetRelPath, workspaceRoot, toolCwd),
+    );
   }
 
   if (SHELL_TOOLS.has(lowTool)) {
@@ -685,13 +779,24 @@ function buildAskRedirectDenyReason(ide: IdeSource, toolName: string): string {
   return `Agent Studio UI is active for this workspace. Use ask_human via the Agent Studio MCP server (call_mcp_tool) instead of ${toolName} so the user can reply directly in Agent Studio Messages UI.`;
 }
 
+const APP_ONLY_MCP_TOOL_RE =
+  /^(?:mcp_+.*agent[-_]studio.*_+app_|(?:agent[-_]studio[-_]+)?app_(?:answer_prompt|cancel_prompt|invalidate_context_pool|send_test_event)\b)/i;
+
+/**
+ * Evaluates cooperative PreToolUse workflow guardrails (not an OS security sandbox).
+ */
 function evaluatePreToolUseGuardrail(params: {
   toolName: string;
   toolInput: Record<string, unknown>;
   roleCandidates: ReadonlyArray<string>;
   manifest: TeamManifest | null;
-  cwd: string;
+  workspaceRoot: string;
+  toolCwd: string;
 }): string | null {
+  if (APP_ONLY_MCP_TOOL_RE.test(params.toolName.trim())) {
+    return `Tool "${params.toolName}" is reserved for the Agent Studio UI app and cannot be invoked directly by agents.`;
+  }
+
   const blockDirectBoardEdits =
     params.manifest?.workflow.enforcement.blockDirectBoardEdits ?? true;
   const orchestratorReadOnly =
@@ -701,9 +806,14 @@ function evaluatePreToolUseGuardrail(params: {
 
   if (
     blockDirectBoardEdits &&
-    targetsProtectedFile(params.toolName, params.toolInput, boardPath, params.cwd, [
-      "pipeline/board.json",
-    ])
+    targetsProtectedFile(
+      params.toolName,
+      params.toolInput,
+      boardPath,
+      params.workspaceRoot,
+      params.toolCwd,
+      ["pipeline/board.json"],
+    )
   ) {
     return `Direct edits to ${boardPath} are blocked by Agent Studio. Use the agent-studio MCP \`board\` tool instead.`;
   }
@@ -714,7 +824,8 @@ function evaluatePreToolUseGuardrail(params: {
       params.toolName,
       params.toolInput,
       "pipeline/context-pool.json",
-      params.cwd,
+      params.workspaceRoot,
+      params.toolCwd,
       ["pipeline/context-pool.json"],
     )
   ) {
@@ -736,9 +847,16 @@ function evaluatePreToolUseGuardrail(params: {
 
 function appendTelemetryFallback(workspaceRoot: string, event: EnrichedEvent): boolean {
   try {
-    const filePath = path.join(workspaceRoot, ".agent-studio", "telemetry.jsonl");
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.appendFileSync(filePath, JSON.stringify(event) + "\n", "utf8");
+    const studioDir = path.join(workspaceRoot, ".agent-studio");
+    if (fs.existsSync(studioDir) && fs.lstatSync(studioDir).isSymbolicLink()) {
+      return false;
+    }
+    const filePath = path.join(studioDir, "telemetry.jsonl");
+    if (fs.existsSync(filePath) && fs.lstatSync(filePath).isSymbolicLink()) {
+      return false;
+    }
+    fs.mkdirSync(studioDir, { recursive: true });
+    fs.appendFileSync(filePath, JSON.stringify(redactJsonValue(event)) + "\n", "utf8");
     return true;
   } catch {
     return false;
@@ -808,10 +926,12 @@ export async function runHookEmit(
   const cwd = path.resolve(
     flags.cwd ?? strField(payload, "cwd", "workspacePath") ?? process.cwd(),
   );
-  const manifest = loadTeamManifestBestEffort(cwd);
+  const workspaceRoot = resolveWorkspaceRootFromCwd(cwd);
+  const manifest = loadTeamManifestBestEffort(workspaceRoot);
 
   const sessionId =
-    strField(payload, "session_id", "sessionId") ?? `hook-${path.basename(cwd)}`;
+    strField(payload, "session_id", "sessionId") ??
+    `hook-${path.basename(workspaceRoot)}`;
   const toolName = strField(payload, "tool_name", "toolName");
   const toolCallId = strField(payload, "tool_use_id", "toolCallId", "tool_call_id");
   const toolArgsRaw = anyField(
@@ -1056,7 +1176,11 @@ export async function runHookEmit(
     }
   }
 
-  const port = flags.port ?? process.env.AGENT_STUDIO_PORT ?? "8767";
+  const port = resolveValidatedPort(flags.port ?? process.env.AGENT_STUDIO_PORT);
+  const runtimeToken =
+    readRuntimeServerToken(port)?.token ||
+    process.env.AGENT_STUDIO_TOKEN?.trim() ||
+    undefined;
 
   // Evaluate PreToolUse guardrails before delivering telemetry
   let denyReason: string | null = null;
@@ -1070,7 +1194,8 @@ export async function runHookEmit(
         toolInput,
         roleCandidates,
         manifest,
-        cwd,
+        workspaceRoot,
+        toolCwd: cwd,
       });
       if (
         !denyReason &&
@@ -1079,9 +1204,14 @@ export async function runHookEmit(
         process.env.AGENT_STUDIO_DISABLE_ASK_REDIRECT !== "1"
       ) {
         try {
-          const healthUrl = `http://127.0.0.1:${port}/api/health?workspace=${encodeURIComponent(cwd)}`;
+          const healthUrl = `http://127.0.0.1:${port}/api/health?workspace=${encodeURIComponent(workspaceRoot)}`;
+          const healthHeaders: Record<string, string> = {};
+          if (runtimeToken) {
+            healthHeaders.Authorization = `Bearer ${runtimeToken}`;
+          }
           const healthRes = await fetchFn(healthUrl, {
             method: "GET",
+            headers: healthHeaders,
             signal: AbortSignal.timeout(150),
           });
           if (healthRes.ok) {
@@ -1317,7 +1447,7 @@ export async function runHookEmit(
     ide,
     channel: "hook",
     sessionId,
-    workspacePath: normalizeWsPath(cwd),
+    workspacePath: normalizeWsPath(workspaceRoot),
     projectId: manifest?.project.id,
     agentId,
     ...(agentLabel ? { agentLabel } : {}),
@@ -1341,9 +1471,15 @@ export async function runHookEmit(
   let serverAdvisory: ContextAdvisory | undefined;
 
   try {
+    const ingestHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (runtimeToken) {
+      ingestHeaders.Authorization = `Bearer ${runtimeToken}`;
+    }
     const resp = await fetchFn(ingestUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: ingestHeaders,
       body: JSON.stringify(event),
       signal: AbortSignal.timeout(150),
     });
@@ -1362,11 +1498,11 @@ export async function runHookEmit(
       } catch {
         // Ignore non-JSON ingest responses.
       }
-    } else if (appendTelemetryFallback(cwd, event)) {
+    } else if (appendTelemetryFallback(workspaceRoot, event)) {
       deliveredVia = "file";
     }
   } catch {
-    if (appendTelemetryFallback(cwd, event)) {
+    if (appendTelemetryFallback(workspaceRoot, event)) {
       deliveredVia = "file";
     }
   }

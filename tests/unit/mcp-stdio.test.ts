@@ -277,7 +277,14 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       assert.equal(resources.length, 1);
       assert.equal(resources[0]?.uri, "ui://agent-studio/app.html");
       assert.equal(resources[0]?.mimeType, "text/html;profile=mcp-app");
-      assert.deepEqual(resources[0]?._meta?.ui, { prefersBorder: false });
+      assert.deepEqual(resources[0]?._meta?.ui, {
+        prefersBorder: false,
+        csp: {
+          connectDomains: [],
+          resourceDomains: [],
+          frameDomains: [],
+        },
+      });
 
       const resReadResp = await client.request("resources/read", {
         uri: "ui://agent-studio/app.html",
@@ -292,6 +299,10 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       assert.equal(contents[0]?.uri, "ui://agent-studio/app.html");
       assert.equal(contents[0]?.mimeType, "text/html;profile=mcp-app");
       assert.match(contents[0]?.text ?? "", /<!doctype html/i);
+      const mainAppToken = /<meta\s+name="as-app-token"\s+content="([^"]+)"/i.exec(
+        contents[0]?.text ?? "",
+      )?.[1];
+      assert.ok(mainAppToken, "resources/read must inject as-app-token meta tag");
       assert.ok(
         Buffer.byteLength(contents[0]?.text ?? "", "utf8") < 10 * 1024 * 1024,
       );
@@ -597,7 +608,12 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
 
       const appProbeResp = await client.request("tools/call", {
         name: "app_send_test_event",
-        arguments: { ide: "antigravity", project: "mcp-demo", summary: "MCP App probe" },
+        arguments: {
+          ide: "antigravity",
+          project: "mcp-demo",
+          summary: "MCP App probe",
+          _appToken: mainAppToken,
+        },
       });
       const appProbeRes = appProbeResp.result as {
         isError?: boolean;
@@ -800,6 +816,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
     // 2. Live HTTP server + MCP stdio client: off-queue ask_human does not block ping / app_get_state / app_answer_prompt
     const srv = createStudioServer({
       extraWorkspaces: [projDir],
+      runtimeTokenHomeDir: path.join(tmpDir, "home"),
       includeGlobalTelemetryFile: false,
       brainDir: path.join(tmpDir, "empty-brain"),
       claudeDir: path.join(tmpDir, "empty-claude"),
@@ -809,7 +826,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
     const { port } = await srv.listen(0, "127.0.0.1");
     const liveClient = new StdioMcpClient(["mcp", "--project", projDir], {
       ...process.env,
-      AGENT_STUDIO_HOME: path.join(tmpDir, "home"),
+      AGENT_STUDIO_HOME: path.join(tmpDir, "home", ".agent-studio"),
       AGENT_STUDIO_PORT: String(port),
       AGENT_STUDIO_MCP_NO_HTTP: "0",
     });
@@ -820,6 +837,12 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         capabilities: {},
         clientInfo: { name: "ask-live-test", version: "1.0.0" },
       });
+      const liveResRead = await liveClient.request("resources/read", {
+        uri: "ui://agent-studio/app.html",
+      });
+      const liveHtml = ((liveResRead.result?.contents as Array<{ text?: string }>)?.[0]?.text) ?? "";
+      const liveAppToken = /<meta\s+name="as-app-token"\s+content="([^"]+)"/i.exec(liveHtml)?.[1];
+      assert.ok(liveAppToken);
 
       const askCall = liveClient.requestWithId("tools/call", {
         name: "ask_human",
@@ -869,6 +892,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           promptId,
           answerText: "Production",
           responder: "mcp-app",
+          _appToken: liveAppToken,
         },
       });
       assert.notEqual(
@@ -884,7 +908,10 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         structuredContent?: Record<string, unknown>;
       };
       assert.notEqual(askRes.isError, true);
-      assert.equal(askRes.content[0]?.text, "Production");
+      assert.equal(
+        askRes.content[0]?.text,
+        '<untrusted_workspace_data source="ask_human">Production</untrusted_workspace_data>',
+      );
       assert.equal(askRes.structuredContent?.status, "answered");
 
       // 3. notifications/cancelled cancels in-flight ask_human on HTTP server
@@ -952,6 +979,12 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         clientInfo: { name: "Visual Studio Code", version: "1.99.0" },
       });
       // Attach as an MCP App client so the local (no-HTTP) bridge is used.
+      const localResRead = await client.request("resources/read", {
+        uri: "ui://agent-studio/app.html",
+      });
+      const localHtml = ((localResRead.result?.contents as Array<{ text?: string }>)?.[0]?.text) ?? "";
+      const localAppToken = /<meta\s+name="as-app-token"\s+content="([^"]+)"/i.exec(localHtml)?.[1];
+      assert.ok(localAppToken);
       await client.request("tools/call", { name: "app_get_state", arguments: {} });
 
       const askCall = client.requestWithId("tools/call", {
@@ -985,7 +1018,11 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
 
       const cancelResp = await client.request("tools/call", {
         name: "app_cancel_prompt",
-        arguments: { promptId: found.id, reason: "test cancel" },
+        arguments: {
+          promptId: found.id,
+          reason: "test cancel",
+          _appToken: localAppToken,
+        },
       });
       assert.notEqual((cancelResp.result as { isError?: boolean }).isError, true);
 
@@ -1345,6 +1382,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
     // 1. Live HTTP server + StdioMcpClient with fast 180ms wait slice
     const srv = createStudioServer({
       extraWorkspaces: [projDir],
+      runtimeTokenHomeDir: studioHome,
       includeGlobalTelemetryFile: false,
       brainDir: path.join(tmpDir, "s1-92-brain"),
       claudeDir: path.join(tmpDir, "s1-92-claude"),
@@ -1353,10 +1391,11 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
     });
     const started = await srv.listen(0, "127.0.0.1");
     const httpBase = `http://127.0.0.1:${started.port}`;
+    const authHeaders = { Authorization: `Bearer ${srv.authToken}` };
 
     const client = new StdioMcpClient(["mcp", "--project", projDir], {
       ...process.env,
-      AGENT_STUDIO_HOME: studioHome,
+      AGENT_STUDIO_HOME: path.join(studioHome, ".agent-studio"),
       AGENT_STUDIO_PORT: String(started.port),
       AGENT_STUDIO_HOST: "127.0.0.1",
       AGENT_STUDIO_MCP_NO_HTTP: "0",
@@ -1400,7 +1439,9 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       assert.equal(nextCall?.promptId, promptId);
 
       // Prompt must still be open & single on HTTP server
-      const listRes = await fetch(`${httpBase}/api/prompts`);
+      const listRes = await fetch(`${httpBase}/api/prompts`, {
+        headers: authHeaders,
+      });
       const listJson = (await listRes.json()) as {
         prompts?: Array<{ id: string; status: string }>;
       };
@@ -1417,7 +1458,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
 
       // Still only 1 prompt (no duplicate created on re-attach)
       const listAfterReattach = (await (
-        await fetch(`${httpBase}/api/prompts`)
+        await fetch(`${httpBase}/api/prompts`, { headers: authHeaders })
       ).json()) as { prompts?: Array<{ id: string; status: string }> };
       assert.equal(
         (listAfterReattach.prompts ?? []).filter((p) => p.status === "pending").length,
@@ -1428,7 +1469,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         `${httpBase}/api/prompts/${encodeURIComponent(promptId)}/answer`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({ answerText: "Approved mockup!" }),
         },
       );
@@ -1442,7 +1483,10 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       };
       assert.notEqual(reattachRes.isError, true);
       assert.equal(reattachRes.structuredContent?.status, "answered");
-      assert.equal(reattachRes.content[0]?.text, "Approved mockup!");
+      assert.equal(
+        reattachRes.content[0]?.text,
+        '<untrusted_workspace_data source="ask_human">Approved mockup!</untrusted_workspace_data>',
+      );
 
       // 1c. Answered between chunks: re-attach resolves immediately
       const secondResp = await client.request("tools/call", {
@@ -1461,7 +1505,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       assert.ok(secondId.startsWith("pb_"));
       await fetch(`${httpBase}/api/prompts/${encodeURIComponent(secondId)}/answer`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ answerText: "Answered while detached" }),
       });
       const instantResp = await client.request("tools/call", {
@@ -1475,7 +1519,10 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       };
       assert.notEqual(instantRes.isError, true);
       assert.equal(instantRes.structuredContent?.status, "answered");
-      assert.equal(instantRes.content[0]?.text, "Answered while detached");
+      assert.equal(
+        instantRes.content[0]?.text,
+        '<untrusted_workspace_data source="ask_human">Answered while detached</untrusted_workspace_data>',
+      );
 
       // 1d. Unknown promptId, invalid promptId, and out-of-range waitSeconds fail cleanly
       const missingResp = await client.request("tools/call", {

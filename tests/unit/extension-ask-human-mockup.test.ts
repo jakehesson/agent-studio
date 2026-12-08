@@ -103,6 +103,9 @@ function createMockTransport(overrides?: {
     getLocalBaseUrl() {
       return localBaseUrl;
     },
+    getAuthHeaders() {
+      return { Authorization: "Bearer test-mockup-token" };
+    },
     detectHostIde() {
       return overrides?.ide ?? "copilot-vscode";
     },
@@ -539,10 +542,13 @@ describe("Extension ask_human mockup chat binding & autoConsumeQueued (S1-114)",
     const ctrl = createMockCancellationToken();
 
     const calls: string[] = [];
+    const authHeadersSeen: Array<string | undefined> = [];
     const handler = mod.createAskHumanToolHandler(transport, output, {
       fetchImpl: async (input, init) => {
         const url = String(input);
         const method = init?.method ?? "GET";
+        const headers = init?.headers as Record<string, string> | undefined;
+        authHeadersSeen.push(headers?.Authorization);
         calls.push(`${method} ${new URL(url).pathname}`);
         if (url.includes("/api/mockups/chat?") && method === "GET") {
           return jsonResponse(200, {
@@ -586,6 +592,10 @@ describe("Extension ask_human mockup chat binding & autoConsumeQueued (S1-114)",
     );
 
     assert.deepEqual(calls, ["GET /api/mockups/chat", "POST /api/mockups/chat/read"]);
+    assert.deepEqual(authHeadersSeen, [
+      "Bearer test-mockup-token",
+      "Bearer test-mockup-token",
+    ]);
     const json = parseTrailingJsonBlock(extractResultText(res));
     assert.equal(json.delivery, "queued_feedback");
     assert.equal(json.slug, "demo");

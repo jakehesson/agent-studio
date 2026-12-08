@@ -564,13 +564,38 @@ function findGitDirViaFsFallback(root: string): {
           const match = text.match(/^gitdir:\s*(.+)$/im);
           if (match?.[1]) {
             const gitDir = path.resolve(curr, match[1].trim());
+            const gitDirStat = lstatSyncSafe(gitDir);
+            if (!gitDirStat || gitDirStat.isSymbolicLink() || !gitDirStat.isDirectory()) {
+              return null;
+            }
             let commonGitDir = gitDir;
             const commonDirFile = path.join(gitDir, "commondir");
-            if (fs.existsSync(commonDirFile)) {
+            const commonFileStat = lstatSyncSafe(commonDirFile);
+            if (commonFileStat) {
+              if (commonFileStat.isSymbolicLink() || !commonFileStat.isFile()) {
+                return null;
+              }
               const relCommon = fs.readFileSync(commonDirFile, "utf8").trim();
               if (relCommon) {
                 commonGitDir = path.resolve(gitDir, relCommon);
               }
+            }
+            const commonDirStat = lstatSyncSafe(commonGitDir);
+            if (
+              !commonDirStat ||
+              commonDirStat.isSymbolicLink() ||
+              !commonDirStat.isDirectory()
+            ) {
+              return null;
+            }
+            const hasHead = lstatSyncSafe(path.join(commonGitDir, "HEAD"))?.isFile() ?? false;
+            if (path.basename(commonGitDir) !== ".git" && !hasHead) {
+              return null;
+            }
+            try {
+              assertContainedPath(commonGitDir, "info/exclude", "git info/exclude");
+            } catch {
+              return null;
             }
             return {
               gitTopLevel: curr,
@@ -630,6 +655,44 @@ function buildGitSubdirAndExcludeDisplay(
       excludeRelDisplay,
       excludeAvailable: false,
       excludeDisabledReason: "Resolved exclude path failed structural validation.",
+    };
+  }
+
+  const commonDirStat = lstatSyncSafe(commonGitDir);
+  if (
+    !commonDirStat ||
+    commonDirStat.isSymbolicLink() ||
+    !commonDirStat.isDirectory()
+  ) {
+    return {
+      gitSubdirPrefix,
+      excludePath,
+      excludeRelDisplay,
+      excludeAvailable: false,
+      excludeDisabledReason: `Refusing to use symlinked or invalid Git common directory: ${excludeRelDisplay}.`,
+    };
+  }
+
+  const infoDirStat = lstatSyncSafe(path.join(commonGitDir, "info"));
+  if (infoDirStat && (infoDirStat.isSymbolicLink() || !infoDirStat.isDirectory())) {
+    return {
+      gitSubdirPrefix,
+      excludePath,
+      excludeRelDisplay,
+      excludeAvailable: false,
+      excludeDisabledReason: `Refusing to traverse symlinked .git/info directory.`,
+    };
+  }
+
+  try {
+    assertContainedPath(commonGitDir, "info/exclude", "git info/exclude");
+  } catch {
+    return {
+      gitSubdirPrefix,
+      excludePath,
+      excludeRelDisplay,
+      excludeAvailable: false,
+      excludeDisabledReason: "Resolved exclude path escapes Git common directory.",
     };
   }
 

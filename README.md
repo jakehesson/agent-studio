@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.29.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.29.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -172,7 +172,7 @@ flowchart LR
 
 ### Core Invariants
 - **Single Canonical Source (`.agent-team/`):** Edit roles (`orchestrator`, `architect`, `ux-designer`, `backend-engineer`, `frontend-engineer`, `code-reviewer`, `qa-validator`, `team-setup`), skills, and checkpoints once; `agent-studio sync` preserves user Markdown outside `<!-- agent-studio:begin/end -->` fences and existing MCP/hook JSON keys.
-- **Defense-in-Depth Guardrails:** Read-only `orchestrator` tool allowlists (`orchestratorReadOnly: true`), sub-200ms `PreToolUse` hooks blocking raw edits to `pipeline/board.json` and `pipeline/context-pool.json` (exit code `2`), and server-side MCP QA Gate checks on `test -> done`.
+- **Defense-in-Depth Guardrails & Local Security:** Read-only `orchestrator` tool allowlists (`orchestratorReadOnly: true`), sub-200ms `PreToolUse` hooks blocking raw edits to `pipeline/board.json`, `pipeline/context-pool.json`, and `app_*` MCP tools (exit code `2`), mandatory HTTP/SSE `Authorization: Bearer` auth with `0600` runtime tokens and HMAC anti-squatting health proofs, isolated `sandbox="allow-scripts"` mockup previews, VS Code Workspace Trust restrictions, and server-side MCP QA Gate checks on `test -> done`.
 - **Zero External Network Dependencies:** Local Node.js (`>= 20.0.0`) runtime, locked atomic `pipeline/board.json` storage, and pre-bundled static Web Studio assets (`dist/web/`).
 
 ---
@@ -218,9 +218,10 @@ flowchart LR
 | [Shared Context Pool UX Spec](docs/specs/shared-context-pool-ux.md) | Web Studio `Usage` tab Context Pool KPI strip, live inspector, pack preview drawer, and Galaxy Z Fold 7 responsive spec. |
 | [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
 | [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.29.0`). |
+| [Security Hardening Spec](docs/specs/security-hardening.md) | Five-boundary defense-in-depth security specification (Bearer auth, isolated mockup sandbox, containment, Workspace Trust, launcher/hooks). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.29.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
-| [Security Policy](SECURITY.md) | Vulnerability reporting and local-first security posture. |
+| [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |
 
 ---

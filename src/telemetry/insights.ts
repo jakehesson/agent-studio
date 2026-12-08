@@ -54,6 +54,11 @@ import type {
   RichSessionSnapshot,
 } from "./types.js";
 
+import {
+  MAX_RETROSPECTIVE_FILE_BYTES,
+  readBoundedRegularFile,
+} from "./redact.js";
+
 export const MAX_INSIGHTS_SESSIONS = 100;
 export const DEFAULT_INSIGHTS_LIMIT = 50;
 export const INSIGHTS_CONCURRENCY = 4;
@@ -1928,15 +1933,18 @@ export async function listRetrospectiveRecords(
     }
 
     try {
-      const st = await fs.stat(safePath);
-      if (!st.isFile()) continue;
-      const raw = await fs.readFile(safePath, "utf8");
+      const lst = await fs.lstat(safePath);
+      if (lst.isSymbolicLink() || !lst.isFile() || lst.size > MAX_RETROSPECTIVE_FILE_BYTES) {
+        continue;
+      }
+      const raw = await readBoundedRegularFile(safePath, MAX_RETROSPECTIVE_FILE_BYTES);
+      if (raw === null) continue;
       records.push(
         parseRetrospectiveMarkdownSummary(
           entry.name,
           raw,
-          st.mtime.toISOString(),
-          st.size,
+          lst.mtime.toISOString(),
+          lst.size,
         ),
       );
     } catch {

@@ -105,9 +105,30 @@ export type WorkflowModelRouting = z.infer<typeof WorkflowModelRoutingSchema>;
 export const HumanQuestionsModeSchema = z.enum(["studio-mcp", "native-ide"]);
 export type HumanQuestionsMode = z.infer<typeof HumanQuestionsModeSchema>;
 
+export function isSafeRelativePosixPath(value: string): boolean {
+  if (!value || value.length === 0) return false;
+  if (/[\x00-\x1f\x7f]/.test(value)) return false;
+  if (value.includes("\\")) return false;
+  if (value.startsWith("/")) return false;
+  if (/^[A-Za-z]:/.test(value)) return false;
+  const segments = value.split("/");
+  if (segments.some((seg) => seg.length === 0 || seg === "." || seg === "..")) {
+    return false;
+  }
+  return true;
+}
+
+export const SafeRelativePosixPathSchema = z
+  .string()
+  .min(1)
+  .refine(isSafeRelativePosixPath, {
+    message:
+      "Path must be a safe relative POSIX path without leading '/', drive letters, backslashes, '..', '.', or control characters.",
+  });
+
 export const WorkflowConfigSchema = z
   .object({
-    boardPath: z.string().min(1).default("pipeline/board.json"),
+    boardPath: SafeRelativePosixPathSchema.default("pipeline/board.json"),
     stages: z
       .array(z.string().min(1))
       .min(1)
@@ -141,27 +162,6 @@ export const SafeSlugSchema = z
     message: "Identifier must not contain '..'.",
   });
 
-export function isSafeRelativePosixPath(value: string): boolean {
-  if (!value || value.length === 0) return false;
-  if (/[\x00-\x1f\x7f]/.test(value)) return false;
-  if (value.includes("\\")) return false;
-  if (value.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(value)) return false;
-  const segments = value.split("/");
-  if (segments.some((seg) => seg.length === 0 || seg === "." || seg === "..")) {
-    return false;
-  }
-  return true;
-}
-
-export const SafeRelativePosixPathSchema = z
-  .string()
-  .min(1)
-  .refine(isSafeRelativePosixPath, {
-    message:
-      "Path must be a safe relative POSIX path without leading '/', drive letters, backslashes, '..', '.', or control characters.",
-  });
-
 export const RosterEntrySchema = z
   .object({
     id: SafeSlugSchema,
@@ -193,7 +193,7 @@ export const TeamProjectSchema = z
     id: SafeSlugSchema,
     title: z.string().min(1),
     description: z.string().optional(),
-    mockupsDirs: z.array(z.string()).default([]),
+    mockupsDirs: z.array(SafeRelativePosixPathSchema).default([]),
   })
   .passthrough();
 export type TeamProject = z.infer<typeof TeamProjectSchema>;

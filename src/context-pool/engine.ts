@@ -252,7 +252,15 @@ export async function poolPut(
     sourceTokensEstimate = input.sourceTokensEstimate;
   }
 
-  assertNoSecretsInContextPoolInput({ key, title, summary, tags });
+  assertNoSecretsInContextPoolInput({
+    key,
+    title,
+    summary,
+    tags,
+    sprint: input.sprint,
+    itemId: input.itemId,
+    createdBy: input.createdBy,
+  });
 
   const { refs, totalBytes } = await captureFileRefs(
     projectRoot,

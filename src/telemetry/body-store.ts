@@ -1,3 +1,5 @@
+import { redactSecrets } from "./redact.js";
+
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_ENTRIES = 500;
 export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
@@ -84,7 +86,8 @@ export class EventBodyStore {
       this.entries.delete(key);
     }
 
-    const entry = truncateUtf8Clean(rawBody, this.maxBodyBytes);
+    const sanitizedBody = redactSecrets(rawBody);
+    const entry = truncateUtf8Clean(sanitizedBody, this.maxBodyBytes);
     this.entries.set(key, entry);
     this._totalBytes += entry.byteLength;
 

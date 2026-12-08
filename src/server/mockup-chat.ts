@@ -17,6 +17,7 @@ export const MOCKUP_FEEDBACK_FILENAME = "FEEDBACK.md";
 export const MOCKUP_CHAT_LOCK_TARGET = ".mockup-chat";
 export const MAX_CHAT_MESSAGES = 500;
 export const MAX_CHAT_BYTES = 2 * 1024 * 1024;
+export const MAX_FEEDBACK_BYTES = 1 * 1024 * 1024;
 export const DEFAULT_CHAT_LIMIT = 200;
 
 export class MockupChatSecurityError extends Error {
@@ -239,6 +240,34 @@ export function parseFeedbackMarkdownBlocks(
   return blocks;
 }
 
+async function readBoundedTextTail(
+  filePath: string,
+  size: number,
+  maxBytes: number,
+): Promise<string> {
+  if (size <= 0) return "";
+  const readLen = Math.min(size, maxBytes);
+  const startOffset = Math.max(0, size - readLen);
+  const fh = await fs.open(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(readLen);
+    let totalRead = 0;
+    while (totalRead < readLen) {
+      const { bytesRead } = await fh.read(
+        buf,
+        totalRead,
+        readLen - totalRead,
+        startOffset + totalRead,
+      );
+      if (bytesRead <= 0) break;
+      totalRead += bytesRead;
+    }
+    return buf.toString("utf8", 0, totalRead);
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
+}
+
 async function readChatMessagesRaw(
   chatPath: string,
   realDir: string,
@@ -252,7 +281,13 @@ async function readChatMessagesRaw(
   if (!st) {
     return { messages: [], exists: false, mtimeMs: 0, size: 0 };
   }
-  const raw = await fs.readFile(chatPath, "utf8");
+  if (st.size > MAX_CHAT_BYTES) {
+    throw new MockupChatSecurityError(
+      403,
+      "CHAT.jsonl exceeds 2 MiB size limit",
+    );
+  }
+  const raw = await readBoundedTextTail(chatPath, st.size, MAX_CHAT_BYTES);
   const messages: MockupChatMessage[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -355,7 +390,7 @@ export async function readMockupChatSummary(
   const fbStat = await assertRegularFileOrMissing(fbPath, realDir);
   let fbRaw = "";
   if (fbStat) {
-    fbRaw = await fs.readFile(fbPath, "utf8");
+    fbRaw = await readBoundedTextTail(fbPath, fbStat.size, MAX_FEEDBACK_BYTES);
   }
 
   const allMessages = fbStat
@@ -509,7 +544,10 @@ export async function appendMockupChatMessage(
         targetAgentId: message.targetAgentId,
       });
       await fs.appendFile(fbPath, block, "utf8");
-      feedbackText = await fs.readFile(fbPath, "utf8");
+      const fbStat = await assertRegularFileOrMissing(fbPath, realDir);
+      feedbackText = fbStat
+        ? await readBoundedTextTail(fbPath, fbStat.size, MAX_FEEDBACK_BYTES)
+        : "";
     }
 
     const unreadCount = list.filter(

@@ -2,6 +2,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  MAX_TELEMETRY_TRANSCRIPT_BYTES,
+  lstatRegularFile,
+  readBoundedRegularFile,
+  redactJsonValue,
+  redactSecrets,
+} from "../redact.js";
+import {
   MAX_EXECUTION_FOCUS_CHARS,
   cleanHumanSummary,
   computeDeterministicEventId,
@@ -187,12 +194,12 @@ export interface AntigravityAdapterOptions {
 }
 
 async function readJsonlRows(filePath: string): Promise<AntigravityRow[]> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(filePath, "utf8");
-  } catch {
-    return [];
-  }
+  const raw = await readBoundedRegularFile(
+    filePath,
+    MAX_TELEMETRY_TRANSCRIPT_BYTES,
+    { tailOnOverflow: true },
+  );
+  if (raw === null) return [];
   const rows: AntigravityRow[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -213,8 +220,12 @@ async function readHeadChunk(
   filePath: string,
   bytes = FAST_HEAD_BYTES,
 ): Promise<string> {
+  const lst = await lstatRegularFile(filePath);
+  if (!lst) return "";
   const fh = await fs.open(filePath, "r");
   try {
+    const fst = await fh.stat();
+    if (!fst.isFile()) return "";
     const buf = Buffer.allocUnsafe(bytes);
     const { bytesRead } = await fh.read(buf, 0, bytes, 0);
     return buf.toString("utf8", 0, bytesRead);
@@ -228,11 +239,15 @@ async function readTailLines(
   sizeBytes: number,
   bytes = 32_768,
 ): Promise<string[]> {
+  const lst = await lstatRegularFile(filePath);
+  if (!lst) return [];
   const start = Math.max(0, sizeBytes - bytes);
   const toRead = Math.max(0, sizeBytes - start);
   if (toRead === 0) return [];
   const fh = await fs.open(filePath, "r");
   try {
+    const fst = await fh.stat();
+    if (!fst.isFile()) return [];
     const buf = Buffer.allocUnsafe(toRead);
     const { bytesRead } = await fh.read(buf, 0, toRead, start);
     const chunk = buf.toString("utf8", 0, bytesRead);
@@ -347,7 +362,7 @@ function stripTrailingFilename(candidate: string): string {
   return cleaned;
 }
 
-function extractWorkspaceCandidates(
+export function extractWorkspaceCandidates(
   sampleText: string,
   knownProjects?: ReadonlyArray<KnownProjectEntry>,
 ): { explicit: string[]; fallback: string[] } {
@@ -393,13 +408,23 @@ function extractWorkspaceCandidates(
     explicitSet.add(norm);
   };
 
-  const activeBlockRe =
-    /Active Workspaces?:[ \t]*\r?\n((?:\s*-\s*[^\r\n]+\r?\n?)+)/gi;
-  for (const blockMatch of unescaped.matchAll(activeBlockRe)) {
-    const block = blockMatch[1] ?? "";
-    for (const line of block.split(/\r?\n/)) {
+  const rawLines = unescaped.split(/\r?\n/);
+  let inActiveWorkspacesBlock = false;
+  for (const line of rawLines) {
+    if (/Active Workspaces?:[ \t]*$/i.test(line)) {
+      inActiveWorkspacesBlock = true;
+      continue;
+    }
+    if (inActiveWorkspacesBlock) {
       const m = /^\s*-\s*([a-zA-Z]:\/[^\r\n"'<>|]+|\/[^\r\n"'<>|]+)/.exec(line);
-      if (m?.[1]) addCandidate(m[1].trim(), true);
+      if (m?.[1]) {
+        addCandidate(m[1].trim(), true);
+        continue;
+      }
+      if (/^\s*-\s*/.test(line)) {
+        continue;
+      }
+      inActiveWorkspacesBlock = false;
     }
   }
   for (const m of unescaped.matchAll(ACTIVE_WS_RE)) {
@@ -622,18 +647,14 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         "logs",
         "transcript.jsonl",
       );
-      try {
-        const st = await fs.stat(tpath);
-        if (st.isFile() && st.size > 0) {
-          rawCandidates.push({
-            cid: entry,
-            filePath: tpath,
-            mtimeMs: st.mtimeMs,
-            sizeBytes: st.size,
-          });
-        }
-      } catch {
-        // Skip conversations without transcripts.
+      const st = await lstatRegularFile(tpath);
+      if (st && st.size > 0) {
+        rawCandidates.push({
+          cid: entry,
+          filePath: tpath,
+          mtimeMs: st.mtimeMs,
+          sizeBytes: st.size,
+        });
       }
     }
 
@@ -711,11 +732,15 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         }
 
         if (!meta || meta.mtimeMs !== cand.mtimeMs || meta.sizeBytes !== cand.sizeBytes) {
-          try {
-            fullText = await fs.readFile(cand.filePath, "utf8");
-          } catch {
+          const readText = await readBoundedRegularFile(
+            cand.filePath,
+            MAX_TELEMETRY_TRANSCRIPT_BYTES,
+            { tailOnOverflow: true },
+          );
+          if (readText === null) {
             continue;
           }
+          fullText = readText;
 
           const lines = fullText.split(/\r?\n/).filter((l) => l.trim().length > 0);
           const firstLine = lines[0] ?? "";
@@ -1067,6 +1092,16 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       fullBody?: string;
       inlineBody?: string;
     }): EnrichedEvent => {
+      const safeSummary = redactSecrets(input.summary);
+      const safePayload = input.payload
+        ? (redactJsonValue(input.payload) as Record<string, unknown>)
+        : undefined;
+      const safeFullBody =
+        typeof input.fullBody === "string" ? redactSecrets(input.fullBody) : undefined;
+      const safeInlineBody =
+        typeof input.inlineBody === "string"
+          ? redactSecrets(input.inlineBody)
+          : undefined;
       const ts = toIsoUtc(input.epoch);
       const id = computeDeterministicEventId({
         ide: this.ide,
@@ -1076,7 +1111,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         toolCallId: input.toolCallId,
         toolName: input.toolName,
         epoch: input.epoch,
-        summary: input.summary,
+        summary: safeSummary,
       });
       const mergeKey = computeMergeKey({
         sessionId: rootCid,
@@ -1087,10 +1122,10 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         epoch: input.epoch,
       });
       const hasBody =
-        typeof input.fullBody === "string" && input.fullBody.length > 0;
-      const bodyLength = hasBody ? input.fullBody!.length : undefined;
+        typeof safeFullBody === "string" && safeFullBody.length > 0;
+      const bodyLength = hasBody ? safeFullBody.length : undefined;
       const bodyTruncated = hasBody
-        ? input.fullBody!.length > (input.inlineBody?.length ?? 0)
+        ? safeFullBody.length > (safeInlineBody?.length ?? 0)
         : undefined;
       const ev: EnrichedEvent = {
         id,
@@ -1109,8 +1144,8 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         toolName: input.toolName,
         toolCallId: input.toolCallId,
         targetAgentId: input.targetAgentId,
-        summary: input.summary,
-        payload: input.payload,
+        summary: safeSummary,
+        payload: safePayload,
         ...(bodyLength !== undefined ? { bodyLength } : {}),
         ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
         status: input.status,
@@ -1119,7 +1154,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         waitingReason: input.waitingReason,
       };
       if (hasBody) {
-        fullBodies.set(ev, input.fullBody!);
+        fullBodies.set(ev, safeFullBody);
       }
       return ev;
     };
@@ -2000,7 +2035,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
 
     if (opts?.onFullBody) {
       for (const [ev, raw] of fullBodies.entries()) {
-        opts.onFullBody(ev.id, raw);
+        opts.onFullBody(ev.id, redactSecrets(raw));
       }
     }
 

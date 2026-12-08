@@ -13,11 +13,17 @@ Complete, step-by-step guide to installing, configuring, running sprints, and mo
 
 ## 2. Installation & Setup
 
-### Option A: Global Bootstrap (Recommended for Multi-Repo Use)
+### Option A: Global Bootstrap & Native MCP App Plugin (Recommended for Multi-Repo Use)
 Install the global `team-setup` onboarding agent and skill once into `~/.gemini/config/plugins/agent-studio/`:
 
 ```bash
-npx agent-studio init --global
+npx -y @jakehesson/agent-studio init --global
+```
+
+Or build and install the bundled native Antigravity MCP App plugin (`bin/agent-studio-mcp.mjs` + `bin/app.html` with `AGENT_STUDIO_APP_HTML` configured in `mcp_config.json`) directly from source:
+
+```bash
+node antigravity-plugin/scripts/build-plugin.mjs --install
 ```
 
 Reload Antigravity, open **any** repository, and ask `team-setup` to onboard it.
@@ -27,14 +33,14 @@ Initialize the current repository directly from your terminal:
 
 ```bash
 # Compile for Antigravity only (or include claude-code,copilot-vscode)
-npx agent-studio init --ides antigravity
+npx -y @jakehesson/agent-studio init --ides antigravity
 
 # Non-interactive (keeps existing pipeline/board.json untouched)
-npx agent-studio init --ides antigravity,claude-code,copilot-vscode --non-interactive
+npx -y @jakehesson/agent-studio init --ides antigravity,claude-code,copilot-vscode --non-interactive
 ```
 
 ### What Gets Compiled for Antigravity
-`npx agent-studio sync` generates a self-contained workspace plugin under `.agents/plugins/<projectId>-team/`:
+`npx -y @jakehesson/agent-studio sync` generates a self-contained workspace plugin under `.agents/plugins/<projectId>-team/`:
 
 | Generated File | Purpose |
 | :--- | :--- |
@@ -42,7 +48,7 @@ npx agent-studio init --ides antigravity,claude-code,copilot-vscode --non-intera
 | `.agents/plugins/<id>-team/agents/<role>.md` | Agent prompts with native `tools:`, `mainAgent`, `subagent`, `inheritMcp` frontmatter |
 | `.agents/plugins/<id>-team/skills/<skill>/SKILL.md` | Workflow & domain skills (`agile-board-workflow`, `architecture-spec`, `qa-validation`, `team-setup`) |
 | `.agents/plugins/<id>-team/rules/AGENTS.md` | Always-on workspace rules, guardrails, and QA checkpoints |
-| `.agents/plugins/<id>-team/mcp_config.json` | Wires the `agent-studio` stdio MCP server (`npx -y agent-studio mcp`, auto-detects project from `cwd`) |
+| `.agents/plugins/<id>-team/mcp_config.json` | Wires the `agent-studio` stdio MCP server via the hardened portable `node -e` launcher (resolving `~/.agent-studio/bin/studio-cli.mjs` or trusted `PATH` `@jakehesson/agent-studio` without `cwd/node_modules/.bin` or `cmd.exe`), or use the bundled plugin `bin/agent-studio-mcp.mjs` |
 
 > [!IMPORTANT]
 > **Reload Workspace Plugin:** After running `init` or `sync`, reload the Antigravity workspace window so Antigravity picks up newly generated agents, skills, and `mcp_config.json`.
@@ -54,11 +60,11 @@ npx agent-studio init --ides antigravity,claude-code,copilot-vscode --non-intera
 
 Instead of hand-editing YAML, invoke **`team-setup`** in Antigravity:
 
-> *"Use `team-setup` to inspect this repository's build/test scripts, tailor `.agent-team/team.yaml` and specialist prompts, then run `npx agent-studio sync` and `npx agent-studio doctor`."*
+> *"Use `team-setup` to inspect this repository's build/test scripts, tailor `.agent-team/team.yaml` and specialist prompts, then run `npx -y @jakehesson/agent-studio sync` and `npx -y @jakehesson/agent-studio doctor`."*
 
 Remember:
 - **Edit ONLY `.agent-team/`** (`team.yaml`, `agents/*.md`, `skills/*/SKILL.md`).
-- **Never edit `.agents/plugins/<id>-team/*` directly** — every compiled file embeds a SHA-256 drift marker (`hash:sha256:...`). Run `npx agent-studio sync` after any edit to `.agent-team/`.
+- **Never edit `.agents/plugins/<id>-team/*` directly** — every compiled file embeds a SHA-256 drift marker (`hash:sha256:...`). Run `npx -y @jakehesson/agent-studio sync` after any edit to `.agent-team/`.
 
 ---
 
@@ -80,10 +86,10 @@ Start the unified single-port Web Studio:
 
 ```bash
 # Localhost (auto-opens browser)
-npx agent-studio serve --open
+npx -y @jakehesson/agent-studio serve --open
 
 # LAN / Tailscale (access from phone, tablet, or Galaxy Z Fold 7)
-npx agent-studio serve --host 0.0.0.0 --port 8767
+npx -y @jakehesson/agent-studio serve --host 0.0.0.0 --port 8767
 ```
 
 ### How Antigravity Telemetry Works
@@ -106,7 +112,7 @@ npx agent-studio serve --host 0.0.0.0 --port 8767
 - **Run QA verification manually:**
   > `Use qa-validator to run the smoke testrun suite against items in the test stage, record all checkpoints via MCP testrun, and report pass/fail.`
 - **Check config health:**
-  > `Run npx agent-studio doctor --json and npx agent-studio sync --check and fix any drift.`
+  > `Run npx -y @jakehesson/agent-studio doctor --json and npx -y @jakehesson/agent-studio sync --check and fix any drift.`
 
 ---
 
@@ -116,6 +122,6 @@ npx agent-studio serve --host 0.0.0.0 --port 8767
 | :--- | :--- | :--- |
 | New agents or `agent-studio` MCP tools don't appear | Workspace plugin not reloaded after `sync` | Reload the Antigravity workspace window; confirm `.agents/plugins/<id>-team/plugin.json` and `mcp_config.json` exist. |
 | Sessions don't appear in Live Studio | Custom Antigravity brain directory | Pass `--brain-dir <path>` to `agent-studio serve` or set `ANTIGRAVITY_BRAIN_DIR=<path>`. |
-| `sync --check` reports `modified` on `.agents/plugins/...` | Compiled file was edited directly | Move your edit into `.agent-team/` and re-run `npx agent-studio sync`. |
-| `board move ... done` fails with `QA_GATE_REJECTED` | No closed, passing `testrun` covers the item | Dispatch `qa-validator` (or run `npx agent-studio testrun start/record/close`) before moving to `done`. |
-| `doctor` reports `manifestValid: false` | Syntax/schema error in `.agent-team/team.yaml` | Inspect the Zod error printed by `npx agent-studio doctor` and fix `.agent-team/team.yaml`. |
+| `sync --check` reports `modified` on `.agents/plugins/...` | Compiled file was edited directly | Move your edit into `.agent-team/` and re-run `npx -y @jakehesson/agent-studio sync`. |
+| `board move ... done` fails with `QA_GATE_REJECTED` | No closed, passing `testrun` covers the item | Dispatch `qa-validator` (or run `npx -y @jakehesson/agent-studio testrun start/record/close`) before moving to `done`. |
+| `doctor` reports `manifestValid: false` | Syntax/schema error in `.agent-team/team.yaml` | Inspect the Zod error printed by `npx -y @jakehesson/agent-studio doctor` and fix `.agent-team/team.yaml`. |

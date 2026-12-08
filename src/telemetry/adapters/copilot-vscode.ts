@@ -5,6 +5,13 @@ import { parse as parseYaml } from "yaml";
 import { listProjects } from "../../board/registry.js";
 import { MAX_TRANSCRIPT_BYTES, validateTranscriptPath } from "../push-bus.js";
 import {
+  MAX_TELEMETRY_TRANSCRIPT_BYTES,
+  lstatRegularFile,
+  readBoundedRegularFile,
+  redactJsonValue,
+  redactSecrets,
+} from "../redact.js";
+import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -972,12 +979,27 @@ function extractMessageText(
   return "";
 }
 
+const FORBIDDEN_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isSafePathSegment(seg: unknown): seg is string | number {
+  if (typeof seg === "number") {
+    return Number.isInteger(seg) && seg >= 0;
+  }
+  if (typeof seg === "string") {
+    return !FORBIDDEN_PROTO_KEYS.has(seg);
+  }
+  return false;
+}
+
 function setAtPath(
   root: Record<string, unknown>,
   keyPath: Array<string | number>,
   value: unknown,
 ): void {
   if (keyPath.length === 0) return;
+  for (const seg of keyPath) {
+    if (!isSafePathSegment(seg)) return;
+  }
   let curr: unknown = root;
   for (let idx = 0; idx < keyPath.length - 1; idx++) {
     const key = keyPath[idx]!;
@@ -987,12 +1009,15 @@ function setAtPath(
         curr[key] = typeof nextKey === "number" ? [] : {};
       }
       curr = curr[key];
-    } else if (curr && typeof curr === "object") {
+    } else if (curr && typeof curr === "object" && !Array.isArray(curr)) {
       const rec = curr as Record<string | number, unknown>;
-      if (rec[key] === undefined || rec[key] === null) {
-        rec[key] = typeof nextKey === "number" ? [] : {};
+      const propKey = String(key);
+      if (FORBIDDEN_PROTO_KEYS.has(propKey)) return;
+      const existing = Object.hasOwn(rec, propKey) ? rec[propKey] : undefined;
+      if (existing === undefined || existing === null) {
+        rec[propKey] = typeof nextKey === "number" ? [] : {};
       }
-      curr = rec[key];
+      curr = rec[propKey];
     } else {
       return;
     }
@@ -1000,8 +1025,10 @@ function setAtPath(
   const lastKey = keyPath[keyPath.length - 1]!;
   if (Array.isArray(curr) && typeof lastKey === "number") {
     curr[lastKey] = value;
-  } else if (curr && typeof curr === "object") {
-    (curr as Record<string | number, unknown>)[lastKey] = value;
+  } else if (curr && typeof curr === "object" && !Array.isArray(curr)) {
+    const propKey = String(lastKey);
+    if (FORBIDDEN_PROTO_KEYS.has(propKey)) return;
+    (curr as Record<string | number, unknown>)[propKey] = value;
   }
 }
 
@@ -1012,6 +1039,9 @@ function spliceAtPath(
   value: unknown,
 ): void {
   if (keyPath.length === 0) return;
+  for (const seg of keyPath) {
+    if (!isSafePathSegment(seg)) return;
+  }
   let curr: unknown = root;
   for (let idx = 0; idx < keyPath.length - 1; idx++) {
     const key = keyPath[idx]!;
@@ -1021,12 +1051,15 @@ function spliceAtPath(
         curr[key] = typeof nextKey === "number" ? [] : {};
       }
       curr = curr[key];
-    } else if (curr && typeof curr === "object") {
+    } else if (curr && typeof curr === "object" && !Array.isArray(curr)) {
       const rec = curr as Record<string | number, unknown>;
-      if (rec[key] === undefined || rec[key] === null) {
-        rec[key] = typeof nextKey === "number" ? [] : {};
+      const propKey = String(key);
+      if (FORBIDDEN_PROTO_KEYS.has(propKey)) return;
+      const existing = Object.hasOwn(rec, propKey) ? rec[propKey] : undefined;
+      if (existing === undefined || existing === null) {
+        rec[propKey] = typeof nextKey === "number" ? [] : {};
       }
-      curr = rec[key];
+      curr = rec[propKey];
     } else {
       return;
     }
@@ -1037,10 +1070,13 @@ function spliceAtPath(
   if (Array.isArray(curr) && typeof lastKey === "number") {
     if (!Array.isArray(curr[lastKey])) curr[lastKey] = [];
     targetArr = curr[lastKey] as unknown[];
-  } else if (curr && typeof curr === "object") {
+  } else if (curr && typeof curr === "object" && !Array.isArray(curr)) {
     const rec = curr as Record<string | number, unknown>;
-    if (!Array.isArray(rec[lastKey])) rec[lastKey] = [];
-    targetArr = rec[lastKey] as unknown[];
+    const propKey = String(lastKey);
+    if (FORBIDDEN_PROTO_KEYS.has(propKey)) return;
+    const existing = Object.hasOwn(rec, propKey) ? rec[propKey] : undefined;
+    if (!Array.isArray(existing)) rec[propKey] = [];
+    targetArr = rec[propKey] as unknown[];
   }
   if (!targetArr) return;
 
@@ -1081,7 +1117,11 @@ async function readWorkspaceJsonFolder(
   wsHashDir: string,
 ): Promise<string | undefined> {
   try {
-    const raw = await fs.readFile(path.join(wsHashDir, "workspace.json"), "utf8");
+    const raw = await readBoundedRegularFile(
+      path.join(wsHashDir, "workspace.json"),
+      1024 * 1024,
+    );
+    if (raw === null) return undefined;
     const parsed = JSON.parse(raw) as { folder?: string; workspace?: string };
     const uri = parsed.folder ?? parsed.workspace;
     if (typeof uri === "string" && uri.trim()) {
@@ -1288,12 +1328,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       return cached.state;
     }
 
-    let raw: string;
-    try {
-      raw = await fs.readFile(filePath, "utf8");
-    } catch {
-      return null;
-    }
+    const raw = await readBoundedRegularFile(
+      filePath,
+      MAX_TELEMETRY_TRANSCRIPT_BYTES,
+      { tailOnOverflow: filePath.endsWith(".jsonl") },
+    );
+    if (raw === null) return null;
 
     let state: VSCodeChatSessionState;
     try {
@@ -1407,13 +1447,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         for (const fname of chatFiles) {
           if (!fname.endsWith(".json") && !fname.endsWith(".jsonl")) continue;
           const filePath = path.join(chatDir, fname);
-          let fst;
-          try {
-            fst = await fs.stat(filePath);
-            if (!fst.isFile() || fst.size === 0) continue;
-          } catch {
-            continue;
-          }
+          const fst = await lstatRegularFile(filePath);
+          if (!fst || fst.size === 0) continue;
 
           const state = await this.loadChatSessionState(
             filePath,
@@ -1582,12 +1617,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         meta.mtimeMs !== cand.mtimeMs ||
         meta.sizeBytes !== cand.sizeBytes
       ) {
-        let raw = "";
-        try {
-          raw = await fs.readFile(cand.filePath, "utf8");
-        } catch {
-          continue;
-        }
+        const raw = await readBoundedRegularFile(
+          cand.filePath,
+          MAX_TELEMETRY_TRANSCRIPT_BYTES,
+          { tailOnOverflow: true },
+        );
+        if (raw === null) continue;
         const rows = parseJsonlRows(raw);
         if (rows.length === 0) continue;
 
@@ -1956,18 +1991,13 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
     });
     if (!validPath) return [];
 
-    let raw: string;
-    let mtimeMs = Date.now();
-    try {
-      const fst = await fs.stat(validPath);
-      if (!fst.isFile() || fst.size > MAX_TRANSCRIPT_BYTES) {
-        return [];
-      }
-      mtimeMs = fst.mtimeMs;
-      raw = await fs.readFile(validPath, "utf8");
-    } catch {
+    const fst = await lstatRegularFile(validPath);
+    if (!fst || fst.size > MAX_TRANSCRIPT_BYTES) {
       return [];
     }
+    const mtimeMs = fst.mtimeMs;
+    const raw = await readBoundedRegularFile(validPath, MAX_TRANSCRIPT_BYTES);
+    if (raw === null) return [];
 
     const rows = parseJsonlRows(raw);
     if (rows.length === 0) return [];
@@ -2323,6 +2353,18 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         overrideAgentLabel?: string;
         overrideParentAgentId?: string;
       }): void => {
+        const safeSummary = redactSecrets(input.summary);
+        const safePayload = input.payload
+          ? (redactJsonValue(input.payload) as Record<string, unknown>)
+          : undefined;
+        const safeFullBody =
+          typeof input.fullBody === "string"
+            ? redactSecrets(input.fullBody)
+            : undefined;
+        const safeInlineBody =
+          typeof input.inlineBody === "string"
+            ? redactSecrets(input.inlineBody)
+            : undefined;
         const evEpoch = input.epoch ?? epoch;
         const evAgentId = input.overrideAgentId ?? agentId;
         const evAgentLabel = input.overrideAgentLabel ?? agentLabel;
@@ -2337,7 +2379,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           toolCallId: input.toolCallId,
           toolName: input.toolName,
           epoch: evEpoch,
-          summary: input.summary,
+          summary: safeSummary,
         });
         const mergeKey = computeMergeKey({
           sessionId,
@@ -2348,10 +2390,10 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           epoch: evEpoch,
         });
         const hasBody =
-          typeof input.fullBody === "string" && input.fullBody.length > 0;
-        const bodyLength = hasBody ? input.fullBody!.length : undefined;
+          typeof safeFullBody === "string" && safeFullBody.length > 0;
+        const bodyLength = hasBody ? safeFullBody.length : undefined;
         const bodyTruncated = hasBody
-          ? input.fullBody!.length > (input.inlineBody?.length ?? 0)
+          ? safeFullBody.length > (safeInlineBody?.length ?? 0)
           : undefined;
         events.push({
           id,
@@ -2370,8 +2412,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           toolName: input.toolName,
           toolCallId: input.toolCallId,
           targetAgentId: input.targetAgentId,
-          summary: input.summary,
-          payload: input.payload,
+          summary: safeSummary,
+          payload: safePayload,
           ...(bodyLength !== undefined ? { bodyLength } : {}),
           ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
           status: input.status,
@@ -2380,7 +2422,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           waitingReason: input.waitingReason,
         });
         if (hasBody) {
-          opts.onFullBody?.(id, input.fullBody!);
+          opts.onFullBody?.(id, safeFullBody);
         }
       };
 
@@ -3020,12 +3062,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       });
     }
 
-    let fst;
-    try {
-      fst = await fs.stat(session.filePath);
-    } catch {
-      return [];
-    }
+    const fst = await lstatRegularFile(session.filePath);
+    if (!fst) return [];
     const state = await this.loadChatSessionState(
       session.filePath,
       fst.mtimeMs,
@@ -3342,6 +3380,18 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         fullBody?: string;
         inlineBody?: string;
       }): void => {
+        const safeSummary = redactSecrets(input.summary);
+        const safePayload = input.payload
+          ? (redactJsonValue(input.payload) as Record<string, unknown>)
+          : undefined;
+        const safeFullBody =
+          typeof input.fullBody === "string"
+            ? redactSecrets(input.fullBody)
+            : undefined;
+        const safeInlineBody =
+          typeof input.inlineBody === "string"
+            ? redactSecrets(input.inlineBody)
+            : undefined;
         const id = computeDeterministicEventId({
           ide: this.ide,
           sessionId: session.sessionId,
@@ -3350,7 +3400,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           toolCallId: input.toolCallId,
           toolName: input.toolName,
           epoch: input.epoch,
-          summary: input.summary,
+          summary: safeSummary,
         });
         const mergeKey = computeMergeKey({
           sessionId: session.sessionId,
@@ -3361,10 +3411,10 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           epoch: input.epoch,
         });
         const hasBody =
-          typeof input.fullBody === "string" && input.fullBody.length > 0;
-        const bodyLength = hasBody ? input.fullBody!.length : undefined;
+          typeof safeFullBody === "string" && safeFullBody.length > 0;
+        const bodyLength = hasBody ? safeFullBody.length : undefined;
         const bodyTruncated = hasBody
-          ? input.fullBody!.length > (input.inlineBody?.length ?? 0)
+          ? safeFullBody.length > (safeInlineBody?.length ?? 0)
           : undefined;
         events.push({
           id,
@@ -3382,8 +3432,8 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           toolName: input.toolName,
           toolCallId: input.toolCallId,
           targetAgentId: input.targetAgentId,
-          summary: input.summary,
-          payload: input.payload,
+          summary: safeSummary,
+          payload: safePayload,
           ...(bodyLength !== undefined ? { bodyLength } : {}),
           ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
           status: input.status,
@@ -3392,7 +3442,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           waitingReason: input.waitingReason,
         });
         if (hasBody) {
-          opts?.onFullBody?.(id, input.fullBody!);
+          opts?.onFullBody?.(id, safeFullBody);
         }
       };
 

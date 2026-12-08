@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import * as vscode from "vscode";
 import {
   getDefaultAllowedRoots,
@@ -356,15 +358,38 @@ function escapeHtml(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function getNonce(): string {
-  const chars =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let out = "";
-  for (let i = 0; i < 24; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return out;
+export function getNonce(): string {
+  return crypto.randomBytes(18).toString("base64url");
 }
+
+export const ALLOWED_SIDEBAR_COMMANDS = new Set<string>([
+  "agentStudio.openStudio",
+  "agentStudio.openUsage",
+  "agentStudio.openBoard",
+  "agentStudio.openTeam",
+  "agentStudio.openDoctor",
+  "agentStudio.openInBrowser",
+  "agentStudio.initWorkspace",
+  "agentStudio.syncWorkspace",
+  "agentStudio.runDoctor",
+  "agentStudio.doctor",
+  "agentStudio.uninstallWorkspace",
+  "agentStudio.restartServer",
+  "agentStudio.refreshModelIndex",
+  "agentStudio.focusNativeChat",
+  "agentStudio.setExternalToken",
+]);
+
+const MUTATING_SIDEBAR_COMMANDS = new Set<string>([
+  "agentStudio.initWorkspace",
+  "agentStudio.syncWorkspace",
+  "agentStudio.runDoctor",
+  "agentStudio.doctor",
+  "agentStudio.uninstallWorkspace",
+  "agentStudio.restartServer",
+  "agentStudio.refreshModelIndex",
+  "agentStudio.setExternalToken",
+]);
 
 interface SharedWebviewMessage {
   type?: string;
@@ -474,6 +499,19 @@ async function handleSharedWebviewMessage(
     return true;
   }
   if (msg?.type === "agentStudio:submitFeedback") {
+    const trusted = context?.serverManager?.isWorkspaceTrusted
+      ? context.serverManager.isWorkspaceTrusted()
+      : vscode.workspace?.isTrusted !== false;
+    const reqId = typeof msg.requestId === "string" ? msg.requestId : "";
+    if (!trusted) {
+      void panel.webview.postMessage({
+        type: "agentStudio:submitFeedbackResult",
+        requestId: reqId,
+        ok: false,
+        message: "Workspace is not trusted.",
+      });
+      return true;
+    }
     const auth = (
       vscode as unknown as { authentication?: VscodeAuthLike }
     ).authentication;
@@ -523,11 +561,50 @@ async function handleSharedWebviewMessage(
   }
   if (msg?.type === "agentStudio:initWorkspace") {
     const requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+    const trusted = context?.serverManager?.isWorkspaceTrusted
+      ? context.serverManager.isWorkspaceTrusted()
+      : vscode.workspace?.isTrusted !== false;
+    if (!trusted) {
+      void panel.webview.postMessage({
+        type: "agentStudio:initWorkspaceResult",
+        requestId,
+        ok: false,
+        message: "Workspace is not trusted.",
+      });
+      return true;
+    }
     const force = msg.force === true;
+    const workspaceRoot =
+      context?.serverManager?.getPrimaryWorkspaceRoot?.() ??
+      context?.serverManager?.getNormalizedWorkspaceRoot?.() ??
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    let confirmedOverwrite = false;
+    if (
+      force &&
+      workspaceRoot &&
+      fs.existsSync(path.join(workspaceRoot, ".agent-team", "team.yaml"))
+    ) {
+      const choice = await vscode.window.showWarningMessage(
+        "Workspace already has .agent-team/team.yaml. Overwrite existing Agent Studio configuration?",
+        { modal: true },
+        "Overwrite",
+      );
+      if (choice !== "Overwrite") {
+        void panel.webview.postMessage({
+          type: "agentStudio:initWorkspaceResult",
+          requestId,
+          ok: false,
+          message: "Canceled by user.",
+        });
+        return true;
+      }
+      confirmedOverwrite = true;
+    }
     try {
       const result = force
         ? await vscode.commands.executeCommand("agentStudio.initWorkspace", {
             force: true,
+            ...(confirmedOverwrite ? { confirmedOverwrite: true } : {}),
           })
         : await vscode.commands.executeCommand("agentStudio.initWorkspace");
       void panel.webview.postMessage({
@@ -576,22 +653,26 @@ async function resolveExternalPanelUrl(rawTargetUrl: string): Promise<{
   return { resolvedUrl, expectedOrigin };
 }
 
-function renderEmbeddedIframeHtml(opts: {
+export function renderEmbeddedIframeHtml(opts: {
   title: string;
   resolvedUrl: string;
   expectedOrigin: string;
   online: boolean;
+  authToken?: string;
 }): string {
   const nonce = getNonce();
   const safeUrl = escapeHtml(opts.resolvedUrl);
   const safeTitle = escapeHtml(opts.title);
+  const frameSrcDirective = /^https?:\/\/[^/\s;'"<>]+$/i.test(opts.expectedOrigin)
+    ? escapeHtml(opts.expectedOrigin)
+    : "'none'";
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-src http://127.0.0.1:* http://localhost:* https:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-src ${frameSrcDirective};" />
   <title>${safeTitle}</title>
   <style>
     html, body {
@@ -686,12 +767,25 @@ function renderEmbeddedIframeHtml(opts: {
     const overlay = document.getElementById("overlay");
     const statusTitle = document.getElementById("statusTitle");
     const spinner = document.getElementById("spinner");
+    const expectedOrigin = ${JSON.stringify(opts.expectedOrigin)};
+    let authToken = ${JSON.stringify(opts.authToken ?? "")};
     let loaded = false;
     let pendingFocusMessage = null;
+
+    function sendAuthTokenToFrame() {
+      if (authToken && expectedOrigin && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: "agentStudio:authToken", token: authToken }, expectedOrigin);
+      }
+    }
 
     frame.addEventListener("load", () => {
       loaded = true;
       overlay.classList.add("hidden");
+      if (authToken && expectedOrigin && frame.contentWindow) {
+        sendAuthTokenToFrame();
+      } else if (expectedOrigin && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: "agentStudio:hostReady" }, expectedOrigin);
+      }
       if (pendingFocusMessage && expectedOrigin && frame.contentWindow) {
         frame.contentWindow.postMessage(pendingFocusMessage, expectedOrigin);
         pendingFocusMessage = null;
@@ -712,16 +806,24 @@ function renderEmbeddedIframeHtml(opts: {
       vscode.postMessage({ type: "openExternal" });
     });
 
-    const expectedOrigin = ${JSON.stringify(opts.expectedOrigin)};
     window.addEventListener("message", (event) => {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       if (event.source !== frame.contentWindow) {
         if (
           event.origin === window.location.origin &&
+          data.type === "agentStudio:updateAuthToken"
+        ) {
+          authToken = typeof data.token === "string" ? data.token : "";
+          sendAuthTokenToFrame();
+          return;
+        }
+        if (
+          event.origin === window.location.origin &&
           expectedOrigin &&
           frame.contentWindow &&
-          (data.type === "agentStudio:feedbackStatus" ||
+          (data.type === "agentStudio:authToken" ||
+            data.type === "agentStudio:feedbackStatus" ||
             data.type === "agentStudio:submitFeedbackResult" ||
             data.type === "agentStudio:feedbackSubmitResult" ||
             data.type === "agentStudio:focusSession" ||
@@ -738,7 +840,9 @@ function renderEmbeddedIframeHtml(opts: {
         return;
       }
       if (!expectedOrigin || event.origin !== expectedOrigin) return;
-      if ((data.type === "agentStudio.openFile" || data.type === "agentStudio:openFile") && typeof data.uri === "string") {
+      if (data.type === "agentStudio:authRequest") {
+        vscode.postMessage({ type: "agentStudio:authRequest" });
+      } else if ((data.type === "agentStudio.openFile" || data.type === "agentStudio:openFile") && typeof data.uri === "string") {
         vscode.postMessage({
           type: "openFile",
           uri: data.uri,
@@ -801,6 +905,9 @@ export class StudioPanel {
   private currentSessionId: string | undefined;
   private currentResolvedUrl = "";
   private currentOnline = false;
+  private pendingOnline: boolean | undefined;
+  private renderGeneration = 0;
+  private currentAuthToken: string | undefined;
   private isDisposed = false;
 
   private constructor(
@@ -809,12 +916,32 @@ export class StudioPanel {
   ) {
     this.panel = panel;
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
+    if (typeof this.serverManager.onStatusChanged === "function") {
+      this.disposables.push(
+        this.serverManager.onStatusChanged((status) => {
+          if (this.isDisposed || !this.currentResolvedUrl) return;
+          const nextOnline =
+            status?.online ?? this.serverManager.getStatus().online;
+          if (nextOnline !== (this.pendingOnline ?? this.currentOnline)) {
+            void this.render(this.currentView, this.currentSessionId, {
+              force: true,
+            });
+            return;
+          }
+          void this.pushLiveAuthToken();
+        }),
+      );
+    }
     this.panel.webview.onDidReceiveMessage(
       async (msg: SharedWebviewMessage) => {
         if (this.isDisposed) return;
         if (msg?.type === "retry") {
           await this.serverManager.ensureRunning(true);
           await this.render(this.currentView, this.currentSessionId, { force: true });
+          return;
+        }
+        if (msg?.type === "agentStudio:authRequest") {
+          await this.pushLiveAuthToken();
           return;
         }
         await handleSharedWebviewMessage(msg, this.panel, {
@@ -827,6 +954,23 @@ export class StudioPanel {
       null,
       this.disposables,
     );
+  }
+
+  public async pushLiveAuthToken(): Promise<void> {
+    if (this.isDisposed) return;
+    const trusted = this.serverManager.isWorkspaceTrusted
+      ? this.serverManager.isWorkspaceTrusted()
+      : vscode.workspace?.isTrusted !== false;
+    if (!trusted) {
+      this.currentAuthToken = undefined;
+      return;
+    }
+    const liveToken = this.serverManager.getAuthToken?.() ?? "";
+    this.currentAuthToken = liveToken;
+    await this.panel.webview.postMessage({
+      type: "agentStudio:updateAuthToken",
+      token: liveToken,
+    });
   }
 
   public static async createOrShow(
@@ -845,6 +989,13 @@ export class StudioPanel {
       const current = StudioPanel.currentPanel;
       current.panel.reveal(vscode.ViewColumn.One);
       const status = serverManager.getStatus();
+      const trusted = serverManager.isWorkspaceTrusted
+        ? serverManager.isWorkspaceTrusted()
+        : vscode.workspace?.isTrusted !== false;
+      const authToken =
+        trusted && status.online
+          ? serverManager.getAuthToken?.()
+          : undefined;
       const hasFocusTarget =
         openOptions.sessionId !== undefined ||
         openOptions.openWaiting !== undefined;
@@ -852,7 +1003,8 @@ export class StudioPanel {
         hasFocusTarget &&
         current.currentResolvedUrl &&
         view === current.currentView &&
-        status.online === current.currentOnline
+        status.online === current.currentOnline &&
+        (authToken ?? "") === (current.currentAuthToken ?? "")
       ) {
         await current.postFocusSession(openOptions);
         return;
@@ -892,6 +1044,7 @@ export class StudioPanel {
     sessionIdOrOptions?: string | (StudioPanelOpenOptions & { force?: boolean }),
     opts?: { force?: boolean },
   ): Promise<void> {
+    const generation = ++this.renderGeneration;
     const openOpts: StudioPanelOpenOptions & { force?: boolean } =
       typeof sessionIdOrOptions === "string"
         ? { sessionId: sessionIdOrOptions }
@@ -905,6 +1058,7 @@ export class StudioPanel {
           : undefined;
 
     const status = this.serverManager.getStatus();
+    this.pendingOnline = status.online;
     const baseTargetUrl = this.serverManager.buildViewUrl(
       status.online ? status.localBaseUrl : status.browserBaseUrl,
       view,
@@ -917,7 +1071,16 @@ export class StudioPanel {
 
     const { resolvedUrl, expectedOrigin } =
       await resolveExternalPanelUrl(rawTargetUrl);
-    if (this.isDisposed) return;
+    if (this.isDisposed || generation !== this.renderGeneration) return;
+    this.pendingOnline = undefined;
+
+    const trusted = this.serverManager.isWorkspaceTrusted
+      ? this.serverManager.isWorkspaceTrusted()
+      : vscode.workspace?.isTrusted !== false;
+    const authToken =
+      trusted && status.online
+        ? this.serverManager.getAuthToken?.()
+        : undefined;
 
     if (
       !opts?.force &&
@@ -925,7 +1088,8 @@ export class StudioPanel {
       this.currentResolvedUrl &&
       view === this.currentView &&
       resolvedUrl === this.currentResolvedUrl &&
-      status.online === this.currentOnline
+      status.online === this.currentOnline &&
+      (authToken ?? "") === (this.currentAuthToken ?? "")
     ) {
       return;
     }
@@ -934,12 +1098,14 @@ export class StudioPanel {
     this.currentSessionId = effectiveSessionId;
     this.currentResolvedUrl = resolvedUrl;
     this.currentOnline = status.online;
+    this.currentAuthToken = authToken;
 
     this.panel.webview.html = renderEmbeddedIframeHtml({
       title: "Agent Studio",
       resolvedUrl,
       expectedOrigin,
       online: status.online,
+      authToken,
     });
   }
 
@@ -1060,28 +1226,44 @@ export class StudioSidebarProvider
         force?: boolean;
         repair?: boolean;
       }) => {
-        if (!msg?.command) return;
-        if (msg.command === "refresh") {
-          await this.serverManager.ensureRunning(false);
+        if (!msg || typeof msg.command !== "string") return;
+        const cmd = msg.command.trim();
+        if (!cmd) return;
+        const trusted = this.serverManager.isWorkspaceTrusted
+          ? this.serverManager.isWorkspaceTrusted()
+          : vscode.workspace?.isTrusted !== false;
+        if (cmd === "refresh") {
+          if (trusted) {
+            await this.serverManager.ensureRunning(false);
+          }
           await this.refresh();
           return;
         }
-        if (msg.sessionId) {
+        if (!ALLOWED_SIDEBAR_COMMANDS.has(cmd)) {
+          return;
+        }
+        if (!trusted && MUTATING_SIDEBAR_COMMANDS.has(cmd)) {
+          void vscode.window.showWarningMessage(
+            "Agent Studio cannot run workspace actions in an untrusted workspace.",
+          );
+          return;
+        }
+        if (cmd === "agentStudio.openStudio" && typeof msg.sessionId === "string" && msg.sessionId.trim()) {
           if (msg.openWaiting) {
-            await vscode.commands.executeCommand(msg.command, {
-              sessionId: msg.sessionId,
+            await vscode.commands.executeCommand(cmd, {
+              sessionId: msg.sessionId.trim(),
               openWaiting: true,
             });
           } else {
-            await vscode.commands.executeCommand(msg.command, msg.sessionId);
+            await vscode.commands.executeCommand(cmd, msg.sessionId.trim());
           }
-        } else if (msg.force || msg.repair) {
-          await vscode.commands.executeCommand(msg.command, {
+        } else if (cmd === "agentStudio.initWorkspace" && (msg.force || msg.repair)) {
+          await vscode.commands.executeCommand(cmd, {
             ...(msg.force ? { force: true } : {}),
             ...(msg.repair ? { repair: true } : {}),
           });
         } else {
-          await vscode.commands.executeCommand(msg.command);
+          await vscode.commands.executeCommand(cmd);
         }
       },
       null,

@@ -198,7 +198,6 @@ async function main() {
         args: ["${PLUGIN_ROOT}/bin/agent-studio-mcp.mjs", "mcp"],
         env: {
           AGENT_STUDIO_APP_HTML: "${PLUGIN_ROOT}/bin/app.html",
-          AGENT_STUDIO_DATA_DIR: "${PLUGIN_DATA}",
         },
       },
     },
@@ -261,26 +260,166 @@ async function main() {
       : defaultPluginDir;
 
     const preExistingDirs = new Set();
-    const walkDirs = (dir) => {
-      if (!fs.existsSync(dir)) return;
-      preExistingDirs.add(path.resolve(dir));
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory() && !entry.isSymbolicLink()) {
-          walkDirs(path.join(dir, entry.name));
+    const resolveAnchorRoot = (target) => {
+      const absTarget = path.resolve(target);
+      const candidates = [
+        process.env.HOME?.trim() || os.homedir(),
+        os.tmpdir(),
+        process.cwd(),
+      ]
+        .filter(Boolean)
+        .map((c) => path.resolve(c))
+        .filter((c) => {
+          const rel = path.relative(c, absTarget);
+          return (
+            rel === "" ||
+            (!rel.startsWith(`..${path.sep}`) &&
+              rel !== ".." &&
+              !path.isAbsolute(rel))
+          );
+        })
+        .sort((a, b) => b.length - a.length);
+      return candidates[0] ?? path.parse(absTarget).root;
+    };
+    const assertNoSymlinkAncestors = (target) => {
+      const absTarget = path.resolve(target);
+      const anchor = resolveAnchorRoot(absTarget);
+      const checkSeg = (p) => {
+        let st;
+        try {
+          st = fs.lstatSync(p);
+        } catch (err) {
+          if (
+            err &&
+            typeof err === "object" &&
+            "code" in err &&
+            err.code === "ENOENT"
+          ) {
+            return;
+          }
+          throw err;
+        }
+        if (st.isSymbolicLink()) {
+          throw new Error(
+            `Refusing to install plugin through symlinked ancestor path: ${p}`,
+          );
+        }
+        if (!st.isDirectory()) {
+          throw new Error(
+            `Refusing to traverse non-directory plugin ancestor path: ${p}`,
+          );
+        }
+      };
+      checkSeg(anchor);
+      const rel = path.relative(anchor, absTarget);
+      if (rel && rel !== ".") {
+        let curr = anchor;
+        for (const seg of rel.split(path.sep)) {
+          if (!seg || seg === ".") continue;
+          curr = path.join(curr, seg);
+          checkSeg(curr);
         }
       }
     };
-    walkDirs(destRoot);
+    const assertNoSymlinksInDest = (dir) => {
+      assertNoSymlinkAncestors(dir);
+      let dirStat;
+      try {
+        dirStat = fs.lstatSync(dir);
+      } catch (err) {
+        if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+          return;
+        }
+        throw err;
+      }
+      if (dirStat.isSymbolicLink()) {
+        throw new Error(`Refusing to install plugin into symlinked path: ${dir}`);
+      }
+      if (!dirStat.isDirectory()) {
+        throw new Error(`Refusing to overwrite non-directory plugin path: ${dir}`);
+      }
+      preExistingDirs.add(path.resolve(dir));
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const entryPath = path.join(dir, entry.name);
+        const st = fs.lstatSync(entryPath);
+        if (st.isSymbolicLink()) {
+          throw new Error(
+            `Refusing to overwrite symlink inside plugin destination: ${entryPath}`,
+          );
+        }
+        if (st.isDirectory()) {
+          assertNoSymlinksInDest(entryPath);
+        }
+      }
+    };
+    assertNoSymlinksInDest(destRoot);
 
     fs.mkdirSync(destRoot, { recursive: true });
-    fs.cpSync(distDir, destRoot, { recursive: true, force: true });
+    fs.cpSync(distDir, destRoot, {
+      recursive: true,
+      force: true,
+      dereference: false,
+    });
 
     // Only update ~/.agent-studio/.global-install-manifest.json when installing to the
-    // default global plugin dir or when AGENT_STUDIO_HOME is explicitly overridden.
+    // default global plugin dir or when AGENT_STUDIO_HOME is explicitly overridden
+    // to a trusted absolute non-CWD path.
     const isDefaultPluginDir =
       !installDir ||
       path.resolve(installDir) === path.resolve(defaultPluginDir);
-    const hasExplicitStudioHome = Boolean(process.env.AGENT_STUDIO_HOME?.trim());
+    const rawStudioHome = process.env.AGENT_STUDIO_HOME?.trim() || "";
+    const normCmp = (p) => p.replace(/\\/g, "/").toLowerCase();
+    const resolveRealOrMissing = (targetPath) => {
+      let curr = path.resolve(targetPath);
+      const missingTail = [];
+      while (true) {
+        try {
+          const st = fs.lstatSync(curr);
+          if (st.isSymbolicLink() || st.isDirectory() || st.isFile()) {
+            const real = fs.realpathSync(curr);
+            return missingTail.length > 0
+              ? path.join(real, ...missingTail.reverse())
+              : real;
+          }
+          return path.resolve(targetPath);
+        } catch (err) {
+          if (
+            err &&
+            typeof err === "object" &&
+            "code" in err &&
+            err.code === "ENOENT"
+          ) {
+            const parent = path.dirname(curr);
+            if (parent === curr) return path.resolve(targetPath);
+            missingTail.push(path.basename(curr));
+            curr = parent;
+            continue;
+          }
+          return null;
+        }
+      }
+    };
+    const cwdNorm = normCmp(path.resolve(process.cwd()));
+    const cwdReal = resolveRealOrMissing(process.cwd());
+    const cwdRealNorm = cwdReal ? normCmp(cwdReal) : cwdNorm;
+    const homeCandNorm = rawStudioHome
+      ? normCmp(path.resolve(rawStudioHome))
+      : "";
+    const homeCandReal = rawStudioHome
+      ? resolveRealOrMissing(rawStudioHome)
+      : null;
+    const homeCandRealNorm = homeCandReal ? normCmp(homeCandReal) : "";
+    const isInsideCwd = (cand, base) =>
+      Boolean(cand) &&
+      (cand === base ||
+        cand.startsWith(base.endsWith("/") ? base : `${base}/`));
+    const hasExplicitStudioHome =
+      Boolean(rawStudioHome) &&
+      path.isAbsolute(rawStudioHome) &&
+      homeCandReal !== null &&
+      !isInsideCwd(homeCandNorm, cwdNorm) &&
+      !isInsideCwd(homeCandRealNorm, cwdRealNorm) &&
+      !isInsideCwd(homeCandRealNorm, cwdNorm);
     if (isDefaultPluginDir || hasExplicitStudioHome) {
       const homeBase = hasExplicitStudioHome
         ? path.resolve(process.env.AGENT_STUDIO_HOME.trim())

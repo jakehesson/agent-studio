@@ -12,6 +12,8 @@ import {
   type ContextPoolEntry,
 } from "../schema/context-pool.js";
 
+export const MAX_CONTEXT_POOL_FILE_BYTES = 5 * 1024 * 1024;
+
 export interface ContextPoolLockOptions {
   /** Maximum time to wait for lock acquisition (ms). Default: 10_000. */
   timeoutMs?: number;
@@ -97,6 +99,26 @@ export async function readContextPool(
   poolPath: string,
   projectId: string,
 ): Promise<ContextPool> {
+  let lst;
+  try {
+    lst = await fs.lstat(poolPath);
+  } catch (err) {
+    if (isErrno(err, "ENOENT")) {
+      return createDefaultContextPool(projectId);
+    }
+    throw err;
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    throw new Error(
+      `Refusing symlink or non-regular context pool file: ${poolPath}`,
+    );
+  }
+  if (lst.size > MAX_CONTEXT_POOL_FILE_BYTES) {
+    throw new Error(
+      `Context pool file exceeds 5 MiB limit (${lst.size} bytes): ${poolPath}`,
+    );
+  }
+
   let rawText: string;
   try {
     rawText = await fs.readFile(poolPath, "utf8");
@@ -187,14 +209,40 @@ export async function withContextPoolLock<T>(
       }
 
       try {
-        const stat = await fs.stat(lockPath);
+        const stat = await fs.lstat(lockPath);
+        if (stat.isSymbolicLink()) {
+          throw new Error(
+            `Refusing symlink lock file for context-pool: ${lockPath}`,
+          );
+        }
         if (Date.now() - stat.mtimeMs > staleMs) {
-          await fs.unlink(lockPath).catch(() => undefined);
+          const stalePath = `${lockPath}.stale.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}`;
+          try {
+            await fs.rename(lockPath, stalePath);
+            let renamedStat: Awaited<ReturnType<typeof fs.lstat>> | null = null;
+            try {
+              renamedStat = await fs.lstat(stalePath);
+            } catch {
+              renamedStat = null;
+            }
+            if (renamedStat && Date.now() - renamedStat.mtimeMs <= staleMs) {
+              await fs.link(stalePath, lockPath).catch(() => undefined);
+            }
+            await fs.unlink(stalePath).catch(() => undefined);
+          } catch {
+            // Another process already moved or removed the stale lock
+          }
           continue;
         }
       } catch (statErr) {
         if (isErrno(statErr, "ENOENT")) {
           continue;
+        }
+        if (
+          statErr instanceof Error &&
+          statErr.message.startsWith("Refusing symlink lock file")
+        ) {
+          throw statErr;
         }
       }
 

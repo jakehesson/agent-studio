@@ -365,10 +365,13 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
     });
     const { port } = await handle.listen(0, "127.0.0.1");
     const base = `http://127.0.0.1:${port}`;
+    const authHeaders = { Authorization: `Bearer ${handle.authToken}` };
 
     try {
       // 1. 400 missing params
-      const badResp = await fetch(`${base}/api/event-body?session=${cid}`);
+      const badResp = await fetch(`${base}/api/event-body?session=${cid}`, {
+        headers: authHeaders,
+      });
       assert.equal(badResp.status, 400);
       const badJson = (await badResp.json()) as { ok: boolean; error: string };
       assert.equal(badJson.ok, false);
@@ -377,6 +380,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       // 2. 404 unknown event
       const missResp = await fetch(
         `${base}/api/event-body?session=${cid}&event=nope-123`,
+        { headers: authHeaders },
       );
       assert.equal(missResp.status, 404);
       const missJson = (await missResp.json()) as { ok: boolean; error: string };
@@ -386,6 +390,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       // 3. 200 cache miss -> hydrates bodyStore via discoverSessions + parseSession
       const hitResp = await fetch(
         `${base}/api/event-body?session=${cid}&event=${targetEventId}`,
+        { headers: authHeaders },
       );
       assert.equal(hitResp.status, 200);
       const hitJson = (await hitResp.json()) as {
@@ -408,7 +413,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       const largeBody = "PUSH_BODY_" + "Q".repeat(100_000) + "_END";
       const ingestResp = await fetch(`${base}/api/ingest`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           id: "push-big-1",
           sessionId: "push-sess-1",
@@ -422,7 +427,9 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       assert.equal(ingestResp.status, 202);
 
       // /api/state remains compact
-      const stateResp = await fetch(`${base}/api/state?session=push-sess-1`);
+      const stateResp = await fetch(`${base}/api/state?session=push-sess-1`, {
+        headers: authHeaders,
+      });
       assert.equal(stateResp.status, 200);
       const stateJson = (await stateResp.json()) as {
         events: Array<{
@@ -440,6 +447,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       // /api/event-body returns the full 100 KB body
       const pushedBodyResp = await fetch(
         `${base}/api/event-body?session=push-sess-1&event=push-big-1`,
+        { headers: authHeaders },
       );
       assert.equal(pushedBodyResp.status, 200);
       const pushedBodyJson = (await pushedBodyResp.json()) as {
@@ -769,6 +777,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
     try {
       const resp = await fetch(
         `http://127.0.0.1:${port}/api/event-body?session=sess-parent-1&event=${subMsgEv.id}`,
+        { headers: { Authorization: `Bearer ${handle.authToken}` } },
       );
       assert.equal(resp.status, 200);
       const json = (await resp.json()) as { ok: boolean; body: string };
@@ -1016,9 +1025,11 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       aggregator,
     });
     const { port } = await handle.listen(0, "127.0.0.1");
+    const authHeaders = { Authorization: `Bearer ${handle.authToken}` };
     try {
       const stateResp = await fetch(
         `http://127.0.0.1:${port}/api/state?ide=antigravity&session=${rootCid}`,
+        { headers: authHeaders },
       );
       assert.equal(stateResp.status, 200);
       const stateJson = (await stateResp.json()) as { teamRoster?: unknown };
@@ -1027,7 +1038,7 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
       const ac = new AbortController();
       const sseResp = await fetch(
         `http://127.0.0.1:${port}/api/stream?ide=antigravity&session=${rootCid}`,
-        { signal: ac.signal },
+        { headers: authHeaders, signal: ac.signal },
       );
       assert.equal(sseResp.status, 200);
       const reader = sseResp.body!.getReader();

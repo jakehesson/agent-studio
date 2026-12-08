@@ -10,6 +10,7 @@ import {
   getIdeMeta,
 } from "../utils.js";
 import { renderMarkdown, type MarkdownHeading } from "../utils/markdown.js";
+import { postToHostParent } from "../utils/hostBridge.js";
 import { attachPanelResizer, type PanelResizerHandle } from "../utils/panelResizer.js";
 
 export interface ReaderSessionContext {
@@ -598,15 +599,12 @@ export class CommReaderModal {
     chip.dataset.origHtml = originalHtml;
 
     if (this.embedMode && window.parent !== window) {
-      window.parent.postMessage(
-        {
-          type: "agentStudio.openFile",
-          uri,
-          ...(Number.isFinite(startLine) ? { startLine } : {}),
-          ...(Number.isFinite(endLine) ? { endLine } : {}),
-        },
-        "*"
-      );
+      postToHostParent({
+        type: "agentStudio.openFile",
+        uri,
+        ...(Number.isFinite(startLine) ? { startLine } : {}),
+        ...(Number.isFinite(endLine) ? { endLine } : {}),
+      });
       chip.classList.add("is-feedback");
       chip.textContent = "Opened beside ✓";
       this.announce("Opened file beside in editor");

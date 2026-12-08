@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+
+export const MAX_CONTEXT_POOL_HASH_FILE_BYTES = 16 * 1024 * 1024;
 import { assertContainedPath } from "../compiler/shared.js";
 import {
   CONTEXT_POOL_MAX_FILES_PER_ENTRY,
@@ -32,6 +35,32 @@ function isErrno(err: unknown, ...codes: string[]): boolean {
   return typeof code === "string" && codes.includes(code);
 }
 
+function computeFileSha256Streaming(
+  absPath: string,
+  maxBytes = MAX_CONTEXT_POOL_HASH_FILE_BYTES,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    let totalBytes = 0;
+    const stream = fsSync.createReadStream(absPath);
+    stream.on("data", (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.byteLength;
+      if (totalBytes > maxBytes) {
+        stream.destroy(
+          new Error(
+            `Context pool file exceeds ${maxBytes} byte hash cap: ${absPath}`,
+          ),
+        );
+        return;
+      }
+      hash.update(buf);
+    });
+    stream.on("error", (err) => reject(err));
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
 /**
  * Validates, resolves, hashes, deduplicates, and sorts workspace file dependencies.
  */
@@ -54,10 +83,15 @@ export async function captureFileRefs(
       trimmed,
       "contextPool.files",
     );
-    const st = await fs.stat(absPath);
-    if (!st.isFile()) {
+    const lst = await fs.lstat(absPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
       throw new Error(
-        `Context pool file reference is not a regular file: ${trimmed}`,
+        `Context pool file reference must be a regular non-symlink file: ${trimmed}`,
+      );
+    }
+    if (lst.size > MAX_CONTEXT_POOL_HASH_FILE_BYTES) {
+      throw new Error(
+        `Context pool file exceeds 16 MiB cap: ${trimmed}`,
       );
     }
     const realTarget = await fs.realpath(absPath);
@@ -69,12 +103,15 @@ export async function captureFileRefs(
     }
 
     if (!byPath.has(relPosix)) {
-      const content = await fs.readFile(absPath);
+      const sha256 = await computeFileSha256Streaming(
+        absPath,
+        MAX_CONTEXT_POOL_HASH_FILE_BYTES,
+      );
       byPath.set(relPosix, {
         path: relPosix,
-        mtimeMs: st.mtimeMs,
-        size: st.size,
-        sha256: computeSha256Hex(content),
+        mtimeMs: lst.mtimeMs,
+        size: lst.size,
+        sha256,
       });
     }
   }
@@ -119,9 +156,9 @@ export async function evaluateEntryFreshness(
       };
     }
 
-    let st: Awaited<ReturnType<typeof fs.stat>>;
+    let st: Awaited<ReturnType<typeof fs.lstat>>;
     try {
-      st = await fs.stat(absPath);
+      st = await fs.lstat(absPath);
     } catch (err) {
       if (isErrno(err, "ENOENT", "ENOTDIR")) {
         return {
@@ -137,10 +174,18 @@ export async function evaluateEntryFreshness(
       };
     }
 
-    if (!st.isFile()) {
+    if (st.isSymbolicLink() || !st.isFile()) {
       return {
         status: "stale",
-        reason: "Referenced file missing",
+        reason: "Referenced file missing or symlink blocked",
+        stalePaths: [ref.path],
+      };
+    }
+
+    if (st.size > MAX_CONTEXT_POOL_HASH_FILE_BYTES) {
+      return {
+        status: "stale",
+        reason: "Referenced file exceeds 16 MiB cap",
         stalePaths: [ref.path],
       };
     }
@@ -157,8 +202,19 @@ export async function evaluateEntryFreshness(
       continue;
     }
 
-    const content = await fs.readFile(absPath);
-    const actualSha256 = computeSha256Hex(content);
+    let actualSha256: string;
+    try {
+      actualSha256 = await computeFileSha256Streaming(
+        absPath,
+        MAX_CONTEXT_POOL_HASH_FILE_BYTES,
+      );
+    } catch {
+      return {
+        status: "stale",
+        reason: "Referenced file unreadable",
+        stalePaths: [ref.path],
+      };
+    }
     if (actualSha256 !== ref.sha256) {
       return {
         status: "stale",

@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
+import { isTrustedAgentStudioHomePath, resolveTrustedAgentStudioHome } from "./cliShim";
 import {
   buildScopedBoardQueryString,
   buildScopedSessionsQueryString,
@@ -23,6 +26,217 @@ export interface ServerConfig {
   autoStart: boolean;
   externalUrl: string;
   mcpAutoRegister: boolean;
+  inheritGithubToken?: boolean;
+}
+
+export interface RuntimeServerTokenRecord {
+  service: "agent-studio";
+  version: string;
+  pid: number;
+  port: number;
+  host: string;
+  token: string;
+  startedAt: string;
+}
+
+const MAX_RUNTIME_TOKEN_FILE_BYTES = 16 * 1024;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const ALLOWED_CHILD_ENV_KEYS = new Set([
+  "PATH",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "SYSTEMROOT",
+  "COMSPEC",
+  "WINDIR",
+  "PATHEXT",
+  "USERNAME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "TERM",
+  "COLORTERM",
+  "ELECTRON_RUN_AS_NODE",
+]);
+
+export function validateExternalUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; reason: string } {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return { ok: true, url: "" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: `Invalid externalUrl: ${trimmed}` };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: "externalUrl must not contain embedded credentials." };
+  }
+  if (parsed.search || parsed.hash) {
+    return { ok: false, reason: "externalUrl must not contain query or hash fragments." };
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase();
+  if (protocol === "https:") {
+    return { ok: true, url: trimmed };
+  }
+  if (protocol === "http:" && LOOPBACK_HOSTS.has(hostname)) {
+    return { ok: true, url: trimmed };
+  }
+  return {
+    ok: false,
+    reason: `Blocked unsafe externalUrl scheme/host (${protocol}//${hostname}); only https: or loopback http: is allowed.`,
+  };
+}
+
+export function validateBindHost(
+  raw: string,
+): { ok: true; host: string } | { ok: false; reason: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, host: "127.0.0.1" };
+  }
+  if (trimmed.length > 253 || /\s/.test(trimmed) || trimmed.includes("..")) {
+    return { ok: false, reason: `Invalid bind host: ${trimmed}` };
+  }
+  if (!/^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9._:-]+)$/.test(trimmed)) {
+    return { ok: false, reason: `Invalid bind host characters: ${trimmed}` };
+  }
+  return { ok: true, host: trimmed };
+}
+
+export function computeHealthProofHex(token: string, challenge: string): string {
+  return crypto
+    .createHmac("sha256", token)
+    .update(`agent-studio-health:${challenge}`)
+    .digest("hex");
+}
+
+export function verifyHealthProof(
+  token: string,
+  challenge: string,
+  proof: string,
+): boolean {
+  if (!token || !challenge || typeof proof !== "string" || !proof) {
+    return false;
+  }
+  const expected = computeHealthProofHex(token, challenge);
+  const actualBuf = Buffer.from(proof, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  return (
+    actualBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(actualBuf, expectedBuf)
+  );
+}
+
+export function buildSafeChildEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  opts?: {
+    isElectron?: boolean;
+    inheritGithubToken?: boolean;
+    authToken?: string;
+    workspaceRoot?: string;
+  },
+): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, val] of Object.entries(baseEnv)) {
+    if (typeof val !== "string") continue;
+    const upper = key.toUpperCase();
+    if (upper === "GITHUB_TOKEN" || upper === "GH_TOKEN") {
+      if (opts?.inheritGithubToken === true) {
+        out[upper] = val;
+      }
+      continue;
+    }
+    if (upper === "AGENT_STUDIO_TOKEN") {
+      continue;
+    }
+    if (upper === "AGENT_STUDIO_HOME") {
+      if (isTrustedAgentStudioHomePath(val, opts?.workspaceRoot)) {
+        out.AGENT_STUDIO_HOME = val;
+      }
+      continue;
+    }
+    if (
+      ALLOWED_CHILD_ENV_KEYS.has(upper) ||
+      upper.startsWith("LC_") ||
+      upper.startsWith("AGENT_STUDIO_")
+    ) {
+      out[upper === "PATH" ? "PATH" : key] = val;
+    }
+  }
+  if (opts?.isElectron) {
+    out.ELECTRON_RUN_AS_NODE = "1";
+  }
+  if (opts?.authToken) {
+    out.AGENT_STUDIO_TOKEN = opts.authToken;
+  }
+  return out;
+}
+
+export function readRuntimeServerTokenRecord(
+  port: number,
+  workspaceRoot?: string,
+): RuntimeServerTokenRecord | null {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  const homeDir = resolveTrustedAgentStudioHome(undefined, workspaceRoot);
+  const runDir = path.join(homeDir, "run");
+  const tokenPath = path.join(runDir, `server-${port}.json`);
+  try {
+    for (const dir of [homeDir, runDir]) {
+      const dirStat = fs.lstatSync(dir);
+      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+        return null;
+      }
+    }
+    const st = fs.lstatSync(tokenPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_RUNTIME_TOKEN_FILE_BYTES) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(fs.readFileSync(tokenPath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const rec = parsed as Record<string, unknown>;
+    if (
+      rec.service !== "agent-studio" ||
+      rec.port !== port ||
+      typeof rec.pid !== "number" ||
+      !Number.isInteger(rec.pid) ||
+      rec.pid <= 0 ||
+      typeof rec.token !== "string" ||
+      rec.token.trim().length === 0 ||
+      /\s/.test(rec.token) ||
+      typeof rec.host !== "string" ||
+      typeof rec.version !== "string" ||
+      typeof rec.startedAt !== "string"
+    ) {
+      return null;
+    }
+    return {
+      service: "agent-studio",
+      version: rec.version,
+      pid: rec.pid,
+      port: rec.port,
+      host: rec.host,
+      token: rec.token,
+      startedAt: rec.startedAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface ServerStatus {
@@ -257,6 +471,12 @@ export class ServerManager implements vscode.Disposable {
   private child: ChildProcess | null = null;
   private mode: ServerMode = "offline";
   private startingPromise: Promise<ServerStatus> | null = null;
+  private managedAuthToken: string | undefined;
+  private activeAuthToken: string | undefined;
+  private externalAuthToken: string | undefined;
+  private warnedInvalidHost: string | undefined;
+  private warnedInvalidExternalUrl: string | undefined;
+  private promptedExternalAuth = false;
   private readonly onStatusChangedEmitter = new vscode.EventEmitter<ServerStatus>();
   public readonly onStatusChanged = this.onStatusChangedEmitter.event;
   private readonly onWorkspaceChangedEmitter = new vscode.EventEmitter<void>();
@@ -269,22 +489,48 @@ export class ServerManager implements vscode.Disposable {
   constructor(
     private readonly extensionPath: string,
     private readonly output: vscode.OutputChannel,
+    private readonly secrets?: vscode.SecretStorage,
   ) {}
+
+  public isWorkspaceTrusted(): boolean {
+    return vscode.workspace?.isTrusted !== false;
+  }
 
   public getConfig(): ServerConfig {
     const cfg = vscode.workspace.getConfiguration("agentStudio");
     const rawPort = cfg.get<number>("port", 8767);
     const port =
-      typeof rawPort === "number" && Number.isFinite(rawPort) && rawPort > 0
+      typeof rawPort === "number" &&
+      Number.isFinite(rawPort) &&
+      rawPort >= 1 &&
+      rawPort <= 65535
         ? Math.floor(rawPort)
         : 8767;
-    const host = (cfg.get<string>("host", "127.0.0.1") || "127.0.0.1").trim();
+    const rawHost = cfg.get<string>("host", "127.0.0.1") || "127.0.0.1";
+    const hostCheck = validateBindHost(rawHost);
+    const host = hostCheck.ok ? hostCheck.host : "127.0.0.1";
+    if (!hostCheck.ok && this.warnedInvalidHost !== rawHost) {
+      this.warnedInvalidHost = rawHost;
+      this.output.appendLine(`[server] ${hostCheck.reason}; falling back to 127.0.0.1.`);
+    }
     const autoStart = cfg.get<boolean>("autoStart", true);
-    const externalUrl = (cfg.get<string>("externalUrl", "") || "")
-      .trim()
-      .replace(/\/+$/, "");
+    const rawExternalUrl = cfg.get<string>("externalUrl", "") || "";
+    const externalCheck = validateExternalUrl(rawExternalUrl);
+    const externalUrl = externalCheck.ok ? externalCheck.url : "";
+    if (!externalCheck.ok && this.warnedInvalidExternalUrl !== rawExternalUrl) {
+      this.warnedInvalidExternalUrl = rawExternalUrl;
+      this.output.appendLine(`[server] ${externalCheck.reason}`);
+    }
     const mcpAutoRegister = cfg.get<boolean>("mcpAutoRegister", true);
-    return { port, host, autoStart, externalUrl, mcpAutoRegister };
+    const inheritGithubToken = cfg.get<boolean>("inheritGithubToken", false) === true;
+    return {
+      port,
+      host,
+      autoStart,
+      externalUrl,
+      mcpAutoRegister,
+      inheritGithubToken,
+    };
   }
 
   public getStudioCliPath(): string {
@@ -295,19 +541,132 @@ export class ServerManager implements vscode.Disposable {
     return path.join(this.extensionPath, "dist", "web");
   }
 
-  public getNodeCommand(): { command: string; env: NodeJS.ProcessEnv } {
+  public getNodeCommand(opts?: {
+    authToken?: string;
+  }): { command: string; env: NodeJS.ProcessEnv } {
+    const cfg = this.getConfig();
     const isElectron = Boolean(
       (process.versions as Record<string, string | undefined>).electron,
     );
-    if (process.execPath && fs.existsSync(process.execPath)) {
+    const env = buildSafeChildEnv(process.env, {
+      isElectron,
+      inheritGithubToken: cfg.inheritGithubToken === true,
+      authToken: opts?.authToken,
+      workspaceRoot: this.getPrimaryWorkspaceRoot(),
+    });
+
+    if (process.execPath && path.isAbsolute(process.execPath) && fs.existsSync(process.execPath)) {
       return {
         command: process.execPath,
-        env: isElectron
-          ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
-          : { ...process.env },
+        env,
       };
     }
-    return { command: "node", env: { ...process.env } };
+
+    const binName = process.platform === "win32" ? "node.exe" : "node";
+    for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+      const trimmed = dir.trim();
+      if (!trimmed || !path.isAbsolute(trimmed)) continue;
+      const candidate = path.join(trimmed, binName);
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return { command: candidate, env: buildSafeChildEnv(process.env, {
+            isElectron: false,
+            inheritGithubToken: cfg.inheritGithubToken === true,
+            authToken: opts?.authToken,
+            workspaceRoot: this.getPrimaryWorkspaceRoot(),
+          }) };
+        }
+      } catch {
+        // ignore invalid PATH entries
+      }
+    }
+
+    throw new Error("Unable to locate an absolute Node.js/Electron executable.");
+  }
+
+  public getAuthToken(): string | undefined {
+    if (this.mode === "external" && this.externalAuthToken) {
+      return this.externalAuthToken;
+    }
+    if (this.activeAuthToken) {
+      return this.activeAuthToken;
+    }
+    if (this.managedAuthToken) {
+      return this.managedAuthToken;
+    }
+    const cfg = this.getConfig();
+    return readRuntimeServerTokenRecord(
+      cfg.port,
+      this.getPrimaryWorkspaceRoot(),
+    )?.token;
+  }
+
+  public getAuthHeaders(): Record<string, string> {
+    const token = this.getAuthToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }
+
+  public async setExternalAuthToken(token: string | undefined): Promise<void> {
+    const clean = token?.trim() || undefined;
+    this.externalAuthToken = clean;
+    this.promptedExternalAuth = false;
+    if (this.secrets) {
+      if (clean) {
+        await this.secrets.store("agentStudio.externalToken", clean);
+      } else {
+        await this.secrets.delete("agentStudio.externalToken");
+      }
+    }
+  }
+
+  private async getExternalAuthToken(): Promise<string | undefined> {
+    if (this.externalAuthToken) {
+      return this.externalAuthToken;
+    }
+    if (this.secrets) {
+      try {
+        const stored = await this.secrets.get("agentStudio.externalToken");
+        const clean = stored?.trim() || undefined;
+        if (clean) {
+          this.externalAuthToken = clean;
+          return clean;
+        }
+      } catch {
+        // ignore secret storage errors
+      }
+    }
+    return undefined;
+  }
+
+  private promptExternalTokenOnce(): void {
+    if (this.promptedExternalAuth) return;
+    this.promptedExternalAuth = true;
+    void vscode.window
+      .showWarningMessage(
+        "Agent Studio externalUrl requires an access token.",
+        "Set External Token",
+      )
+      .then((choice) => {
+        if (choice === "Set External Token") {
+          void vscode.commands.executeCommand("agentStudio.setExternalToken");
+        }
+      });
+  }
+
+  private getAuthHeadersForBase(baseUrl: string): Record<string, string> {
+    const cleanBase = baseUrl.replace(/\/+$/, "");
+    const cfg = this.getConfig();
+    const localBase = this.getLocalBaseUrl();
+    if (cfg.externalUrl && cleanBase === cfg.externalUrl && cleanBase !== localBase) {
+      return this.externalAuthToken
+        ? { Authorization: `Bearer ${this.externalAuthToken}` }
+        : {};
+    }
+    const localToken =
+      this.activeAuthToken ??
+      this.managedAuthToken ??
+      readRuntimeServerTokenRecord(cfg.port, this.getPrimaryWorkspaceRoot())?.token;
+    return localToken ? { Authorization: `Bearer ${localToken}` } : {};
   }
 
   public getLocalBaseUrl(): string {
@@ -478,13 +837,94 @@ export class ServerManager implements vscode.Disposable {
     baseUrl = this.getLocalBaseUrl(),
     timeoutMs = 1200,
   ): Promise<boolean> {
+    const cleanBase = baseUrl.replace(/\/+$/, "");
+    const urlCheck = validateExternalUrl(cleanBase);
+    if (!urlCheck.ok) {
+      return false;
+    }
+    const cfg = this.getConfig();
+    const localBase = this.getLocalBaseUrl();
+    const isExternal = Boolean(
+      cfg.externalUrl && cleanBase === cfg.externalUrl && cleanBase !== localBase,
+    );
+
+    let token: string | undefined;
+    if (isExternal) {
+      token = await this.getExternalAuthToken();
+      if (!token) {
+        this.promptExternalTokenOnce();
+        return false;
+      }
+    } else {
+      let port = cfg.port;
+      try {
+        const parsed = new URL(cleanBase);
+        if (parsed.port) {
+          const parsedPort = Number.parseInt(parsed.port, 10);
+          if (Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535) {
+            port = parsedPort;
+          }
+        }
+      } catch {
+        return false;
+      }
+      const runtimeRec = readRuntimeServerTokenRecord(
+        port,
+        this.getPrimaryWorkspaceRoot(),
+      );
+      token = runtimeRec?.token ?? (this.child ? this.managedAuthToken : undefined);
+      if (!token) {
+        return false;
+      }
+    }
+
+    const challenge = crypto.randomBytes(32).toString("hex");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/api/doctor`, {
+      const res = await fetch(`${cleanBase}/api/health`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "X-Studio-Challenge": challenge,
+        },
         signal: controller.signal,
       });
-      return res.ok;
+      if (isExternal && res.status === 401) {
+        this.promptExternalTokenOnce();
+        return false;
+      }
+      if (!res.ok) {
+        return false;
+      }
+      const body = (await res.json()) as Record<string, unknown> | null;
+      if (!body || typeof body !== "object") {
+        return false;
+      }
+      if (body.service !== "agent-studio" || body.authVerified !== true) {
+        if (isExternal && body.authRequired === true) {
+          this.promptExternalTokenOnce();
+        }
+        return false;
+      }
+      if (!isExternal) {
+        if (
+          typeof body.proof !== "string" ||
+          !verifyHealthProof(token, challenge, body.proof)
+        ) {
+          return false;
+        }
+        this.activeAuthToken = token;
+      } else {
+        if (
+          typeof body.proof === "string" &&
+          !verifyHealthProof(token, challenge, body.proof)
+        ) {
+          return false;
+        }
+        this.externalAuthToken = token;
+        this.activeAuthToken = token;
+      }
+      return true;
     } catch {
       return false;
     } finally {
@@ -492,19 +932,27 @@ export class ServerManager implements vscode.Disposable {
     }
   }
 
+  private getCandidateBases(): string[] {
+    const local = this.getLocalBaseUrl();
+    const ext = this.getConfig().externalUrl;
+    if (this.mode === "external" && ext && ext !== local) {
+      return [ext, local];
+    }
+    return ext && ext !== local ? [local, ext] : [local];
+  }
+
   public async fetchJson<T>(
     endpointPath: string,
     timeoutMs = 2500,
   ): Promise<T | null> {
-    const bases = [this.getLocalBaseUrl()];
-    const ext = this.getConfig().externalUrl;
-    if (ext && ext !== bases[0]) bases.push(ext);
+    const bases = this.getCandidateBases();
 
     for (const base of bases) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetch(`${base}${endpointPath}`, {
+          headers: this.getAuthHeadersForBase(base),
           signal: controller.signal,
         });
         if (res.ok) {
@@ -524,9 +972,7 @@ export class ServerManager implements vscode.Disposable {
     body: unknown,
     timeoutMs = 4000,
   ): Promise<T | null> {
-    const bases = [this.getLocalBaseUrl()];
-    const ext = this.getConfig().externalUrl;
-    if (ext && ext !== bases[0]) bases.push(ext);
+    const bases = this.getCandidateBases();
 
     for (const base of bases) {
       const controller = new AbortController();
@@ -534,7 +980,10 @@ export class ServerManager implements vscode.Disposable {
       try {
         const res = await fetch(`${base}${endpointPath}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...this.getAuthHeadersForBase(base),
+          },
           body: JSON.stringify(body),
           signal: controller.signal,
         });
@@ -562,6 +1011,14 @@ export class ServerManager implements vscode.Disposable {
   }
 
   private async ensureRunningInternal(forceStart: boolean): Promise<ServerStatus> {
+    if (!this.isWorkspaceTrusted()) {
+      this.setMode("offline");
+      this.output.appendLine(
+        "[server] Workspace is untrusted; skipping server auto-start and attachment.",
+      );
+      return this.getStatus();
+    }
+
     const cfg = this.getConfig();
     const localBase = this.getLocalBaseUrl();
 
@@ -598,6 +1055,14 @@ export class ServerManager implements vscode.Disposable {
   }
 
   private async spawnManagedServer(): Promise<ServerStatus> {
+    if (!this.isWorkspaceTrusted()) {
+      this.setMode("offline");
+      this.output.appendLine(
+        "[server] Workspace is untrusted; refusing to spawn managed server.",
+      );
+      return this.getStatus();
+    }
+
     const cfg = this.getConfig();
     const cliPath = this.getStudioCliPath();
     const webDir = this.getWebDir();
@@ -610,7 +1075,11 @@ export class ServerManager implements vscode.Disposable {
 
     this.stopManagedChild();
 
-    const { command, env } = this.getNodeCommand();
+    const managedToken = crypto.randomBytes(32).toString("base64url");
+    this.managedAuthToken = managedToken;
+    this.activeAuthToken = managedToken;
+
+    const { command, env } = this.getNodeCommand({ authToken: managedToken });
     const args = [
       cliPath,
       "serve",
@@ -647,6 +1116,8 @@ export class ServerManager implements vscode.Disposable {
       );
       if (this.child === child) {
         this.child = null;
+        this.managedAuthToken = undefined;
+        this.activeAuthToken = undefined;
         this.setMode("offline");
       }
     });
@@ -654,6 +1125,8 @@ export class ServerManager implements vscode.Disposable {
       this.output.appendLine(`[server] Failed to spawn server: ${err.message}`);
       if (this.child === child) {
         this.child = null;
+        this.managedAuthToken = undefined;
+        this.activeAuthToken = undefined;
         this.setMode("offline");
       }
     });
@@ -680,6 +1153,13 @@ export class ServerManager implements vscode.Disposable {
   }
 
   public async restart(): Promise<ServerStatus> {
+    if (!this.isWorkspaceTrusted()) {
+      this.setMode("offline");
+      this.output.appendLine(
+        "[server] Workspace is untrusted; refusing to restart managed server.",
+      );
+      return this.getStatus();
+    }
     if (this.mode === "external" && !this.child) {
       const ok = await this.checkHealth(this.getLocalBaseUrl(), 1200);
       if (ok) {
@@ -702,6 +1182,9 @@ export class ServerManager implements vscode.Disposable {
     args: string[],
     cwdOrOptions?: string | { cwd?: string; stdinText?: string },
   ): Promise<CliRunResult> {
+    if (!this.isWorkspaceTrusted()) {
+      throw new Error("Workspace is not trusted; refusing to execute Agent Studio CLI.");
+    }
     const cliPath = this.getStudioCliPath();
     if (!fs.existsSync(cliPath)) {
       throw new Error(`Bundled Agent Studio CLI not found at ${cliPath}`);
@@ -758,6 +1241,8 @@ export class ServerManager implements vscode.Disposable {
     if (!this.child) return;
     const proc = this.child;
     this.child = null;
+    this.managedAuthToken = undefined;
+    this.activeAuthToken = undefined;
     try {
       proc.kill("SIGTERM");
     } catch {

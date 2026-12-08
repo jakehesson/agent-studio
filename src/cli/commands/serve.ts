@@ -83,12 +83,34 @@ function parseServeFlags(args: string[]): {
   return { port, host, brainDir, claudeDir, vscodeDir, webDir, mockupDirs, open };
 }
 
+function isSafeHttpUrl(rawUrl: string): boolean {
+  if (!rawUrl || /[\r\n\u0000"&|^<>]/.test(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isLoopbackHost(host: string): boolean {
+  const low = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    low === "127.0.0.1" ||
+    low === "localhost" ||
+    low === "::1" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(low)
+  );
+}
+
 function openBrowserBestEffort(url: string): void {
+  if (!isSafeHttpUrl(url)) return;
   try {
     if (process.platform === "win32") {
-      spawn("cmd", ["/c", "start", "", url], {
+      spawn("explorer.exe", [url], {
         detached: true,
         stdio: "ignore",
+        windowsHide: true,
       }).unref();
     } else if (process.platform === "darwin") {
       spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
@@ -113,6 +135,7 @@ export async function runServe(
     vscodeDir: cfg.vscodeDir,
     webDir: cfg.webDir,
     extraMockupDirs: cfg.mockupDirs,
+    persistRuntimeToken: true,
     doctorProvider:
       opts?.doctorProvider ??
       (async (root) => buildDoctorReport(root ?? process.cwd())),
@@ -122,13 +145,20 @@ export async function runServe(
   const displayHost =
     bound.host === "0.0.0.0" || bound.host === "::" ? "127.0.0.1" : bound.host;
   const displayUrl = `http://${displayHost}:${bound.port}`;
+  const authenticatedUrl = `${displayUrl}/#token=${encodeURIComponent(handle.authToken)}`;
 
   process.stdout.write(
     `[agent-studio] Unified Web Studio listening on ${bound.host}:${bound.port} (${displayUrl})\n`,
   );
+  process.stdout.write(`[agent-studio] Auth token: ${handle.authToken}\n`);
+  if (!isLoopbackHost(bound.host)) {
+    process.stdout.write(
+      `[agent-studio] Authenticated URL: ${authenticatedUrl}\n`,
+    );
+  }
 
   if (cfg.open) {
-    openBrowserBestEffort(displayUrl);
+    openBrowserBestEffort(authenticatedUrl);
   }
 
   if (opts?.keepAlive !== false) {

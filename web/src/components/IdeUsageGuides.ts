@@ -111,7 +111,7 @@ const GUIDE_SPECS: Record<GuideIdeId, IdeGuideSpec> = {
       {
         concern: "MCP Wiring",
         path: ".agents/plugins/<id>-team/mcp_config.json",
-        note: "Stdio MCP server (npx -y agent-studio mcp; auto-detects project from cwd)",
+        note: "Stdio MCP server (portable node launcher for @jakehesson/agent-studio; auto-detects project from cwd)",
       },
       {
         concern: "Global Setup",

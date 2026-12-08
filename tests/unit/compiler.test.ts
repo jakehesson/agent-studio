@@ -1810,16 +1810,27 @@ describe("Portable Hook & MCP Launcher", () => {
     });
     assert.equal(res2.status, 2, `expected exit 2 guardrail propagation, got ${res2.status}`);
 
-    // 3. Remove AGENT_STUDIO_HOME shim -> verify PATH fallback (with spaces in dir)
+    // 3. Remove AGENT_STUDIO_HOME shim -> verify PATH fallback (with spaces in dir, no cmd.exe)
     fs.rmSync(mockCli, { force: true });
     const pathFallbackDir = path.join(tmpBase, "path with space");
     fs.mkdirSync(pathFallbackDir, { recursive: true });
     if (process.platform === "win32") {
       fs.writeFileSync(
         path.join(pathFallbackDir, "agent-studio.cmd"),
-        "@echo off\r\nexit /b 2\r\n",
+        "@echo off\r\nexit /b 9\r\n",
         "utf8",
       );
+      const companionJs = path.join(
+        pathFallbackDir,
+        "node_modules",
+        "@jakehesson",
+        "agent-studio",
+        "dist",
+        "cli",
+        "index.js",
+      );
+      fs.mkdirSync(path.dirname(companionJs), { recursive: true });
+      fs.writeFileSync(companionJs, "process.exit(2);\n", "utf8");
     } else {
       const shBin = path.join(pathFallbackDir, "agent-studio");
       fs.writeFileSync(shBin, "#!/bin/sh\nexit 2\n", "utf8");
@@ -1853,7 +1864,7 @@ describe("Portable Hook & MCP Launcher", () => {
     });
     assert.equal(resMissingHook.status, 0, "missing CLI hook must fail open with exit 0");
 
-    // 5. Missing CLI everywhere -> MCP launcher exits 1 with install hint
+    // 5. Missing CLI everywhere -> MCP launcher exits 1 with scoped package install hint
     const mcpSpec = buildPortableMcpSpec();
     const resMissingMcp = spawnSync(mcpSpec.command, mcpSpec.args, {
       cwd: emptyCwd,
@@ -1863,6 +1874,7 @@ describe("Portable Hook & MCP Launcher", () => {
     });
     assert.equal(resMissingMcp.status, 1);
     assert.match(resMissingMcp.stderr, /agent-studio CLI not found/);
+    assert.match(resMissingMcp.stderr, /@jakehesson\/agent-studio/);
   });
 });
 

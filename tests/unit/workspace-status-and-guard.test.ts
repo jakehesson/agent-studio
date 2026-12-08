@@ -350,11 +350,13 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
     });
     const addr = await studio.listen(0, "127.0.0.1");
     const base = `http://${addr.host}:${addr.port}`;
+    const authHeaders = { Authorization: `Bearer ${studio.authToken}` };
 
     try {
       // GET /api/workspace/status
       const statusRes = await fetch(
         `${base}/api/workspace/status?workspace=${encodeURIComponent(unconfDir)}`,
+        { headers: authHeaders },
       );
       assert.equal(statusRes.status, 200);
       const statusJson = (await statusRes.json()) as { ok: boolean; status: { state: string } };
@@ -364,6 +366,7 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
       // GET /api/board -> 404 with workspaceStatus and no raw board.json missing leak
       const boardRes = await fetch(
         `${base}/api/board?workspace=${encodeURIComponent(unconfDir)}`,
+        { headers: authHeaders },
       );
       assert.equal(boardRes.status, 404);
       const boardJson = (await boardRes.json()) as {
@@ -379,19 +382,23 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
 
       // GET /api/team & /api/doctor include workspaceStatus
       const teamJson = (await (
-        await fetch(`${base}/api/team?workspace=${encodeURIComponent(unconfDir)}`)
+        await fetch(`${base}/api/team?workspace=${encodeURIComponent(unconfDir)}`, {
+          headers: authHeaders,
+        })
       ).json()) as { workspaceStatus: { state: string } };
       assert.equal(teamJson.workspaceStatus.state, "unconfigured");
 
       const docJson = (await (
-        await fetch(`${base}/api/doctor?workspace=${encodeURIComponent(unconfDir)}`)
+        await fetch(`${base}/api/doctor?workspace=${encodeURIComponent(unconfDir)}`, {
+          headers: authHeaders,
+        })
       ).json()) as { workspaceStatus: { state: string } };
       assert.equal(docJson.workspaceStatus.state, "unconfigured");
 
       // PATCH /api/team/routing -> 404 WORKSPACE_NOT_CONFIGURED
       const routingRes = await fetch(`${base}/api/team/routing`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           workspace: unconfDir,
           workflow: { policy: "pinned" },
@@ -407,6 +414,7 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
         headers: {
           "Content-Type": "application/json",
           Origin: "https://evil.example",
+          ...authHeaders,
         },
         body: JSON.stringify({ workspace: unconfDir }),
       });
@@ -415,7 +423,7 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
       // POST /api/workspace/init rejects os.homedir() (400)
       const homeRes = await fetch(`${base}/api/workspace/init`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ workspace: os.homedir() }),
       });
       assert.equal(homeRes.status, 400);
@@ -423,7 +431,7 @@ describe("Workspace status inspection, guardrails & onboarding APIs (S1-100)", (
       // POST /api/workspace/init initializes workspace (200)
       const initRes = await fetch(`${base}/api/workspace/init`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           workspace: unconfDir,
           ides: ["claude-code"],

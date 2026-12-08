@@ -189,6 +189,84 @@ export function detectInstalledIdes(options?: {
   };
 }
 
+function lstatSyncOrNull(targetPath: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "ENOENT"
+    ) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+function isWithinDir(targetPath: string, rootDir: string): boolean {
+  const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath));
+  return (
+    rel === "" ||
+    (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel))
+  );
+}
+
+function assertNoSymlinksUnderRoot(
+  targetPath: string,
+  rootDir: string,
+  options?: { expectFile?: boolean },
+): void {
+  const absTarget = path.resolve(targetPath);
+  const absRoot = path.resolve(rootDir);
+  const dirsToCheck: string[] = [];
+
+  if (isWithinDir(absTarget, absRoot)) {
+    dirsToCheck.push(absRoot);
+    const parentRel = path.relative(absRoot, path.dirname(absTarget));
+    if (parentRel && parentRel !== ".") {
+      let curr = absRoot;
+      for (const seg of parentRel.split(path.sep)) {
+        if (!seg || seg === ".") continue;
+        curr = path.join(curr, seg);
+        dirsToCheck.push(curr);
+      }
+    }
+  } else {
+    dirsToCheck.push(path.dirname(absTarget));
+  }
+
+  for (const dir of dirsToCheck) {
+    const st = lstatSyncOrNull(dir);
+    if (!st) continue;
+    if (st.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to traverse symlinked directory in global install: ${dir}`,
+      );
+    }
+    if (!st.isDirectory()) {
+      throw new Error(
+        `Refusing to traverse non-directory path in global install: ${dir}`,
+      );
+    }
+  }
+
+  const leafSt = lstatSyncOrNull(absTarget);
+  if (leafSt) {
+    if (leafSt.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to access symlinked destination in global install: ${absTarget}`,
+      );
+    }
+    if (options?.expectFile && !leafSt.isFile()) {
+      throw new Error(
+        `Refusing to access non-file destination in global install: ${absTarget}`,
+      );
+    }
+  }
+}
+
 function trackNewParentDirs(dirPath: string, stopAtDir: string, createdDirs: Set<string>): void {
   let curr = path.resolve(dirPath);
   const stop = path.resolve(stopAtDir);
@@ -205,16 +283,24 @@ function writeFileEnsureDir(
   content: string,
   tracker?: {
     homeDir: string;
+    targetRoot?: string;
     manifest: GlobalInstallManifest;
     createdDirs: Set<string>;
     ide: IdeTarget;
   },
 ): string {
   const absPath = path.resolve(filePath);
+  const checkRoot = tracker
+    ? tracker.targetRoot && !isWithinDir(absPath, tracker.homeDir)
+      ? tracker.targetRoot
+      : tracker.homeDir
+    : path.dirname(absPath);
+  assertNoSymlinksUnderRoot(absPath, checkRoot, { expectFile: true });
   if (tracker) {
-    trackNewParentDirs(path.dirname(absPath), tracker.homeDir, tracker.createdDirs);
+    trackNewParentDirs(path.dirname(absPath), checkRoot, tracker.createdDirs);
   }
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  assertNoSymlinksUnderRoot(absPath, checkRoot, { expectFile: true });
   fs.writeFileSync(absPath, content, "utf8");
   if (tracker) {
     tracker.manifest.entries[absPath] = {
@@ -290,9 +376,11 @@ export function installGlobalSetupAgent(
     filePath: string,
     content: string,
     ide: IdeTarget,
+    targetRoot?: string,
   ): string =>
     writeFileEnsureDir(filePath, content, {
       homeDir,
+      targetRoot,
       manifest: globalManifest,
       createdDirs,
       ide,
@@ -502,6 +590,7 @@ export function installGlobalSetupAgent(
           path.join(promptsDir, "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
           "copilot-vscode",
+          vscodeUserDir,
         ),
       );
       installedFiles.push(
@@ -516,6 +605,7 @@ export function installGlobalSetupAgent(
             }),
           ),
           "copilot-vscode",
+          vscodeUserDir,
         ),
       );
       installedFiles.push(
@@ -523,6 +613,7 @@ export function installGlobalSetupAgent(
           path.join(promptsDir, "learn.prompt.md"),
           renderCopilotLearnPrompt(learnParts.body, learnParts.frontmatter),
           "copilot-vscode",
+          vscodeUserDir,
         ),
       );
       installedFiles.push(
@@ -530,6 +621,7 @@ export function installGlobalSetupAgent(
           path.join(promptsDir, "retro.prompt.md"),
           renderCopilotRetroPrompt(retroParts.body, retroParts.frontmatter),
           "copilot-vscode",
+          vscodeUserDir,
         ),
       );
     } else {
@@ -549,6 +641,7 @@ export function installGlobalSetupAgent(
           path.join(copilotHomeDir, "agents", "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
       installedFiles.push(
@@ -567,6 +660,7 @@ export function installGlobalSetupAgent(
             }),
           ),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
       installedFiles.push(
@@ -574,6 +668,7 @@ export function installGlobalSetupAgent(
           path.join(copilotHomeDir, "skills", "team-setup", "SKILL.md"),
           wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
       installedFiles.push(
@@ -581,6 +676,7 @@ export function installGlobalSetupAgent(
           path.join(copilotHomeDir, "skills", "learn", "SKILL.md"),
           wrapGeneratedMarkdown(learnParts.body, learnParts.frontmatter),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
       installedFiles.push(
@@ -588,6 +684,7 @@ export function installGlobalSetupAgent(
           path.join(copilotHomeDir, "skills", "grill-me", "SKILL.md"),
           wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
       installedFiles.push(
@@ -600,9 +697,13 @@ export function installGlobalSetupAgent(
           ),
           wrapGeneratedMarkdown(retroParts.body, retroParts.frontmatter),
           "copilot-vscode",
+          copilotHomeDir,
         ),
       );
 
+      const legacyCleanupRoot = isWithinDir(promptsDir, homeDir)
+        ? homeDir
+        : vscodeUserDir;
       for (const legacyName of [
         "team-setup.agent.md",
         "team-setup.instructions.md",
@@ -610,12 +711,25 @@ export function installGlobalSetupAgent(
         "retro.prompt.md",
       ]) {
         const legacyPath = path.join(promptsDir, legacyName);
-        if (!fs.existsSync(legacyPath)) continue;
+        try {
+          assertNoSymlinksUnderRoot(legacyPath, legacyCleanupRoot, {
+            expectFile: true,
+          });
+        } catch (err) {
+          warnings.push(
+            `Legacy global Copilot file ${legacyPath} failed symlink safety check (${err instanceof Error ? err.message : String(err)}); preserving untouched.`,
+          );
+          continue;
+        }
+        if (!lstatSyncOrNull(legacyPath)) continue;
         const raw = fs.readFileSync(legacyPath, "utf8");
         if (
           extractGeneratedHash(raw) !== null &&
           verifyGeneratedMarkdownHash(raw) === true
         ) {
+          assertNoSymlinksUnderRoot(legacyPath, legacyCleanupRoot, {
+            expectFile: true,
+          });
           fs.unlinkSync(legacyPath);
           delete globalManifest.entries[path.resolve(legacyPath)];
           cleanedLegacy.push(legacyPath);
