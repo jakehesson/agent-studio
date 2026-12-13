@@ -39,6 +39,7 @@ function loadTranspiledTsModule<T>(
 }
 
 interface HostBridgeExports {
+  isValidWebviewParentOrigin(origin: string | null | undefined): boolean;
   getExpectedParentOrigin(): string | null;
   isTrustedHostParentEvent(event: MessageEvent): boolean;
   postToHostParent(message: unknown): boolean;
@@ -468,6 +469,64 @@ describe("S1-128 Web Studio Security Hardening", () => {
       assert.equal(ok, true);
       assert.equal(posted[1]?.targetOrigin, "vscode-webview://1234abcd");
       assert.ok(posted.every((p) => p.targetOrigin !== "*"));
+    });
+
+    it("accepts vscode-webview:// and *.vscode-cdn.net origins while rejecting spoofed suffixes", () => {
+      const posted: Array<{ msg: unknown; targetOrigin: string }> = [];
+      const parentRef = {
+        postMessage(msg: unknown, targetOrigin: string) {
+          posted.push({ msg, targetOrigin });
+        },
+      };
+
+      (globalThis as Record<string, unknown>).window = {
+        parent: parentRef,
+        location: { origin: "http://127.0.0.1:8767", search: "?embed=1" },
+      };
+      (globalThis as Record<string, unknown>).document = { referrer: "" };
+
+      const bridge = loadTranspiledTsModule<HostBridgeExports>(
+        "web/src/utils/hostBridge.ts"
+      );
+      bridge.resetHostBridgeForTest();
+
+      assert.equal(bridge.isValidWebviewParentOrigin("vscode-webview://1234abcd"), true);
+      assert.equal(bridge.isValidWebviewParentOrigin("vscode-webview://ext-host_1.2"), true);
+      assert.equal(bridge.isValidWebviewParentOrigin("https://abc123.vscode-cdn.net"), true);
+      assert.equal(bridge.isValidWebviewParentOrigin("https://v-123.vscode-cdn.net"), true);
+
+      assert.equal(bridge.isValidWebviewParentOrigin("https://evil.example"), false);
+      assert.equal(
+        bridge.isValidWebviewParentOrigin("https://evil.vscode-cdn.net.attacker.com"),
+        false
+      );
+      assert.equal(bridge.isValidWebviewParentOrigin("https://a.b.vscode-cdn.net"), false);
+      assert.equal(bridge.isValidWebviewParentOrigin("http://abc123.vscode-cdn.net"), false);
+      assert.equal(bridge.isValidWebviewParentOrigin("https://abc123.vscode-cdn.net:8443"), false);
+      assert.equal(bridge.isValidWebviewParentOrigin(""), false);
+      assert.equal(bridge.isValidWebviewParentOrigin(null), false);
+
+      // Queues frameReady and flushes to verified *.vscode-cdn.net origin on handshake
+      assert.equal(bridge.postToHostParent({ type: "agentStudio:frameReady" }), false);
+      assert.equal(posted.length, 0);
+
+      assert.equal(
+        bridge.isTrustedHostParentEvent({
+          source: parentRef,
+          origin: "https://web-host-42.vscode-cdn.net",
+          data: { type: "agentStudio:hostReady" },
+        } as unknown as MessageEvent),
+        true
+      );
+      assert.equal(
+        bridge.getExpectedParentOrigin(),
+        "https://web-host-42.vscode-cdn.net"
+      );
+      assert.equal(posted.length, 1);
+      assert.deepEqual(posted[0], {
+        msg: { type: "agentStudio:frameReady" },
+        targetOrigin: "https://web-host-42.vscode-cdn.net",
+      });
     });
 
     it("contains zero window.parent.postMessage(..., '*') calls across owned web components", () => {
@@ -1321,6 +1380,9 @@ describe("S1-128 Web Studio Security Hardening", () => {
       assert.equal((dlg.getAttribute as (k: string) => string)("aria-modal"), "true");
       assert.match(String(dlg.innerHTML), /<label[^>]+for="unlockTokenInput"/);
       assert.match(String(dlg.innerHTML), /aria-live="polite"/);
+      assert.match(String(dlg.innerHTML), /Open in Browser/);
+      assert.match(String(dlg.innerHTML), /Copy Access Token/);
+      assert.match(String(dlg.innerHTML), /server-/);
       assert.equal(/data-unlock-error[^>]*\shidden\b/.test(String(dlg.innerHTML)), false);
 
       const parts = dlg._parts as {
@@ -1375,9 +1437,17 @@ describe("S1-128 Web Studio Security Hardening", () => {
       await new Promise((r) => setTimeout(r, 30));
       assert.equal(webApi.getStudioAuthToken(), "embed-tok-1");
       assert.ok(parentPosted.every((p) => p.origin !== "*"));
+      assert.ok(
+        parentPosted.some(
+          (p) =>
+            p.origin === "vscode-webview://ext-host-1" &&
+            (p.msg as Record<string, unknown>)?.type === "agentStudio:frameReady"
+        )
+      );
       app2.dispose();
 
       // Case C: agentStudio:hostReady pins expectedParentOrigin even when StudioPanel sends no authToken
+      // and flushes queued agentStudio:frameReady to expectedParentOrigin
       storage.clear();
       webApi.clearStudioAuthToken();
       bridge.resetHostBridgeForTest();
@@ -1395,7 +1465,40 @@ describe("S1-128 Web Studio Security Hardening", () => {
       assert.equal(bridge.getExpectedParentOrigin(), "vscode-webview://ready-host-99");
       assert.equal(webApi.getStudioAuthToken(), null);
       assert.ok(parentPosted.every((p) => p.origin === "vscode-webview://ready-host-99"));
+      assert.ok(
+        parentPosted.some(
+          (p) =>
+            p.origin === "vscode-webview://ready-host-99" &&
+            (p.msg as Record<string, unknown>)?.type === "agentStudio:frameReady"
+        )
+      );
       app3.dispose();
+
+      // Case D: embed=1 boot with https://<id>.vscode-cdn.net parent flushes agentStudio:frameReady
+      storage.clear();
+      webApi.clearStudioAuthToken();
+      bridge.resetHostBridgeForTest();
+      parentPosted.length = 0;
+      setupGlobals("?embed=1", parentWin);
+
+      const app4 = new AgentStudioApp(mountEl, { embed: true });
+      winTarget.dispatch("message", {
+        source: parentWin,
+        origin: "https://remote-host-7.vscode-cdn.net",
+        data: { type: "agentStudio:hostReady" },
+      });
+      assert.equal(
+        bridge.getExpectedParentOrigin(),
+        "https://remote-host-7.vscode-cdn.net"
+      );
+      assert.ok(
+        parentPosted.some(
+          (p) =>
+            p.origin === "https://remote-host-7.vscode-cdn.net" &&
+            (p.msg as Record<string, unknown>)?.type === "agentStudio:frameReady"
+        )
+      );
+      app4.dispose();
     });
   });
 });

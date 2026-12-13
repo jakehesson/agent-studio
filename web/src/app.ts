@@ -379,6 +379,9 @@ export class AgentStudioApp {
     if (!this.mcpAppMode) {
       bootstrapAuthTokenFromHash();
       this.restoreFromUrl();
+      if (this.embedMode) {
+        postToHostParent({ type: "agentStudio:frameReady" });
+      }
     } else {
       this.applyShellAttributes();
       this.propagateEmbedScope();
@@ -431,8 +434,10 @@ export class AgentStudioApp {
           <div class="unlock-head-copy">
             <h1 id="unlockStudioTitle">Unlock Agent Studio</h1>
             <p id="unlockStudioDesc" class="unlock-sub">
-              Paste the session access token printed in your
-              <code>agent-studio serve</code> terminal output.
+              In VS Code or Antigravity, run <strong>Agent Studio: Open in Browser</strong> or
+              <strong>Agent Studio: Copy Access Token</strong>. Or run
+              <code>agent-studio serve --open</code>, or copy <code>"token"</code> from
+              <code>~/.agent-studio/run/server-&lt;port&gt;.json</code>.
             </p>
           </div>
         </div>
@@ -1060,10 +1065,16 @@ export class AgentStudioApp {
       const rec = data as Record<string, unknown>;
 
       if (rec.type === "agentStudio:hostReady") {
+        if (this.embedMode) {
+          postToHostParent({ type: "agentStudio:frameReady" });
+        }
         return;
       }
 
       if (rec.type === "agentStudio:authToken") {
+        if (this.embedMode) {
+          postToHostParent({ type: "agentStudio:frameReady" });
+        }
         const incoming = typeof rec.token === "string" ? rec.token.trim() : "";
         if (incoming) {
           if (this.embedAuthTimer !== null) {

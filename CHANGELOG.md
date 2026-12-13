@@ -5,6 +5,29 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.2] - 2026-12-13
+
+### Fixed
+- **`BUG-50` (Electron Workbench CSP `frame-ancestors` & Iframe Readiness):**
+  - Added `vscode-file:` and `https://*.vscode-cdn.net` to `frame-ancestors` in `STUDIO_CSP_HTML`, mockup preview CSP, and `/api/stream` (`src/server/http-server.ts`) plus `https://<id>.vscode-cdn.net` webview origin parity (`src/server/http-server.ts`, `web/src/utils/hostBridge.ts`, `web/src/api.ts`), unblocking Antigravity IDE and desktop VS Code Electron webviews.
+  - Updated `StudioPanel` (`extension/src/webviewProvider.ts`) and `web/src/app.ts` to wait for a verified `agentStudio:frameReady` / `agentStudio:*` message before hiding the loading overlay so CSP-blocked frames preserve the 5-second fallback instead of rendering a blank panel.
+- **`BUG-54` (Embedded `StudioPanel` `Sec-Fetch-Site: cross-site` Fix):**
+  - Updated `isSecFetchSiteBlocked` (`src/server/http-server.ts`) so Bearer-authenticated same-origin iframe `GET`/SSE (omitted `Origin`) and `POST`/`PUT`/`PATCH` (`Origin: base`) calls inside `StudioPanel`, plus same-origin `POST /api/auth/verify`, succeed after `checkPromptOrigin` validates `Host`/`Origin`, fixing `CONNECTING` loops and empty session lists in IDE webviews while keeping unauthenticated cross-site probes and evil `Origin` headers `403` blocked.
+- **`BUG-53` (Automatic Stale Daemon Replacement & Working Loopback Restart):**
+  - Added loopback-only Bearer-authenticated `POST /api/shutdown` (`src/server/http-server.ts`, `src/cli/commands/serve.ts`) and updated `ServerManager` (`extension/src/serverManager.ts`) so `ensureRunning()` detects stale local loopback daemons (`version-mismatch` or `startedAt < studio-cli.mjs mtimeMs`) and automatically replaces them on reload, and `Agent Studio: Restart Server` cleanly restarts attached local loopback `"external"` daemons (with HMAC-verified `SIGTERM` fallback for legacy `<= 0.29.1` daemons, leaving remote `externalUrl` servers and untrusted workspaces untouched).
+- **`BUG-51` (Seamless Loopback Browser Auth & Unlock Guidance):**
+  - Added `appendLoopbackAuthFragment` (`extension/src/webviewProvider.ts`, `extension/src/extension.ts`) so trusted loopback launches via `Agent Studio: Open in Browser` and panel/sidebar buttons append `#token=<token>` (never non-loopback `externalUrl`, query strings, or MCP `open_studio`), printed clickable `#token=` URLs on loopback `agent-studio serve`, and updated Unlock Studio guidance (`web/src/app.ts`).
+- **`BUG-52` (Test Isolation):**
+  - Isolated `AGENT_STUDIO_HOME` in the `BUG-34` test inside `tests/unit/mcp-stdio.test.ts` so `npm test` does not read host `~/.agent-studio/projects.json`.
+
+### Added
+- **`Agent Studio: Copy Access Token` Command (`BUG-51`):**
+  - Added the trust-gated `agentStudio.copyAccessToken` command (`extension/package.json`, `extension/src/extension.ts`) to copy the active runtime Bearer token to the clipboard for browser Unlock Studio recovery.
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.29.2` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md`.
+
 ## [0.29.1] - 2026-12-08
 
 ### Security

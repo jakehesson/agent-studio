@@ -185,7 +185,9 @@ const AUTH_FAIL_RATE_WINDOW_MS = 60 * 1000;
 const SSE_DEBOUNCE_MS = 150;
 const SSE_HEARTBEAT_MS = 1500;
 const STUDIO_CSP_HTML =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self' vscode-webview:; object-src 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net; object-src 'none'; base-uri 'self'; form-action 'self'";
+const VSCODE_WEBVIEW_ORIGIN_RE =
+  /^(?:vscode-webview:\/\/[a-z0-9._-]+|https:\/\/[a-z0-9-]+\.vscode-cdn\.net)$/i;
 
 const ContextPoolPackBodySchema = z.object({
   project: z.string().optional(),
@@ -370,6 +372,7 @@ export interface StudioServerOptions extends TelemetryAggregatorOptions {
   runtimeTokenHomeDir?: string;
   persistRuntimeToken?: boolean;
   allowTempWorkspaces?: boolean;
+  onShutdownRequested?: () => void | Promise<void>;
 }
 
 export interface StudioServerHandle {
@@ -480,6 +483,10 @@ function isLoopbackHostname(raw: string): boolean {
     h === "127.0.0.1" ||
     /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
   );
+}
+
+export function isLoopbackHost(raw: string): boolean {
+  return isLoopbackHostname(raw);
 }
 
 interface ParsedHostHeader {
@@ -686,12 +693,25 @@ function findMostSpecificParentMockupMatches(
 }
 
 function isVsCodeWebviewOrigin(origin?: string): boolean {
-  return Boolean(origin && origin.startsWith("vscode-webview://"));
+  return Boolean(origin && VSCODE_WEBVIEW_ORIGIN_RE.test(origin));
+}
+
+function isSameOriginUrl(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
 }
 
 function isSecFetchSiteBlocked(
   req: IncomingMessage,
   validatedOrigin?: string,
+  isAuthenticated = false,
+  pathname = "",
+  method = "",
+  servedOrigin?: string,
 ): boolean {
   const raw = req.headers["sec-fetch-site"];
   if (typeof raw !== "string") return false;
@@ -699,10 +719,23 @@ function isSecFetchSiteBlocked(
   if (!sfs || sfs === "same-origin" || sfs === "same-site" || sfs === "none") {
     return false;
   }
-  if (sfs === "cross-site" && isVsCodeWebviewOrigin(validatedOrigin)) {
+  if (sfs !== "cross-site") {
     return false;
   }
-  return sfs === "cross-site";
+  if (isVsCodeWebviewOrigin(validatedOrigin)) {
+    return false;
+  }
+  if (isAuthenticated) {
+    return false;
+  }
+  if (
+    method === "POST" &&
+    pathname === "/api/auth/verify" &&
+    isSameOriginUrl(validatedOrigin, servedOrigin)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function extractBearerToken(req: IncomingMessage): string | null {
@@ -747,18 +780,8 @@ function checkPromptOrigin(
   } catch {
     return { allowed: false };
   }
-  if (parsed.protocol === "vscode-webview:") {
-    if (
-      parsed.hostname &&
-      (parsed.pathname === "/" || parsed.pathname === "") &&
-      !parsed.username &&
-      !parsed.password &&
-      !parsed.search &&
-      !parsed.hash
-    ) {
-      return { allowed: true, origin: trimmed };
-    }
-    return { allowed: false };
+  if (VSCODE_WEBVIEW_ORIGIN_RE.test(trimmed)) {
+    return { allowed: true, origin: trimmed };
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return { allowed: false };
@@ -1072,7 +1095,7 @@ function buildMockupCspHeader(previewOrigin: string): string {
     "frame-src 'none'",
     "object-src 'none'",
     `base-uri ${previewOrigin}`,
-    "frame-ancestors 'self' vscode-webview:",
+    "frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net",
   ].join("; ");
 }
 
@@ -1381,6 +1404,7 @@ export function createStudioServer(
   let debounceTimer: NodeJS.Timeout | null = null;
   let heartbeatTimer: NodeJS.Timeout | null = null;
   let closed = false;
+  let shutdownRequested = false;
 
   interface MockupFingerprint {
     id: string;
@@ -2841,15 +2865,27 @@ export function createStudioServer(
       return;
     }
 
-    if (isApiRoute && isSecFetchSiteBlocked(req, originCheck.origin)) {
-      sendApiJson(res, 403, { ok: false, error: "Forbidden cross-site request" });
-      return;
-    }
-
     const providedBearer = extractBearerToken(req);
     const isAuthenticated =
       providedBearer !== null &&
       verifyTokenTimingSafe(providedBearer, authToken);
+
+    if (
+      isApiRoute &&
+      isSecFetchSiteBlocked(
+        req,
+        originCheck.origin,
+        isAuthenticated,
+        pathname,
+        method,
+        method === "POST" && pathname === "/api/auth/verify"
+          ? getPreviewOrigin(req)
+          : undefined,
+      )
+    ) {
+      sendApiJson(res, 403, { ok: false, error: "Forbidden cross-site request" });
+      return;
+    }
 
     // 0. GET /api/health (dual-tier: minimal public liveness vs authenticated challenge proof + telemetry)
     if (method === "GET" && pathname === "/api/health") {
@@ -3002,6 +3038,40 @@ export function createStudioServer(
         { ok: false, error: "Unauthorized" },
         { "WWW-Authenticate": "Bearer" },
       );
+      return;
+    }
+
+    // 0a-2. POST /api/shutdown (loopback-only authenticated graceful shutdown)
+    if (method === "POST" && pathname === "/api/shutdown") {
+      if (!isLoopbackHost(boundHost)) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: "Shutdown endpoint is restricted to loopback servers",
+        });
+        return;
+      }
+
+      sendJsonScoped(res, 200, { ok: true, shuttingDown: true });
+
+      if (!shutdownRequested && !closed) {
+        shutdownRequested = true;
+        let triggered = false;
+        const invokeShutdown = (): void => {
+          if (triggered) return;
+          triggered = true;
+          setImmediate(() => {
+            if (options.onShutdownRequested) {
+              void Promise.resolve(options.onShutdownRequested()).catch(
+                () => undefined,
+              );
+            } else {
+              void close();
+            }
+          });
+        };
+        res.once("finish", invokeShutdown);
+        res.once("close", invokeShutdown);
+      }
       return;
     }
 
@@ -3663,7 +3733,8 @@ export function createStudioServer(
         Connection: "keep-alive",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "frame-ancestors 'self' vscode-webview:",
+        "Content-Security-Policy":
+          "frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net",
         ...corsHeaders(originCheck.origin),
       });
       safeWrite(res, ": connected\n\n");

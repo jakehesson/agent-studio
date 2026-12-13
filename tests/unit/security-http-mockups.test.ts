@@ -18,7 +18,7 @@ import {
   verifyTokenTimingSafe,
   writeRuntimeServerToken,
 } from "../../src/server/index.js";
-import { createStudioServer } from "../../src/server/http-server.js";
+import { createStudioServer, isLoopbackHost } from "../../src/server/http-server.js";
 
 const tempDirs: string[] = [];
 
@@ -153,7 +153,11 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
       assert.equal(htmlRes.headers.get("x-content-type-options"), "nosniff");
       assert.equal(htmlRes.headers.get("referrer-policy"), "no-referrer");
       const studioCsp = htmlRes.headers.get("content-security-policy") ?? "";
-      assert.ok(studioCsp.includes("frame-ancestors 'self' vscode-webview:"));
+      assert.ok(
+        studioCsp.includes(
+          "frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net",
+        ),
+      );
 
       // Unauthenticated GET /api/health returns minimal public liveness only
       const pubHealth = (await (await fetch(`${base}/api/health`)).json()) as Record<string, unknown>;
@@ -212,13 +216,82 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
       });
       assert.equal(nullOrigin.status, 403);
 
-      const crossSite = await fetch(`${base}/api/state`, {
+      // Unauthenticated cross-site requests (no Origin) must be rejected 403
+      for (const unauthCrossPath of ["/api/state", "/api/sessions", "/api/stream", "/api/health"]) {
+        const unauthCrossSite = await fetch(`${base}${unauthCrossPath}`, {
+          headers: {
+            "Sec-Fetch-Site": "cross-site",
+          },
+        });
+        assert.equal(
+          unauthCrossSite.status,
+          403,
+          `Unauthenticated ${unauthCrossPath} with Sec-Fetch-Site: cross-site must be rejected`,
+        );
+      }
+
+      // Authenticated cross-site request with evil Origin must STILL be rejected 403
+      const authedEvilCrossSite = await fetch(`${base}/api/state`, {
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: "https://evil.example",
+          "Sec-Fetch-Site": "cross-site",
+        },
+      });
+      assert.equal(authedEvilCrossSite.status, 403);
+
+      // BUG-54: Embedded StudioPanel iframe sends Sec-Fetch-Site: cross-site with NO Origin on same-origin GETs
+      const authedCrossSiteState = await fetch(`${base}/api/state`, {
         headers: {
           Authorization: `Bearer ${srv.authToken}`,
           "Sec-Fetch-Site": "cross-site",
         },
       });
-      assert.equal(crossSite.status, 403);
+      assert.equal(authedCrossSiteState.status, 200);
+
+      const authedCrossSiteSessions = await fetch(`${base}/api/sessions`, {
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          "Sec-Fetch-Site": "cross-site",
+        },
+      });
+      assert.equal(authedCrossSiteSessions.status, 200);
+
+      const authedCrossSiteStreamStatus = await new Promise<number>((resolve, reject) => {
+        const req = http.get(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/api/stream",
+            agent: false,
+            headers: {
+              Authorization: `Bearer ${srv.authToken}`,
+              "Sec-Fetch-Site": "cross-site",
+            },
+          },
+          (res) => {
+            const code = res.statusCode ?? 0;
+            res.destroy();
+            req.destroy();
+            resolve(code);
+          },
+        );
+        req.on("error", reject);
+      });
+      assert.equal(authedCrossSiteStreamStatus, 200);
+
+      // BUG-54: Embedded StudioPanel iframe sends Origin: http://127.0.0.1:<port> + Sec-Fetch-Site: cross-site on same-origin POST
+      const authedCrossSitePost = await fetch(`${base}/api/doctor/test-event`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: base,
+          "Sec-Fetch-Site": "cross-site",
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      });
+      assert.equal(authedCrossSitePost.status, 200);
 
       const rebindStatus = await new Promise<number>((resolve, reject) => {
         const req = http.request(
@@ -301,6 +374,59 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
       assert.equal(webviewOrigin.headers.get("access-control-allow-origin"), "vscode-webview://ext-abc123");
       assert.ok((webviewOrigin.headers.get("vary") ?? "").includes("Origin"));
 
+      const vscodeCdnOrigin = await fetch(`${base}/api/state`, {
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: "https://1a2b3c-def.vscode-cdn.net",
+          "Sec-Fetch-Site": "cross-site",
+        },
+      });
+      assert.equal(vscodeCdnOrigin.status, 200);
+      assert.equal(
+        vscodeCdnOrigin.headers.get("access-control-allow-origin"),
+        "https://1a2b3c-def.vscode-cdn.net",
+      );
+
+      for (const badCdnOrigin of [
+        "https://evil.sub.vscode-cdn.net",
+        "http://1a2b3c.vscode-cdn.net",
+        "https://1a2b3c.vscode-cdn.net:8443",
+        "https://evil-vscode-cdn.net",
+      ]) {
+        const rejectedCdn = await fetch(`${base}/api/state`, {
+          headers: {
+            Authorization: `Bearer ${srv.authToken}`,
+            Origin: badCdnOrigin,
+          },
+        });
+        assert.equal(rejectedCdn.status, 403, `Origin ${badCdnOrigin} must be rejected`);
+      }
+
+      // GET /api/stream carries full frame-ancestors CSP for Electron & web webviews
+      const streamCsp = await new Promise<string>((resolve, reject) => {
+        const req = http.get(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/api/stream",
+            agent: false,
+            headers: { Authorization: `Bearer ${srv.authToken}` },
+          },
+          (res) => {
+            const hdr = String(res.headers["content-security-policy"] ?? "");
+            res.destroy();
+            req.destroy();
+            resolve(hdr);
+          },
+        );
+        req.on("error", reject);
+      });
+      assert.ok(
+        streamCsp.includes(
+          "frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net",
+        ),
+      );
+
       const optOk = await fetch(`${base}/api/state`, {
         method: "OPTIONS",
         headers: { Origin: base },
@@ -327,6 +453,48 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
         body: JSON.stringify({ token: srv.authToken }),
       });
       assert.equal(verifyJson.status, 200);
+
+      // BUG-54: POST /api/auth/verify inside StudioPanel iframe (same-origin Origin + Sec-Fetch-Site: cross-site)
+      const verifyEmbeddedBearer = await fetch(`${base}/api/auth/verify`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: base,
+          "Sec-Fetch-Site": "cross-site",
+        },
+      });
+      assert.equal(verifyEmbeddedBearer.status, 200);
+
+      const verifyEmbeddedJson = await fetch(`${base}/api/auth/verify`, {
+        method: "POST",
+        headers: {
+          Origin: base,
+          "Sec-Fetch-Site": "cross-site",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token: srv.authToken }),
+      });
+      assert.equal(verifyEmbeddedJson.status, 200);
+
+      const verifyEvilOrigin = await fetch(`${base}/api/auth/verify`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: "https://evil.example",
+          "Sec-Fetch-Site": "cross-site",
+        },
+      });
+      assert.equal(verifyEvilOrigin.status, 403);
+
+      const verifyUnauthedCrossNoOrigin = await fetch(`${base}/api/auth/verify`, {
+        method: "POST",
+        headers: {
+          "Sec-Fetch-Site": "cross-site",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token: srv.authToken }),
+      });
+      assert.equal(verifyUnauthedCrossNoOrigin.status, 403);
 
       for (let i = 0; i < 20; i++) {
         const failRes = await fetch(`${base}/api/auth/verify`, {
@@ -437,7 +605,11 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
       assert.equal(csp.includes("allow-same-origin"), false);
       assert.ok(csp.includes("connect-src 'none'"));
       assert.ok(csp.includes("form-action 'none'"));
-      assert.ok(csp.includes("frame-ancestors 'self' vscode-webview:"));
+      assert.ok(
+        csp.includes(
+          "frame-ancestors 'self' vscode-webview: vscode-file: https://*.vscode-cdn.net",
+        ),
+      );
       const html = await previewRes.text();
       assert.ok(html.includes('id="as-mockup-bridge"'));
       assert.ok(html.includes(base));
@@ -813,6 +985,115 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
         200,
       );
       assert.equal(await rawReq({ Host: `127.0.0.1:${port}` }), 200);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("6. BUG-53: POST /api/shutdown enforces Bearer auth, Origin/OPTIONS guards, loopback-only bindHost, and clean graceful shutdown", async () => {
+    assert.equal(isLoopbackHost("127.0.0.1"), true);
+    assert.equal(isLoopbackHost("localhost"), true);
+    assert.equal(isLoopbackHost("::1"), true);
+    assert.equal(isLoopbackHost("[::1]"), true);
+    assert.equal(isLoopbackHost("0.0.0.0"), false);
+    assert.equal(isLoopbackHost("::"), false);
+    assert.equal(isLoopbackHost("192.168.1.25"), false);
+
+    // Non-loopback bind (0.0.0.0) rejects POST /api/shutdown with 403 even with valid Bearer token
+    const lanTmpDir = await makeTempDir("as-sec-shutdown-lan-");
+    const lanRuntimeHome = path.join(lanTmpDir, "home");
+    const lanSrv = createStudioServer({
+      ...createIsolatedServerDirs(lanTmpDir),
+      runtimeTokenHomeDir: lanRuntimeHome,
+      host: "0.0.0.0",
+    });
+    const { port: lanPort } = await lanSrv.listen(0, "0.0.0.0");
+    try {
+      const lanRes = await fetch(`http://127.0.0.1:${lanPort}/api/shutdown`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${lanSrv.authToken}`,
+        },
+      });
+      assert.equal(lanRes.status, 403);
+      const lanBody = (await lanRes.json()) as { ok: boolean; error: string };
+      assert.equal(lanBody.ok, false);
+      assert.match(lanBody.error, /loopback/i);
+    } finally {
+      await lanSrv.close();
+    }
+
+    // Loopback bind enforces auth, Origin, strict OPTIONS, and triggers onShutdownRequested cleanly
+    const tmpDir = await makeTempDir("as-sec-shutdown-lo-");
+    const runtimeHome = path.join(tmpDir, "home");
+    let shutdownCallbackCount = 0;
+    let resolveShutdown!: () => void;
+    const shutdownDone = new Promise<void>((resolve) => {
+      resolveShutdown = resolve;
+    });
+
+    const srv = createStudioServer({
+      ...createIsolatedServerDirs(tmpDir),
+      runtimeTokenHomeDir: runtimeHome,
+      persistRuntimeToken: true,
+      onShutdownRequested: () => {
+        shutdownCallbackCount += 1;
+        void srv.close().finally(() => resolveShutdown());
+      },
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      assert.ok(readRuntimeServerToken(port, runtimeHome));
+
+      // Unauthenticated -> 401
+      const noAuthRes = await fetch(`${base}/api/shutdown`, { method: "POST" });
+      assert.equal(noAuthRes.status, 401);
+      assert.equal(noAuthRes.headers.get("www-authenticate"), "Bearer");
+
+      // Evil Origin -> 403
+      const evilOriginRes = await fetch(`${base}/api/shutdown`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+          Origin: "https://evil.example.com",
+        },
+      });
+      assert.equal(evilOriginRes.status, 403);
+
+      // OPTIONS /api/shutdown is never wildcarded
+      const optOk = await fetch(`${base}/api/shutdown`, {
+        method: "OPTIONS",
+        headers: { Origin: base },
+      });
+      assert.equal(optOk.status, 204);
+      assert.equal(optOk.headers.get("access-control-allow-origin"), base);
+      assert.notEqual(optOk.headers.get("access-control-allow-origin"), "*");
+
+      const optEvil = await fetch(`${base}/api/shutdown`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://evil.example.com" },
+      });
+      assert.equal(optEvil.status, 403);
+
+      // Authenticated loopback -> 200 { ok: true, shuttingDown: true } and triggers graceful close
+      const okRes = await fetch(`${base}/api/shutdown`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srv.authToken}`,
+        },
+      });
+      assert.equal(okRes.status, 200);
+      assert.deepEqual(await okRes.json(), { ok: true, shuttingDown: true });
+
+      await Promise.race([
+        shutdownDone,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Timed out waiting for shutdown callback")), 3000),
+        ),
+      ]);
+      assert.equal(shutdownCallbackCount, 1);
+      assert.equal(readRuntimeServerToken(port, runtimeHome), null);
     } finally {
       await srv.close();
     }

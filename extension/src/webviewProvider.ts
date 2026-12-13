@@ -378,6 +378,7 @@ export const ALLOWED_SIDEBAR_COMMANDS = new Set<string>([
   "agentStudio.refreshModelIndex",
   "agentStudio.focusNativeChat",
   "agentStudio.setExternalToken",
+  "agentStudio.copyAccessToken",
 ]);
 
 const MUTATING_SIDEBAR_COMMANDS = new Set<string>([
@@ -653,6 +654,48 @@ async function resolveExternalPanelUrl(rawTargetUrl: string): Promise<{
   return { resolvedUrl, expectedOrigin };
 }
 
+const LOOPBACK_BROWSER_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export function appendLoopbackAuthFragment(
+  urlStr: string,
+  token: string | undefined,
+  isTrusted: boolean,
+): string {
+  if (isTrusted !== true) {
+    return urlStr;
+  }
+  const cleanToken = typeof token === "string" ? token.trim() : "";
+  if (!cleanToken) {
+    return urlStr;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    return urlStr;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return urlStr;
+  }
+  if (!LOOPBACK_BROWSER_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return urlStr;
+  }
+  const existingHash = parsed.hash.startsWith("#")
+    ? parsed.hash.slice(1)
+    : parsed.hash;
+  if (existingHash && existingHash.includes("=")) {
+    const hashParams = new URLSearchParams(existingHash);
+    hashParams.delete("token");
+    const rest = hashParams.toString();
+    parsed.hash = rest
+      ? `${rest}&token=${encodeURIComponent(cleanToken)}`
+      : `token=${encodeURIComponent(cleanToken)}`;
+  } else {
+    parsed.hash = `token=${encodeURIComponent(cleanToken)}`;
+  }
+  return parsed.toString();
+}
+
 export function renderEmbeddedIframeHtml(opts: {
   title: string;
   resolvedUrl: string;
@@ -779,8 +822,6 @@ export function renderEmbeddedIframeHtml(opts: {
     }
 
     frame.addEventListener("load", () => {
-      loaded = true;
-      overlay.classList.add("hidden");
       if (authToken && expectedOrigin && frame.contentWindow) {
         sendAuthTokenToFrame();
       } else if (expectedOrigin && frame.contentWindow) {
@@ -840,6 +881,10 @@ export function renderEmbeddedIframeHtml(opts: {
         return;
       }
       if (!expectedOrigin || event.origin !== expectedOrigin) return;
+      if (typeof data.type === "string" && data.type.startsWith("agentStudio:")) {
+        loaded = true;
+        overlay.classList.add("hidden");
+      }
       if (data.type === "agentStudio:authRequest") {
         vscode.postMessage({ type: "agentStudio:authRequest" });
       } else if ((data.type === "agentStudio.openFile" || data.type === "agentStudio:openFile") && typeof data.uri === "string") {

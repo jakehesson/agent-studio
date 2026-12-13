@@ -120,6 +120,17 @@ export interface HostParentBridgeLike {
 let registeredHostParentBridge: HostParentBridgeLike | null = null;
 let fallbackPinnedParentOrigin: string | null = null;
 const VSCODE_WEBVIEW_ORIGIN_RE = /^vscode-webview:\/\/[a-z0-9._-]+$/i;
+const VSCODE_CDN_WEBVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.vscode-cdn\.net$/i;
+
+function isValidWebviewParentOrigin(
+  origin: string | null | undefined
+): origin is string {
+  return (
+    typeof origin === "string" &&
+    (VSCODE_WEBVIEW_ORIGIN_RE.test(origin) ||
+      VSCODE_CDN_WEBVIEW_ORIGIN_RE.test(origin))
+  );
+}
 
 export function setHostParentBridge(bridge: HostParentBridgeLike | null): void {
   registeredHostParentBridge = bridge;
@@ -140,7 +151,7 @@ function resolveFallbackParentOrigin(): string | null {
       } catch {
         // Keep raw if already an origin
       }
-      if (VSCODE_WEBVIEW_ORIGIN_RE.test(origin)) {
+      if (isValidWebviewParentOrigin(origin)) {
         fallbackPinnedParentOrigin = origin;
         return fallbackPinnedParentOrigin;
       }
@@ -153,7 +164,7 @@ function resolveFallbackParentOrigin(): string | null {
       const refOrigin = new URL(document.referrer).origin;
       const selfOrigin = window.location?.origin;
       if (
-        VSCODE_WEBVIEW_ORIGIN_RE.test(refOrigin) ||
+        isValidWebviewParentOrigin(refOrigin) ||
         (selfOrigin && selfOrigin !== "null" && refOrigin === selfOrigin)
       ) {
         fallbackPinnedParentOrigin = refOrigin;
@@ -176,7 +187,7 @@ function isTrustedParentMessage(event: MessageEvent): boolean {
   if (event.source !== window.parent) return false;
   const expected = resolveFallbackParentOrigin();
   if (expected) return event.origin === expected;
-  if (VSCODE_WEBVIEW_ORIGIN_RE.test(event.origin)) {
+  if (isValidWebviewParentOrigin(event.origin)) {
     fallbackPinnedParentOrigin = event.origin;
     return true;
   }

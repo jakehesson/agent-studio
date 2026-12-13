@@ -1,4 +1,5 @@
 const VSCODE_WEBVIEW_ORIGIN_RE = /^vscode-webview:\/\/[a-z0-9._-]+$/i;
+const VSCODE_CDN_WEBVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.vscode-cdn\.net$/i;
 const MAX_PENDING_MESSAGES = 32;
 
 let pinnedParentOrigin: string | null = null;
@@ -16,7 +17,11 @@ function parseUrlOrigin(rawUrl: string): string | null {
 export function isValidWebviewParentOrigin(
   origin: string | null | undefined
 ): origin is string {
-  return typeof origin === "string" && VSCODE_WEBVIEW_ORIGIN_RE.test(origin);
+  return (
+    typeof origin === "string" &&
+    (VSCODE_WEBVIEW_ORIGIN_RE.test(origin) ||
+      VSCODE_CDN_WEBVIEW_ORIGIN_RE.test(origin))
+  );
 }
 
 function isSameOriginParent(origin: string | null | undefined): boolean {

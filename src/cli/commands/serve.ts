@@ -93,16 +93,6 @@ function isSafeHttpUrl(rawUrl: string): boolean {
   }
 }
 
-function isLoopbackHost(host: string): boolean {
-  const low = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    low === "127.0.0.1" ||
-    low === "localhost" ||
-    low === "::1" ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(low)
-  );
-}
-
 function openBrowserBestEffort(url: string): void {
   if (!isSafeHttpUrl(url)) return;
   try {
@@ -127,6 +117,7 @@ export async function runServe(
   opts?: { doctorProvider?: DoctorProvider; keepAlive?: boolean },
 ): Promise<StudioServerHandle> {
   const cfg = parseServeFlags(args);
+  let onShutdownTrigger: (() => void) | undefined;
   const handle = createStudioServer({
     host: cfg.host,
     port: cfg.port,
@@ -139,23 +130,32 @@ export async function runServe(
     doctorProvider:
       opts?.doctorProvider ??
       (async (root) => buildDoctorReport(root ?? process.cwd())),
+    onShutdownRequested: () => {
+      if (onShutdownTrigger) {
+        onShutdownTrigger();
+      } else {
+        void handle.close();
+      }
+    },
   });
 
   const bound = await handle.listen(cfg.port, cfg.host);
   const displayHost =
     bound.host === "0.0.0.0" || bound.host === "::" ? "127.0.0.1" : bound.host;
-  const displayUrl = `http://${displayHost}:${bound.port}`;
+  const urlHost =
+    displayHost.includes(":") && !displayHost.startsWith("[")
+      ? `[${displayHost}]`
+      : displayHost;
+  const displayUrl = `http://${urlHost}:${bound.port}`;
   const authenticatedUrl = `${displayUrl}/#token=${encodeURIComponent(handle.authToken)}`;
 
   process.stdout.write(
     `[agent-studio] Unified Web Studio listening on ${bound.host}:${bound.port} (${displayUrl})\n`,
   );
   process.stdout.write(`[agent-studio] Auth token: ${handle.authToken}\n`);
-  if (!isLoopbackHost(bound.host)) {
-    process.stdout.write(
-      `[agent-studio] Authenticated URL: ${authenticatedUrl}\n`,
-    );
-  }
+  process.stdout.write(
+    `[agent-studio] Authenticated URL: ${authenticatedUrl}\n`,
+  );
 
   if (cfg.open) {
     openBrowserBestEffort(authenticatedUrl);
@@ -163,9 +163,15 @@ export async function runServe(
 
   if (opts?.keepAlive !== false) {
     await new Promise<void>((resolve) => {
+      let shuttingDown = false;
       const shutdown = (): void => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        process.off("SIGINT", shutdown);
+        process.off("SIGTERM", shutdown);
         void handle.close().finally(() => resolve());
       };
+      onShutdownTrigger = shutdown;
       process.once("SIGINT", shutdown);
       process.once("SIGTERM", shutdown);
     });

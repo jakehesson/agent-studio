@@ -1097,29 +1097,31 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
   });
 
   it("BUG-34: open_studio does not lock embed on {} and args.project='*' or '' bypasses defaultProject", async () => {
-    const projADir = path.join(tmpDir, "proj-a");
-    const projBDir = path.join(tmpDir, "proj-b");
-    await initBoardFile(path.join(projADir, "pipeline", "board.json"), {
-      projectId: "proj-a",
-      suites: { smoke: ["CP0"] },
-    });
-    await initBoardFile(path.join(projBDir, "pipeline", "board.json"), {
-      projectId: "proj-b",
-      suites: { smoke: ["CP0"] },
-    });
-    registerProject({ id: "proj-a", title: "Project A", root: projADir });
-    registerProject({ id: "proj-b", title: "Project B", root: projBDir });
-
-    const agg = new TelemetryAggregator({
-      brainDir: path.join(tmpDir, "b34-brain"),
-      claudeDir: path.join(tmpDir, "b34-claude"),
-      vscodeDir: path.join(tmpDir, "b34-vscode"),
-      copilotHomeDir: path.join(tmpDir, "b34-cop"),
-      includeGlobalTelemetryFile: false,
-      extraWorkspaces: [projADir, projBDir],
-    });
-
+    const prevStudioHome = process.env.AGENT_STUDIO_HOME;
+    process.env.AGENT_STUDIO_HOME = path.join(studioHome, ".agent-studio");
+    let agg: TelemetryAggregator | undefined;
     try {
+      const projADir = path.join(tmpDir, "proj-a");
+      const projBDir = path.join(tmpDir, "proj-b");
+      await initBoardFile(path.join(projADir, "pipeline", "board.json"), {
+        projectId: "proj-a",
+        suites: { smoke: ["CP0"] },
+      });
+      await initBoardFile(path.join(projBDir, "pipeline", "board.json"), {
+        projectId: "proj-b",
+        suites: { smoke: ["CP0"] },
+      });
+      registerProject({ id: "proj-a", title: "Project A", root: projADir });
+      registerProject({ id: "proj-b", title: "Project B", root: projBDir });
+
+      agg = new TelemetryAggregator({
+        brainDir: path.join(tmpDir, "b34-brain"),
+        claudeDir: path.join(tmpDir, "b34-claude"),
+        vscodeDir: path.join(tmpDir, "b34-vscode"),
+        copilotHomeDir: path.join(tmpDir, "b34-cop"),
+        includeGlobalTelemetryFile: false,
+        extraWorkspaces: [projADir, projBDir],
+      });
       const nowEp = Date.now() / 1000;
       agg.ingest([
         {
@@ -1368,7 +1370,12 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
       )?.structuredContent?.project;
       assert.equal(teamProj?.id, "proj-b");
     } finally {
-      agg.dispose();
+      agg?.dispose();
+      if (prevStudioHome === undefined) {
+        delete process.env.AGENT_STUDIO_HOME;
+      } else {
+        process.env.AGENT_STUDIO_HOME = prevStudioHome;
+      }
     }
   });
 

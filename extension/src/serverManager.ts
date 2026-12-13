@@ -66,6 +66,49 @@ const ALLOWED_CHILD_ENV_KEYS = new Set([
   "ELECTRON_RUN_AS_NODE",
 ]);
 
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return (
+      LOOPBACK_HOSTS.has(host) ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isLocalDaemonStale(params: {
+  healthVersion?: string;
+  extensionVersion?: string;
+  daemonStartedAt?: string;
+  bundledCliMtimeMs?: number;
+}): { stale: boolean; reason?: string } {
+  const healthVersion = params.healthVersion?.trim();
+  const extensionVersion = params.extensionVersion?.trim();
+  if (healthVersion && extensionVersion && healthVersion !== extensionVersion) {
+    return { stale: true, reason: "version-mismatch" };
+  }
+  if (
+    params.daemonStartedAt &&
+    typeof params.bundledCliMtimeMs === "number" &&
+    Number.isFinite(params.bundledCliMtimeMs)
+  ) {
+    const startedMs = Date.parse(params.daemonStartedAt);
+    if (
+      Number.isFinite(startedMs) &&
+      startedMs + 1000 < params.bundledCliMtimeMs
+    ) {
+      return { stale: true, reason: "bundle-newer" };
+    }
+  }
+  return { stale: false };
+}
+
 export function validateExternalUrl(
   raw: string,
 ): { ok: true; url: string } | { ok: false; reason: string } {
@@ -477,6 +520,9 @@ export class ServerManager implements vscode.Disposable {
   private warnedInvalidHost: string | undefined;
   private warnedInvalidExternalUrl: string | undefined;
   private promptedExternalAuth = false;
+  private lastHealthInfo:
+    | { baseUrl: string; version?: string; verifiedAt: number }
+    | undefined;
   private readonly onStatusChangedEmitter = new vscode.EventEmitter<ServerStatus>();
   public readonly onStatusChanged = this.onStatusChangedEmitter.event;
   private readonly onWorkspaceChangedEmitter = new vscode.EventEmitter<void>();
@@ -490,6 +536,7 @@ export class ServerManager implements vscode.Disposable {
     private readonly extensionPath: string,
     private readonly output: vscode.OutputChannel,
     private readonly secrets?: vscode.SecretStorage,
+    private readonly extensionVersionOverride?: string,
   ) {}
 
   public isWorkspaceTrusted(): boolean {
@@ -535,6 +582,36 @@ export class ServerManager implements vscode.Disposable {
 
   public getStudioCliPath(): string {
     return path.join(this.extensionPath, "dist", "studio-cli.mjs");
+  }
+
+  public getConfiguredExternalUrl(): string {
+    return this.getConfig().externalUrl;
+  }
+
+  public getExtensionVersion(): string | undefined {
+    if (this.extensionVersionOverride?.trim()) {
+      return this.extensionVersionOverride.trim();
+    }
+    try {
+      const pkgPath = path.join(this.extensionPath, "package.json");
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+        version?: unknown;
+      };
+      return typeof parsed.version === "string" && parsed.version.trim()
+        ? parsed.version.trim()
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private getBundledCliMtimeMs(): number | undefined {
+    try {
+      const st = fs.statSync(this.getStudioCliPath());
+      return st.isFile() && Number.isFinite(st.mtimeMs) ? st.mtimeMs : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   public getWebDir(): string {
@@ -837,6 +914,7 @@ export class ServerManager implements vscode.Disposable {
     baseUrl = this.getLocalBaseUrl(),
     timeoutMs = 1200,
   ): Promise<boolean> {
+    this.lastHealthInfo = undefined;
     const cleanBase = baseUrl.replace(/\/+$/, "");
     const urlCheck = validateExternalUrl(cleanBase);
     if (!urlCheck.ok) {
@@ -924,6 +1002,14 @@ export class ServerManager implements vscode.Disposable {
         this.externalAuthToken = token;
         this.activeAuthToken = token;
       }
+      this.lastHealthInfo = {
+        baseUrl: cleanBase,
+        version:
+          typeof body.version === "string" && body.version.trim()
+            ? body.version.trim()
+            : undefined,
+        verifiedAt: Date.now(),
+      };
       return true;
     } catch {
       return false;
@@ -1010,6 +1096,89 @@ export class ServerManager implements vscode.Disposable {
     return this.startingPromise;
   }
 
+  public async shutdownLocalDaemon(
+    baseUrl: string,
+    port: number,
+  ): Promise<boolean> {
+    if (!this.isWorkspaceTrusted()) {
+      return false;
+    }
+    const cleanBase = baseUrl.replace(/\/+$/, "");
+    if (!isLoopbackUrl(cleanBase)) {
+      return false;
+    }
+
+    const record = readRuntimeServerTokenRecord(
+      port,
+      this.getPrimaryWorkspaceRoot(),
+    );
+    if (!record) {
+      return false;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    let responseStatus: number | null = null;
+    try {
+      const res = await fetch(`${cleanBase}/api/shutdown`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${record.token}`,
+        },
+        signal: controller.signal,
+      });
+      responseStatus = res.status;
+    } catch {
+      responseStatus = null;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (responseStatus === 401 || responseStatus === 403) {
+      return false;
+    }
+
+    if (responseStatus === 404) {
+      if (
+        !Number.isInteger(record.pid) ||
+        record.pid <= 0 ||
+        record.pid === process.pid
+      ) {
+        return false;
+      }
+      const healthVerified = await this.checkHealth(cleanBase, 1000);
+      if (!healthVerified || this.activeAuthToken !== record.token) {
+        return false;
+      }
+      try {
+        process.kill(record.pid, "SIGTERM");
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (code !== "ESRCH") {
+          return false;
+        }
+      }
+    }
+
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      const stillAlive = await this.checkHealth(cleanBase, 400);
+      if (!stillAlive) {
+        this.activeAuthToken = undefined;
+        this.lastHealthInfo = undefined;
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
+    const stopped = !(await this.checkHealth(cleanBase, 400));
+    if (stopped) {
+      this.activeAuthToken = undefined;
+      this.lastHealthInfo = undefined;
+    }
+    return stopped;
+  }
+
   private async ensureRunningInternal(forceStart: boolean): Promise<ServerStatus> {
     if (!this.isWorkspaceTrusted()) {
       this.setMode("offline");
@@ -1025,6 +1194,28 @@ export class ServerManager implements vscode.Disposable {
     // 1. Probe local port first so we NEVER collide with an existing daemon
     if (await this.checkHealth(localBase, 1200)) {
       if (!this.child) {
+        const runtimeRecord = readRuntimeServerTokenRecord(
+          cfg.port,
+          this.getPrimaryWorkspaceRoot(),
+        );
+        const staleness = isLocalDaemonStale({
+          healthVersion: this.lastHealthInfo?.version,
+          extensionVersion: this.getExtensionVersion(),
+          daemonStartedAt: runtimeRecord?.startedAt,
+          bundledCliMtimeMs: this.getBundledCliMtimeMs(),
+        });
+        if (staleness.stale && this.isWorkspaceTrusted() && cfg.autoStart) {
+          this.output.appendLine(
+            `[server] Detected stale local daemon (${staleness.reason}); replacing with current extension bundle...`,
+          );
+          const stopped = await this.shutdownLocalDaemon(localBase, cfg.port);
+          if (stopped) {
+            return this.spawnManagedServer();
+          }
+          this.output.appendLine(
+            `[server] Failed to stop stale local daemon on port ${cfg.port}; attaching to existing daemon instead.`,
+          );
+        }
         this.setMode("external");
         this.output.appendLine(
           `[server] Attached to existing Agent Studio daemon at ${localBase}`,
@@ -1160,18 +1351,35 @@ export class ServerManager implements vscode.Disposable {
       );
       return this.getStatus();
     }
-    if (this.mode === "external" && !this.child) {
-      const ok = await this.checkHealth(this.getLocalBaseUrl(), 1200);
-      if (ok) {
+
+    const cfg = this.getConfig();
+    const configuredExternalUrl = this.getConfiguredExternalUrl();
+    if (configuredExternalUrl) {
+      this.output.appendLine(
+        "[server] External URL configured; re-checking health instead of restarting remote server.",
+      );
+      const healthy = await this.checkHealth(configuredExternalUrl, 1200);
+      this.setMode(healthy ? "external" : "offline");
+      return this.getStatus();
+    }
+
+    const localBase = this.getLocalBaseUrl();
+    if (
+      !this.child &&
+      (this.mode === "external" || (await this.checkHealth(localBase, 1200)))
+    ) {
+      this.output.appendLine(
+        `[server] Restarting attached local Agent Studio daemon on port ${cfg.port}...`,
+      );
+      const stopped = await this.shutdownLocalDaemon(localBase, cfg.port);
+      if (!stopped && (await this.checkHealth(localBase, 800))) {
         this.output.appendLine(
-          `[server] Port ${this.getConfig().port} is served by an external daemon; keeping it running untouched.`,
-        );
-        void vscode.window.showInformationMessage(
-          `Agent Studio is attached to an external daemon on port ${this.getConfig().port}. External daemons are never killed by the extension.`,
+          `[server] Failed to stop attached local daemon on port ${cfg.port}; keeping existing attachment.`,
         );
         this.setMode("external");
         return this.getStatus();
       }
+      return this.spawnManagedServer();
     }
 
     this.stopManagedChild();

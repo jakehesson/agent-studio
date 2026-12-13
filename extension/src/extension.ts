@@ -20,6 +20,7 @@ import {
   type UninstallResultJson,
 } from "./uninstallPreview";
 import {
+  appendLoopbackAuthFragment,
   handleFocusNativeChat,
   StudioPanel,
   StudioSidebarProvider,
@@ -173,7 +174,12 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       await manager.ensureRunning(true);
-      const url = manager.buildViewUrl(manager.getBrowserBaseUrl(), "studio");
+      const rawUrl = manager.buildViewUrl(manager.getBrowserBaseUrl(), "studio");
+      const url = appendLoopbackAuthFragment(
+        rawUrl,
+        manager.getAuthToken(),
+        manager.isWorkspaceTrusted(),
+      );
       await vscode.env.openExternal(vscode.Uri.parse(url));
     }),
     vscode.commands.registerCommand("agentStudio.focusNativeChat", async () => {
@@ -552,6 +558,26 @@ export function activate(context: vscode.ExtensionContext): void {
           void StudioPanel.currentPanel?.pushLiveAuthToken();
         }
       }
+    }),
+    vscode.commands.registerCommand("agentStudio.copyAccessToken", async () => {
+      if (!(await requireTrustedWorkspace(manager, "copy the Studio access token"))) {
+        return;
+      }
+      let token = manager.getAuthToken();
+      if (!token) {
+        await manager.ensureRunning(false);
+        token = manager.getAuthToken();
+      }
+      if (!token) {
+        void vscode.window.showWarningMessage(
+          "Agent Studio access token is not available (server offline or no token configured).",
+        );
+        return;
+      }
+      await vscode.env.clipboard.writeText(token);
+      void vscode.window.showInformationMessage(
+        "Agent Studio access token copied to clipboard.",
+      );
     }),
   );
 
