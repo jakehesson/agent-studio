@@ -151,6 +151,7 @@ interface AntigravityRow {
   source?: string;
   type?: string;
   status?: string;
+  error?: string;
   created_at?: string;
   content?: string;
   thinking?: string;
@@ -989,6 +990,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
     const agentParent = new Map<string, string>();
     const pendingSpawns: Array<{
       parentCid: string;
+      baseSlug: string;
       targetId: string;
       role: string;
       prompt: string;
@@ -1194,6 +1196,8 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         isSelfDaemon: boolean;
         questionPrompt?: string;
         blockedOnUser?: boolean;
+        isSubagentInvoke?: boolean;
+        spawnEvent?: EnrichedEvent;
       }> = [];
       const pruneStaleNotify = (): void => {
         for (let oi = openToolCalls.length - 1; oi >= 0; oi--) {
@@ -1421,15 +1425,24 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               }
             }
 
+            let spawnedBaseSlug: string | undefined;
             if (spawnIdx >= 0) {
               const popped = pendingSpawns.splice(spawnIdx, 1)[0];
               spawnedId = popped?.targetId;
+              spawnedBaseSlug = popped?.baseSlug;
               spawnedRole = popped?.role ?? "";
               requestedModel = popped?.requestedModel;
               spawnEvent = popped?.spawnEvent;
+              if (popped?.spawnEvent.toolCallId) {
+                const openIdx = openToolCalls.findIndex(
+                  (tc) => tc.toolCallId === popped.spawnEvent.toolCallId,
+                );
+                if (openIdx >= 0) openToolCalls.splice(openIdx, 1);
+              }
             }
             if (!convToAgent.has(childCid)) {
-              let baseId = spawnedId || `subagent-${childCid.slice(0, 6)}`;
+              let baseId =
+                spawnedBaseSlug || spawnedId || `subagent-${childCid.slice(0, 6)}`;
               const existingConv = agentToConv.get(baseId);
               if (existingConv && existingConv !== childCid) {
                 let n = 2;
@@ -1562,80 +1575,168 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         // 4. GENERIC tool result row closes oldest open tool call (when status !== RUNNING and not subagent-create row)
         if (rtype === "GENERIC" && !isCreatedSubagentRow) {
           const selfDaemon = isSelfDaemonCommand(content);
-          if (rstatus !== "RUNNING" && openToolCalls.length > 0) {
-            const finished = openToolCalls.shift()!;
-            const isErr = rstatus === "ERROR";
-            rawEvents.push(
-              makeEvent({
-                epoch,
-                agentId: senderId,
-                kind: "tool_end",
-                toolName: finished.toolName,
-                toolCallId: finished.toolCallId,
-                summary: cleanHumanSummary(
-                  isErr
-                    ? `Failed: ${finished.summary}`
-                    : `Completed: ${finished.summary}`,
-                  140,
-                ),
-                status: isErr ? "error" : "ok",
-                isError: isErr,
-                isSelfDaemon: finished.isSelfDaemon || selfDaemon,
-                payload: {
-                  conv: cid,
-                  source: rsource,
-                  outputPreview: content.slice(0, 400),
-                  ...(!isErr ? { routineEnd: true } : {}),
-                },
-              }),
+          const errText = `${content}\n${typeof row.error === "string" ? row.error : ""}`;
+          const mentionsSubagentErr = /(?:invoke_subagent|\bsubagent\b)/i.test(
+            errText,
+          );
+          const cancelOptimisticSpawn = (targetSpawnEv: EnrichedEvent, summaryText: string): void => {
+            const pendingIdx = pendingSpawns.findIndex(
+              (p) => p.spawnEvent === targetSpawnEv,
             );
-            if (
-              !isErr &&
-              (finished.toolName === "ask_question" ||
-                (finished.toolName === "notify_user" && finished.blockedOnUser)) &&
-              content.trim()
-            ) {
-              const answerText = extractAntigravityAnswerText(content);
-              if (answerText) {
-                const cleanAns =
-                  cleanHumanSummary(answerText, 130) || answerText.slice(0, 130);
-                const inlineBody = answerText.slice(0, 1400);
-                rawEvents.push(
-                  makeEvent({
-                    epoch: epoch + 0.0002,
-                    agentId: senderId,
-                    targetAgentId: senderId,
-                    kind: "user_input",
-                    toolCallId: `${finished.toolCallId}:answer`,
-                    summary: `Human: ${cleanAns}`,
-                    payload: {
-                      isHumanAnswer: true,
-                      questionToolCallId: finished.toolCallId,
-                      ...(finished.questionPrompt
-                        ? { questionPrompt: finished.questionPrompt }
-                        : {}),
+            const removedPending =
+              pendingIdx >= 0 ? pendingSpawns.splice(pendingIdx, 1)[0] : undefined;
+            const orphanTarget = removedPending?.targetId;
+            if (orphanTarget && !agentToConv.has(orphanTarget)) {
+              agentLabels.delete(orphanTarget);
+              agentParent.delete(orphanTarget);
+            }
+            const evIdx = rawEvents.indexOf(targetSpawnEv);
+            if (evIdx >= 0) {
+              rawEvents[evIdx] = makeEvent({
+                epoch: targetSpawnEv.epoch,
+                agentId: targetSpawnEv.agentId,
+                kind: "tool_start",
+                toolName: targetSpawnEv.toolName ?? "invoke_subagent",
+                toolCallId: targetSpawnEv.toolCallId,
+                summary: summaryText,
+                payload: {
+                  ...(targetSpawnEv.payload ?? {}),
+                },
+              });
+              fullBodies.delete(targetSpawnEv);
+            }
+          };
+
+          if (rstatus !== "RUNNING" && openToolCalls.length > 0) {
+            const isErr = rstatus === "ERROR";
+            let finishIdx = 0;
+            if (openToolCalls[0]?.isSubagentInvoke) {
+              const nonSubIdx = openToolCalls.findIndex((tc) => !tc.isSubagentInvoke);
+              if (nonSubIdx >= 0 && (!isErr || !mentionsSubagentErr)) {
+                finishIdx = nonSubIdx;
+              } else if (!isErr) {
+                // Non-error GENERIC rows (e.g. send_message/notify_user) must never cancel an open invoke_subagent
+                finishIdx = -1;
+              }
+            }
+            if (finishIdx >= 0) {
+              const finished = openToolCalls.splice(finishIdx, 1)[0]!;
+              if (finished.isSubagentInvoke && finished.spawnEvent) {
+                cancelOptimisticSpawn(finished.spawnEvent, finished.summary);
+              }
+              rawEvents.push(
+                makeEvent({
+                  epoch,
+                  agentId: senderId,
+                  kind: "tool_end",
+                  toolName: finished.toolName,
+                  toolCallId: finished.toolCallId,
+                  summary: cleanHumanSummary(
+                    isErr
+                      ? `Failed: ${finished.summary}`
+                      : `Completed: ${finished.summary}`,
+                    140,
+                  ),
+                  status: isErr ? "error" : "ok",
+                  isError: isErr,
+                  isSelfDaemon: finished.isSelfDaemon || selfDaemon,
+                  payload: {
+                    conv: cid,
+                    source: rsource,
+                    outputPreview: content.slice(0, 400),
+                    ...(!isErr ? { routineEnd: true } : {}),
+                  },
+                }),
+              );
+              if (
+                !isErr &&
+                (finished.toolName === "ask_question" ||
+                  (finished.toolName === "notify_user" && finished.blockedOnUser)) &&
+                content.trim()
+              ) {
+                const answerText = extractAntigravityAnswerText(content);
+                if (answerText) {
+                  const cleanAns =
+                    cleanHumanSummary(answerText, 130) || answerText.slice(0, 130);
+                  const inlineBody = answerText.slice(0, 1400);
+                  rawEvents.push(
+                    makeEvent({
+                      epoch: epoch + 0.0002,
+                      agentId: senderId,
                       targetAgentId: senderId,
-                      body: inlineBody,
-                      conv: cid,
-                    },
-                    fullBody: answerText,
-                    inlineBody,
-                  }),
-                );
+                      kind: "user_input",
+                      toolCallId: `${finished.toolCallId}:answer`,
+                      summary: `Human: ${cleanAns}`,
+                      payload: {
+                        isHumanAnswer: true,
+                        questionToolCallId: finished.toolCallId,
+                        ...(finished.questionPrompt
+                          ? { questionPrompt: finished.questionPrompt }
+                          : {}),
+                        targetAgentId: senderId,
+                        body: inlineBody,
+                        conv: cid,
+                      },
+                      fullBody: answerText,
+                      inlineBody,
+                    }),
+                  );
+                }
               }
             }
           } else if (rstatus === "ERROR") {
-            rawEvents.push(
-              makeEvent({
-                epoch,
-                agentId: senderId,
-                kind: "tool_end",
-                summary: cleanHumanSummary(`Error: ${content}`, 140),
-                status: "error",
-                isError: true,
-                payload: { conv: cid },
-              }),
-            );
+            let matchedPending: (typeof pendingSpawns)[number] | undefined;
+            if (mentionsSubagentErr) {
+              const cidSpawns = pendingSpawns.filter((p) => p.parentCid === cid);
+              if (cidSpawns.length === 1) {
+                matchedPending = cidSpawns[0];
+              } else if (cidSpawns.length > 1) {
+                const errLow = errText.toLowerCase();
+                matchedPending = cidSpawns.find(
+                  (p) =>
+                    errLow.includes(p.baseSlug.toLowerCase()) ||
+                    errLow.includes(p.role.toLowerCase()),
+                );
+              }
+            }
+            if (matchedPending) {
+              cancelOptimisticSpawn(
+                matchedPending.spawnEvent,
+                cleanHumanSummary(`Spawn ${matchedPending.role}`, 140),
+              );
+              rawEvents.push(
+                makeEvent({
+                  epoch,
+                  agentId: senderId,
+                  kind: "tool_end",
+                  toolName: matchedPending.spawnEvent.toolName ?? "invoke_subagent",
+                  toolCallId: matchedPending.spawnEvent.toolCallId,
+                  summary: cleanHumanSummary(
+                    `Failed: Spawn ${matchedPending.role}`,
+                    140,
+                  ),
+                  status: "error",
+                  isError: true,
+                  payload: {
+                    conv: cid,
+                    source: rsource,
+                    outputPreview: content.slice(0, 400),
+                  },
+                }),
+              );
+            } else {
+              rawEvents.push(
+                makeEvent({
+                  epoch,
+                  agentId: senderId,
+                  kind: "tool_end",
+                  summary: cleanHumanSummary(`Error: ${content}`, 140),
+                  status: "error",
+                  isError: true,
+                  payload: { conv: cid },
+                }),
+              );
+            }
           }
         }
 
@@ -1674,26 +1775,45 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               const role = unquoteArg(args.Role) || rawType;
               const prompt = unquoteArg(args.Prompt);
               const requestedModel = unquoteArg(args.Model ?? args.model);
-              const targetSlug = rawType
-                .trim()
-                .toLowerCase()
-                .replace(/\s+/g, "-");
-              if (!agentLabels.has(targetSlug)) {
-                agentLabels.set(targetSlug, role || prettifyAgentLabel(targetSlug));
+              const targetSlug =
+                rawType.trim().toLowerCase().replace(/\s+/g, "-") || "subagent";
+              // Never let an in-flight/optimistic spawn collide with an already-discovered
+              // sibling of the same TypeName (e.g., an idle completed subagent).
+              let pendingTargetId = targetSlug;
+              if (
+                agentToConv.has(pendingTargetId) ||
+                pendingSpawns.some((p) => p.targetId === pendingTargetId)
+              ) {
+                let n = 2;
+                while (
+                  agentToConv.has(`${targetSlug}-${n}`) ||
+                  pendingSpawns.some((p) => p.targetId === `${targetSlug}-${n}`)
+                ) {
+                  n++;
+                }
+                pendingTargetId = `${targetSlug}-${n}`;
               }
-              agentParent.set(targetSlug, senderId);
+              if (!agentLabels.has(pendingTargetId)) {
+                agentLabels.set(
+                  pendingTargetId,
+                  role || prettifyAgentLabel(pendingTargetId),
+                );
+              }
+              agentParent.set(pendingTargetId, senderId);
               const spawnSummary = cleanHumanSummary(`Spawned ${role}`, 140);
+              const invokeSummary = cleanHumanSummary(`Spawn ${role}`, 140);
               const inlinePrompt = prompt.slice(0, 1000);
               const spawnEvent = makeEvent({
                 epoch: epoch + tcIdx * 0.0001,
                 agentId: senderId,
-                targetAgentId: targetSlug,
+                targetAgentId: pendingTargetId,
                 kind: "subagent_spawn",
                 toolName: tname,
                 toolCallId,
                 summary: spawnSummary,
                 payload: {
                   role,
+                  agentType: rawType,
                   ...(requestedModel ? { requestedModel } : {}),
                   prompt: inlinePrompt,
                   conv: cid,
@@ -1704,10 +1824,19 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               rawEvents.push(spawnEvent);
               pendingSpawns.push({
                 parentCid: cid,
-                targetId: targetSlug,
+                baseSlug: targetSlug,
+                targetId: pendingTargetId,
                 role,
                 prompt,
                 requestedModel: requestedModel || undefined,
+                spawnEvent,
+              });
+              openToolCalls.push({
+                toolCallId,
+                toolName: tname,
+                summary: invokeSummary,
+                isSelfDaemon: false,
+                isSubagentInvoke: true,
                 spawnEvent,
               });
             } else if (tname === "manage_subagents") {
