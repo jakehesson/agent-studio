@@ -5,6 +5,34 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-12-13
+
+### Added
+- **UI/UX Pro Max Design System & Approved 6-Page Specs (`S1-134`):**
+  - Installed `nextlevelbuilder/ui-ux-pro-max-skill` (`.agents/skills/ui-ux-pro-max/`, `skills-lock.json`) and authored the canonical design system (`design-system/agent-studio/MASTER.md`), per-page specs (`design-system/agent-studio/pages/{live-studio,usage-insights,agent-team,agile-board,mockups,doctor}.md`), and 7 interactive reference mockups (`docs/mockups/redesign-00..06/mockup.html`).
+- **Precision Obsidian & Light Paper Dual-Theme Redesign (`S1-136`–`S1-142`):**
+  - **Foundation (`S1-136`):** Implemented Precision Obsidian (dark-first) + Light Paper (`[data-theme="light"]`) dual-theme tokens (`web/src/styles/tokens.css`, `web/src/utils/theme.ts`), Signal Emerald accents, a unified `20×20` `1.5px` SVG icon system (`web/src/utils/icons.ts`), modular per-view CSS architecture, and the redesigned `ContextBar` shell (`web/src/components/ContextBar.ts`).
+  - **Live Studio (`S1-137`):** Redesigned Topology mesh, Activity Feed, Timeline Scrubber, Payload Inspector, Behind-Response Drawer, and a vertically resizable **Waiting on you** prompt dock (`web/src/components/{TopologySvg,ActivityFeed,TimelineScrubber,PayloadInspector,BehindResponseDrawer,QuestionCard}.ts`).
+  - **Usage Insights (`S1-138`):** Placed Usage & Cache charts above the Context Pool section, added the **Executive Efficiency Digest** and **Efficiency Playbook**, and introduced progressive hidden-by-default `Guide Notes` / `?` toggletips (`web/src/views/Usage.ts`, `web/src/components/ContextPoolPanel.ts`, `web/src/styles/usage.css`).
+  - **Agent Team (`S1-139`):** Built a calm 3-tab workbench (`Roster`, `Routing & Models`, `Rules & Skills`) with a Smart-Zone ruler and refreshed `ModelIndexDialog` (`web/src/views/Team.ts`, `web/src/components/ModelIndexDialog.ts`, `web/src/styles/team.css`).
+  - **Agile Board (`S1-140`):** Delivered Linear-grade Kanban cards, a sticky item Inspector, and a Testrun Matrix (`web/src/views/AgileBoard.ts`, `web/src/styles/board.css`).
+  - **Mockups Studio (`S1-141`):** Implemented a 3-pane workspace with clean split resizers, gallery search/filters, DOM Inspect element pinning, and redesigned `MockupSessionChat` (`web/src/views/Mockups.ts`, `web/src/components/MockupSessionChat.ts`, `web/src/styles/mockups.css`).
+  - **Doctor & Guides (`S1-142`):** Added a Health Matrix, filterable Check Ledger, and Usage Guides tablist (`web/src/views/Doctor.ts`, `web/src/styles/doctor.css`), maintaining Galaxy Z Fold 7 three-tier responsive ergonomics and WCAG AA / Forced Colors support across all views.
+
+### Changed
+- **`/learn` Core Blueprint & Skill Propagation (`S1-135`):**
+  - Propagated parallel UX peer-sync, CSP safety, and token-efficiency learnings across `src/templates/{prompts,skills}.ts`, `.agent-team/`, and compiled Antigravity, Claude Code, and GitHub Copilot / VS Code targets (plus `tests/unit/compiler.test.ts`).
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.30.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.30.x`).
+
+### Fixed
+- **`BUG-55` (Antigravity Git Worktree Mockup Root):** Carved out `~/.gemini/antigravity/worktrees/<repo>/<worktree>` in `isProtectedWorkspaceRoot` (`src/server/mockups.ts`, `tests/unit/security-http-mockups.test.ts`) so worktree mockups load cleanly.
+- **`BUG-56` (Workspace-Scoped Mockup & Prompt Resolution):** Preserved workspace-scoped mockups and pending prompt auto-resolution when a manifest's `project.id` differs from the registered worktree slug (`src/server/mockups.ts`, `src/server/http-server.ts`).
+- **`BUG-57` (Scoped Mockups Prompt-Dock CSS):** Scoped `web/src/styles/mockups.css` prompt-dock rules strictly under `.msc-shell` to prevent cross-view CSS leakage.
+- **`BUG-58` (Agile Board Select Bubbling & Focused Control Protection):** Stopped Role/Sprint `<select>` click bubbling in `web/src/views/AgileBoard.ts` and deferred SSE/background re-renders while interactive controls hold focus (`web/src/views/{AgileBoard,Usage,Team,Doctor}.ts`, `web/src/components/ContextBar.ts`).
+- **`BUG-59` (Failed Subagent Telemetry Isolation):** Prevented failed `invoke_subagent` calls from reactivating idle sibling subagents (`src/telemetry/adapters/{antigravity,claude-code}.ts`, `src/telemetry/normalizer.ts`, `web/src/state/snapshot.ts`).
+- **`BUG-36` (Gemini 4 Hydrogen Tier Classification):** Classified `Gemini 4 Hydrogen Tiered High` as `balanced` and `Xhigh` / `Neon` as `reasoning` (`src/models/{defaults,pricing}.ts`, `src/schema/model-index.ts`, `web/src/state/modelIndex.ts`).
+
 ## [0.29.2] - 2026-12-13
 
 ### Fixed
