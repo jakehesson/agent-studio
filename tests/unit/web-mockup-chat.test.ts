@@ -225,6 +225,12 @@ const webQuestionCard = loadTranspiledTsModule<Record<string, unknown>>(
   "web/src/components/QuestionCard.ts",
   (specifier) => {
     if (specifier === "../utils.js") return webUtils;
+    if (specifier === "../utils/icons.js") {
+      return {
+        renderIcon: (name: string) => `<span data-icon="${name}" aria-hidden="true"></span>`,
+        renderBrandGlyph: () => '<span data-brand-glyph aria-hidden="true"></span>',
+      };
+    }
     throw new Error(`Unexpected import ${specifier} in web/src/components/QuestionCard.ts`);
   }
 );

@@ -26,11 +26,23 @@ import {
   cleanSummaryText,
   colorForEventKind,
   escHtml,
+  fmtContextWindow,
   fmtDuration,
+  fmtTokens,
   formatActorName,
+  getContextZone,
   getIdeMeta,
   trunc,
 } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
+
+function renderExternalToolIcon(extId: string): string {
+  if (extId.startsWith("ext:mcp:")) return renderIcon("sliders", { size: 13 });
+  if (extId === "ext:board") return renderIcon("board", { size: 13 });
+  if (extId === "ext:web") return renderIcon("external", { size: 13 });
+  if (extId === "ext:shell") return renderIcon("refresh", { size: 13 });
+  return renderIcon("feed", { size: 13 });
+}
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const VIEW_MODE_KEY = "agentStudio.topologyViewMode";
@@ -172,11 +184,11 @@ export class TopologySvg {
         <div class="topo-head-left">
           <span class="card-title">Agent Topology</span>
           <div class="legend" aria-label="Status legend">
-            <span><i class="sw" style="background:#c084fc"></i>Thinking</span>
-            <span><i class="sw" style="background:#f59e0b"></i>Working</span>
-            <span><i class="sw" style="background:#06b6d4"></i>Waiting</span>
-            <span><i class="sw" style="background:#f43f5e"></i>Blocked</span>
-            <span><i class="sw" style="background:#10b981"></i>Done</span>
+            <span><i class="sw" style="background:var(--status-think-dot)"></i>Thinking</span>
+            <span><i class="sw" style="background:var(--status-work-dot)"></i>Working</span>
+            <span><i class="sw" style="background:var(--status-wait-dot)"></i>Waiting</span>
+            <span><i class="sw" style="background:var(--status-err-dot)"></i>Blocked</span>
+            <span><i class="sw" style="background:var(--status-live-dot)"></i>Done</span>
           </div>
         </div>
         <div class="topo-head-right">
@@ -190,10 +202,11 @@ export class TopologySvg {
             <button type="button" class="seg-btn" data-view-mode="grouped" aria-pressed="false">Grouped</button>
             <button type="button" class="seg-btn" data-view-mode="mesh" aria-pressed="true">Mesh</button>
           </div>
-          <div class="zoom-bar" data-zoom-bar role="group" aria-label="Canvas zoom controls">
+          <div class="zoom-bar" data-zoom-bar role="toolbar" aria-label="Canvas zoom controls">
             <button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
             <button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>
             <button type="button" data-zoom="fit" title="Reset view to fit">Fit</button>
+            <span class="zoom-pct tabular-nums" data-zoom-pct>100%</span>
           </div>
           <button type="button" class="fs-btn" data-clear-agent hidden>Clear Filter</button>
         </div>
@@ -262,7 +275,7 @@ export class TopologySvg {
           data-kpi-msgs-btn
           aria-label="Open all session messages in Messages tab"
         >
-          <span>Messages ↗</span>
+          <span>Messages ${renderIcon("chevronRight", { size: 12 })}</span>
           <b data-kpi-msgs>0</b>
         </button>
       </div>
@@ -511,7 +524,7 @@ export class TopologySvg {
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("r", "5.5");
     dot.setAttribute("fill", colorForEventKind(ev.kind, ev.payload));
-    dot.setAttribute("stroke", "#ffffff");
+    dot.setAttribute("stroke", "var(--surface-1)");
     dot.setAttribute("stroke-width", "1.4");
     pg.appendChild(dot);
 
@@ -670,16 +683,8 @@ export class TopologySvg {
       `<button type="button" class="filter-chip" data-topo-filter="active" aria-pressed="${this.statusFilter === "active" && !this.extFilter}">Active &amp; Waiting (${activeClusterCount})</button>`,
       `<button type="button" class="filter-chip" data-topo-filter="done" aria-pressed="${this.statusFilter === "done" && !this.extFilter}">Completed (${doneClusterCount})</button>`,
       ...model.externalNodes.map((ext) => {
-        const icon = ext.id.startsWith("ext:mcp:")
-          ? "🔌"
-          : ext.id === "ext:board"
-            ? "📋"
-            : ext.id === "ext:web"
-              ? "🌐"
-              : ext.id === "ext:shell"
-                ? "⚡"
-                : "📁";
-        return `<button type="button" class="filter-chip" data-topo-filter="${escHtml(ext.id)}" aria-pressed="${this.extFilter === ext.id}">${icon} ${escHtml(ext.label)} · ${ext.toolCalls}</button>`;
+        const icon = renderExternalToolIcon(ext.id);
+        return `<button type="button" class="filter-chip" data-topo-filter="${escHtml(ext.id)}" aria-pressed="${this.extFilter === ext.id}">${icon}<span>${escHtml(ext.label)} · ${ext.toolCalls}</span></button>`;
       }),
     ];
 
@@ -763,7 +768,7 @@ export class TopologySvg {
               : `<span class="edge-line" aria-hidden="true"></span>`
           }
           <span class="edge-line" aria-hidden="true"></span>
-          <span aria-hidden="true" style="color:#f59e0b;">▶</span>
+          <span class="edge-arrow" aria-hidden="true">${renderIcon("chevronRight", { size: 13 })}</span>
         </div>
       `);
     }
@@ -810,7 +815,7 @@ export class TopologySvg {
             <div class="run-top-right">
               ${
                 rootHasPending
-                  ? `<button type="button" class="needs-input-badge" data-thread-key="all" data-force-thread="1" data-prompt-agent-id="${escHtml(root.id)}" aria-label="Needs input — open messages for ${escHtml(root.label || "Coordinator")}"><span aria-hidden="true">?</span> Needs Input</button>`
+                  ? `<button type="button" class="needs-input-badge" data-thread-key="all" data-force-thread="1" data-prompt-agent-id="${escHtml(root.id)}" aria-label="Needs input — open messages for ${escHtml(root.label || "Coordinator")}">${renderIcon("help", { size: 11 })} <span>Needs Input</span></button>`
                   : ""
               }
               ${
@@ -821,14 +826,15 @@ export class TopologySvg {
                     </button>`
                   : ""
               }
-              <span class="state-tag ${rState}">${isBusy ? `● ${root.status}` : root.status === "DONE" ? "✓ DONE" : root.status}</span>
+              <span class="state-tag ${rState}">${isBusy ? `<span class="state-tag-dot" aria-hidden="true"></span>${root.status}` : root.status === "DONE" ? `${renderIcon("check", { size: 11 })}DONE` : root.status}</span>
             </div>
           </div>
           <div class="basic-summary-line">${escHtml(rSummary)}</div>
+          ${this.renderContextMicroMeterHtml(root)}
           ${this.renderTopoStepPillHtml(root.id, root.label || "Coordinator")}
           <div class="cluster-foot-row">
             ${teleHtml}
-            <span class="ide-chip" style="color:${ideMeta.color};border-color:${ideMeta.border};background:${ideMeta.bg}">${escHtml(ideMeta.short)}</span>
+            <span class="ide-chip ide-${escHtml(ideMeta.id)}">${escHtml(ideMeta.short)}</span>
           </div>
           ${isBusy ? `<div class="scan-track" aria-hidden="true"></div>` : ""}
         </div>
@@ -888,15 +894,7 @@ export class TopologySvg {
       laneExternal.hidden = false;
       const nextExtHtml = model.externalNodes
         .map((ext) => {
-          const icon = ext.id.startsWith("ext:mcp:")
-            ? "🔌"
-            : ext.id === "ext:board"
-              ? "📋"
-              : ext.id === "ext:web"
-                ? "🌐"
-                : ext.id === "ext:shell"
-                  ? "⚡"
-                  : "📁";
+          const icon = renderExternalToolIcon(ext.id);
           const sub = `${ext.toolCalls} calls · ${trunc(cleanSummaryText(ext.summary) || "ready", 28)}`;
           return `
             <button
@@ -905,7 +903,7 @@ export class TopologySvg {
               data-ext-filter="${escHtml(ext.id)}"
               aria-pressed="${this.extFilter === ext.id}"
             >
-              <span class="ext-lane-title">${icon} ${escHtml(ext.label)}</span>
+              <span class="ext-lane-title">${icon}<span>${escHtml(ext.label)}</span></span>
               <span class="ext-lane-sub">${escHtml(sub)}</span>
             </button>
           `;
@@ -940,17 +938,20 @@ export class TopologySvg {
     const visibleRuns: ClusterRunItem[] = isExpanded ? c.runs : activeRuns;
     const basicPill =
       c.state === "working"
-        ? "● WORKING"
+        ? `<span class="state-tag-dot" aria-hidden="true"></span>WORKING`
         : c.state === "waiting"
-          ? "WAITING"
+          ? `WAITING`
           : c.state === "blocked"
-            ? "● BLOCKED"
-            : "✓ DONE";
+            ? `<span class="state-tag-dot" aria-hidden="true"></span>BLOCKED`
+            : `${renderIcon("check", { size: 11 })}DONE`;
     const isSelected =
       this.selectedId !== null && c.agentIds.includes(this.selectedId);
     const ideMeta = getIdeMeta(c.ide);
     const pendingRun = c.runs.find((r) => Boolean(r.agent.pendingPrompt));
     const hasPending = Boolean(pendingRun);
+    const meterAgent =
+      c.runs.find((r) => r.id === c.leadAgentId)?.agent ??
+      c.runs.find((r) => Boolean(r.agent.usage?.contextWindow))?.agent;
 
     return `
       <article
@@ -977,7 +978,7 @@ export class TopologySvg {
           <div class="run-top-right">
             ${
               pendingRun
-                ? `<button type="button" class="needs-input-badge" data-thread-key="${escHtml(c.threadKey)}" ${c.runs.length > 1 ? `data-run-id="${escHtml(pendingRun.id)}"` : ""} data-force-thread="1" data-prompt-agent-id="${escHtml(pendingRun.id)}" aria-label="Needs input — open messages for ${escHtml(pendingRun.displayId)}"><span aria-hidden="true">?</span> Needs Input</button>`
+                ? `<button type="button" class="needs-input-badge" data-thread-key="${escHtml(c.threadKey)}" ${c.runs.length > 1 ? `data-run-id="${escHtml(pendingRun.id)}"` : ""} data-force-thread="1" data-prompt-agent-id="${escHtml(pendingRun.id)}" aria-label="Needs input — open messages for ${escHtml(pendingRun.displayId)}">${renderIcon("help", { size: 11 })} <span>Needs Input</span></button>`
                 : ""
             }
             ${
@@ -993,6 +994,7 @@ export class TopologySvg {
         </div>
 
         <div class="basic-summary-line">${escHtml(c.leadTask)}</div>
+        ${this.renderContextMicroMeterHtml(meterAgent)}
 
         ${
           visibleRuns.length
@@ -1008,7 +1010,7 @@ export class TopologySvg {
                           <div class="run-top-right">
                             ${
                               rHasPending
-                                ? `<button type="button" class="needs-input-badge" data-thread-key="${escHtml(c.threadKey)}" data-run-id="${escHtml(r.id)}" data-force-thread="1" data-prompt-agent-id="${escHtml(r.id)}" aria-label="Needs input — open messages for ${escHtml(r.displayId)}"><span aria-hidden="true">?</span> Needs Input</button>`
+                                ? `<button type="button" class="needs-input-badge" data-thread-key="${escHtml(c.threadKey)}" data-run-id="${escHtml(r.id)}" data-force-thread="1" data-prompt-agent-id="${escHtml(r.id)}" aria-label="Needs input — open messages for ${escHtml(r.displayId)}">${renderIcon("help", { size: 11 })} <span>Needs Input</span></button>`
                                 : ""
                             }
                             ${
@@ -1019,7 +1021,7 @@ export class TopologySvg {
                                   </button>`
                                 : ""
                             }
-                            <span class="state-tag ${r.state}">${r.state === "done" ? "✓ done" : r.state} · ${r.tools}t</span>
+                            <span class="state-tag ${r.state}">${r.state === "done" ? `${renderIcon("check", { size: 11 })}done` : r.state} · ${r.tools}t</span>
                           </div>
                         </div>
                         <div class="run-task" title="${escHtml(r.task)}">${escHtml(r.task)}</div>
@@ -1038,18 +1040,41 @@ export class TopologySvg {
           ${
             doneRuns.length > 0
               ? `<button type="button" class="collapse-btn" data-toggle-done="${escHtml(c.id)}" aria-expanded="${isExpanded}">
-                  ${isExpanded ? `− Hide ${doneRuns.length} done` : `+${doneRuns.length} done ▾`}
+                  ${isExpanded ? `− Hide ${doneRuns.length} done` : `+${doneRuns.length} done ${renderIcon("chevron", { size: 11 })}`}
                 </button>`
               : `<span></span>`
           }
           <div class="run-top-right">
             <span class="tele-mono">${c.totalTools} tools · ${c.msgsSent}↑ ${c.msgsRecv}↓</span>
-            <span class="ide-chip" style="color:${ideMeta.color};border-color:${ideMeta.border};background:${ideMeta.bg}">${escHtml(ideMeta.short)}</span>
+            <span class="ide-chip ide-${escHtml(ideMeta.id)}">${escHtml(ideMeta.short)}</span>
           </div>
         </div>
 
         ${c.state === "working" ? `<div class="scan-track" aria-hidden="true"></div>` : ""}
       </article>
+    `;
+  }
+
+  private renderContextMicroMeterHtml(agent?: AgentNodeSnapshot): string {
+    const u = agent?.usage;
+    if (!u || !Number.isFinite(u.contextWindow) || u.contextWindow <= 0) return "";
+    const pct = Math.min(100, Math.max(0, u.contextPercent));
+    const zone = getContextZone(pct);
+    const usedTok = fmtTokens(u.contextTokens || u.totalTokens);
+    const winTok = fmtContextWindow(u.contextWindow);
+    return `
+      <div class="ctx-micro detail-only">
+        <div class="ctx-micro-head">
+          <span>CTX ${pct.toFixed(1)}%</span>
+          <span>${escHtml(usedTok)} / ${escHtml(winTok)}</span>
+        </div>
+        <div class="ctx-track" title="Smart Zone <=40% · Handoff 55% · Compact >70%">
+          <div class="ctx-fill is-${zone.id}" style="width:${pct.toFixed(1)}%"></div>
+          <span class="ctx-tick" style="left:40%"></span>
+          <span class="ctx-tick" style="left:55%"></span>
+          <span class="ctx-tick" style="left:70%"></span>
+        </div>
+      </div>
     `;
   }
 
@@ -1112,7 +1137,7 @@ export class TopologySvg {
           <span class="exec-step-glyph">${renderStepGlyphHtml(glyphStatus, frozen)}</span>
           <span class="topo-step-fraction tabular-nums">${st.doneCount}/${st.totalCount}</span>
           <span class="topo-step-title">${escHtml(labelText)}</span>
-          <span class="topo-step-caret" aria-hidden="true">▾</span>
+          <span class="topo-step-caret" aria-hidden="true">${renderIcon("chevron", { size: 12 })}</span>
         </span>
         ${renderProgressSegmentsHtml(st.steps)}
       </button>
@@ -1135,14 +1160,14 @@ export class TopologySvg {
         const offset = -(i * (circ / n)) + circ * 0.25;
         const stroke =
           step.status === "done"
-            ? "#10b981"
+            ? "var(--status-live-dot)"
             : step.status === "in_progress"
-              ? "#38bdf8"
+              ? "var(--focus-ring)"
               : step.status === "failed"
-                ? "#f43f5e"
+                ? "var(--status-err-dot)"
                 : step.status === "skipped"
-                  ? "#64748b"
-                  : "#334155";
+                  ? "var(--text-muted)"
+                  : "var(--border-strong)";
         return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(2)} ${(circ - segLen).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />`;
       })
       .join("");
@@ -1186,18 +1211,18 @@ export class TopologySvg {
         const st = card.dataset.state || "done";
         const color =
           st === "working"
-            ? "#f59e0b"
+            ? "var(--status-work-dot)"
             : st === "blocked"
-              ? "#f43f5e"
-              : "#a855f7";
+              ? "var(--status-err-dot)"
+              : "var(--status-think-dot)";
         const pillBorder =
           st === "working"
-            ? "#f59e0b"
+            ? "var(--status-work-dot)"
             : st === "waiting"
-              ? "#06b6d4"
+              ? "var(--status-wait-dot)"
               : st === "blocked"
-                ? "#f43f5e"
-                : "#c084fc";
+                ? "var(--status-err-dot)"
+                : "var(--status-think-dot)";
         const op = st === "done" ? "0.66" : "0.92";
         const dash = st === "working" || st === "blocked" ? `stroke-dasharray="6 4"` : "";
         const cls = st === "working" ? "bus-path is-work" : "";
@@ -1242,7 +1267,7 @@ export class TopologySvg {
           const ex = eRect.left - treeRect.left + eRect.width / 2;
           const ey = eRect.top - treeRect.top;
           paths.push(
-            `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#38bdf8" stroke-opacity="0.16" stroke-dasharray="3 4" stroke-width="1" />`
+            `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--focus-ring)" stroke-opacity="0.16" stroke-dasharray="3 4" stroke-width="1" />`
           );
         });
       }
@@ -1255,12 +1280,12 @@ export class TopologySvg {
         const st = card.dataset.state || "done";
         const color =
           st === "working"
-            ? "#f59e0b"
+            ? "var(--status-work-dot)"
             : st === "waiting"
-              ? "#06b6d4"
+              ? "var(--status-wait-dot)"
               : st === "blocked"
-                ? "#f43f5e"
-                : "#10b981";
+                ? "var(--status-err-dot)"
+                : "var(--status-live-dot)";
         const cls =
           st === "working"
             ? "bus-path is-work"
@@ -1333,7 +1358,7 @@ export class TopologySvg {
         label: "User",
         x: hx,
         y: CY,
-        color: "#f59e0b",
+        color: "var(--status-work-dot)",
         isCore: true,
         isHuman: true,
         msgs: model.humanRootMsgCount,
@@ -1353,7 +1378,7 @@ export class TopologySvg {
         label: trunc(root.label || "Coordinator", 14),
         x: rx,
         y: CY,
-        color: "#c084fc",
+        color: "var(--status-think-dot)",
         isCore: true,
         isBusy: rootBusy,
         hasPendingPrompt: Boolean(root.pendingPrompt),
@@ -1369,7 +1394,7 @@ export class TopologySvg {
         label: trunc(root.label || "Coordinator", 14),
         x: CX,
         y: CY,
-        color: "#c084fc",
+        color: "var(--status-think-dot)",
         isCore: true,
         isBusy: rootBusy,
         hasPendingPrompt: Boolean(root.pendingPrompt),
@@ -1385,10 +1410,10 @@ export class TopologySvg {
       const y = CY + Math.sin(angle) * R_INNER;
       const color =
         run.state === "blocked"
-          ? "#f43f5e"
+          ? "var(--status-err-dot)"
           : run.state === "working"
-            ? "#f59e0b"
-            : "#06b6d4";
+            ? "var(--status-work-dot)"
+            : "var(--status-wait-dot)";
       const sel: ThreadSelection = {
         key: cluster.runs.length > 1 ? `${cluster.threadKey}:${run.id}` : cluster.threadKey,
         kind: "cluster",
@@ -1436,7 +1461,7 @@ export class TopologySvg {
         label: trunc(run.displayId, 15),
         x,
         y,
-        color: "#10b981",
+        color: "var(--status-live-dot)",
         isDone: true,
         hasPendingPrompt: Boolean(run.agent.pendingPrompt),
         msgs: run.msgs,
@@ -1456,36 +1481,27 @@ export class TopologySvg {
               : W - 124
             : 96 + (idx * (W - 192)) / Math.max(1, count - 1);
       const y = H - 30;
-      const icon = ext.id.startsWith("ext:mcp:")
-        ? "🔌"
-        : ext.id === "ext:board"
-          ? "📋"
-          : ext.id === "ext:web"
-            ? "🌐"
-            : ext.id === "ext:shell"
-              ? "⚡"
-              : "📁";
       this.meshNodePos.set(ext.id, { x, y });
       return {
         id: ext.id,
-        label: `${icon} ${trunc(ext.label, 14)} · ${ext.toolCalls}`,
+        label: `${trunc(ext.label, 14)} · ${ext.toolCalls}`,
         x,
         y,
       };
     });
 
     const orbitGuides = `
-      <circle cx="${CX}" cy="${CY}" r="76" fill="rgba(192,132,252,0.03)" stroke="#233252" stroke-dasharray="3 4" />
-      <circle cx="${CX}" cy="${CY}" r="${R_INNER}" fill="none" stroke="#1e2942" stroke-dasharray="5 5" />
-      ${doneRuns.length > 0 ? `<circle cx="${CX}" cy="${CY}" r="${R_OUTER}" fill="none" stroke="#192338" stroke-dasharray="4 5" />` : ""}
-      <text x="${CX}" y="${CY - R_INNER - 10}" fill="#64748b" font-size="8.8" font-weight="750" letter-spacing="1" text-anchor="middle">ACTIVE RING (${activeRuns.length})</text>
-      ${doneRuns.length > 0 ? `<text x="${CX}" y="${CY + R_OUTER + 18}" fill="#64748b" font-size="8.8" font-weight="750" letter-spacing="1" text-anchor="middle">STANDBY / DONE RING (${doneRuns.length})</text>` : ""}
+      <circle cx="${CX}" cy="${CY}" r="76" fill="var(--status-think-bg)" stroke="var(--border)" stroke-dasharray="3 4" />
+      <circle cx="${CX}" cy="${CY}" r="${R_INNER}" fill="none" stroke="var(--border)" stroke-dasharray="5 5" />
+      ${doneRuns.length > 0 ? `<circle cx="${CX}" cy="${CY}" r="${R_OUTER}" fill="none" stroke="var(--border-subtle)" stroke-dasharray="4 5" />` : ""}
+      <text x="${CX}" y="${CY - R_INNER - 10}" fill="var(--text-muted)" font-size="8.8" font-weight="750" letter-spacing="1" text-anchor="middle">ACTIVE RING (${activeRuns.length})</text>
+      ${doneRuns.length > 0 ? `<text x="${CX}" y="${CY + R_OUTER + 18}" fill="var(--text-muted)" font-size="8.8" font-weight="750" letter-spacing="1" text-anchor="middle">STANDBY / DONE RING (${doneRuns.length})</text>` : ""}
       <g transform="translate(18, 16)">
-        <rect width="206" height="44" rx="8" fill="#0b1120" stroke="#1e2942" />
-        <line x1="10" y1="15" x2="34" y2="15" stroke="#06b6d4" stroke-dasharray="4 3" stroke-width="1.4" />
-        <text x="42" y="18" fill="#94a3b8" font-size="9">Orchestrator ↔ Agent</text>
-        <line x1="10" y1="31" x2="34" y2="31" stroke="#c084fc" stroke-dasharray="5 3" stroke-width="2" />
-        <text x="42" y="34" fill="#e9d5ff" font-size="9" font-weight="650">Cross-Agent Peer Comms</text>
+        <rect width="206" height="44" rx="6" fill="var(--surface-1)" stroke="var(--border)" />
+        <line x1="10" y1="15" x2="34" y2="15" stroke="var(--status-wait-dot)" stroke-dasharray="4 3" stroke-width="1.4" />
+        <text x="42" y="18" fill="var(--text-secondary)" font-size="9">Orchestrator ↔ Agent</text>
+        <line x1="10" y1="31" x2="34" y2="31" stroke="var(--status-think-dot)" stroke-dasharray="5 3" stroke-width="2" />
+        <text x="42" y="34" fill="var(--status-think-fg)" font-size="9" font-weight="650">Cross-Agent Peer Comms</text>
       </g>
     `;
 
@@ -1495,7 +1511,7 @@ export class TopologySvg {
 
     if (humanPos && rootPos) {
       hubEdges.push(
-        `<line x1="${humanPos.x}" y1="${humanPos.y}" x2="${rootPos.x}" y2="${rootPos.y}" stroke="#f59e0b" stroke-dasharray="5 3" stroke-width="2.2" />`
+        `<line x1="${humanPos.x}" y1="${humanPos.y}" x2="${rootPos.x}" y2="${rootPos.y}" stroke="var(--status-work-dot)" stroke-dasharray="5 3" stroke-width="2.2" />`
       );
     }
 
@@ -1503,7 +1519,7 @@ export class TopologySvg {
     if (rootPos) {
       for (const n of subPosNodes) {
         hubEdges.push(
-          `<line x1="${rootPos.x}" y1="${rootPos.y}" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}" stroke="${n.color}" stroke-dasharray="4 4" stroke-opacity="${n.isDone ? "0.22" : "0.54"}" stroke-width="${n.isDone ? "1" : "1.5"}" />`
+          `<line x1="${rootPos.x}" y1="${rootPos.y}" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}" stroke="${n.color}" stroke-dasharray="4 4" stroke-opacity="${n.isDone ? "0.26" : "0.58"}" stroke-width="${n.isDone ? "1" : "1.5"}" />`
         );
       }
     }
@@ -1517,7 +1533,7 @@ export class TopologySvg {
         if (!ep) continue;
         const lit = this.selectedId === n.agentId || this.extFilter === extId;
         hubEdges.push(
-          `<line class="ext-edge ${lit ? "ext-lit" : ""}" x1="${n.x.toFixed(1)}" y1="${n.y.toFixed(1)}" x2="${ep.x.toFixed(1)}" y2="${ep.y.toFixed(1)}" stroke="#38bdf8" stroke-opacity="${lit ? "0.8" : "0.12"}" stroke-dasharray="2 4" stroke-width="1" />`
+          `<line class="ext-edge ${lit ? "ext-lit" : ""}" x1="${n.x.toFixed(1)}" y1="${n.y.toFixed(1)}" x2="${ep.x.toFixed(1)}" y2="${ep.y.toFixed(1)}" stroke="var(--focus-ring)" stroke-opacity="${lit ? "0.8" : "0.14"}" stroke-dasharray="2 4" stroke-width="1" />`
         );
       }
     }
@@ -1537,7 +1553,7 @@ export class TopologySvg {
         y: CY - 24,
         label: `${model.humanRootMsgCount} msg`,
         threadKey: humanRootKey,
-        color: "#f59e0b",
+        color: "var(--status-work-dot)",
       });
     }
 
@@ -1555,7 +1571,7 @@ export class TopologySvg {
       const qx = mx + (dx / dist) * bow;
       const qy = my + (dy / dist) * bow;
       peerArcs.push(
-        `<path d="M ${na.x.toFixed(1)} ${na.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${nb.x.toFixed(1)} ${nb.y.toFixed(1)}" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="6 3" class="flow-edge" />`
+        `<path d="M ${na.x.toFixed(1)} ${na.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${nb.x.toFixed(1)} ${nb.y.toFixed(1)}" fill="none" stroke="var(--status-think-dot)" stroke-width="2" stroke-dasharray="6 3" class="flow-edge" />`
       );
       const px = 0.25 * na.x + 0.5 * qx + 0.25 * nb.x;
       const py = 0.25 * na.y + 0.5 * qy + 0.25 * nb.y;
@@ -1564,7 +1580,7 @@ export class TopologySvg {
         y: py,
         label: `${peer.count} msg`,
         threadKey: peer.threadKey,
-        color: "#c084fc",
+        color: "var(--status-think-dot)",
       });
     }
 
@@ -1590,8 +1606,8 @@ export class TopologySvg {
       const w = Math.max(42, p.label.length * 5.8 + 14);
       return `
         <g class="mesh-edge-pill ${active ? "is-active" : ""}" style="cursor:pointer" data-thread-key="${escHtml(p.threadKey)}" role="button" tabindex="0" aria-label="Open ${escHtml(p.label)} thread">
-          <rect x="${(p.x - w / 2).toFixed(1)}" y="${(p.y - 8.5).toFixed(1)}" width="${w.toFixed(1)}" height="17" rx="8.5" fill="${active ? p.color : "#0d1424"}" stroke="${p.color}" stroke-width="1.4" />
-          <text x="${p.x.toFixed(1)}" y="${(p.y + 3).toFixed(1)}" fill="${active ? "#06101d" : "#f8fafc"}" font-size="8.8" font-weight="750" text-anchor="middle">${escHtml(p.label)}</text>
+          <rect x="${(p.x - w / 2).toFixed(1)}" y="${(p.y - 8.5).toFixed(1)}" width="${w.toFixed(1)}" height="17" rx="4" fill="${active ? "var(--accent)" : "var(--surface-1)"}" stroke="${active ? "var(--accent)" : p.color}" stroke-width="1.4" />
+          <text x="${p.x.toFixed(1)}" y="${(p.y + 3).toFixed(1)}" fill="${active ? "var(--accent-ink)" : "var(--text-primary)"}" font-size="8.8" font-weight="750" text-anchor="middle">${escHtml(p.label)}</text>
         </g>
       `;
     });
@@ -1607,8 +1623,8 @@ export class TopologySvg {
       const waitingPillHtml = n.hasPendingPrompt
         ? `
           <g class="mesh-needs-input-badge" style="cursor:pointer" data-thread-key="${escHtml(n.threadSelection.key)}" ${meshRunId ? `data-run-id="${escHtml(meshRunId)}"` : ""} data-force-thread="1" data-prompt-agent-id="${escHtml(n.agentId)}" role="button" tabindex="0" aria-label="Needs input — open messages for ${escHtml(n.label)}">
-            <rect x="${(n.x - 40).toFixed(1)}" y="${waitingPillTop.toFixed(1)}" width="80" height="16" rx="8" fill="#f59e0b" stroke="#0b1120" stroke-width="1.2" />
-            <text x="${n.x.toFixed(1)}" y="${(waitingPillTop + 11).toFixed(1)}" fill="#06101d" font-size="8.2" font-weight="800" text-anchor="middle">? Needs Input</text>
+            <rect x="${(n.x - 40).toFixed(1)}" y="${waitingPillTop.toFixed(1)}" width="80" height="16" rx="4" fill="var(--status-work-dot)" stroke="var(--surface-1)" stroke-width="1.2" />
+            <text x="${n.x.toFixed(1)}" y="${(waitingPillTop + 11).toFixed(1)}" fill="var(--text-inverse)" font-size="8.2" font-weight="800" text-anchor="middle">Needs Input</text>
           </g>
         `
         : "";
@@ -1620,10 +1636,10 @@ export class TopologySvg {
       const meshChipY = n.y >= CY || n.isCore ? lblY + 5 : n.y + r + 7;
       const meshChipColor =
         meshSteps && meshSteps.failedCount > 0
-          ? "#f43f5e"
+          ? "var(--status-err-dot)"
           : meshSteps && meshSteps.doneCount === meshSteps.totalCount && meshSteps.totalCount > 0
-            ? "#10b981"
-            : "#38bdf8";
+            ? "var(--status-live-dot)"
+            : "var(--focus-ring)";
       const meshChipHtml =
         meshSteps && meshSteps.steps.length > 0
           ? `
@@ -1635,8 +1651,8 @@ export class TopologySvg {
               tabindex="0"
               aria-label="${escHtml(n.label)} execution steps ${meshSteps.doneCount} of ${meshSteps.totalCount}"
             >
-              <rect x="${(n.x - 21).toFixed(1)}" y="${meshChipY.toFixed(1)}" width="42" height="15.5" rx="7.75" fill="#0d1424" stroke="${meshChipColor}" stroke-width="1.2" />
-              <text x="${n.x.toFixed(1)}" y="${(meshChipY + 10.5).toFixed(1)}" fill="#f8fafc" font-size="8.4" font-weight="750" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">${meshSteps.doneCount}/${meshSteps.totalCount}${meshSteps.failedCount > 0 ? " !" : ""}</text>
+              <rect x="${(n.x - 21).toFixed(1)}" y="${meshChipY.toFixed(1)}" width="42" height="15.5" rx="4" fill="var(--surface-1)" stroke="${meshChipColor}" stroke-width="1.2" />
+              <text x="${n.x.toFixed(1)}" y="${(meshChipY + 10.5).toFixed(1)}" fill="var(--text-primary)" font-size="8.4" font-weight="750" text-anchor="middle" font-family="var(--font-mono)">${meshSteps.doneCount}/${meshSteps.totalCount}${meshSteps.failedCount > 0 ? " !" : ""}</text>
             </g>
           `
           : "";
@@ -1644,11 +1660,11 @@ export class TopologySvg {
       return `
         <g class="agent-card mesh-node" data-agent-id="${escHtml(n.agentId)}">
           <g class="mesh-node-hit" style="cursor:pointer" data-agent-id="${escHtml(n.agentId)}" role="button" tabindex="0" aria-label="Inspect ${escHtml(n.label)}">
-            ${n.hasPendingPrompt ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r + 7}" fill="none" stroke="#f59e0b" stroke-width="2" class="needs-input-ring" />` : ""}
+            ${n.hasPendingPrompt ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r + 7}" fill="none" stroke="var(--status-work-dot)" stroke-width="2" class="needs-input-ring" />` : ""}
             ${n.isCore || n.isBusy ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r + 4}" fill="none" stroke="${n.color}" stroke-opacity="0.34" stroke-width="2" class="work-halo" />` : ""}
             ${meshArcHtml}
-            <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r}" fill="#141c2e" stroke="${sel ? "#ffffff" : n.hasPendingPrompt ? "#f59e0b" : n.color}" stroke-width="${sel ? 2.8 : 2}" />
-            <text x="${n.x.toFixed(1)}" y="${lblY.toFixed(1)}" fill="${sel ? "#f8fafc" : n.isCore ? "#e2e8f0" : "#94a3b8"}" font-size="${n.isCore ? "10.5" : "8.8"}" font-weight="${n.isCore ? "700" : "600"}" text-anchor="middle">${escHtml(n.label)}</text>
+            <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r}" fill="var(--surface-2)" stroke="${sel ? "var(--text-primary)" : n.hasPendingPrompt ? "var(--status-work-dot)" : n.color}" stroke-width="${sel ? 2.8 : 2}" />
+            <text x="${n.x.toFixed(1)}" y="${lblY.toFixed(1)}" fill="${sel ? "var(--text-primary)" : n.isCore ? "var(--text-secondary)" : "var(--text-muted)"}" font-size="${n.isCore ? "10.5" : "8.8"}" font-weight="${n.isCore ? "700" : "600"}" text-anchor="middle">${escHtml(n.label)}</text>
           </g>
           ${meshChipHtml}
           ${waitingPillHtml}
@@ -1661,8 +1677,8 @@ export class TopologySvg {
       const w = Math.min(184, Math.max(132, Math.floor((W - 60) / Math.max(1, extNodes.length)) - 10));
       return `
         <g class="mesh-ext-node" style="cursor:pointer" data-ext-filter="${escHtml(ext.id)}" role="button" tabindex="0" aria-label="Filter by ${escHtml(ext.label)}">
-          <rect x="${(ext.x - w / 2).toFixed(1)}" y="${(ext.y - 15).toFixed(1)}" width="${w}" height="30" rx="8" fill="${lit ? "rgba(56,189,248,0.16)" : "#0b1322"}" stroke="${lit ? "#f8fafc" : "#38bdf8"}" stroke-width="${lit ? "1.8" : "1.2"}" ${lit ? "" : `stroke-dasharray="5 3"`} />
-          <text x="${ext.x.toFixed(1)}" y="${(ext.y + 3.5).toFixed(1)}" fill="#e2e8f0" font-size="9.5" font-weight="700" text-anchor="middle">${escHtml(ext.label)}</text>
+          <rect x="${(ext.x - w / 2).toFixed(1)}" y="${(ext.y - 15).toFixed(1)}" width="${w}" height="30" rx="6" fill="${lit ? "var(--surface-active)" : "var(--surface-1)"}" stroke="${lit ? "var(--text-primary)" : "var(--focus-ring)"}" stroke-width="${lit ? "1.8" : "1.2"}" ${lit ? "" : `stroke-dasharray="5 3"`} />
+          <text x="${ext.x.toFixed(1)}" y="${(ext.y + 3.5).toFixed(1)}" fill="var(--text-primary)" font-size="9.5" font-weight="700" text-anchor="middle">${escHtml(ext.label)}</text>
         </g>
       `;
     });
@@ -1721,6 +1737,11 @@ export class TopologySvg {
       "viewBox",
       `${this.viewState.x.toFixed(1)} ${this.viewState.y.toFixed(1)} ${this.viewState.w.toFixed(1)} ${this.viewState.h.toFixed(1)}`
     );
+    const pctEl = this.container.querySelector<HTMLElement>("[data-zoom-pct]");
+    if (pctEl) {
+      const pct = Math.round((this.viewState.baseW / Math.max(1, this.viewState.w)) * 100);
+      pctEl.textContent = `${pct}%`;
+    }
   }
 
   private fitGraph(): void {

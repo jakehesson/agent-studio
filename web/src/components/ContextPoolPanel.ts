@@ -65,14 +65,45 @@ function fmtBytes(bytes: number | undefined): string {
   return `${bytes} B`;
 }
 
+function renderPoolIcon(
+  name: "refresh" | "close" | "warning" | "info" | "copy" | "check",
+  size = 14
+): string {
+  let body = "";
+  switch (name) {
+    case "refresh":
+      body =
+        '<path d="M16 6.5A6.5 6.5 0 0 0 4.8 7.4M4 13.5a6.5 6.5 0 0 0 11.2-.9"/><path d="M16 3.5v3h-3M4 16.5v-3h3"/>';
+      break;
+    case "close":
+      body = '<path d="M5 5l10 10M15 5L5 15"/>';
+      break;
+    case "warning":
+      body =
+        '<path d="M10 3.2L17 15.8a1 1 0 0 1-.88 1.48H3.88A1 1 0 0 1 3 15.8L10 3.2Z"/><path d="M10 8v3.6M10 14.1h.01"/>';
+      break;
+    case "info":
+      body = '<circle cx="10" cy="10" r="7"/><path d="M10 9v4.5M10 6.3h.01"/>';
+      break;
+    case "copy":
+      body =
+        '<rect x="7" y="7" width="9" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/>';
+      break;
+    case "check":
+      body = '<path d="M4.5 10.4l3.5 3.5 7.5-7.8"/>';
+      break;
+  }
+  return `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
 function renderFreshnessPill(status: ContextPoolFreshnessStatus): string {
   if (status === "fresh") {
-    return `<span class="pill ok"><span aria-hidden="true">●</span> Fresh</span>`;
+    return `<span class="tag live"><span class="dot" aria-hidden="true"></span>Fresh</span>`;
   }
   if (status === "stale") {
-    return `<span class="pill warn"><span aria-hidden="true">◷</span> Stale</span>`;
+    return `<span class="tag work"><span class="dot" aria-hidden="true"></span>Stale</span>`;
   }
-  return `<span class="pill err"><span aria-hidden="true">✕</span> Expired</span>`;
+  return `<span class="tag err"><span class="dot" aria-hidden="true"></span>Expired</span>`;
 }
 
 function installClosedByFallback(dlg: HTMLDialogElement): void {
@@ -146,6 +177,9 @@ export class ContextPoolPanel {
   private copyPackState: "idle" | "copied" | "error" = "idle";
   private copyKeyState: string | null = null;
   private copySnippetState: "idle" | "copied" | "error" = "idle";
+  private collapsed = false;
+  private showHowTo = false;
+  private howToInitialized = false;
 
   constructor() {
     const created =
@@ -223,6 +257,10 @@ export class ContextPoolPanel {
     if (res.ok) {
       this.data = res;
       this.errorMsg = null;
+      if (!this.howToInitialized) {
+        this.showHowTo = res.counts.total === 0;
+        this.howToInitialized = true;
+      }
       const validKeys = new Set(res.entries.map((e) => e.key));
       for (const k of Array.from(this.checkedKeys)) {
         if (!validKeys.has(k)) this.checkedKeys.delete(k);
@@ -329,7 +367,7 @@ export class ContextPoolPanel {
               data-pool-clear-search
               aria-label="Clear context pool search"
               hidden
-            >✕</button>
+            >${renderPoolIcon("close", 13)}</button>
           </div>
           <div class="ctxpool-filter-strip" role="toolbar" aria-label="Context pool filters" data-pool-filter-strip></div>
         </div>
@@ -428,12 +466,42 @@ export class ContextPoolPanel {
       const target = ev.target as HTMLElement | null;
       if (!target || typeof target.closest !== "function") return;
 
+      if (target.closest("[data-pool-howto-toggle]") || target.closest("[data-pool-howto-hide]")) {
+        this.showHowTo = target.closest("[data-pool-howto-hide]") ? false : !this.showHowTo;
+        const panel = this.sectionEl.querySelector<HTMLElement>("[data-pool-howto-panel]");
+        if (panel) panel.hidden = !this.showHowTo;
+        const toggleBtn = this.sectionEl.querySelector<HTMLButtonElement>("[data-pool-howto-toggle]");
+        if (toggleBtn) {
+          toggleBtn.setAttribute("aria-expanded", String(this.showHowTo));
+          toggleBtn.setAttribute("aria-pressed", String(this.showHowTo));
+        }
+        return;
+      }
+
+      if (target.closest("[data-pool-collapse]")) {
+        this.collapsed = !this.collapsed;
+        const bodyEl = this.sectionEl.querySelector<HTMLElement>(".ctxpool-body");
+        if (bodyEl) bodyEl.hidden = this.collapsed;
+        const collapseBtn = this.sectionEl.querySelector<HTMLButtonElement>("[data-pool-collapse]");
+        if (collapseBtn) {
+          collapseBtn.setAttribute("aria-expanded", String(!this.collapsed));
+          collapseBtn.textContent = this.collapsed ? "Expand" : "Collapse";
+        }
+        return;
+      }
+
       if (target.closest("[data-pool-refresh]")) {
         void this.refresh();
         return;
       }
 
       if (target.closest("[data-pool-build-pack]")) {
+        if (this.collapsed) {
+          this.collapsed = false;
+          const bodyEl = this.sectionEl.querySelector<HTMLElement>(".ctxpool-body");
+          if (bodyEl) bodyEl.hidden = false;
+          this.renderHeader();
+        }
         this.paneMode = "pack";
         if (this.isCoverViewport()) {
           this.openCoverSheet();
@@ -567,27 +635,6 @@ export class ContextPoolPanel {
         return;
       }
 
-      const snippetBtn = target.closest<HTMLButtonElement>("[data-pool-copy-snippet]");
-      if (snippetBtn) {
-        const snippet = snippetBtn.dataset.poolCopySnippet ?? "";
-        if (snippet) {
-          void copyTextSafe(snippet).then((ok) => {
-            this.copySnippetState = ok ? "copied" : "error";
-            this.announce(
-              ok
-                ? "Copied context_pool MCP snippet."
-                : "Failed to copy context_pool snippet."
-            );
-            this.updateButtonLabelsInPlace("[data-pool-copy-snippet]", ok ? "Copied ✓" : "Copy failed");
-            this.scheduleCopyReset(() => {
-              this.copySnippetState = "idle";
-              this.updateButtonLabelsInPlace("[data-pool-copy-snippet]", "Copy");
-            });
-          });
-        }
-        return;
-      }
-
       this.handleInspectorActionClick(target, false);
     });
   }
@@ -653,10 +700,10 @@ export class ContextPoolPanel {
         void copyTextSafe(key).then((ok) => {
           this.copyKeyState = ok ? key : "__err__";
           this.announce(ok ? `Copied key ${key}.` : "Failed to copy entry key.");
-          this.updateButtonLabelsInPlace("[data-pool-copy-key]", ok ? "Copied ✓" : "Copy failed");
+          this.updateCopyButtonsBySelector("[data-pool-copy-key]", ok, "Copy Key");
           this.scheduleCopyReset(() => {
             this.copyKeyState = null;
-            this.updateButtonLabelsInPlace("[data-pool-copy-key]", "Copy Key");
+            this.restoreCopyButtonsBySelector("[data-pool-copy-key]", "Copy Key");
           });
         });
       }
@@ -677,6 +724,27 @@ export class ContextPoolPanel {
       return;
     }
 
+    const snippetBtn = target.closest<HTMLButtonElement>("[data-pool-copy-snippet]");
+    if (snippetBtn) {
+      const snippet = snippetBtn.dataset.poolCopySnippet ?? "";
+      if (snippet) {
+        void copyTextSafe(snippet).then((ok) => {
+          this.copySnippetState = ok ? "copied" : "error";
+          this.announce(
+            ok
+              ? "Copied context_pool MCP snippet."
+              : "Failed to copy context_pool snippet."
+          );
+          this.setCopyFeedbackInPlace(snippetBtn, ok, "Copy");
+          this.scheduleCopyReset(() => {
+            this.copySnippetState = "idle";
+            this.restoreCopyButtonInPlace(snippetBtn, "Copy");
+          });
+        });
+      }
+      return;
+    }
+
     if (target.closest("[data-pool-copy-pack]")) {
       const md = this.packResult?.packMarkdown ?? "";
       if (md) {
@@ -687,13 +755,10 @@ export class ContextPoolPanel {
               ? "Copied KV-aligned context pack to clipboard."
               : "Failed to copy context pack."
           );
-          this.updateButtonLabelsInPlace(
-            "[data-pool-copy-pack]",
-            ok ? "Copied ✓" : "Copy failed"
-          );
+          this.updateCopyButtonsBySelector("[data-pool-copy-pack]", ok, "Copy Context Pack");
           this.scheduleCopyReset(() => {
             this.copyPackState = "idle";
-            this.updateButtonLabelsInPlace("[data-pool-copy-pack]", "Copy Context Pack");
+            this.restoreCopyButtonsBySelector("[data-pool-copy-pack]", "Copy Context Pack");
           });
         });
       }
@@ -1005,15 +1070,15 @@ export class ContextPoolPanel {
 
     const scopedBadgeHtml =
       scoped && ideMeta
-        ? `<span class="pill ok" data-ctxpool-scoped-badge title="${escHtml(ws || ideMeta.label)}">Locked to ${escHtml(ideMeta.label)}${wsDisplay ? ` · ${escHtml(wsDisplay)}` : ""}</span>`
+        ? `<span class="tag live" data-ctxpool-scoped-badge title="${escHtml(ws || ideMeta.label)}"><span class="dot" aria-hidden="true"></span>Locked to ${escHtml(ideMeta.label)}${wsDisplay ? ` · ${escHtml(wsDisplay)}` : ""}</span>`
         : "";
 
     const freshPillHtml = counts
-      ? `<span class="pill ok">${freshCount} fresh</span>`
+      ? `<span class="tag live"><span class="dot" aria-hidden="true"></span>${freshCount} fresh</span>`
       : "";
     const stalePillHtml =
       counts && staleCount > 0
-        ? `<span class="pill warn">${staleCount} stale/exp</span>`
+        ? `<span class="tag work"><span class="dot" aria-hidden="true"></span>${staleCount} stale/exp</span>`
         : "";
 
     const updatedHtml = updatedIso
@@ -1036,15 +1101,17 @@ export class ContextPoolPanel {
           <h2 class="card-title" id="ctxpool-title">Shared Worker Context Pool</h2>
           ${freshPillHtml}
           ${stalePillHtml}
+          ${scopedBadgeHtml}
         </div>
         <p class="ctxpool-sub">
-          <span>Live workspace memory (<code>pipeline/context-pool.json</code>) · Independent of Usage window filters</span>
+          <span>Shared workspace knowledge cache (<code>pipeline/context-pool.json</code>) — agents publish file digests &amp; specs once so parallel workers don't re-read files or waste tokens.</span>
           ${updatedHtml}
-          ${scopedBadgeHtml}
         </p>
       </div>
       <div class="ctxpool-head-actions">
-        <button type="button" class="btn-secondary btn-sm" data-pool-refresh ${refreshDisabled}>${this.loading ? "Refreshing…" : "↻ Refresh"}</button>
+        <button type="button" class="chip-toggle" data-pool-howto-toggle aria-expanded="${this.showHowTo ? "true" : "false"}" aria-pressed="${this.showHowTo ? "true" : "false"}">How It Works</button>
+        <button type="button" class="btn-secondary btn-sm" data-pool-collapse aria-expanded="${this.collapsed ? "false" : "true"}">${this.collapsed ? "Expand" : "Collapse"}</button>
+        <button type="button" class="btn-secondary btn-sm" data-pool-refresh ${refreshDisabled}>${renderPoolIcon("refresh", 14)} ${this.loading ? "Refreshing…" : "Refresh"}</button>
         <button type="button" class="btn-primary btn-sm" data-pool-build-pack ${packDisabled}>Build Context Pack</button>
         <button type="button" class="btn-secondary btn-sm" data-pool-prune-stale ${pruneDisabled}>Prune Stale (${staleCount})</button>
         <button type="button" class="btn-danger-outline btn-sm" data-pool-clear-open ${clearDisabled}>Clear Pool</button>
@@ -1059,7 +1126,7 @@ export class ContextPoolPanel {
     if (this.data && this.errorMsg) {
       slot.innerHTML = `
         <div class="issue-row error ctxpool-banner" role="alert">
-          <span class="ctxpool-banner-text">⚠ Refresh failed: ${escHtml(this.errorMsg)}</span>
+          <span class="ctxpool-banner-text">${renderPoolIcon("warning", 14)} Refresh failed: ${escHtml(this.errorMsg)}</span>
           <div class="ctxpool-banner-actions">
             <button type="button" class="btn-secondary btn-sm" data-pool-refresh>Retry</button>
             <button type="button" class="btn-secondary btn-sm" data-pool-dismiss-banner>Dismiss</button>
@@ -1080,7 +1147,7 @@ export class ContextPoolPanel {
       slot.innerHTML = `
         <div class="issue-row ${cls} ctxpool-banner" role="${role}">
           <span class="ctxpool-banner-text">${escHtml(this.bannerMsg.text)}</span>
-          <button type="button" class="btn-secondary btn-sm" data-pool-dismiss-banner aria-label="Dismiss status message">✕</button>
+          <button type="button" class="btn-secondary btn-sm" data-pool-dismiss-banner aria-label="Dismiss status message">${renderPoolIcon("close", 13)}</button>
         </div>
       `;
       return;
@@ -1129,43 +1196,75 @@ export class ContextPoolPanel {
     const freshnessPct =
       counts.total > 0 ? `${Math.round((counts.fresh / counts.total) * 100)}%` : "—";
 
+    const agentInstruction = `Use context_pool { op: "pack", maxTokens: 4096 } before scanning 3+ files.`;
+    const howToHtml = `
+      <div class="pool-howto-panel" data-pool-howto-panel ${this.showHowTo ? "" : "hidden"}>
+        <div class="pool-howto-head">
+          <span class="subhead-label" style="color:var(--text-primary);">How Shared Context Pool Works &amp; How to Use It</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" data-pool-copy-snippet="${escHtml(agentInstruction)}">Copy Agent Instruction</button>
+            <button type="button" class="btn-secondary btn-sm" data-pool-howto-hide>Hide Guide</button>
+          </div>
+        </div>
+        <div class="pool-howto-steps">
+          <div class="pool-step-card">
+            <span class="pool-step-num">1 · Agents Publish Once (SHA-256 Tracked)</span>
+            <p class="pool-step-desc">Agents save compact notes, symbol maps, and check results via <code>context_pool { op: "put" }</code> linked to source files. If a file changes on disk, the entry auto-flags as <strong>Stale</strong>.</p>
+          </div>
+          <div class="pool-step-card">
+            <span class="pool-step-num">2 · Bundle a 4,096+ Token KV Prefix</span>
+            <p class="pool-step-desc">Check fresh entries below and click <strong>Build Context Pack</strong>. Bundling <strong>&gt;= 4,096 tokens</strong> into a deterministic prefix unlocks automatic KV-cache reuse (~90% cheaper input tokens).</p>
+          </div>
+          <div class="pool-step-card">
+            <span class="pool-step-num">3 · Paste into Chat or Auto-Pull via MCP</span>
+            <p class="pool-step-desc">Click <strong>Copy Context Pack</strong> to paste into any new chat prompt, or let MCP agents pull it automatically. Run <strong>Prune Stale</strong> after big refactors so agents never read outdated notes.</p>
+          </div>
+        </div>
+      </div>
+    `;
+
     slot.innerHTML = `
+      ${howToHtml}
       <div class="ctxpool-kpi-wrap">
         <div class="ctxpool-kpi-grid">
-          <div class="ctxpool-kpi-card">
+          <div class="kpi-card ctxpool-kpi-card">
             <div class="kpi-top">
               <span>Pool Entries</span>
-              <span class="pill info">${counts.fresh} fresh</span>
+              <span class="tag info">${counts.fresh} fresh</span>
             </div>
             <div class="kpi-val">${counts.total}</div>
             <div class="kpi-sub"><strong>${counts.stale} stale</strong> · ${counts.expired} exp · ${stats.puts} puts</div>
+            <div class="kpi-target">Verified against disk via SHA-256 hash</div>
           </div>
 
-          <div class="ctxpool-kpi-card">
+          <div class="kpi-card ctxpool-kpi-card">
             <div class="kpi-top">
-              <span>Pool Hit Rate</span>
-              <span class="pill ${totalReads > 0 ? "ok" : "info"}">${escHtml(hitPillLabel)}</span>
+              <span>Reuse Hit Rate</span>
+              <span class="tag ${totalReads > 0 ? "live" : "info"}">${totalReads > 0 ? '<span class="dot" aria-hidden="true"></span>' : ""}${escHtml(hitPillLabel)}</span>
             </div>
             <div class="kpi-val">${escHtml(hitRatePct)}</div>
-            <div class="kpi-sub"><strong>${stats.hits} hits</strong> · ${stats.misses} misses</div>
+            <div class="kpi-sub"><strong>${stats.hits} hits</strong> · ${stats.misses} misses across workers</div>
+            <div class="kpi-target">Times agents reused pool instead of re-reading</div>
           </div>
 
-          <div class="ctxpool-kpi-card">
+          <div class="kpi-card ctxpool-kpi-card">
             <div class="kpi-top">
               <span>Tokens Saved</span>
-              <span class="pill ok">${stats.packBuilds} packs</span>
+              <span class="tag live"><span class="dot" aria-hidden="true"></span>${stats.packBuilds} packs</span>
             </div>
             <div class="kpi-val">${escHtml(fmtTokens(stats.estimatedTokensSaved))}</div>
-            <div class="kpi-sub"><strong>${escHtml(fmtTokens(freshTokensSum))}</strong> fresh pool budget</div>
+            <div class="kpi-sub"><strong>${escHtml(fmtTokens(freshTokensSum))}</strong> fresh budget (${freshTokensSum >= 4096 ? "&gt;= 4k KV floor" : "&lt; 4k KV floor"})</div>
+            <div class="kpi-target">Prompt reads avoided by sharing digests</div>
           </div>
 
-          <div class="ctxpool-kpi-card ${staleTotal > 0 ? "is-warn" : ""}">
+          <div class="kpi-card ctxpool-kpi-card ${staleTotal > 0 ? "is-warn" : ""}">
             <div class="kpi-top">
               <span>Freshness Health</span>
-              <span class="pill ${staleTotal > 0 ? "warn" : "ok"}">${staleTotal} stale/exp</span>
+              <span class="tag ${staleTotal > 0 ? "work" : "live"}"><span class="dot" aria-hidden="true"></span>${staleTotal} stale/exp</span>
             </div>
             <div class="kpi-val">${escHtml(freshnessPct)}</div>
-            <div class="kpi-sub"><strong>${stats.staleInvalidations}</strong> auto-invalidations</div>
+            <div class="kpi-sub"><strong>${stats.staleInvalidations}</strong> auto-invalidations on file edit</div>
+            <div class="kpi-target">Prune stale items to keep packs accurate</div>
           </div>
         </div>
       </div>
@@ -1234,12 +1333,41 @@ export class ContextPoolPanel {
     `;
   }
 
-  private updateButtonLabelsInPlace(selector: string, label: string): void {
+  private setCopyFeedbackInPlace(
+    btn: HTMLButtonElement,
+    ok: boolean,
+    fallbackOrig: string
+  ): void {
+    const orig = btn.dataset.origLabel || btn.textContent?.trim() || fallbackOrig;
+    btn.dataset.origLabel = orig;
+    btn.dataset.copied = ok ? "true" : "false";
+    btn.textContent = ok ? "Copied ✓" : "Copy failed";
+  }
+
+  private restoreCopyButtonInPlace(btn: HTMLButtonElement, fallbackOrig: string): void {
+    btn.dataset.copied = "false";
+    btn.textContent = btn.dataset.origLabel || fallbackOrig;
+  }
+
+  private updateCopyButtonsBySelector(
+    selector: string,
+    ok: boolean,
+    fallbackOrig: string
+  ): void {
     this.sectionEl.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
-      btn.textContent = label;
+      this.setCopyFeedbackInPlace(btn, ok, fallbackOrig);
     });
     this.sheetDialog?.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
-      btn.textContent = label;
+      this.setCopyFeedbackInPlace(btn, ok, fallbackOrig);
+    });
+  }
+
+  private restoreCopyButtonsBySelector(selector: string, fallbackOrig: string): void {
+    this.sectionEl.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+      this.restoreCopyButtonInPlace(btn, fallbackOrig);
+    });
+    this.sheetDialog?.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+      this.restoreCopyButtonInPlace(btn, fallbackOrig);
     });
   }
 
@@ -1295,6 +1423,10 @@ export class ContextPoolPanel {
     };
     toggleLabelUpdate(this.sectionEl);
     toggleLabelUpdate(this.sheetDialog);
+    if (this.paneMode === "pack" && !this.packResult) {
+      this.renderDetailPane();
+      if (this.sheetDialog?.open) this.renderSheetBody();
+    }
   }
 
   private renderDetailPane(): void {
@@ -1399,7 +1531,7 @@ export class ContextPoolPanel {
               <div class="ctxpool-entry-top">
                 <span class="ctxpool-entry-title">${escHtml(e.title)}</span>
                 ${renderFreshnessPill(e.freshness)}
-                <span class="pill violet">${escHtml(e.kind)}</span>
+                <span class="tag think">${escHtml(e.kind)}</span>
               </div>
               <div class="ctxpool-entry-meta">
                 <code class="ctxpool-entry-key">${escHtml(e.key)}</code>
@@ -1414,10 +1546,10 @@ export class ContextPoolPanel {
                 showMetaRow3
                   ? `
                     <div class="ctxpool-entry-tags">
-                      ${e.sprint ? `<span class="pill info">${escHtml(e.sprint)}</span>` : ""}
-                      ${e.itemId ? `<span class="pill">${escHtml(e.itemId)}</span>` : ""}
-                      ${visibleTags.map((t) => `<span class="pill">${escHtml(t)}</span>`).join("")}
-                      ${overflowTags > 0 ? `<span class="pill">+${overflowTags}</span>` : ""}
+                      ${e.sprint ? `<span class="tag info">${escHtml(e.sprint)}</span>` : ""}
+                      ${e.itemId ? `<span class="tag">${escHtml(e.itemId)}</span>` : ""}
+                      ${visibleTags.map((t) => `<span class="tag">${escHtml(t)}</span>`).join("")}
+                      ${overflowTags > 0 ? `<span class="tag">+${overflowTags}</span>` : ""}
                     </div>
                   `
                   : ""
@@ -1503,12 +1635,19 @@ export class ContextPoolPanel {
           ? "Copy failed"
           : "Copy Key";
 
-    const freshnessNoteHtml =
-      selectedEntry.freshness !== "fresh" && selectedEntry.freshnessReason
-        ? `<div class="issue-row ${selectedEntry.freshness === "expired" ? "error" : ""}" role="status">
-             <span>${escHtml(selectedEntry.freshnessReason)}</span>
-           </div>`
-        : "";
+    const freshnessExplainText =
+      selectedEntry.freshness === "fresh"
+        ? "SHA-256 hash matches source files on disk — safe to include in Context Packs."
+        : selectedEntry.freshnessReason ||
+          "Source file was edited since capture — prune or re-publish before building a pack.";
+    const freshnessExplainCls =
+      selectedEntry.freshness === "expired"
+        ? "is-err"
+        : selectedEntry.freshness === "stale"
+          ? "is-warn"
+          : "";
+    const freshnessNoteHtml = `<div class="ctxpool-freshness-explain ${freshnessExplainCls}" role="status">${escHtml(freshnessExplainText)}</div>`;
+    const mcpGetSnippet = `context_pool { op: "get", key: "${selectedEntry.key}" }`;
 
     const scopeStr =
       [selectedEntry.sprint, selectedEntry.itemId].filter(Boolean).join(" · ") || "—";
@@ -1528,7 +1667,7 @@ export class ContextPoolPanel {
                       <code class="ctxpool-file-path">${escHtml(ref.path)}</code>
                       <span class="ctxpool-file-meta">
                         ${sizeLabel ? `<span>${escHtml(sizeLabel)}</span>` : ""}
-                        ${isFileStale ? `<span class="pill warn">stale</span>` : ""}
+                        ${isFileStale ? `<span class="tag work"><span class="dot" aria-hidden="true"></span>stale</span>` : ""}
                       </span>
                     </li>
                   `;
@@ -1545,7 +1684,7 @@ export class ContextPoolPanel {
           <div class="ctxpool-detail-section">
             <span class="ctxpool-section-label">Tags</span>
             <ul class="ctxpool-chip-list">
-              ${selectedEntry.tags.map((t) => `<li><span class="pill">${escHtml(t)}</span></li>`).join("")}
+              ${selectedEntry.tags.map((t) => `<li><span class="tag">${escHtml(t)}</span></li>`).join("")}
             </ul>
           </div>
         `
@@ -1557,7 +1696,7 @@ export class ContextPoolPanel {
         <div class="ctxpool-detail-title-row">
           <${headingTag} class="ctxpool-detail-title">${escHtml(selectedEntry.title)}</${headingTag}>
           ${renderFreshnessPill(selectedEntry.freshness)}
-          <span class="pill violet">${escHtml(selectedEntry.kind)}</span>
+          <span class="tag think">${escHtml(selectedEntry.kind)}</span>
         </div>
         <div class="ctxpool-detail-key-row">
           <code class="ctxpool-entry-key">${escHtml(selectedEntry.key)}</code>
@@ -1611,8 +1750,10 @@ export class ContextPoolPanel {
 
       <div class="ctxpool-detail-actions">
         <button type="button" class="btn-secondary btn-sm" data-pool-toggle-check="${escHtml(selectedEntry.key)}">${isChecked ? "✓ In Pack" : "+ Include in Pack"}</button>
+        <button type="button" class="btn-secondary btn-sm" data-pool-copy-snippet="${escHtml(mcpGetSnippet)}">Copy MCP Get</button>
         <button type="button" class="btn-secondary btn-sm" data-pool-copy-key="${escHtml(selectedEntry.key)}">${copyKeyLabel}</button>
         <button type="button" class="btn-danger-outline btn-sm" data-pool-invalidate-key="${escHtml(selectedEntry.key)}" ${this.mutating ? "disabled" : ""}>Invalidate Entry</button>
+        <button type="button" class="btn-primary btn-sm" data-pool-pane-mode="pack">Open Pack Builder →</button>
       </div>
     `;
   }
@@ -1620,7 +1761,36 @@ export class ContextPoolPanel {
   private renderPackPaneHtml(isDialog: boolean): string {
     const selectId = isDialog ? "ctxpool-sheet-max-tokens" : "ctxpool-max-tokens";
     const filtered = this.getFilteredEntries();
-    const visibleFreshCount = filtered.filter((e) => e.freshness === "fresh").length;
+    const visibleFresh = filtered.filter((e) => e.freshness === "fresh");
+    const visibleFreshCount = visibleFresh.length;
+    const checkedFresh = (this.data?.entries ?? []).filter(
+      (e) => this.checkedKeys.has(e.key) && e.freshness === "fresh"
+    );
+    const activeForFloor = checkedFresh.length > 0 ? checkedFresh : visibleFresh;
+    const tokSum = this.packResult
+      ? this.packResult.tokenEstimate
+      : activeForFloor.reduce((sum, e) => sum + e.tokenEstimate, 0);
+    const kvRatio = Math.min(100, Math.round((tokSum / 4096) * 100));
+    const kvReady = this.packResult ? this.packResult.meetsGeminiImplicitCacheFloor : tokSum >= 4096;
+
+    const kvMeterHtml = `
+      <div class="kv-meter-box">
+        <div class="kv-meter-head">
+          <strong>${kvReady ? "KV Prompt Cache Ready (&gt;= 4,096 tok)" : "Below 4,096 tok KV Cache Floor"}</strong>
+          <span class="mono" style="color:${kvReady ? "var(--accent-text)" : "var(--status-work-fg)"};">${escHtml(fmtTokens(tokSum))} / 4.1k tok (${kvRatio}%)</span>
+        </div>
+        <div class="kv-meter-track" aria-hidden="true"><div class="kv-meter-fill ${kvReady ? "" : "is-below"}" style="width:${kvRatio}%;"></div></div>
+        <span class="kv-meter-note">${kvReady ? "Deterministic prefix hits implicit KV cache (~90% input discount across repeated turns)." : `Select ${escHtml(fmtTokens(Math.max(1, 4096 - tokSum)))} more tokens on the left to unlock automatic KV caching.`}</span>
+      </div>
+    `;
+
+    const useGuideHtml = `
+      <div class="pool-use-grid">
+        <div class="pool-use-card"><strong>Option A · Manual Paste</strong>Click <em>Copy Context Pack</em> and paste at the top of any new AI chat so the model skips re-reading files.</div>
+        <div class="pool-use-card"><strong>Option B · Agent Auto-Load</strong>Agents call <code>context_pool { op: "pack" }</code> before multi-file tasks to inject fresh notes automatically.</div>
+      </div>
+    `;
+
     const scopeSummary =
       this.checkedKeys.size > 0
         ? `Using ${this.checkedKeys.size} checked ${this.checkedKeys.size === 1 ? "entry" : "entries"}`
@@ -1655,8 +1825,10 @@ export class ContextPoolPanel {
 
     if (!this.packResult) {
       return `
+        ${kvMeterHtml}
         ${controlsHtml}
         ${errorHtml}
+        ${useGuideHtml}
         <div class="ctxpool-pack-empty">
           <p>
             Generates a deterministic, KV-cache-aligned Markdown prefix sorted by kind stability
@@ -1691,19 +1863,21 @@ export class ContextPoolPanel {
         : "";
 
     return `
+      ${kvMeterHtml}
       ${controlsHtml}
       ${errorHtml}
       <div class="ctxpool-pack-metrics">
-        <code class="pill info" title="SHA-256: ${escHtml(pack.sha256)}">sha256:${escHtml(pack.sha256.slice(0, 8))}</code>
-        <span class="pill ok">${escHtml(fmtTokens(pack.tokenEstimate))} tok</span>
-        <span class="pill">${pack.entryCount} ${pack.entryCount === 1 ? "entry" : "entries"}</span>
+        <code class="tag info" title="SHA-256: ${escHtml(pack.sha256)}">sha256:${escHtml(pack.sha256.slice(0, 8))}</code>
+        <span class="tag live"><span class="dot" aria-hidden="true"></span>${escHtml(fmtTokens(pack.tokenEstimate))} tok</span>
+        <span class="tag">${pack.entryCount} ${pack.entryCount === 1 ? "entry" : "entries"}</span>
         ${
           pack.meetsGeminiImplicitCacheFloor
-            ? `<span class="pill ok" title="Meets Gemini 4 4,096-token implicit KV-cache floor">&gt;= 4k KV-ready</span>`
-            : `<span class="pill" title="Below Gemini 4 4,096-token implicit KV-cache floor">&lt; 4k KV floor</span>`
+            ? `<span class="tag live" title="Meets Gemini 4 4,096-token implicit KV-cache floor"><span class="dot" aria-hidden="true"></span>&gt;= 4k KV-ready</span>`
+            : `<span class="tag work" title="Below Gemini 4 4,096-token implicit KV-cache floor"><span class="dot" aria-hidden="true"></span>&lt; 4k KV floor</span>`
         }
-        <button type="button" class="btn-primary btn-sm ctxpool-copy-pack-btn" data-pool-copy-pack>${copyLabel}</button>
+        <button type="button" class="btn-primary btn-sm ctxpool-copy-pack-btn" data-pool-copy-pack data-copied="${this.copyPackState === "copied" ? "true" : "false"}">${copyLabel}</button>
       </div>
+      ${useGuideHtml}
       ${skippedHtml}
       ${omittedHtml}
       <pre class="diff-pre ctxpool-pack-pre" role="region" tabindex="0" aria-label="Generated context pack markdown">${escHtml(pack.packMarkdown)}</pre>
@@ -1728,7 +1902,7 @@ export class ContextPoolPanel {
     const errHtml = this.sheetError
       ? `<div class="issue-row error ctxpool-banner" role="alert">
            <span class="ctxpool-banner-text">${escHtml(this.sheetError)}</span>
-           <button type="button" class="btn-secondary btn-sm" data-pool-sheet-dismiss-err aria-label="Dismiss error">✕</button>
+           <button type="button" class="btn-secondary btn-sm" data-pool-sheet-dismiss-err aria-label="Dismiss error">${renderPoolIcon("close", 13)}</button>
          </div>`
       : "";
     return `${errHtml}${this.renderInspectorContentHtml(true)}`;
@@ -1757,7 +1931,7 @@ export class ContextPoolPanel {
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
         <h1 id="ctxpoolSheetTitle">${escHtml(this.getSheetTitle())}</h1>
-        <button type="button" class="sheet-close" data-pool-sheet-close autofocus aria-label="Close context pool inspector">✕</button>
+        <button type="button" class="sheet-close" data-pool-sheet-close autofocus aria-label="Close context pool inspector">${renderPoolIcon("close", 15)}</button>
       </div>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-pool-sheet-live>${escHtml(this.liveAnnouncement)}</div>
       <div class="sheet-body ctxpool-sheet-body">

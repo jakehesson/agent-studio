@@ -721,7 +721,19 @@ describe("S1-128 Web Studio Security Hardening", () => {
       const { webApi } = loadApiWithDeps();
 
       loadTranspiledTsModule("web/src/mcp-app-entry.ts", (s) => {
-        if (s === "./styles/tokens.css" || s === "./styles/base.css" || s === "./styles/studio.css" || s === "./styles/views.css" || s === "./styles/responsive.css" || s === "./styles/mcp-app-theme.css") {
+        if (
+          s === "./styles/tokens.css" ||
+          s === "./styles/base.css" ||
+          s === "./styles/studio.css" ||
+          s === "./styles/views.css" ||
+          s === "./styles/usage.css" ||
+          s === "./styles/team.css" ||
+          s === "./styles/board.css" ||
+          s === "./styles/mockups.css" ||
+          s === "./styles/doctor.css" ||
+          s === "./styles/responsive.css" ||
+          s === "./styles/mcp-app-theme.css"
+        ) {
           return {};
         }
         if (s === "@modelcontextprotocol/ext-apps") {
@@ -738,6 +750,9 @@ describe("S1-128 Web Studio Security Hardening", () => {
         if (s === "./api.js") return webApi;
         if (s === "./app.js") return { AgentStudioApp: class {} };
         if (s === "./utils.js") return webUtils;
+        if (s === "./utils/theme.js") {
+          return { applyTheme() {}, initTheme: () => "dark" };
+        }
         throw new Error(`Unexpected import ${s}`);
       });
 
@@ -1319,6 +1334,8 @@ describe("S1-128 Web Studio Security Hardening", () => {
           if (s === "./api.js") return webApi;
           if (s === "./utils.js") return webUtils;
           if (s === "./utils/hostBridge.js") return bridge;
+          if (s === "./utils/icons.js") return { renderBrandGlyph: () => "", renderIcon: () => "" };
+          if (s === "./utils/theme.js") return { initTheme: () => "dark" };
           if (s === "./state/snapshot.js") return webSnapshot;
           if (s === "./components/ContextBar.js") return { ContextBar: noopClass };
           if (s === "./components/FeedbackDialog.js") return { FeedbackDialog: noopClass };

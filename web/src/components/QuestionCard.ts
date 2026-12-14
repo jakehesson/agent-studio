@@ -7,6 +7,7 @@ import type {
   ReplyToHostResult,
 } from "../types.js";
 import { cleanSummaryText, copyTextSafe, escHtml } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
 
 export interface QuestionAnswerDraft {
   selected: string[];
@@ -473,7 +474,7 @@ export class QuestionCard {
                     title="${escHtml(cleanSummaryText(q.question))}"
                   >
                     <span>${escHtml(shortLabel)}</span>
-                    ${answered ? `<span class="qc-step-check" aria-label="answered">✓</span>` : ""}
+                    ${answered ? `<span class="qc-step-check" aria-label="answered">${renderIcon("check", { size: 11 })}</span>` : ""}
                   </button>
                 `;
               })
@@ -510,7 +511,7 @@ export class QuestionCard {
                   <span class="qc-option-body">
                     <span class="qc-option-top">
                       <span class="qc-option-label">${escHtml(opt.label)}</span>
-                      ${opt.recommended ? `<span class="qc-rec-pill">★ Recommended</span>` : ""}
+                      ${opt.recommended ? `<span class="qc-rec-pill">Recommended</span>` : ""}
                     </span>
                     ${opt.description ? `<span class="qc-option-desc">${escHtml(opt.description)}</span>` : ""}
                   </span>
@@ -530,7 +531,7 @@ export class QuestionCard {
                     aria-controls="${escHtml(customId)}"
                     ${isLocked ? "disabled" : ""}
                   >
-                    ${activeAns.customOpen ? "▾ Hide custom reply" : "+ Other / Custom reply"}
+                    ${activeAns.customOpen ? `${renderIcon("chevron", { size: 12 })}<span>Hide custom reply</span>` : "+ Other / Custom reply"}
                   </button>
                 </div>
               `
@@ -584,121 +585,127 @@ export class QuestionCard {
 
     this.container.innerHTML = `
       <form class="qc-card ${prompt.kind === "approval" ? "is-approval" : ""} ${prompt.likelyApproval ? "is-likely-approval" : ""} ${isDirectReply ? "is-direct-reply" : ""} ${this.opts.compact ? "is-compact" : ""} ${this.isResolved() ? "is-resolved" : ""}" data-qc-form>
-        ${
-          showHeader
-            ? `
-              <div class="qc-head">
-                <div class="qc-head-left">
-                  <span class="qc-waiting-badge">
-                    <span aria-hidden="true">${prompt.kind === "approval" ? "!" : "?"}</span>
-                    <span>${badgeLabel}</span>
-                  </span>
-                  ${isDirectReply ? `<span class="qc-direct-pill">Direct Reply</span>` : ""}
-                  <span class="qc-agent-name">${escHtml(prompt.agentLabel || prompt.agentId)}</span>
-                </div>
-              </div>
-            `
-            : ""
-        }
-        ${
-          prompt.title && (showHeader || isNativeBlockingApproval || cleanSummaryText(prompt.title) !== cleanSummaryText(activeQ.question))
-            ? `<div class="qc-title">${escHtml(cleanSummaryText(prompt.title))}</div>`
-            : ""
-        }
-        <div class="qc-summary" ${cleanSummary ? "" : "hidden"}>${escHtml(cleanSummary)}</div>
-
-        ${isNativeBlockingApproval ? "" : tabsHtml}
-
-        ${
-          isNativeBlockingApproval
-            ? ""
-            : `
-              <fieldset class="qc-fieldset">
-                <legend class="qc-legend">
-                  ${questions.length > 1 ? `<span class="qc-q-num">Q${activeIdx + 1}.</span> ` : ""}${escHtml(cleanSummaryText(activeQ.question))}
-                  ${activeQ.type === "multi_select" ? `<span class="qc-multi-hint">(Select one or more)</span>` : ""}
-                </legend>
-                ${optionsHtml}
-                ${customAreaHtml}
-              </fieldset>
-            `
-        }
-
-        ${
-          !isNativeBlockingApproval && questions.length > 1
-            ? `
-              <div class="qc-nav-row">
-                <button type="button" class="btn-ghost btn-sm" data-qc-prev ${activeIdx <= 0 || isLocked ? "disabled" : ""}>← Prev</button>
-                <button type="button" class="btn-ghost btn-sm" data-qc-next ${activeIdx >= questions.length - 1 || isLocked ? "disabled" : ""}>Next →</button>
-              </div>
-            `
-            : ""
-        }
-
-        ${
-          prompt.blockingToolCall && !isDirectReply
-            ? `<div class="qc-blocking-note" role="note">${escHtml(blockingNoteText)}</div>`
-            : ""
-        }
-
-        <div class="qc-actions">
+        <div class="qc-pin-head">
           ${
-            isNativeBlockingApproval
-              ? canJumpNativeChat
-                ? `<button type="button" class="btn-primary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${this.sending ? 'disabled aria-busy="true"' : ""}>${this.sending ? "Opening Chat…" : "Jump to Native Chat"}</button>`
-                : `<span class="qc-native-standalone-note">Confirm or skip directly in your IDE's native Chat panel.</span>`
-              : `
-                <button
-                  type="submit"
-                  class="btn-primary btn-sm qc-primary-btn"
-                  ${isLocked ? "disabled" : ""}
-                  ${this.sending ? 'aria-busy="true"' : ""}
-                >${this.sending ? "Sending…" : escHtml(actionMeta.label)}</button>
-                ${
-                  canJumpNativeChat
-                    ? `<button type="button" class="btn-secondary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${isLocked ? "disabled" : ""}>Jump to Native Chat</button>`
-                    : ""
-                }
-                ${
-                  actionMeta.showSecondaryCopy
-                    ? `<button type="button" class="btn-secondary btn-sm qc-copy-btn" data-qc-copy ${isLocked ? "disabled" : ""}>Copy</button>`
-                    : ""
-                }
-                <span class="qc-ready-chip" data-qc-ready ${previewText ? "" : "hidden"} title="${escHtml(previewText)}">Ready</span>
+            showHeader
+              ? `
+                <div class="qc-head">
+                  <div class="qc-head-left">
+                    <span class="qc-waiting-badge">
+                      ${renderIcon(prompt.kind === "approval" ? "alert" : "help", { size: 12 })}
+                      <span>${badgeLabel}</span>
+                    </span>
+                    ${isDirectReply ? `<span class="qc-direct-pill">Direct Reply</span>` : ""}
+                    <span class="qc-agent-name">${escHtml(prompt.agentLabel || prompt.agentId)}</span>
+                  </div>
+                </div>
               `
+              : ""
           }
           ${
-            showCancel
-              ? `<button type="button" class="btn-ghost btn-sm qc-cancel-btn" data-qc-cancel ${isLocked ? "disabled" : ""}>Cancel</button>`
+            prompt.title && (showHeader || isNativeBlockingApproval || cleanSummaryText(prompt.title) !== cleanSummaryText(activeQ.question))
+              ? `<div class="qc-title">${escHtml(cleanSummaryText(prompt.title))}</div>`
               : ""
+          }
+          <div class="qc-summary" ${cleanSummary ? "" : "hidden"}>${escHtml(cleanSummary)}</div>
+
+          ${isNativeBlockingApproval ? "" : tabsHtml}
+        </div>
+
+        <div class="qc-scroll-body">
+          ${
+            isNativeBlockingApproval
+              ? ""
+              : `
+                <fieldset class="qc-fieldset">
+                  <legend class="qc-legend">
+                    ${questions.length > 1 ? `<span class="qc-q-num">Q${activeIdx + 1}.</span> ` : ""}${escHtml(cleanSummaryText(activeQ.question))}
+                    ${activeQ.type === "multi_select" ? `<span class="qc-multi-hint">(Select one or more)</span>` : ""}
+                  </legend>
+                  ${optionsHtml}
+                  ${customAreaHtml}
+                </fieldset>
+              `
           }
         </div>
 
-        ${
-          showCancel
-            ? `
-              <div class="qc-cancel-confirm" data-qc-cancel-confirm role="group" aria-label="Confirm cancel prompt" ${this.cancelConfirmOpen && !this.isResolved() ? "" : "hidden"}>
-                <span class="qc-cancel-prompt">Cancel prompt?</span>
-                <button type="button" class="btn-secondary btn-sm qc-cancel-confirm-btn" data-qc-cancel-confirm-yes ${isLocked ? "disabled" : ""} ${this.canceling ? 'aria-busy="true"' : ""}>${this.canceling ? "Canceling…" : "Confirm"}</button>
-                <button type="button" class="btn-ghost btn-sm qc-cancel-keep-btn" data-qc-cancel-keep ${isLocked ? "disabled" : ""}>Keep</button>
-              </div>
-            `
-            : ""
-        }
+        <div class="qc-foot-actions">
+          ${
+            !isNativeBlockingApproval && questions.length > 1
+              ? `
+                <div class="qc-nav-row">
+                  <button type="button" class="btn-ghost btn-sm" data-qc-prev ${activeIdx <= 0 || isLocked ? "disabled" : ""}>← Prev</button>
+                  <button type="button" class="btn-ghost btn-sm" data-qc-next ${activeIdx >= questions.length - 1 || isLocked ? "disabled" : ""}>Next →</button>
+                </div>
+              `
+              : ""
+          }
 
-        <div class="qc-status ${this.statusText ? `is-${this.statusTone}` : ""}" role="${statusRole}" aria-live="${statusLive}" ${this.statusText ? "" : "hidden"}>
-          <span class="qc-status-msg" data-qc-status-msg>${escHtml(this.statusText)}</span>
-          <div class="qc-error-actions" data-qc-error-actions ${this.showErrorActions ? "" : "hidden"}>
+          ${
+            prompt.blockingToolCall && !isDirectReply
+              ? `<div class="qc-blocking-note" role="note">${escHtml(blockingNoteText)}</div>`
+              : ""
+          }
+
+          <div class="qc-actions">
             ${
-              this.errorAllowRetry
-                ? `<button type="button" class="btn-secondary btn-sm qc-retry-btn" data-qc-retry ${this.sending || this.canceling ? "disabled" : ""}>Retry</button>`
-                : ""
+              isNativeBlockingApproval
+                ? canJumpNativeChat
+                  ? `<button type="button" class="btn-primary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${this.sending ? 'disabled aria-busy="true"' : ""}>${this.sending ? "Opening Chat…" : "Jump to Native Chat"}</button>`
+                  : `<span class="qc-native-standalone-note">Confirm or skip directly in your IDE's native Chat panel.</span>`
+                : `
+                  <button
+                    type="submit"
+                    class="btn-primary btn-sm qc-primary-btn"
+                    ${isLocked ? "disabled" : ""}
+                    ${this.sending ? 'aria-busy="true"' : ""}
+                  >${this.sending ? "Sending…" : escHtml(actionMeta.label)}</button>
+                  ${
+                    canJumpNativeChat
+                      ? `<button type="button" class="btn-secondary btn-sm qc-focus-chat-btn" data-qc-focus-chat ${isLocked ? "disabled" : ""}>Jump to Native Chat</button>`
+                      : ""
+                  }
+                  ${
+                    actionMeta.showSecondaryCopy
+                      ? `<button type="button" class="btn-secondary btn-sm qc-copy-btn" data-qc-copy ${isLocked ? "disabled" : ""}>Copy</button>`
+                      : ""
+                  }
+                  <span class="qc-ready-chip" data-qc-ready ${previewText ? "" : "hidden"} title="${escHtml(previewText)}">Ready</span>
+                `
             }
             ${
-              copyFallbackText
-                ? `<button type="button" class="btn-ghost btn-sm qc-error-copy-btn" data-qc-error-copy>Copy Answer</button>`
+              showCancel
+                ? `<button type="button" class="btn-ghost btn-sm qc-cancel-btn" data-qc-cancel ${isLocked ? "disabled" : ""}>Cancel</button>`
                 : ""
             }
+          </div>
+
+          ${
+            showCancel
+              ? `
+                <div class="qc-cancel-confirm" data-qc-cancel-confirm role="group" aria-label="Confirm cancel prompt" ${this.cancelConfirmOpen && !this.isResolved() ? "" : "hidden"}>
+                  <span class="qc-cancel-prompt">Cancel prompt?</span>
+                  <button type="button" class="btn-secondary btn-sm qc-cancel-confirm-btn" data-qc-cancel-confirm-yes ${isLocked ? "disabled" : ""} ${this.canceling ? 'aria-busy="true"' : ""}>${this.canceling ? "Canceling…" : "Confirm"}</button>
+                  <button type="button" class="btn-ghost btn-sm qc-cancel-keep-btn" data-qc-cancel-keep ${isLocked ? "disabled" : ""}>Keep</button>
+                </div>
+              `
+              : ""
+          }
+
+          <div class="qc-status ${this.statusText ? `is-${this.statusTone}` : ""}" role="${statusRole}" aria-live="${statusLive}" ${this.statusText ? "" : "hidden"}>
+            <span class="qc-status-msg" data-qc-status-msg>${escHtml(this.statusText)}</span>
+            <div class="qc-error-actions" data-qc-error-actions ${this.showErrorActions ? "" : "hidden"}>
+              ${
+                this.errorAllowRetry
+                  ? `<button type="button" class="btn-secondary btn-sm qc-retry-btn" data-qc-retry ${this.sending || this.canceling ? "disabled" : ""}>Retry</button>`
+                  : ""
+              }
+              ${
+                copyFallbackText
+                  ? `<button type="button" class="btn-ghost btn-sm qc-error-copy-btn" data-qc-error-copy>Copy Answer</button>`
+                  : ""
+              }
+            </div>
           </div>
         </div>
       </form>
@@ -910,7 +917,7 @@ export class QuestionCard {
         chk = document.createElement("span");
         chk.className = "qc-step-check";
         chk.setAttribute("aria-label", "answered");
-        chk.textContent = "✓";
+        chk.innerHTML = renderIcon("check", { size: 11 });
         pill.appendChild(chk);
       } else if (!answered && chk) {
         chk.remove();

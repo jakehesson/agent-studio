@@ -12,7 +12,8 @@ import type {
   ModelTier,
   RoleRecommendation,
 } from "../types.js";
-import { escHtml, fmtContextWindow, getIdeMeta } from "../utils.js";
+import { copyTextSafe, escHtml, fmtContextWindow, getIdeMeta } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
 
 type DialogTab = HostIde | "roles" | "raw-json";
 type TierFilter = "all" | ModelTier;
@@ -65,32 +66,6 @@ function formatSelectionPriority(priority?: readonly ModelSelectionCriterion[]):
 
 function shellQuote(arg: string): string {
   return `"${arg.replace(/(["\\$`])/g, "\\$1")}"`;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.style.pointerEvents = "none";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 function cloneTiers(
@@ -150,6 +125,8 @@ export class ModelIndexDialog {
   private busy = false;
   private confirmResetPending = false;
   private statusMessage: { kind: "ok" | "error" | "info"; text: string } | null = null;
+  private copyAnnounceToggle = false;
+  private copyTimers = new WeakMap<HTMLButtonElement, number>();
 
   constructor(callbacks: ModelIndexDialogCallbacks) {
     this.callbacks = callbacks;
@@ -164,13 +141,14 @@ export class ModelIndexDialog {
         <div class="insp-sheet-head">
           <div class="insp-title-row">
             <h1 class="insp-title mi-dialog-h1" id="modelIndexDialogTitle">Model Index Inspector &amp; Editor</h1>
-            <span class="pill dispatch" data-mi-header-badge>Layer Merge</span>
+            <span class="as-tag as-tag--accent" data-mi-header-badge>Layer Merge</span>
           </div>
           <div class="insp-head-actions">
-            <button type="button" class="insp-icon-btn" data-mi-close aria-label="Close Model Index dialog">✕</button>
+            <button type="button" class="insp-icon-btn" data-mi-close aria-label="Close Model Index dialog">${renderIcon("close", { size: 16 })}</button>
           </div>
         </div>
         <div class="insp-sheet-body mi-body" data-mi-body></div>
+        <div class="visually-hidden" role="status" aria-live="polite" data-mi-live-announcer></div>
       </div>
     `;
     document.body.appendChild(dlg);
@@ -333,7 +311,7 @@ export class ModelIndexDialog {
 
     body.innerHTML = `
       <div class="mi-toolbar">
-        <div class="guide-tabs mi-tabs" role="tablist" aria-label="Model Index sections">
+        <div class="team-underline-tabs mi-tabs" role="tablist" aria-label="Model Index sections">
           ${tabs
             .map(
               (t) => `
@@ -341,9 +319,8 @@ export class ModelIndexDialog {
                   type="button"
                   role="tab"
                   id="mi-tab-${escHtml(t.id)}"
-                  class="guide-tab"
+                  class="team-u-tab"
                   data-mi-tab="${escHtml(t.id)}"
-                  aria-controls="mi-tabpanel"
                   aria-selected="${this.activeTab === t.id ? "true" : "false"}"
                   tabindex="${this.activeTab === t.id ? "0" : "-1"}"
                 >${escHtml(t.label)}</button>
@@ -362,8 +339,8 @@ export class ModelIndexDialog {
                 <span class="muted">Use the Agent Studio CLI to persist Model Index edits from your terminal:</span>
               </div>
               <div class="mi-cli-row">
-                <div class="code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="CLI model command"><code>${escHtml(cliCmd)}</code></div>
-                <button type="button" class="guide-copy-btn" data-mi-copy-cli="${escHtml(cliCmd)}">Copy CLI</button>
+                <div class="team-code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="CLI model command"><code>${escHtml(cliCmd)}</code></div>
+                <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-mi-copy-cli="${escHtml(cliCmd)}">${renderIcon("copy", { size: 13 })} <span>Copy CLI</span></button>
               </div>
             </div>
           `
@@ -488,11 +465,11 @@ export class ModelIndexDialog {
     return `
       <div class="mi-ide-section">
         <div class="mi-ide-meta-banner">
-          <span class="pill dispatch">Mode: ${escHtml(ideCfg.mode)}</span>
-          <span class="pill tool" title="Deterministic candidate ranking order">Priority: ${escHtml(priorityLabel)}</span>
+          <span class="as-tag as-tag--accent">Mode: ${escHtml(ideCfg.mode)}</span>
+          <span class="as-tag" title="Deterministic candidate ranking order">Priority: ${escHtml(priorityLabel)}</span>
           ${
             ideCfg.syncSource
-              ? `<span class="pill tool">Source: ${escHtml(ideCfg.syncSource)}</span>`
+              ? `<span class="as-tag">Source: ${escHtml(ideCfg.syncSource)}</span>`
               : ""
           }
           ${
@@ -508,7 +485,7 @@ export class ModelIndexDialog {
             <h2 id="miTiersHeading">Tier Bindings (${escHtml(getIdeMeta(ide).label)})</h2>
             ${
               !isMcp
-                ? `<button type="button" class="btn-primary btn-sm" data-mi-save-tiers="${escHtml(ide)}" ${this.busy ? "disabled" : ""}>${this.busy ? "Saving…" : "Save Tier Bindings"}</button>`
+                ? `<button type="button" class="as-btn as-btn--primary as-btn--sm" data-mi-save-tiers="${escHtml(ide)}" ${this.busy ? "disabled" : ""}>${this.busy ? "Saving…" : "Save Tier Bindings"}</button>`
                 : ""
             }
           </div>
@@ -525,13 +502,13 @@ export class ModelIndexDialog {
           </div>
 
           <div class="mi-filter-bars">
-            <div class="source-filter-bar" role="group" aria-label="Filter catalog by tier">
+            <div class="team-filter-strip" role="group" aria-label="Filter catalog by tier">
               ${(["all", ...ALL_TIERS] as TierFilter[])
                 .map(
                   (tf) => `
                     <button
                       type="button"
-                      class="filter-chip"
+                      class="team-f-chip"
                       data-mi-tier-filter="${tf}"
                       aria-pressed="${this.tierFilter === tf ? "true" : "false"}"
                     >${tf === "all" ? "All Tiers" : tf.toUpperCase()}</button>
@@ -539,13 +516,13 @@ export class ModelIndexDialog {
                 )
                 .join("")}
             </div>
-            <div class="source-filter-bar" role="group" aria-label="Filter catalog by source">
+            <div class="team-filter-strip" role="group" aria-label="Filter catalog by source">
               ${(["all", ...ALL_SOURCES] as SourceFilter[])
                 .map(
                   (sf) => `
                     <button
                       type="button"
-                      class="filter-chip"
+                      class="team-f-chip"
                       data-mi-src-filter="${sf}"
                       aria-pressed="${this.sourceFilter === sf ? "true" : "false"}"
                     >${sf === "all" ? "All Sources" : escHtml(sf)}</button>
@@ -588,10 +565,10 @@ export class ModelIndexDialog {
     return `
       <article class="model-tier-card">
         <div class="model-tier-head">
-          <span class="tier-pill tier-${tier}">${escHtml(tier.toUpperCase())}</span>
+          <span class="team-tier-tag tier-${tier}">${escHtml(tier)}</span>
           ${
             binding.omitOnDefer
-              ? `<span class="pill ok">Omit on Defer</span>`
+              ? `<span class="as-tag as-tag--live">Omit on Defer</span>`
               : ""
           }
         </div>
@@ -629,9 +606,9 @@ export class ModelIndexDialog {
                             isMcp
                               ? ""
                               : `<span class="mi-fb-actions">
-                                  <button type="button" class="mi-mini-btn" data-mi-fb-up="${escHtml(tier)}:${idx}" aria-label="Move ${escHtml(fbId)} up" ${idx === 0 ? "disabled" : ""}>↑</button>
-                                  <button type="button" class="mi-mini-btn" data-mi-fb-down="${escHtml(tier)}:${idx}" aria-label="Move ${escHtml(fbId)} down" ${idx === binding.fallback.length - 1 ? "disabled" : ""}>↓</button>
-                                  <button type="button" class="mi-mini-btn" data-mi-fb-del="${escHtml(tier)}:${idx}" aria-label="Remove ${escHtml(fbId)}">✕</button>
+                                  <button type="button" class="mi-mini-btn" data-mi-fb-up="${escHtml(tier)}:${idx}" aria-label="Move ${escHtml(fbId)} up" ${idx === 0 ? "disabled" : ""}>${renderIcon("chevronUp", { size: 12 })}</button>
+                                  <button type="button" class="mi-mini-btn" data-mi-fb-down="${escHtml(tier)}:${idx}" aria-label="Move ${escHtml(fbId)} down" ${idx === binding.fallback.length - 1 ? "disabled" : ""}>${renderIcon("chevron", { size: 12 })}</button>
+                                  <button type="button" class="mi-mini-btn" data-mi-fb-del="${escHtml(tier)}:${idx}" aria-label="Remove ${escHtml(fbId)}">${renderIcon("close", { size: 12 })}</button>
                                 </span>`
                           }
                         </li>
@@ -675,8 +652,8 @@ export class ModelIndexDialog {
   }
 
   private renderCatalogCard(entry: ModelCatalogEntry, isMcp: boolean): string {
-    const availClass = entry.available ? "ok" : "blocker";
-    const availText = entry.available ? "✓ Available" : "○ Unavailable";
+    const availClass = entry.available ? "as-tag--live" : "as-tag--err";
+    const availText = entry.available ? "Available" : "Unavailable";
     const ctxText = entry.contextWindow ? `${fmtContextWindow(entry.contextWindow)} ctx` : "";
     const multText =
       entry.premiumMultiplier !== undefined ? `${entry.premiumMultiplier}x` : "";
@@ -693,17 +670,17 @@ export class ModelIndexDialog {
             <code class="mi-cat-id">${escHtml(entry.id)}</code>
           </div>
           <div class="mi-cat-badges">
-            <span class="tier-pill tier-${entry.tier}">${escHtml(entry.tier)}</span>
+            <span class="team-tier-tag tier-${entry.tier}">${escHtml(entry.tier)}</span>
             ${
               entry.deprecated
-                ? `<span class="pill human mi-deprecated-pill" title="Legacy superseded model — ranked below modern models">Deprecated</span>`
+                ? `<span class="as-tag as-tag--work mi-deprecated-pill" title="Legacy superseded model — ranked below modern models">Deprecated</span>`
                 : ""
             }
-            <span class="pill ${availClass}">${availText}</span>
+            <span class="as-tag ${availClass}">${availText}</span>
           </div>
         </div>
         <div class="mi-cat-meta">
-          <span class="pill tool">${escHtml(entry.source)}</span>
+          <span class="as-tag">${escHtml(entry.source)}</span>
           ${entry.vendor ? `<span>Vendor: <b>${escHtml(entry.vendor)}</b></span>` : ""}
           ${entry.family ? `<span>Family: <code>${escHtml(entry.family)}</code></span>` : ""}
           ${ctxText ? `<span>${escHtml(ctxText)}</span>` : ""}
@@ -941,10 +918,10 @@ export class ModelIndexDialog {
             <h2 id="miRawJsonHeading">Agent-Readable Effective Model Index</h2>
             <p class="muted mi-raw-note">${escHtml(scopeNote)}</p>
           </div>
-          <button type="button" class="copy-btn" data-mi-copy-json>Copy JSON</button>
+          <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-mi-copy-json>${renderIcon("copy", { size: 13 })} <span>Copy JSON</span></button>
         </div>
-        <div class="insp-pre-wrap mi-json-wrap" role="region" tabindex="0" aria-label="Agent-readable Model Index JSON">
-          <pre class="insp-pre"><code>${escHtml(jsonText)}</code></pre>
+        <div class="team-prompt-pre-wrap mi-json-wrap" role="region" tabindex="0" aria-label="Agent-readable Model Index JSON">
+          <pre class="team-prompt-pre"><code>${escHtml(jsonText)}</code></pre>
         </div>
       </section>
     `;
@@ -973,9 +950,9 @@ export class ModelIndexDialog {
           if (targetBtn && next && this.isTabAllowed(next)) {
             this.activeTab = next;
             this.render();
-            this.dialog
-              .querySelector<HTMLButtonElement>(`[data-mi-tab="${next}"]`)
-              ?.focus();
+            const focusedTab = this.dialog.querySelector<HTMLButtonElement>(`[data-mi-tab="${next}"]`);
+            focusedTab?.focus();
+            focusedTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
           }
         }
       });
@@ -1012,24 +989,12 @@ export class ModelIndexDialog {
     body.querySelector<HTMLButtonElement>("[data-mi-copy-cli]")?.addEventListener("click", async (ev) => {
       const btn = ev.currentTarget as HTMLButtonElement;
       const cmd = btn.dataset.miCopyCli ?? "";
-      const ok = await copyText(cmd);
-      btn.textContent = ok ? "Copied ✓" : "Copy failed";
-      btn.classList.toggle("copied", ok);
-      window.setTimeout(() => {
-        btn.textContent = "Copy CLI";
-        btn.classList.remove("copied");
-      }, 1500);
+      await this.copyWithFeedback(btn, cmd, "Copy CLI");
     });
 
     body.querySelector<HTMLButtonElement>("[data-mi-copy-json]")?.addEventListener("click", async (ev) => {
       const btn = ev.currentTarget as HTMLButtonElement;
-      const ok = await copyText(this.getScopedRawJson());
-      btn.textContent = ok ? "Copied ✓" : "Copy failed";
-      btn.classList.toggle("copied", ok);
-      window.setTimeout(() => {
-        btn.textContent = "Copy JSON";
-        btn.classList.remove("copied");
-      }, 1500);
+      await this.copyWithFeedback(btn, this.getScopedRawJson(), "Copy JSON");
     });
 
     if (
@@ -1281,6 +1246,34 @@ export class ModelIndexDialog {
         void this.handleSaveRoles();
       });
     }
+  }
+
+  private async copyWithFeedback(
+    btn: HTMLButtonElement,
+    text: string,
+    defaultLabel: string
+  ): Promise<void> {
+    const ok = await copyTextSafe(text);
+    const prevTimer = this.copyTimers.get(btn);
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+
+    btn.dataset.copied = ok ? "true" : "false";
+    btn.classList.toggle("btn-copied", ok);
+    btn.innerHTML = `${renderIcon(ok ? "check" : "alert", { size: 13 })} <span>${ok ? "Copied" : "Copy failed"}</span>`;
+
+    const announcer = this.dialog.querySelector<HTMLElement>("[data-mi-live-announcer]");
+    if (announcer) {
+      this.copyAnnounceToggle = !this.copyAnnounceToggle;
+      announcer.textContent = `${ok ? "Copied to clipboard" : "Copy failed"}${this.copyAnnounceToggle ? "\u00A0" : ""}`;
+    }
+
+    const timer = window.setTimeout(() => {
+      delete btn.dataset.copied;
+      btn.classList.remove("btn-copied");
+      btn.innerHTML = `${renderIcon("copy", { size: 13 })} <span>${escHtml(defaultLabel)}</span>`;
+      this.copyTimers.delete(btn);
+    }, 1500);
+    this.copyTimers.set(btn, timer);
   }
 
   private async handleSaveTiers(ide: HostIde): Promise<void> {
