@@ -882,12 +882,16 @@ function parseBoolParam(val: string | null): boolean {
 }
 
 function resolveRealSafe(p: string): string {
+  const realFn =
+    typeof fsSync.realpathSync.native === "function"
+      ? fsSync.realpathSync.native
+      : fsSync.realpathSync;
   const abs = path.resolve(p);
   const trailing: string[] = [];
   let cur = abs;
   while (true) {
     try {
-      const real = fsSync.realpathSync(cur);
+      const real = realFn(cur);
       return trailing.length > 0 ? path.join(real, ...trailing) : real;
     } catch {
       const parent = path.dirname(cur);
@@ -907,10 +911,14 @@ class WorkspaceUnauthorizedError extends Error {
 }
 
 function isNonSymlinkRegularFileWithin(baseDir: string, relParts: string[]): boolean {
+  const realFn =
+    typeof fsSync.realpathSync.native === "function"
+      ? fsSync.realpathSync.native
+      : fsSync.realpathSync;
   try {
     const baseLst = fsSync.lstatSync(baseDir);
     if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) return false;
-    const realBase = fsSync.realpathSync(baseDir);
+    const realBase = realFn(baseDir);
     let cur = baseDir;
     for (let i = 0; i < relParts.length; i++) {
       cur = path.join(cur, relParts[i]!);
@@ -922,7 +930,7 @@ function isNonSymlinkRegularFileWithin(baseDir: string, relParts: string[]): boo
         if (!st.isFile()) return false;
       }
     }
-    const realTarget = fsSync.realpathSync(cur);
+    const realTarget = realFn(cur);
     return pathMatchesRoot(realTarget, realBase);
   } catch {
     return false;

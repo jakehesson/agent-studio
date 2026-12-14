@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`BUG-58` (Agile Board Select Bubbling & Focused Control Protection):** Stopped Role/Sprint `<select>` click bubbling in `web/src/views/AgileBoard.ts` and deferred SSE/background re-renders while interactive controls hold focus (`web/src/views/{AgileBoard,Usage,Team,Doctor}.ts`, `web/src/components/ContextBar.ts`).
 - **`BUG-59` (Failed Subagent Telemetry Isolation):** Prevented failed `invoke_subagent` calls from reactivating idle sibling subagents (`src/telemetry/adapters/{antigravity,claude-code}.ts`, `src/telemetry/normalizer.ts`, `web/src/state/snapshot.ts`).
 - **`BUG-36` (Gemini 4 Hydrogen Tier Classification):** Classified `Gemini 4 Hydrogen Tiered High` as `balanced` and `Xhigh` / `Neon` as `reasoning` (`src/models/{defaults,pricing}.ts`, `src/schema/model-index.ts`, `web/src/state/modelIndex.ts`).
+- **`BUG-60` (Windows 8.3 Short-Path Canonicalization):** Canonicalized filesystem roots and containment comparisons using `realpathSync.native` (`src/server/{mockups,http-server,runtime-token}.ts`, `src/compiler/{gitignore,shared,uninstall}.ts`, `src/mcp/server.ts`) so Windows 8.3 short paths (e.g., `RUNNER~1` in `os.tmpdir()`) resolve consistently across CI and local worktrees.
 
 ## [0.29.2] - 2026-12-13
 

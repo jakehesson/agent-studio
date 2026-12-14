@@ -2484,9 +2484,13 @@ async function executeOpenStudioTool(
         ],
       };
     }
+    const realFn =
+      typeof fsSync.realpathSync.native === "function"
+        ? fsSync.realpathSync.native
+        : fsSync.realpathSync;
     let realTargetWs: string;
     try {
-      realTargetWs = fsSync.realpathSync(path.resolve(stubTargetWs));
+      realTargetWs = realFn(path.resolve(stubTargetWs));
     } catch {
       return {
         isError: true,
@@ -2503,7 +2507,7 @@ async function executeOpenStudioTool(
           try {
             return pathMatchesRoot(
               realTargetWs,
-              fsSync.realpathSync(path.resolve(options.cwd)),
+              realFn(path.resolve(options.cwd)),
             );
           } catch {
             return false;
@@ -2514,7 +2518,7 @@ async function executeOpenStudioTool(
       try {
         return pathMatchesRoot(
           realTargetWs,
-          fsSync.realpathSync(path.resolve(p.root)),
+          realFn(path.resolve(p.root)),
         );
       } catch {
         return false;

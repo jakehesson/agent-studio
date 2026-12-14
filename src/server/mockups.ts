@@ -81,13 +81,19 @@ export const STATIC_WEB_ASSET_EXTS = new Set([
   ".txt",
 ]);
 
+function realpathNativeSync(targetPath: string): string {
+  return typeof fsSync.realpathSync.native === "function"
+    ? fsSync.realpathSync.native(targetPath)
+    : fsSync.realpathSync(targetPath);
+}
+
 function resolveRealWithAncestorSync(targetPath: string): string {
   const abs = path.resolve(targetPath);
   const trailing: string[] = [];
   let cur = abs;
   while (true) {
     try {
-      const real = fsSync.realpathSync(cur);
+      const real = realpathNativeSync(cur);
       return trailing.length > 0 ? path.join(real, ...trailing) : real;
     } catch {
       const parent = path.dirname(cur);
@@ -549,7 +555,12 @@ export function resolveMockupTarget(
   let pool = entries;
   const ws = scope?.workspacePath?.trim();
   if (ws) {
-    pool = entries.filter((e) => pathMatchesRoot(e.abs_dir, ws));
+    const realWs = resolveRealWithAncestorSync(ws);
+    pool = entries.filter(
+      (e) =>
+        pathMatchesRoot(e.abs_dir, ws) ||
+        pathMatchesRoot(resolveRealWithAncestorSync(e.abs_dir), realWs),
+    );
     if (pool.length === 0) return null;
   }
 
@@ -791,13 +802,17 @@ export async function scanMockupEntries(options?: {
   const wsFilterRaw = options?.workspace?.trim();
   if (wsFilterRaw) {
     const wsRoot = path.resolve(wsFilterRaw);
+    const realWsRoot = resolveRealWithAncestorSync(wsRoot);
     if (!(await isSafeScanRoot(wsRoot))) {
       return [];
     }
 
     for (const d of options?.extraMockupDirs ?? []) {
       const resolvedDir = path.resolve(d);
-      if (pathMatchesRoot(resolvedDir, wsRoot)) {
+      if (
+        pathMatchesRoot(resolvedDir, wsRoot) ||
+        pathMatchesRoot(resolveRealWithAncestorSync(resolvedDir), realWsRoot)
+      ) {
         await addCandidate(
           resolvedDir,
           path.basename(resolvedDir),
@@ -809,8 +824,13 @@ export async function scanMockupEntries(options?: {
 
     let matchedProjectForWs: { id: string; title: string } | undefined;
     for (const proj of listProjects()) {
-      const projInWs = pathMatchesRoot(proj.root, wsRoot);
-      const wsInProj = pathMatchesRoot(wsRoot, proj.root);
+      const realProjRoot = resolveRealWithAncestorSync(proj.root);
+      const projInWs =
+        pathMatchesRoot(proj.root, wsRoot) ||
+        pathMatchesRoot(realProjRoot, realWsRoot);
+      const wsInProj =
+        pathMatchesRoot(wsRoot, proj.root) ||
+        pathMatchesRoot(realWsRoot, realProjRoot);
       if (!projInWs && !wsInProj) continue;
       if (wsInProj && !matchedProjectForWs) {
         matchedProjectForWs = { id: proj.id, title: proj.title };
@@ -818,9 +838,12 @@ export async function scanMockupEntries(options?: {
 
       const mockDirs = await readManifestMockupDirs(proj.root, proj.teamPath);
       for (const resolvedMockDir of mockDirs) {
+        const realMockDir = resolveRealWithAncestorSync(resolvedMockDir);
         if (
-          pathMatchesRoot(resolvedMockDir, wsRoot) &&
-          pathMatchesRoot(resolvedMockDir, proj.root)
+          (pathMatchesRoot(resolvedMockDir, wsRoot) ||
+            pathMatchesRoot(realMockDir, realWsRoot)) &&
+          (pathMatchesRoot(resolvedMockDir, proj.root) ||
+            pathMatchesRoot(realMockDir, realProjRoot))
         ) {
           await addCandidate(resolvedMockDir, proj.id, proj.title, true);
         }
@@ -834,7 +857,10 @@ export async function scanMockupEntries(options?: {
     const wsProjId = matchedProjectForWs?.id ?? path.basename(wsRoot);
     const wsProjName = matchedProjectForWs?.title ?? path.basename(wsRoot);
     for (const resolvedMockDir of wsMockDirs) {
-      if (pathMatchesRoot(resolvedMockDir, wsRoot)) {
+      if (
+        pathMatchesRoot(resolvedMockDir, wsRoot) ||
+        pathMatchesRoot(resolveRealWithAncestorSync(resolvedMockDir), realWsRoot)
+      ) {
         await addCandidate(resolvedMockDir, wsProjId, wsProjName, true);
       }
     }
@@ -842,7 +868,10 @@ export async function scanMockupEntries(options?: {
 
     for (const ws of options?.workspaceRoots ?? []) {
       const resolvedWs = path.resolve(ws);
-      if (pathMatchesRoot(resolvedWs, wsRoot)) {
+      if (
+        pathMatchesRoot(resolvedWs, wsRoot) ||
+        pathMatchesRoot(resolveRealWithAncestorSync(resolvedWs), realWsRoot)
+      ) {
         await addCandidate(
           resolvedWs,
           path.basename(resolvedWs),
@@ -904,7 +933,12 @@ export async function scanMockupEntries(options?: {
 
   if (wsFilterRaw) {
     const wsRoot = path.resolve(wsFilterRaw);
-    return out.filter((e) => pathMatchesRoot(e.abs_dir, wsRoot));
+    const realWsRoot = resolveRealWithAncestorSync(wsRoot);
+    return out.filter(
+      (e) =>
+        pathMatchesRoot(e.abs_dir, wsRoot) ||
+        pathMatchesRoot(resolveRealWithAncestorSync(e.abs_dir), realWsRoot),
+    );
   }
 
   return out;

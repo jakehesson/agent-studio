@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
@@ -1484,6 +1485,155 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
     } finally {
       if (prevHome === undefined) delete process.env.HOME;
       else process.env.HOME = prevHome;
+      if (prevStudioHome === undefined) delete process.env.AGENT_STUDIO_HOME;
+      else process.env.AGENT_STUDIO_HOME = prevStudioHome;
+    }
+  });
+
+  it("9. BUG-60: Windows 8.3 short paths match canonical long paths across isProtectedWorkspaceRoot, discoverMockups & /api/mockups without weakening guards", async () => {
+    if (process.platform !== "win32") return;
+
+    // 8.3 short name of protected C:\Program Files must still be blocked
+    assert.equal(isProtectedWorkspaceRoot("C:\\PROGRA~1"), true);
+
+    const longBase = await makeTempDir("as-sec-83-runneradmin long dir ");
+    let shortBase = longBase;
+    try {
+      shortBase = execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          "(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:TARGET_DIR).ShortPath",
+        ],
+        {
+          encoding: "utf8",
+          windowsHide: true,
+          env: { ...process.env, TARGET_DIR: longBase },
+        },
+      ).trim();
+    } catch {
+      return;
+    }
+    if (!shortBase || shortBase.toLowerCase() === longBase.toLowerCase()) {
+      return;
+    }
+
+    const longFakeHome = path.join(longBase, "home");
+    const shortFakeHome = path.join(shortBase, "home");
+    const longWt = path.join(
+      longFakeHome,
+      ".gemini",
+      "antigravity",
+      "worktrees",
+      "AgentVisualizer",
+      "wt-83",
+    );
+    const shortWt = path.join(
+      shortFakeHome,
+      ".gemini",
+      "antigravity",
+      "worktrees",
+      "AgentVisualizer",
+      "wt-83",
+    );
+    const longWs = path.join(longBase, "proj-short");
+    const shortWs = path.join(shortBase, "proj-short");
+    const studioHome = path.join(longBase, "studio-home");
+
+    await fs.mkdir(path.join(longWt, ".agent-team"), { recursive: true });
+    await fs.mkdir(path.join(longWt, "docs", "mockups", "wt-demo"), { recursive: true });
+    await fs.writeFile(
+      path.join(longWt, "docs", "mockups", "wt-demo", "mockup.html"),
+      "<html><body>wt</body></html>",
+      "utf8",
+    );
+    await fs.mkdir(path.join(longFakeHome, ".gemini", "config"), { recursive: true });
+    await fs.mkdir(path.join(longWs, ".agent-team"), { recursive: true });
+    await fs.mkdir(path.join(longWs, "docs", "mockups", "demo-83"), { recursive: true });
+    await fs.writeFile(
+      path.join(longWs, "docs", "mockups", "demo-83", "mockup.html"),
+      "<html><body>demo83</body></html>",
+      "utf8",
+    );
+    const validTeamYaml = [
+      "schemaVersion: 1",
+      "project:",
+      "  id: demo-83",
+      "  title: Demo 83",
+      "  mockupsDirs:",
+      "    - docs/mockups",
+      "roster:",
+      "  - id: orchestrator",
+      "    name: Orchestrator",
+      "    roleType: orchestrator",
+      "    boardRole: orchestrator",
+      "    promptFile: prompts/orchestrator.md",
+    ].join("\n") + "\n";
+    await fs.writeFile(path.join(longWt, ".agent-team", "team.yaml"), validTeamYaml, "utf8");
+    await fs.writeFile(path.join(longWs, ".agent-team", "team.yaml"), validTeamYaml, "utf8");
+
+    const prevHome = process.env.HOME;
+    const prevTemp = process.env.TEMP;
+    const prevTmp = process.env.TMP;
+    const prevStudioHome = process.env.AGENT_STUDIO_HOME;
+    // Simulate CI runner where TEMP/TMP/HOME use 8.3 short path while fs.promises.realpath returns long path
+    process.env.HOME = shortFakeHome;
+    process.env.TEMP = shortBase;
+    process.env.TMP = shortBase;
+    process.env.AGENT_STUDIO_HOME = studioHome;
+    try {
+      assert.equal(isProtectedWorkspaceRoot(longWs), false);
+      assert.equal(isProtectedWorkspaceRoot(shortWs), false);
+      assert.equal(isProtectedWorkspaceRoot(longWt), false);
+      assert.equal(isProtectedWorkspaceRoot(shortWt), false);
+      assert.equal(
+        isProtectedWorkspaceRoot(path.join(longFakeHome, ".gemini", "config")),
+        true,
+      );
+      assert.equal(
+        isProtectedWorkspaceRoot(path.join(shortFakeHome, ".gemini", "config")),
+        true,
+      );
+
+      registerProject({
+        id: "demo-83-short",
+        title: "Demo 83",
+        root: shortWs,
+      });
+
+      const fromLong = await discoverMockups({ workspace: longWs });
+      assert.equal(fromLong.mockups.some((m) => m.slug === "demo-83"), true);
+
+      const fromShort = await discoverMockups({ workspace: shortWs });
+      assert.equal(fromShort.mockups.some((m) => m.slug === "demo-83"), true);
+
+      const fromShortWt = await discoverMockups({ workspace: shortWt });
+      assert.equal(fromShortWt.mockups.some((m) => m.slug === "wt-demo"), true);
+
+      const srv = createStudioServer({
+        ...createIsolatedServerDirs(longBase),
+        runtimeTokenHomeDir: path.join(longBase, "rt-home"),
+      });
+      const { port } = await srv.listen(0, "127.0.0.1");
+      try {
+        const res = await fetch(
+          `http://127.0.0.1:${port}/api/mockups?workspace=${encodeURIComponent(longWs)}`,
+          { headers: { Authorization: `Bearer ${srv.authToken}` } },
+        );
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { mockups: Array<{ slug: string }> };
+        assert.equal(body.mockups.some((m) => m.slug === "demo-83"), true);
+      } finally {
+        await srv.close();
+      }
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevTemp === undefined) delete process.env.TEMP;
+      else process.env.TEMP = prevTemp;
+      if (prevTmp === undefined) delete process.env.TMP;
+      else process.env.TMP = prevTmp;
       if (prevStudioHome === undefined) delete process.env.AGENT_STUDIO_HOME;
       else process.env.AGENT_STUDIO_HOME = prevStudioHome;
     }
