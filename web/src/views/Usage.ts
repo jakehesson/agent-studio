@@ -359,6 +359,9 @@ export class UsageView {
   private loading = false;
   private errorMsg: string | null = null;
   private loadSeq = 0;
+  private lastPayloadKey = "";
+  private pendingRender = false;
+  private onRootFocusOut: () => void;
 
   private retroDialog: HTMLDialogElement | null = null;
   private playbookDialog: HTMLDialogElement | null = null;
@@ -380,11 +383,32 @@ export class UsageView {
     this.contextPool = new ContextPoolPanel();
 
     this.bindRootEvents();
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
     this.ensureRetroDialog();
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
   public dispose(): void {
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     this.contextPool.dispose();
     if (this.retroCopyTimer !== null && typeof window !== "undefined") {
       window.clearTimeout(this.retroCopyTimer);
@@ -404,6 +428,12 @@ export class UsageView {
   }
 
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
     this.contextPool.setEmbedScope(scope);
     if (scope.lockedIde) {
@@ -411,7 +441,11 @@ export class UsageView {
     } else if (!scope.embedMode && !scope.mcpAppMode && this.ideFilter === "all") {
       this.ideFilter = "all";
     }
-    this.render();
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+    } else {
+      this.render();
+    }
     if (this.retroDialog?.open) {
       this.renderRetroDialog();
     }
@@ -422,9 +456,15 @@ export class UsageView {
     workspace?: string,
     opts?: { focusSessionId?: string; openRetro?: boolean; skipPoolRefresh?: boolean }
   ): Promise<void> {
+    const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
+    const scopeChanged =
+      projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
     this.currentProject = projectId;
     if (workspace !== undefined) {
       this.currentWorkspace = workspace;
+    }
+    if (scopeChanged) {
+      this.lastPayloadKey = "";
     }
     const effectiveWorkspace =
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
@@ -435,9 +475,12 @@ export class UsageView {
       void this.contextPool.load(projectId, effectiveWorkspace);
     }
 
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (!isBackgroundReload) {
+      this.render();
+    }
 
     const [insightsRes, historyRes] = await Promise.all([
       fetchUsageInsights({
@@ -481,7 +524,27 @@ export class UsageView {
       this.focusedSessionId = opts.focusSessionId;
     }
 
-    this.render();
+    let nextKey = "";
+    try {
+      nextKey = JSON.stringify({
+        data: this.data,
+        retro: this.retroHistory,
+        err: this.errorMsg,
+        focus: this.focusedSessionId,
+      });
+    } catch {
+      nextKey = `${Date.now()}`;
+    }
+    const payloadUnchanged = isBackgroundReload && nextKey === this.lastPayloadKey;
+    this.lastPayloadKey = nextKey;
+
+    if (!payloadUnchanged) {
+      if (this.isFormControlFocused()) {
+        this.pendingRender = true;
+      } else {
+        this.render();
+      }
+    }
 
     if (opts?.openRetro) {
       void this.openRetrospective(opts.focusSessionId);
@@ -2398,6 +2461,7 @@ export class UsageView {
   }
 
   private render(): void {
+    this.pendingRender = false;
     const liveHtml = `<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-usage-live>${escHtml(this.liveAnnouncement)}</div>`;
 
     if (this.loading && !this.data) {

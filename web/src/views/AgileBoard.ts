@@ -86,12 +86,16 @@ export class AgileBoardView {
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private loading = false;
   private errorMsg: string | null = null;
+  private loadSeq = 0;
+  private lastPayloadKey = "";
+  private pendingRender = false;
   private boardResizer: PanelResizerHandle | null = null;
 
   private sheetDialog: HTMLDialogElement | null = null;
   private lastTriggerItemId: string | null = null;
   private lastTriggerKind: TriggerKind = "k-card";
   private onDocKeyDown: (e: KeyboardEvent) => void;
+  private onRootFocusOut: () => void;
 
   constructor(root: HTMLElement, cb: AgileBoardCallbacks) {
     this.root = root;
@@ -113,11 +117,52 @@ export class AgileBoardView {
     };
     document.addEventListener("keydown", this.onDocKeyDown);
 
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
+
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
+  private syncRefreshButtons(loading: boolean): void {
+    this.root.querySelectorAll<HTMLButtonElement>("[data-board-refresh]").forEach((btn) => {
+      btn.disabled = loading;
+      const label = btn.querySelector("span");
+      if (label) {
+        label.textContent = loading ? "Refreshing…" : "Refresh";
+      }
+    });
+  }
+
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+      return;
+    }
     this.render();
   }
 
@@ -125,11 +170,13 @@ export class AgileBoardView {
     this.boardResizer?.destroy();
     this.boardResizer = null;
     document.removeEventListener("keydown", this.onDocKeyDown);
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     this.sheetDialog?.remove();
     this.sheetDialog = null;
   }
 
   public async load(projectId: string, workspace?: string): Promise<void> {
+    const seq = ++this.loadSeq;
     const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
     const scopeChanged =
       projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
@@ -140,29 +187,39 @@ export class AgileBoardView {
       this.selectedItemId = null;
       this.selectedRunId = null;
       this.doneExpanded = false;
+      this.lastPayloadKey = "";
     }
 
     const effectiveWorkspace =
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (isBackgroundReload) {
+      this.syncRefreshButtons(true);
+    } else {
+      this.render();
+    }
     try {
       const res = await fetchBoard({
         project: projectId,
         workspace: effectiveWorkspace,
         showDone: true,
       });
+      if (seq !== this.loadSeq) return;
       this.data = res;
       if (res.workspaceStatus) {
         this.workspaceStatus = res.workspaceStatus;
       } else if (!res.board) {
         try {
-          this.workspaceStatus = await fetchWorkspaceStatus({
+          const wsStatus = await fetchWorkspaceStatus({
             project: projectId,
             workspace: effectiveWorkspace,
           });
+          if (seq !== this.loadSeq) return;
+          this.workspaceStatus = wsStatus;
         } catch {
+          if (seq !== this.loadSeq) return;
           this.workspaceStatus = null;
         }
       } else {
@@ -175,17 +232,42 @@ export class AgileBoardView {
         this.cb.onProjectsDiscovered(res.projects);
       }
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       try {
-        this.workspaceStatus = await fetchWorkspaceStatus({
+        const wsStatus = await fetchWorkspaceStatus({
           project: projectId,
           workspace: effectiveWorkspace,
         });
+        if (seq !== this.loadSeq) return;
+        this.workspaceStatus = wsStatus;
       } catch {
+        if (seq !== this.loadSeq) return;
         this.workspaceStatus = null;
       }
     } finally {
+      if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey) {
+        this.syncRefreshButtons(false);
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (this.isFormControlFocused()) {
+        this.syncRefreshButtons(false);
+        this.pendingRender = true;
+        return;
+      }
       this.render();
     }
   }
@@ -516,6 +598,7 @@ export class AgileBoardView {
   }
 
   private render(restoreFocusSelector?: string): void {
+    this.pendingRender = false;
     this.boardResizer?.destroy();
     this.boardResizer = null;
 
@@ -1358,13 +1441,13 @@ export class AgileBoardView {
       this.render("#toggleBoardGuideBtn");
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-tip-key]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-tip-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tipKey;
         if (!key) return;
         if (this.openTips.has(key)) this.openTips.delete(key);
         else this.openTips.add(key);
-        this.render(`[data-tip-key="${this.cssEscape(key)}"]`);
+        this.render(`button[data-tip-key="${this.cssEscape(key)}"]`);
       });
     });
 
@@ -1448,7 +1531,7 @@ export class AgileBoardView {
       btn.addEventListener("click", resetFilters);
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-quick-filter]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-quick-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const next = btn.dataset.quickFilter as QuickFilter | undefined;
         if (!next) return;
@@ -1457,37 +1540,37 @@ export class AgileBoardView {
         const selector = wasQaBtn
           ? `.qa-gate-btn[data-quick-filter="${next}"]`
           : `.board-filter-chip[data-quick-filter="${next}"]`;
-        this.render(this.root.querySelector(selector) ? selector : `[data-quick-filter="${next}"]`);
+        this.render(this.root.querySelector(selector) ? selector : `button[data-quick-filter="${next}"]`);
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-lane]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-lane]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const lane = btn.dataset.jumpLane as BoardState | undefined;
         if (!lane) return;
         this.focusedLane = lane;
         if (lane === "done") this.showDone = true;
         if (lane === "backlog") this.showBacklog = true;
-        this.render(`[data-jump-lane="${lane}"]`);
+        this.render(`button[data-jump-lane="${lane}"]`);
         this.root
           .querySelector<HTMLElement>(`[data-kanban-col="${lane}"]`)
           ?.scrollIntoView({ behavior: this.scrollBehavior(), block: "nearest", inline: "start" });
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-col]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-col]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const st = btn.dataset.jumpCol as BoardState | undefined;
         if (!st) return;
         this.focusedLane = st;
-        this.render(`[data-jump-col="${st}"]`);
+        this.render(`button[data-jump-col="${st}"]`);
         this.root
           .querySelector<HTMLElement>(`[data-kanban-col="${st}"]`)
           ?.scrollIntoView({ behavior: this.scrollBehavior(), block: "nearest", inline: "start" });
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-lane-mode]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-lane-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mode = btn.dataset.laneMode as LaneMode | undefined;
         if (!mode) return;
@@ -1496,7 +1579,7 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-view-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mode = btn.dataset.viewMode as ViewMode | undefined;
         if (!mode) return;
@@ -1524,21 +1607,21 @@ export class AgileBoardView {
       });
     };
 
-    wireTablist("[data-cover-sub]", (tab) => {
+    wireTablist("button.cover-subtab-btn[data-cover-sub]", (tab) => {
       const sub = tab.dataset.coverSub as CoverSubTab | undefined;
       if (!sub) return;
       this.coverSub = sub;
-      this.render(`button[data-cover-sub="${sub}"]`);
+      this.render(`button.cover-subtab-btn[data-cover-sub="${sub}"]`);
     });
 
-    wireTablist("[data-side-tab]", (tab) => {
+    wireTablist("button.side-sub-btn[data-side-tab]", (tab) => {
       const st = tab.dataset.sideTab as SideTab | undefined;
       if (!st) return;
       this.sideTab = st;
-      this.render(`button[data-side-tab="${st}"]`);
+      this.render(`button.side-sub-btn[data-side-tab="${st}"]`);
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-item-id]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-item-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.itemId ?? null;
         if (!id) return;
@@ -1574,7 +1657,7 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-nav-item]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-nav-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextId = btn.dataset.navItem;
         if (!nextId) return;
@@ -1588,7 +1671,7 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-item]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextId = btn.dataset.jumpItem;
         if (!nextId) return;
@@ -1623,7 +1706,7 @@ export class AgileBoardView {
       );
     });
 
-    this.root.querySelectorAll<HTMLElement>("[data-run-id]").forEach((el) => {
+    this.root.querySelectorAll<HTMLElement>("tr[data-run-id], button[data-run-id]").forEach((el) => {
       el.addEventListener("click", (e) => {
         if (el.tagName === "TR" && (e.target as HTMLElement)?.closest("button[data-run-id]")) {
           return;

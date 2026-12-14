@@ -1304,6 +1304,10 @@ export class DoctorView {
   private giPreviewOpen = true;
   private giPendingAnnounce = false;
   private lastGiAnnouncement = "";
+  private loadSeq = 0;
+  private lastPayloadKey = "";
+  private pendingRender = false;
+  private onRootFocusOut: () => void;
 
   private testState: {
     status: "idle" | "sending" | "awaiting_sse" | "confirmed" | "error";
@@ -1332,10 +1336,31 @@ export class DoctorView {
         await this.load(this.currentProject, this.currentWorkspace || undefined);
       },
     });
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
   public dispose(): void {
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     this.uninstallDialog.dispose();
     if (this.exportDialog) {
       if (this.exportDialog.open) this.exportDialog.close();
@@ -1345,6 +1370,12 @@ export class DoctorView {
   }
 
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
     if (scope.lockedIde) {
       this.activeGuideIde = scope.lockedIde;
@@ -1354,21 +1385,37 @@ export class DoctorView {
       this.currentProject,
       this.getEffectiveWorkspace()
     );
-    this.render();
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+    } else {
+      this.render();
+    }
     if (this.data?.gitignore && !isMcpAppTransportActive()) {
       void this.refreshGitignorePreview();
     }
   }
 
   public async load(projectId: string, workspace?: string): Promise<void> {
+    const seq = ++this.loadSeq;
+    const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
+    const scopeChanged =
+      projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
+    if (scopeChanged) {
+      this.lastPayloadKey = "";
+    }
     const effectiveWorkspace = this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (!isBackgroundReload) {
+      this.render();
+    }
     try {
-      this.data = await fetchDoctor(projectId, effectiveWorkspace);
+      const nextData = await fetchDoctor(projectId, effectiveWorkspace);
+      if (seq !== this.loadSeq) return;
+      this.data = nextData;
       this.syncGitignoreStateFromReport(
         this.data.gitignore,
         projectId,
@@ -1378,28 +1425,54 @@ export class DoctorView {
         this.workspaceStatus = this.data.workspaceStatus;
       } else if (!this.data.teamYamlValid) {
         try {
-          this.workspaceStatus = await fetchWorkspaceStatus({
+          const wsStatus = await fetchWorkspaceStatus({
             project: projectId,
             workspace: effectiveWorkspace,
           });
+          if (seq !== this.loadSeq) return;
+          this.workspaceStatus = wsStatus;
         } catch {
+          if (seq !== this.loadSeq) return;
           this.workspaceStatus = null;
         }
       } else {
         this.workspaceStatus = null;
       }
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       try {
-        this.workspaceStatus = await fetchWorkspaceStatus({
+        const wsStatus = await fetchWorkspaceStatus({
           project: projectId,
           workspace: effectiveWorkspace,
         });
+        if (seq !== this.loadSeq) return;
+        this.workspaceStatus = wsStatus;
       } catch {
+        if (seq !== this.loadSeq) return;
         this.workspaceStatus = null;
       }
     } finally {
+      if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey) {
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (this.isFormControlFocused()) {
+        this.pendingRender = true;
+        return;
+      }
       this.render();
       if (this.data?.gitignore && !isMcpAppTransportActive()) {
         void this.refreshGitignorePreview();
@@ -1511,6 +1584,7 @@ export class DoctorView {
   }
 
   private render(): void {
+    this.pendingRender = false;
     if (this.loading && !this.data) {
       this.root.innerHTML = `<div class="view-placeholder">Running IDE &amp; telemetry diagnostics…</div>`;
       return;

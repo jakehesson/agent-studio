@@ -360,6 +360,9 @@ export class TeamView {
 
   private copyAnnounceToggle = false;
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
+  private lastPayloadKey = "";
+  private pendingRender = false;
+  private onRootFocusOut: () => void;
 
   private dialog: HTMLDialogElement;
   private modelIndexDialog: ModelIndexDialog;
@@ -435,16 +438,44 @@ export class TeamView {
       },
     });
 
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
+
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
   public dispose(): void {
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
     this.modelIndexDialog.dispose();
   }
 
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
     if (
       scope.lockedIde &&
@@ -461,6 +492,10 @@ export class TeamView {
     this.modelIndexDialog.updateContext({
       embedScope: this.embedScope,
     });
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+      return;
+    }
     this.render();
   }
 
@@ -470,13 +505,22 @@ export class TeamView {
     restoreFocusSelector?: string
   ): Promise<void> {
     const seq = ++this.loadSeq;
+    const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
+    const scopeChanged =
+      projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
+    if (scopeChanged) {
+      this.lastPayloadKey = "";
+    }
     const effectiveWorkspace =
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (!isBackgroundReload) {
+      this.render();
+    }
 
     try {
       const [teamRes, miRes] = await Promise.allSettled([
@@ -543,6 +587,25 @@ export class TeamView {
     } finally {
       if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          mi: this.modelIndex,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey && !restoreFocusSelector) {
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (!restoreFocusSelector && this.isFormControlFocused()) {
+        this.pendingRender = true;
+        return;
+      }
       this.render(restoreFocusSelector);
     }
   }
@@ -1362,6 +1425,7 @@ export class TeamView {
   }
 
   private render(restoreFocusSelector?: string): void {
+    this.pendingRender = false;
     const prevMasterScroll =
       this.root.querySelector<HTMLElement>(".team-md-list-scroll")?.scrollTop ?? 0;
     const prevDetailScroll =

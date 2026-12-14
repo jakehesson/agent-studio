@@ -81,6 +81,9 @@ export class ContextBar {
   private lastScopeChipHtml = "";
   private lastPopListHtml = "";
   private lastSheetListHtml = "";
+  private lastProjSelectHtml = "";
+  private lastSheetProjHtml = "";
+  private lastThemeBtnKey = "";
   private seenPromptIds = new Set<string>();
   private unsubscribeTheme: (() => void) | null = null;
 
@@ -382,8 +385,10 @@ export class ContextBar {
   }
 
   private syncThemeButton(theme: StudioTheme): void {
+    if (this.lastThemeBtnKey === theme) return;
     const btn = this.root.querySelector<HTMLButtonElement>("[data-theme-toggle]");
     if (!btn) return;
+    this.lastThemeBtnKey = theme;
     const nextLabel = theme === "dark" ? "Light" : "Dark";
     const nextTitle =
       theme === "dark" ? "Switch to Light Paper theme" : "Switch to Dark Precision theme";
@@ -461,30 +466,39 @@ export class ContextBar {
       if (sheetTitle) sheetTitle.textContent = "Switch Session & Project";
     }
 
-    // Update Project Selects (header + sheet)
+    // Update Project Selects (header + sheet) — avoid DOM replacement when options match or select is active
     const projOptionsHtml = [
       `<option value="">All Projects</option>`,
       ...next.projects.map(
         (p) =>
-          `<option value="${escHtml(p.id)}" ${
-            p.id === next.selectedProject ? "selected" : ""
-          }>${escHtml(p.title || p.name || p.id)}</option>`
+          `<option value="${escHtml(p.id)}">${escHtml(p.title || p.name || p.id)}</option>`
       ),
     ].join("");
 
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
     const projSel = this.root.querySelector("#ctxProjectSelect") as HTMLSelectElement | null;
-    if (projSel && projSel.innerHTML !== projOptionsHtml) {
-      projSel.innerHTML = projOptionsHtml;
+    if (projSel && activeEl !== projSel) {
+      if (this.lastProjSelectHtml !== projOptionsHtml) {
+        projSel.innerHTML = projOptionsHtml;
+        this.lastProjSelectHtml = projOptionsHtml;
+      }
+      if (projSel.value !== next.selectedProject) {
+        projSel.value = next.selectedProject;
+      }
     }
-    if (projSel) projSel.value = next.selectedProject;
 
     const sheetProj = this.sheetDialog?.querySelector(
       "#sheetProjectSelect"
     ) as HTMLSelectElement | null;
-    if (sheetProj && sheetProj.innerHTML !== projOptionsHtml) {
-      sheetProj.innerHTML = projOptionsHtml;
+    if (sheetProj && activeEl !== sheetProj) {
+      if (this.lastSheetProjHtml !== projOptionsHtml) {
+        sheetProj.innerHTML = projOptionsHtml;
+        this.lastSheetProjHtml = projOptionsHtml;
+      }
+      if (sheetProj.value !== next.selectedProject) {
+        sheetProj.value = next.selectedProject;
+      }
     }
-    if (sheetProj) sheetProj.value = next.selectedProject;
 
     // Update IDE Filter Pills
     this.root.querySelectorAll<HTMLButtonElement>(".ide-pill").forEach((btn) => {
