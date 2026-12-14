@@ -170,7 +170,22 @@ function matchModelFamilyRates(
   }
 
   // Google Gemini family
-  if (/flash[-_ ]?lite|hydrogen/.test(m)) {
+  if (
+    /gemini.*pro|gemini[-_ ]?4[-_ ]?(?:argon|neon)|\bpro\b/.test(m) ||
+    (/(?:^|[^a-z0-9])xhigh(?:$|[^a-z0-9])/.test(m) && /gemini|hydrogen/.test(m))
+  ) {
+    return {
+      inputPer1M: 1.25,
+      outputPer1M: 10,
+      cacheReadPer1M: 0.125,
+      cacheWritePer1M: 1.25,
+    };
+  }
+  if (
+    /flash[-_ ]?lite/.test(m) ||
+    (/hydrogen/.test(m) &&
+      /(?:^|[^a-z0-9])(?:low|lite|fast)(?:$|[^a-z0-9])/.test(m))
+  ) {
     return {
       inputPer1M: 0.1,
       outputPer1M: 0.4,
@@ -178,20 +193,12 @@ function matchModelFamilyRates(
       cacheWritePer1M: 0.1,
     };
   }
-  if (/gemini.*flash|\bflash\b|gemini[-_ ]?4[-_ ]?carbon/.test(m)) {
+  if (/gemini.*flash|\bflash\b|gemini[-_ ]?4[-_ ]?carbon|hydrogen/.test(m)) {
     return {
       inputPer1M: 0.3,
       outputPer1M: 2.5,
       cacheReadPer1M: 0.03,
       cacheWritePer1M: 0.3,
-    };
-  }
-  if (/gemini.*pro|gemini[-_ ]?4[-_ ]?(?:argon|neon)|\bpro\b/.test(m)) {
-    return {
-      inputPer1M: 1.25,
-      outputPer1M: 10,
-      cacheReadPer1M: 0.125,
-      cacheWritePer1M: 1.25,
     };
   }
 
