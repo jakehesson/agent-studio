@@ -29,12 +29,43 @@ const PRESETS: Array<{
   id: ViewportPreset;
   fullLabel: string;
   shortLabel: string;
+  readout: string;
   width: string;
 }> = [
-  { id: "cover", fullLabel: "Fold Cover (390px)", shortLabel: "390px", width: "390px" },
-  { id: "open", fullLabel: "Fold Open (780px)", shortLabel: "780px", width: "780px" },
-  { id: "desktop", fullLabel: "Desktop (100%)", shortLabel: "100%", width: "100%" },
+  { id: "cover", fullLabel: "390px Fold Cover", shortLabel: "390px", readout: "390px · Fold Cover", width: "390px" },
+  { id: "open", fullLabel: "780px Fold Open", shortLabel: "780px", readout: "780px · Fold Open", width: "780px" },
+  { id: "desktop", fullLabel: "100% Desktop", shortLabel: "100%", readout: "100% · Desktop", width: "100%" },
 ];
+
+type MkIconName =
+  | "mockups"
+  | "refresh"
+  | "collapseLeft"
+  | "search"
+  | "inspect"
+  | "copy"
+  | "check"
+  | "external"
+  | "close"
+  | "alert";
+
+const MK_ICON_PATHS: Record<MkIconName, string> = {
+  mockups: '<rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/>',
+  refresh: '<path d="M16 6.5A6.5 6.5 0 0 0 4.8 7.4M4 13.5a6.5 6.5 0 0 0 11.2-.9"/><path d="M16 3.5v3h-3M4 16.5v-3h3"/>',
+  collapseLeft: '<path d="M12.5 5.5L8 10l4.5 4.5"/><path d="M4.5 4.5v11"/>',
+  search: '<circle cx="8.8" cy="8.8" r="5"/><path d="M12.6 12.6l3.9 3.9"/>',
+  inspect: '<circle cx="10" cy="10" r="5.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/>',
+  copy: '<rect x="7" y="7" width="9" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/>',
+  check: '<path d="M4.5 10.4l3.5 3.5 7.5-7.8"/>',
+  external: '<path d="M11.5 3.5h5v5M16.5 3.5L9.5 10.5M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"/>',
+  close: '<path d="M5 5l10 10M15 5L5 15"/>',
+  alert: '<circle cx="10" cy="10" r="7"/><path d="M10 6.5v4.3M10 13.5h.01"/>',
+};
+
+function mkIcon(name: MkIconName, size = 15, className = ""): string {
+  const cls = className ? ` class="${escHtml(className)}"` : "";
+  return `<svg${cls} viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MK_ICON_PATHS[name]}</svg>`;
+}
 
 type CoverMockupPane = "canvas" | "chat" | "gallery";
 
@@ -161,6 +192,8 @@ export class MockupsView {
   private preset: ViewportPreset = "desktop";
   private coverPane: CoverMockupPane = "canvas";
   private galleryCollapsed = false;
+  private galleryQuery = "";
+  private galleryStatusFilter: "all" | "waiting" | "drafting" = "all";
   private autoReload = true;
   private pinMode = false;
   private pendingRevisionMtimeMs: number | null = null;
@@ -177,6 +210,7 @@ export class MockupsView {
   private errorMsg: string | null = null;
   private shellMounted = false;
   private flashTimer: number | null = null;
+  private copyPathTimer: number | null = null;
   private assetReloadTimer: number | null = null;
   private lastScrollPos: { x: number; y: number } = { x: 0, y: 0 };
   private pendingRestoreScrollPos: { x: number; y: number } | null = null;
@@ -195,15 +229,21 @@ export class MockupsView {
   private stubBannerTextEl: HTMLElement | null = null;
   private stubBannerJumpEl: HTMLButtonElement | null = null;
   private stubBannerDismissEl: HTMLButtonElement | null = null;
+  private gallerySearchEl: HTMLInputElement | null = null;
   private sidebarListEl: HTMLElement | null = null;
   private galleryDialogEl: HTMLDialogElement | null = null;
   private galleryDialogListEl: HTMLElement | null = null;
   private iframeEl: HTMLIFrameElement | null = null;
+  private frameShellEl: HTMLElement | null = null;
+  private foldGuideEl: HTMLElement | null = null;
+  private stagePathLabelEl: HTMLElement | null = null;
+  private stageDimLabelEl: HTMLElement | null = null;
   private stageTitleEl: HTMLElement | null = null;
   private rawLinkEl: HTMLAnchorElement | null = null;
   private autoReloadBtnEl: HTMLButtonElement | null = null;
   private autoReloadLabelEl: HTMLElement | null = null;
   private reloadUpdateBtnEl: HTMLButtonElement | null = null;
+  private copyPathBtnEl: HTMLButtonElement | null = null;
   private reloadBtnEl: HTMLButtonElement | null = null;
   private stageFallbackEl: HTMLElement | null = null;
   private pinBtnEl: HTMLButtonElement | null = null;
@@ -221,6 +261,7 @@ export class MockupsView {
 
   public dispose(): void {
     this.clearFlashTimer();
+    this.clearCopyPathTimer();
     this.clearAssetReloadTimer();
     this.teardownWorkspace();
   }
@@ -229,6 +270,13 @@ export class MockupsView {
     if (this.flashTimer !== null) {
       window.clearTimeout(this.flashTimer);
       this.flashTimer = null;
+    }
+  }
+
+  private clearCopyPathTimer(): void {
+    if (this.copyPathTimer !== null) {
+      window.clearTimeout(this.copyPathTimer);
+      this.copyPathTimer = null;
     }
   }
 
@@ -249,6 +297,7 @@ export class MockupsView {
 
   private teardownWorkspace(): void {
     this.clearFlashTimer();
+    this.clearCopyPathTimer();
     this.clearAssetReloadTimer();
     if (
       this.bridgeMessageBound &&
@@ -270,8 +319,14 @@ export class MockupsView {
     this.stubBannerTextEl = null;
     this.stubBannerJumpEl = null;
     this.stubBannerDismissEl = null;
+    this.gallerySearchEl = null;
     this.iframeEl = null;
+    this.frameShellEl = null;
+    this.foldGuideEl = null;
+    this.stagePathLabelEl = null;
+    this.stageDimLabelEl = null;
     this.rawLinkEl = null;
+    this.copyPathBtnEl = null;
     this.reloadBtnEl = null;
     this.stageFallbackEl = null;
     this.pinBtnEl = null;
@@ -637,11 +692,15 @@ export class MockupsView {
 
     if (this.errorMsg && this.mockups.length === 0) {
       this.root.innerHTML = `
-        <div class="view-empty-wrap">
-          <div class="view-empty-card">
+        <div class="mockups-empty-wrap">
+          <div class="mockups-empty-card">
+            <div class="empty-icon-box is-err" aria-hidden="true">${mkIcon("alert", 20)}</div>
             <h2>Mockups Gallery Unavailable</h2>
             <p>${escHtml(this.errorMsg)}</p>
-            <button type="button" class="btn-primary" data-mockups-retry>Retry</button>
+            <button type="button" class="btn-primary" data-mockups-retry>
+              ${mkIcon("refresh", 14)}
+              <span>Retry</span>
+            </button>
           </div>
         </div>
       `;
@@ -655,11 +714,16 @@ export class MockupsView {
 
     if (this.mockups.length === 0) {
       this.root.innerHTML = `
-        <div class="view-empty-wrap">
-          <div class="view-empty-card">
+        <div class="mockups-empty-wrap">
+          <div class="mockups-empty-card">
+            <div class="empty-icon-box" aria-hidden="true">${mkIcon("mockups", 20)}</div>
             <h2>No HTML Mockups Found</h2>
-            <p class="muted">Add interactive HTML prototypes under your project's <code>docs/mockups/</code> directory (configured in <code>.agent-team/team.yaml</code>) and click refresh.</p>
-            <button type="button" class="btn-primary" data-mockups-retry>↻ Refresh Gallery</button>
+            <p>Add self-contained interactive HTML prototypes under <code>docs/mockups/&lt;slug&gt;/mockup.html</code> (configured via <code>mockupsDirs</code> in <code>.agent-team/team.yaml</code>) to preview mobile, foldable, and desktop views side by side with live agent feedback.</p>
+            <div class="empty-cmd-box">open_studio({ view: "mockups", mockupId: "feature-slug", createStub: true })</div>
+            <button type="button" class="btn-primary" data-mockups-retry>
+              ${mkIcon("refresh", 14)}
+              <span>Refresh Gallery</span>
+            </button>
           </div>
         </div>
       `;
@@ -730,14 +794,14 @@ export class MockupsView {
             <span>Chat</span>
             <span class="msc-tab-working-dot" data-msc-working-dot hidden aria-hidden="true"></span>
             <span class="sr-only" data-msc-working-sr hidden></span>
-            <span class="msc-tab-badge is-urgent" data-msc-unread-badge hidden>
+            <span class="msc-tab-badge tech-tag is-waiting is-urgent" data-msc-unread-badge hidden>
               <span data-msc-unread-count>0</span><span class="sr-only" data-msc-unread-sr> pending replies</span>
             </span>
           </button>
           <button type="button" role="tab" class="cover-subtab-btn" id="mk-tab-gallery"
             data-mockups-cover-tab="gallery" aria-selected="false" aria-controls="mk-pane-gallery">
             <span>Gallery</span>
-            <span class="msc-tab-badge" data-mk-gallery-count>0</span>
+            <span class="msc-tab-badge tech-tag" data-mk-gallery-count>0</span>
           </button>
         </div>
 
@@ -750,43 +814,56 @@ export class MockupsView {
             <button type="button" class="btn-primary btn-sm mk-stub-jump-btn" data-mk-stub-jump>
               Jump to draft
             </button>
-            <button type="button" class="btn-secondary btn-sm mk-stub-dismiss-btn" data-mk-stub-dismiss
+            <button type="button" class="btn-ghost btn-sm mk-stub-dismiss-btn" data-mk-stub-dismiss
               aria-label="Dismiss new draft notification">
               Dismiss
             </button>
           </div>
         </div>
 
-        <aside class="card mockups-sidebar" id="mk-pane-gallery" aria-label="Mockup gallery">
-          <div class="card-head">
-            <span class="card-title" data-mk-sidebar-title>Mockups (0)</span>
+        <aside class="card pane-card mockups-sidebar" id="mk-pane-gallery" aria-label="Mockup gallery">
+          <div class="card-head pane-head">
+            <span class="card-title pane-title" data-mk-sidebar-title>Mockups (0)</span>
             <div class="mockups-sidebar-actions">
-              <button type="button" class="btn-secondary btn-sm" data-mockups-retry
-                aria-label="Refresh mockups gallery" title="Refresh gallery">↻</button>
-              <button type="button" class="btn-secondary btn-sm mockups-collapse-btn"
+              <button type="button" class="btn-ghost is-icon" data-mockups-retry
+                aria-label="Refresh mockups gallery" title="Refresh gallery">${mkIcon("refresh", 14)}</button>
+              <button type="button" class="btn-ghost is-icon mockups-collapse-btn"
                 data-mockups-toggle-gallery aria-expanded="true"
-                aria-label="Collapse gallery sidebar" title="Collapse gallery">⟨</button>
+                aria-label="Collapse gallery sidebar" title="Collapse gallery">${mkIcon("collapseLeft", 14)}</button>
+            </div>
+          </div>
+          <div class="gallery-filter-box">
+            <div class="gallery-search-wrap">
+              ${mkIcon("search", 13, "gallery-search-ico")}
+              <input type="search" class="gallery-search-input" data-mk-search
+                placeholder="Filter mockups…" aria-label="Filter mockups" />
+            </div>
+            <div class="gallery-filter-chips" role="group" aria-label="Gallery status filter">
+              <button type="button" class="g-chip" data-mk-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="g-chip" data-mk-filter="waiting" aria-pressed="false">Waiting</button>
+              <button type="button" class="g-chip" data-mk-filter="drafting" aria-pressed="false">Drafting</button>
             </div>
           </div>
           <div class="mockup-list" role="listbox" aria-label="Project mockups" data-mk-sidebar-list></div>
         </aside>
 
-        <div class="panel-resizer" data-resizer="mockups-sidebar">
+        <div class="panel-resizer" data-resizer="mockups-sidebar" role="separator"
+          aria-orientation="vertical" tabindex="0" aria-label="Resize gallery sidebar and preview stage">
           <span class="panel-resizer-pill" aria-hidden="true"></span>
         </div>
 
-        <section class="card mockups-stage" id="mk-pane-canvas" aria-label="Mockup preview stage">
+        <section class="card pane-card mockups-stage" id="mk-pane-canvas" aria-label="Mockup preview stage">
           <div class="mockups-stage-inner">
-            <header class="card-head mockups-stage-head">
+            <header class="card-head pane-head mockups-stage-head">
               <div class="mockups-stage-title-wrap">
-                <button type="button" class="btn-secondary btn-sm mockups-gallery-trigger"
+                <button type="button" class="btn-ghost mockups-gallery-trigger"
                   data-mockups-gallery-trigger aria-haspopup="dialog">
-                  <span aria-hidden="true">◫</span>
+                  ${mkIcon("mockups", 14)}
                   <span data-mk-trigger-label>Gallery (0)</span>
                 </button>
                 <h2 class="card-title mockups-stage-title" data-mockup-title>Preview</h2>
                 <button type="button" class="msc-rev-pill is-auto" data-mockup-autoreload-toggle
-                  aria-pressed="true" title="Toggle auto-reload on file change">
+                  aria-pressed="true" title="Toggle auto-reload vs manual hold">
                   <span class="msc-rev-dot" aria-hidden="true"></span>
                   <span data-mockup-rev-label>Auto-reload</span>
                 </button>
@@ -796,7 +873,7 @@ export class MockupsView {
                 </button>
               </div>
 
-              <div class="mockups-stage-controls">
+              <div class="mockups-stage-controls" role="toolbar" aria-label="Preview stage controls">
                 <div class="preset-bar" role="group" aria-label="Viewport size presets">
                   ${PRESETS.map(
                     (p) => `
@@ -814,52 +891,64 @@ export class MockupsView {
                 </div>
 
                 <div class="mockups-stage-actions">
-                  <button type="button" class="btn-secondary btn-sm mockups-pin-btn"
+                  <button type="button" class="btn-ghost mockups-pin-btn"
                     data-mockup-pin-btn aria-pressed="false"
                     aria-label="Pin element from preview"
-                    title="Click an element in preview to pin to chat">
-                    <span aria-hidden="true">⌖</span>
-                    <span class="stage-action-label">Pin</span>
+                    title="Inspect DOM element & attach to Session Chat">
+                    ${mkIcon("inspect", 14)}
+                    <span class="stage-action-label">Inspect</span>
                   </button>
-                  <button type="button" class="btn-secondary btn-sm mockups-reload-btn"
+                  <button type="button" class="btn-ghost is-icon mockups-copy-path-btn"
+                    data-mockup-copy-path aria-label="Copy mockup file path" title="Copy file path">
+                    ${mkIcon("copy", 14)}
+                  </button>
+                  <button type="button" class="btn-ghost is-icon mockups-reload-btn"
                     data-mockup-reload aria-label="Reload mockup preview" title="Reload preview">
-                    ↻
+                    ${mkIcon("refresh", 14)}
                   </button>
-                  <a class="btn-secondary btn-sm mockups-raw-link" data-mockup-open-raw
+                  <a class="btn-ghost is-icon mockups-raw-link" data-mockup-open-raw
                     href="#" target="_blank" rel="noopener noreferrer"
                     role="link" aria-disabled="false"
-                    aria-label="Open raw mockup in new tab" title="Open raw HTML">↗</a>
+                    aria-label="Open raw mockup in new tab" title="Open raw HTML">${mkIcon("external", 14)}</a>
                 </div>
               </div>
             </header>
 
             <div class="mockups-pin-banner" role="status" hidden data-mockup-pin-banner>
-              <span>Click any element inside the preview to attach it to your message.</span>
-              <button type="button" class="btn-secondary btn-sm" data-mockup-pin-cancel>Cancel (Esc)</button>
+              <span><strong>Inspect DOM element:</strong> click any element inside the preview to attach its selector &amp; bounds to Session Chat.</span>
+              <button type="button" class="btn-ghost btn-sm" data-mockup-pin-cancel>Cancel (Esc)</button>
             </div>
 
             <div class="iframe-stage" role="region" tabindex="0"
               aria-label="Sandboxed HTML mockup preview">
+              <div class="stage-preset-readout">
+                <span class="stage-preset-path" data-mockup-stage-path></span>
+                <span class="stage-preset-dim" data-mockup-stage-dim>100% · Desktop</span>
+              </div>
               <div class="mockup-stage-fallback" data-mockup-stage-fallback role="alert" hidden>
                 <p class="mockup-stage-fallback-title">Preview blocked or unavailable</p>
                 <p class="mockup-stage-fallback-sub muted">
                   This mockup preview URL failed safety validation or could not be loaded.
                 </p>
-                <button type="button" class="btn-secondary btn-sm" data-mockups-retry data-mockup-stage-retry>
+                <button type="button" class="btn-ghost btn-sm" data-mockups-retry data-mockup-stage-retry>
                   Retry
                 </button>
               </div>
-              <iframe class="mockup-frame" sandbox="allow-scripts"
-                title="Mockup preview" src="about:blank"></iframe>
+              <div class="mockup-frame-shell" data-mockup-frame-shell>
+                <div class="canvas-fold-guide" data-mockup-fold-guide hidden aria-hidden="true"></div>
+                <iframe class="mockup-frame" sandbox="allow-scripts"
+                  title="Mockup preview" src="about:blank"></iframe>
+              </div>
             </div>
           </div>
         </section>
 
-        <div class="panel-resizer" data-resizer="mockups-chat">
+        <div class="panel-resizer" data-resizer="mockups-chat" role="separator"
+          aria-orientation="vertical" tabindex="0" aria-label="Resize preview stage and session chat rail">
           <span class="panel-resizer-pill" aria-hidden="true"></span>
         </div>
 
-        <aside class="card mockups-chat-pane" id="mk-pane-chat" aria-label="Mockup session chat"></aside>
+        <aside class="card pane-card mockups-chat-pane" id="mk-pane-chat" aria-label="Mockup session chat"></aside>
 
         <dialog class="mockups-gallery-dialog" closedby="any"
           aria-labelledby="mk-gallery-dlg-title" data-mockups-gallery-dialog>
@@ -867,7 +956,7 @@ export class MockupsView {
             <div class="sheet-head">
               <h1 id="mk-gallery-dlg-title" class="msc-sheet-h1">Project Mockups</h1>
               <button type="button" class="sheet-close" data-mk-gallery-dlg-close autofocus
-                aria-label="Close mockup gallery">✕</button>
+                aria-label="Close mockup gallery">${mkIcon("close", 15)}</button>
             </div>
             <div class="sheet-body mockup-list" data-mk-gallery-dlg-list></div>
           </div>
@@ -882,15 +971,21 @@ export class MockupsView {
     this.stubBannerTextEl = this.root.querySelector("[data-mk-stub-banner-text]");
     this.stubBannerJumpEl = this.root.querySelector("[data-mk-stub-jump]");
     this.stubBannerDismissEl = this.root.querySelector("[data-mk-stub-dismiss]");
+    this.gallerySearchEl = this.root.querySelector("[data-mk-search]");
     this.sidebarListEl = this.root.querySelector("[data-mk-sidebar-list]");
     this.galleryDialogEl = this.root.querySelector("[data-mockups-gallery-dialog]");
     this.galleryDialogListEl = this.root.querySelector("[data-mk-gallery-dlg-list]");
     this.iframeEl = this.root.querySelector(".mockup-frame");
+    this.frameShellEl = this.root.querySelector("[data-mockup-frame-shell]");
+    this.foldGuideEl = this.root.querySelector("[data-mockup-fold-guide]");
+    this.stagePathLabelEl = this.root.querySelector("[data-mockup-stage-path]");
+    this.stageDimLabelEl = this.root.querySelector("[data-mockup-stage-dim]");
     this.stageTitleEl = this.root.querySelector("[data-mockup-title]");
     this.rawLinkEl = this.root.querySelector("[data-mockup-open-raw]");
     this.autoReloadBtnEl = this.root.querySelector("[data-mockup-autoreload-toggle]");
     this.autoReloadLabelEl = this.root.querySelector("[data-mockup-rev-label]");
     this.reloadUpdateBtnEl = this.root.querySelector("[data-mockup-reload-update]");
+    this.copyPathBtnEl = this.root.querySelector("[data-mockup-copy-path]");
     this.reloadBtnEl = this.root.querySelector("[data-mockup-reload]");
     this.stageFallbackEl = this.root.querySelector("[data-mockup-stage-fallback]");
     this.pinBtnEl = this.root.querySelector("[data-mockup-pin-btn]");
@@ -1039,10 +1134,11 @@ export class MockupsView {
       };
       let pressedOutside = false;
       dlg.addEventListener("pointerdown", (e) => {
-        pressedOutside = outside(e);
+        pressedOutside = e.target === dlg && outside(e);
       });
       dlg.addEventListener("pointerup", (e) => {
-        if (pressedOutside && outside(e)) dlg.close();
+        if (pressedOutside && e.target === dlg && outside(e)) dlg.close();
+        pressedOutside = false;
       });
     }
 
@@ -1069,9 +1165,40 @@ export class MockupsView {
       this.syncStubBanner();
     });
 
+    // Gallery search & status filters
+    this.gallerySearchEl?.addEventListener("input", () => {
+      this.galleryQuery = this.gallerySearchEl?.value ?? "";
+      this.renderGalleryLists();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("[data-mk-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.mkFilter as "all" | "waiting" | "drafting" | undefined;
+        if (!next) return;
+        this.galleryStatusFilter = next;
+        this.root.querySelectorAll<HTMLButtonElement>("[data-mk-filter]").forEach((b) => {
+          b.setAttribute("aria-pressed", b.dataset.mkFilter === next ? "true" : "false");
+        });
+        this.renderGalleryLists();
+      });
+    });
+
     // Gallery selection from either sidebar or modal dialog
     const bindGalleryClick = (container: HTMLElement | null) => {
       container?.addEventListener("click", (e) => {
+        const clearBtn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+          "[data-mk-clear-filters]"
+        );
+        if (clearBtn) {
+          this.galleryQuery = "";
+          this.galleryStatusFilter = "all";
+          if (this.gallerySearchEl) this.gallerySearchEl.value = "";
+          this.root.querySelectorAll<HTMLButtonElement>("[data-mk-filter]").forEach((b) => {
+            b.setAttribute("aria-pressed", b.dataset.mkFilter === "all" ? "true" : "false");
+          });
+          this.renderGalleryLists();
+          return;
+        }
         const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
           "[data-mockup-id]"
         );
@@ -1100,7 +1227,7 @@ export class MockupsView {
     bindGalleryClick(this.sidebarListEl);
     bindGalleryClick(this.galleryDialogListEl);
 
-    // Presets (update iframe width + chat chip in place)
+    // Presets (update iframe width + fold crease guide + chat chip in place)
     this.root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = btn.dataset.preset as ViewportPreset | undefined;
@@ -1110,12 +1237,44 @@ export class MockupsView {
         if (this.iframeEl) {
           this.iframeEl.style.width = meta.width;
         }
+        if (this.frameShellEl) {
+          this.frameShellEl.style?.setProperty?.("--frame-w", meta.width);
+        }
+        if (this.foldGuideEl) {
+          this.foldGuideEl.hidden = p !== "open" || Boolean(this.iframeEl?.hidden);
+        }
+        if (this.stageDimLabelEl) {
+          this.stageDimLabelEl.textContent = meta.readout;
+        }
         this.root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
           const isAct = b.dataset.preset === p;
           b.classList.toggle("active", isAct);
           b.setAttribute("aria-pressed", isAct ? "true" : "false");
         });
         this.sessionChat?.setViewportPreset(p);
+      });
+    });
+
+    // Copy Path (non-disabled data-copied="true" + live status announcement)
+    this.copyPathBtnEl?.addEventListener("click", () => {
+      const active = this.getActiveMockup();
+      if (!active) return;
+      const pathText = active.relPath || active.fileName;
+      void copyTextSafe(pathText).then((ok) => {
+        if (!ok || !this.copyPathBtnEl) {
+          this.announce("Failed to copy mockup path.");
+          return;
+        }
+        this.clearCopyPathTimer();
+        this.copyPathBtnEl.setAttribute("data-copied", "true");
+        this.copyPathBtnEl.innerHTML = mkIcon("check", 14);
+        this.announce(`Copied ${pathText}`);
+        this.copyPathTimer = window.setTimeout(() => {
+          this.copyPathTimer = null;
+          if (!this.copyPathBtnEl) return;
+          this.copyPathBtnEl.removeAttribute("data-copied");
+          this.copyPathBtnEl.innerHTML = mkIcon("copy", 14);
+        }, 1800);
       });
     });
 
@@ -1269,57 +1428,102 @@ export class MockupsView {
 
     const activeId = this.selectedId;
     const pendingPrompts = this.snapshot?.pendingPrompts ?? [];
+    const query = this.galleryQuery.trim().toLowerCase();
 
-    const html = this.mockups
-      .map((m) => {
-        const isActive = m.id === activeId;
-        const slugLow = (m.slug ?? "").toLowerCase();
-        const hasPendingPrompt =
-          Boolean(m.active_prompt && (!m.active_prompt.status || m.active_prompt.status === "pending")) ||
-          pendingPrompts.some(
-            (p) =>
-              (!p.status || p.status === "pending") &&
-              ((p.mockupId && p.mockupId.toLowerCase() === m.id.toLowerCase()) ||
-                (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
-          );
-        const unread = m.unread_count ?? 0;
-        const isWorking = Boolean(m.activity?.active || m.is_stub);
-        const draftingBadgeHtml = m.is_stub
-          ? `<span class="mk-drafting-badge">${escHtml("Drafting")}</span>`
-          : "";
-        const dotHtml = hasPendingPrompt
-          ? `<span class="mk-dot is-waiting" title="Waiting for reply" aria-label="Pending prompt"></span>`
-          : isWorking
-            ? `<span class="mk-dot is-working" title="${escHtml(m.activity?.headline || (m.is_stub ? "Drafting mockup" : "Agent working"))}" aria-label="${m.is_stub ? "Drafting mockup" : "Agent working"}"></span>`
-            : unread > 0
-              ? `<span class="mk-dot is-unread" title="${unread} unread feedback note(s)" aria-label="${unread} unread"></span>`
-              : "";
+    const matchesFilter = (m: MockupEntry): boolean => {
+      const slugLow = (m.slug ?? "").toLowerCase();
+      const hasPendingPrompt =
+        Boolean(m.active_prompt && (!m.active_prompt.status || m.active_prompt.status === "pending")) ||
+        pendingPrompts.some(
+          (p) =>
+            (!p.status || p.status === "pending") &&
+            ((p.mockupId && p.mockupId.toLowerCase() === m.id.toLowerCase()) ||
+              (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
+        );
+      const isDrafting = Boolean(m.is_stub || m.activity?.active);
+      if (this.galleryStatusFilter === "waiting" && !hasPendingPrompt) return false;
+      if (this.galleryStatusFilter === "drafting" && !isDrafting) return false;
+      if (query) {
+        const hay = `${m.title || ""} ${m.slug || ""} ${m.fileName} ${m.relPath || ""} ${
+          !this.embedScope.embedMode && m.projectId ? m.projectId : ""
+        }`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    };
 
-        const projPill =
-          !this.embedScope.embedMode && m.projectId
-            ? `<span class="s-proj">${escHtml(m.projectId)}</span>`
-            : "";
+    const filtered = this.mockups.filter(matchesFilter);
 
-        return `
-          <button
-            type="button"
-            role="option"
-            aria-selected="${isActive ? "true" : "false"}"
-            class="mockup-item ${isActive ? "active" : ""}"
-            data-mockup-id="${escHtml(m.id)}"
-          >
-            <div class="mockup-item-top">
-              <span class="mockup-item-title">${escHtml(m.title || m.fileName)}</span>
-              ${draftingBadgeHtml || dotHtml ? `<span class="mockup-item-badges">${draftingBadgeHtml}${dotHtml}</span>` : ""}
-            </div>
-            <div class="mockup-item-meta">
-              ${projPill}
-              <span class="muted">${escHtml(m.relPath || m.fileName)}</span>
-            </div>
-          </button>
-        `;
-      })
-      .join("");
+    const html =
+      filtered.length === 0
+        ? `
+          <div class="gallery-filter-empty">
+            <span>No mockups match your current filter.</span>
+            <button type="button" class="btn-ghost btn-sm" data-mk-clear-filters>Reset filters</button>
+          </div>
+        `
+        : filtered
+            .map((m) => {
+              const isActive = m.id === activeId;
+              const slugLow = (m.slug ?? "").toLowerCase();
+              const hasPendingPrompt =
+                Boolean(
+                  m.active_prompt &&
+                    (!m.active_prompt.status || m.active_prompt.status === "pending")
+                ) ||
+                pendingPrompts.some(
+                  (p) =>
+                    (!p.status || p.status === "pending") &&
+                    ((p.mockupId && p.mockupId.toLowerCase() === m.id.toLowerCase()) ||
+                      (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
+                );
+              const unread = m.unread_count ?? 0;
+              const isWorking = Boolean(m.activity?.active || m.is_stub);
+              const draftingBadgeHtml = m.is_stub
+                ? `<span class="mk-drafting-badge tech-tag is-drafting">${escHtml("Drafting")}</span>`
+                : "";
+              const statusTagHtml =
+                !m.is_stub && hasPendingPrompt
+                  ? `<span class="tech-tag is-waiting">Waiting</span>`
+                  : !m.is_stub && unread > 0
+                    ? `<span class="tech-tag is-unread">${unread} unread</span>`
+                    : !m.is_stub && !isWorking
+                      ? `<span class="tech-tag is-approved">Ready</span>`
+                      : "";
+              const dotHtml = hasPendingPrompt
+                ? `<span class="mk-dot is-waiting" title="Waiting for reply" aria-label="Pending prompt"></span>`
+                : isWorking
+                  ? `<span class="mk-dot is-working" title="${escHtml(m.activity?.headline || (m.is_stub ? "Drafting mockup" : "Agent working"))}" aria-label="${m.is_stub ? "Drafting mockup" : "Agent working"}"></span>`
+                  : unread > 0
+                    ? `<span class="mk-dot is-unread" title="${unread} unread feedback note(s)" aria-label="${unread} unread"></span>`
+                    : "";
+
+              const projPill =
+                !this.embedScope.embedMode && m.projectId
+                  ? `<span class="s-proj tech-tag is-proj">${escHtml(m.projectId)}</span>`
+                  : "";
+
+              return `
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected="${isActive ? "true" : "false"}"
+                  data-has-prompt="${hasPendingPrompt ? "true" : "false"}"
+                  class="mockup-item ${isActive ? "active" : ""}"
+                  data-mockup-id="${escHtml(m.id)}"
+                >
+                  <div class="mockup-item-top">
+                    <span class="mockup-item-title">${escHtml(m.title || m.fileName)}</span>
+                    ${draftingBadgeHtml || statusTagHtml || dotHtml ? `<span class="mockup-item-badges">${draftingBadgeHtml}${statusTagHtml}${dotHtml}</span>` : ""}
+                  </div>
+                  <div class="mockup-item-meta">
+                    ${projPill}
+                    <span class="mockup-item-path">${escHtml(m.relPath || m.fileName)}</span>
+                  </div>
+                </button>
+              `;
+            })
+            .join("");
 
     if (this.sidebarListEl) this.sidebarListEl.innerHTML = html;
     if (this.galleryDialogListEl) this.galleryDialogListEl.innerHTML = html;
@@ -1393,12 +1597,27 @@ export class MockupsView {
     if (this.iframeEl) {
       this.iframeEl.hidden = blocked;
     }
+    if (this.frameShellEl) {
+      this.frameShellEl.hidden = blocked;
+    }
+    if (this.foldGuideEl) {
+      this.foldGuideEl.hidden = blocked || this.preset !== "open";
+    }
   }
 
   private syncStageHeaderAndIframe(active: MockupEntry): void {
     const meta = PRESETS.find((p) => p.id === this.preset) ?? PRESETS[2]!;
     if (this.stageTitleEl) {
       this.stageTitleEl.textContent = active.slug || active.title || active.fileName;
+    }
+    if (this.stagePathLabelEl) {
+      this.stagePathLabelEl.textContent = active.relPath || active.fileName;
+    }
+    if (this.stageDimLabelEl) {
+      this.stageDimLabelEl.textContent = meta.readout;
+    }
+    if (this.frameShellEl) {
+      this.frameShellEl.style?.setProperty?.("--frame-w", meta.width);
     }
     const safeUrl = resolveSafeMockupUrl(active);
     this.syncStageSecurityAndActions(safeUrl);
@@ -1607,7 +1826,7 @@ export class MockupsView {
         ? isStub
           ? "Drafting live…"
           : "Auto-reload"
-        : "Manual";
+        : "Manual hold";
     }
     if (this.reloadUpdateBtnEl) {
       this.reloadUpdateBtnEl.hidden = this.pendingRevisionMtimeMs === null;

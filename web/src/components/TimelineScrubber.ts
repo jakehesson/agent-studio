@@ -1,5 +1,12 @@
 import type { NormalizedEvent } from "../types.js";
 import { colorForEventKind, escHtml, fmtTimecode, trunc } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
+
+const TL_HOME_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5v11"/><path d="M14.5 5L8 10l6.5 5V5Z"/></svg>`;
+const TL_PREV_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5l-6 5 6 5V5Z"/></svg>`;
+const TL_PLAY_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.8l9 5.2-9 5.2V4.8Z"/></svg>`;
+const TL_PAUSE_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg>`;
+const TL_NEXT_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4.5v11"/><path d="M5.5 5L12 10l-6.5 5V5Z"/></svg>`;
 
 export interface ScrubberCallbacks {
   onCursorChange: (index: number, liveTail: boolean) => void;
@@ -26,10 +33,10 @@ export class TimelineScrubber {
 
     this.root.innerHTML = `
       <div class="tl-transport" role="group" aria-label="Timeline playback controls">
-        <button type="button" class="tl-btn" data-tl="home" title="Jump to start (Home)" aria-label="Jump to start">⏮</button>
-        <button type="button" class="tl-btn" data-tl="prev" title="Previous event (←)" aria-label="Previous event">◀</button>
-        <button type="button" class="tl-btn play" data-tl="play" title="Play / Pause (Space)" aria-label="Play or pause">▶</button>
-        <button type="button" class="tl-btn" data-tl="next" title="Next event (→)" aria-label="Next event">▶|</button>
+        <button type="button" class="tl-btn" data-tl="home" title="Jump to start (Home)" aria-label="Jump to start">${TL_HOME_SVG}</button>
+        <button type="button" class="tl-btn" data-tl="prev" title="Previous event (←)" aria-label="Previous event">${TL_PREV_SVG}</button>
+        <button type="button" class="tl-btn play" data-tl="play" title="Play / Pause (Space)" aria-label="Play or pause">${TL_PLAY_SVG}</button>
+        <button type="button" class="tl-btn" data-tl="next" title="Next event (→)" aria-label="Next event">${TL_NEXT_SVG}</button>
         <button type="button" class="tl-btn tl-speed" data-tl="speed" title="Playback speed">1×</button>
       </div>
 
@@ -65,7 +72,7 @@ export class TimelineScrubber {
         </div>
         <button type="button" class="live-pill" data-tl="live" title="Snap to live tail (L)">
           <span class="dot" aria-hidden="true"></span>
-          <span data-tl-live-text>● LIVE</span>
+          <span data-tl-live-text>LIVE</span>
         </button>
       </div>
     `;
@@ -334,12 +341,15 @@ export class TimelineScrubber {
       idxEl.textContent = total > 0 ? `${idx + 1} / ${total} events` : "0 / 0 events";
     }
     if (playBtn) {
-      playBtn.textContent = this.playing ? "⏸" : "▶";
+      playBtn.innerHTML = this.playing ? TL_PAUSE_SVG : TL_PLAY_SVG;
+      playBtn.setAttribute("aria-label", this.playing ? "Pause playback" : "Play playback");
       playBtn.classList.toggle("playing", this.playing);
     }
     if (liveBtn && liveTxt) {
       liveBtn.classList.toggle("behind", isHistory);
-      liveTxt.textContent = isHistory ? `↺ LIVE (-${behind})` : "● LIVE";
+      liveTxt.innerHTML = isHistory
+        ? `${renderIcon("refresh", { size: 12 })}<span>LIVE (-${behind})</span>`
+        : "LIVE";
     }
   }
 }

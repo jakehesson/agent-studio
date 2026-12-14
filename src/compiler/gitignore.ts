@@ -280,7 +280,9 @@ function lstatSyncSafe(targetPath: string): fs.Stats | null {
 
 function resolveRealSafe(p: string): string {
   try {
-    return fs.realpathSync(p);
+    return typeof fs.realpathSync.native === "function"
+      ? fs.realpathSync.native(p)
+      : fs.realpathSync(p);
   } catch {
     return path.resolve(p);
   }
@@ -637,8 +639,9 @@ function buildGitSubdirAndExcludeDisplay(
       : "";
 
   const excludePath = path.join(commonGitDir, "info", "exclude");
+  const realCommonGitDir = resolveRealSafe(commonGitDir);
   const realExcludeRel = path
-    .relative(realRoot, excludePath)
+    .relative(realRoot, path.join(realCommonGitDir, "info", "exclude"))
     .replace(/\\/g, "/");
   const excludeRelDisplay =
     realExcludeRel === ".git/info/exclude"

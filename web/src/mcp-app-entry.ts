@@ -2,6 +2,11 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/studio.css";
 import "./styles/views.css";
+import "./styles/usage.css";
+import "./styles/team.css";
+import "./styles/board.css";
+import "./styles/mockups.css";
+import "./styles/doctor.css";
 import "./styles/responsive.css";
 import "./styles/mcp-app-theme.css";
 
@@ -17,6 +22,7 @@ import {
 } from "./api.js";
 import { AgentStudioApp, type StudioExternalDirective } from "./app.js";
 import { copyTextSafe, escHtml } from "./utils.js";
+import { applyTheme, initTheme } from "./utils/theme.js";
 
 function extractDirective(raw: unknown): StudioExternalDirective {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -35,6 +41,9 @@ function applyHostContext(ctx: McpUiHostContext | undefined): void {
   if (!ctx) return;
   if (ctx.theme) {
     applyDocumentTheme(ctx.theme);
+    if (ctx.theme === "light" || ctx.theme === "dark") {
+      applyTheme(ctx.theme, false);
+    }
   }
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
@@ -42,10 +51,11 @@ function applyHostContext(ctx: McpUiHostContext | undefined): void {
 }
 
 async function bootMcpApp(): Promise<void> {
+  initTheme({ respectExistingDomTheme: true });
   const mountEl = document.getElementById("app");
   if (!mountEl) return;
 
-  const mcpApp = new App({ name: "Agent Studio", version: "0.29.2" }, {});
+  const mcpApp = new App({ name: "Agent Studio", version: "0.30.0" }, {});
   setMcpAppTransport(mcpApp as unknown as McpAppClientLike);
 
   let studioApp: AgentStudioApp | null = null;

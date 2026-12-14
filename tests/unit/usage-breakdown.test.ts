@@ -98,6 +98,26 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
     assert.equal(gemPro.tier, "reasoning");
     assert.equal(gemPro.premiumMultiplier, 1);
 
+    const gemHydXhigh = resolveModelPricing("Gemini 4 Hydrogen Tiered Xhigh", "antigravity");
+    assert.equal(gemHydXhigh.tier, "reasoning");
+    assert.equal(gemHydXhigh.inputPer1M, 1.25);
+
+    const gemHydHigh = resolveModelPricing("Gemini 4 Hydrogen Tiered High", "antigravity");
+    assert.equal(gemHydHigh.tier, "balanced");
+    assert.equal(gemHydHigh.inputPer1M, 0.3);
+
+    const gemHyd = resolveModelPricing("Gemini 4 Hydrogen", "antigravity");
+    assert.equal(gemHyd.tier, "balanced");
+    assert.equal(gemHyd.inputPer1M, 0.3);
+
+    const gemHydLow = resolveModelPricing("Gemini 4 Hydrogen (Low)", "antigravity");
+    assert.equal(gemHydLow.tier, "fast");
+    assert.equal(gemHydLow.inputPer1M, 0.1);
+
+    const gemNeon = resolveModelPricing("Gemini 4 Neon", "antigravity");
+    assert.equal(gemNeon.tier, "reasoning");
+    assert.equal(gemNeon.inputPer1M, 1.25);
+
     const gpt5Mini = resolveModelPricing("gpt-5-mini", "copilot-vscode");
     assert.equal(gpt5Mini.tier, "fast");
     assert.equal(gpt5Mini.premiumMultiplier, 0);

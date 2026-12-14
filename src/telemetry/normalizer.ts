@@ -1673,6 +1673,19 @@ export function buildSessionSnapshot(
   const edgeMap = new Map<string, AgentEdgeSnapshot>();
   const edgeCounts: Record<string, number> = {};
   const lastToolSummaryByKey = new Map<string, string>();
+  const pendingSpawnByCallId = new Map<
+    string,
+    {
+      childId: string;
+      hadPriorActivity: boolean;
+      prevReportedDone: boolean;
+      prevIsThinking: boolean;
+      prevThinkingSinceEpoch?: number;
+      prevAction: string;
+      prevHasBlocker: boolean;
+      prevMessagesReceived: number;
+    }
+  >();
 
   let totalToolCalls = 0;
   let totalMessages = 0;
@@ -2181,6 +2194,30 @@ export function buildSessionSnapshot(
           ev.payload = { ...(ev.payload ?? {}), routineEnd: true };
         }
 
+        // Defense-in-depth: if an optimistic subagent_spawn's toolCallId fails in tool_end,
+        // revert or close the child node cleanly without resurrecting a DONE sibling.
+        if (isErr && ev.toolCallId && pendingSpawnByCallId.has(ev.toolCallId)) {
+          const spawnInfo = pendingSpawnByCallId.get(ev.toolCallId)!;
+          pendingSpawnByCallId.delete(ev.toolCallId);
+          const child = agentMap.get(spawnInfo.childId);
+          if (child) {
+            if (spawnInfo.hadPriorActivity) {
+              child.reportedDone = spawnInfo.prevReportedDone;
+              child.isThinking = spawnInfo.prevIsThinking;
+              child.thinkingSinceEpoch = spawnInfo.prevThinkingSinceEpoch;
+              child.action = spawnInfo.prevAction;
+              child.hasBlocker = spawnInfo.prevHasBlocker;
+              child.messagesReceived = spawnInfo.prevMessagesReceived;
+            } else {
+              child.reportedDone = true;
+              child.isThinking = false;
+              child.thinkingSinceEpoch = undefined;
+              child.hasBlocker = true;
+              child.action = cleanHumanSummary(ev.summary || "Spawn failed", 140);
+            }
+          }
+        }
+
         if (ev.toolCallId && ag.openTools.has(ev.toolCallId)) {
           ag.openTools.delete(ev.toolCallId);
           ag.openToolMeta.delete(ev.toolCallId);
@@ -2251,12 +2288,43 @@ export function buildSessionSnapshot(
         totalToolCalls += 1;
         totalMessages += 1;
         const targetId = ev.targetAgentId || "subagent";
+        const existingBefore = agentMap.get(targetId);
+        const hadPriorActivity = Boolean(
+          existingBefore &&
+            (existingBefore.steps > 0 || existingBefore.reportedDone),
+        );
+        const snapBefore = existingBefore
+          ? {
+              childId: existingBefore.id,
+              hadPriorActivity,
+              prevReportedDone: existingBefore.reportedDone,
+              prevIsThinking: existingBefore.isThinking,
+              prevThinkingSinceEpoch: existingBefore.thinkingSinceEpoch,
+              prevAction: existingBefore.action,
+              prevHasBlocker: existingBefore.hasBlocker,
+              prevMessagesReceived: existingBefore.messagesReceived,
+            }
+          : undefined;
         const child = ensureAgent(targetId, {
           label: spawnLabelHint,
           parentAgentId: ag.id,
           ide: ev.ide,
           epoch: ev.epoch,
         });
+        if (ev.toolCallId) {
+          pendingSpawnByCallId.set(
+            ev.toolCallId,
+            snapBefore ?? {
+              childId: child.id,
+              hadPriorActivity: false,
+              prevReportedDone: false,
+              prevIsThinking: false,
+              prevAction: child.action,
+              prevHasBlocker: false,
+              prevMessagesReceived: 0,
+            },
+          );
+        }
         child.steps += 1;
         if (child.firstEventEpoch === 0) child.firstEventEpoch = ev.epoch;
         child.lastEventEpoch = Math.max(child.lastEventEpoch, ev.epoch);
@@ -2321,6 +2389,12 @@ export function buildSessionSnapshot(
         doneAgent.waitingDetail = null;
         doneAgent.openPendingPrompt = null;
         doneAgent.reportedDone = true;
+        if (ev.toolCallId) {
+          pendingSpawnByCallId.delete(ev.toolCallId);
+        }
+        for (const [k, v] of pendingSpawnByCallId.entries()) {
+          if (v.childId === doneAgent.id) pendingSpawnByCallId.delete(k);
+        }
         doneAgent.lastEventEpoch = Math.max(doneAgent.lastEventEpoch, ev.epoch);
         doneAgent.action = cleanHumanSummary(ev.summary || "Completed", 140);
         if (ev.payload?.canceled === true) {

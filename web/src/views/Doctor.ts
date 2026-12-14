@@ -34,11 +34,63 @@ import type {
 } from "../types.js";
 import { escHtml, getIdeMeta } from "../utils.js";
 
-function statusIcon(st: CheckStatus): string {
-  if (st === "pass") return "✓ PASS";
-  if (st === "warn") return "⚠ WARN";
-  if (st === "fail") return "✕ FAIL";
-  return "• INFO";
+type DocIconName =
+  | "pass"
+  | "warn"
+  | "fail"
+  | "info"
+  | "help"
+  | "refresh"
+  | "bolt"
+  | "book"
+  | "copy"
+  | "download"
+  | "shield"
+  | "trash"
+  | "arrowRight"
+  | "chev"
+  | "close";
+
+const DOC_ICON_PATHS: Record<DocIconName, string> = {
+  pass: '<path d="M4.5 10.4l3.5 3.5 7.5-7.8"/>',
+  warn: '<path d="M10 3.2L17 15.8a1 1 0 0 1-.88 1.48H3.88A1 1 0 0 1 3 15.8L10 3.2Z"/><path d="M10 8v3.6M10 14.1h.01"/>',
+  fail: '<circle cx="10" cy="10" r="7"/><path d="M7.5 7.5l5 5M12.5 7.5l-5 5"/>',
+  info: '<circle cx="10" cy="10" r="7"/><path d="M10 9v4.5M10 6.3h.01"/>',
+  help: '<circle cx="10" cy="10" r="7"/><path d="M7.9 7.8a2.2 2.2 0 0 1 4.2.9c0 1.4-2.1 1.7-2.1 3"/><path d="M10 14.3h.01"/>',
+  refresh: '<path d="M16 6.5A6.5 6.5 0 0 0 4.8 7.4M4 13.5a6.5 6.5 0 0 0 11.2-.9"/><path d="M16 3.5v3h-3M4 16.5v-3h3"/>',
+  bolt: '<path d="M11 2.8L4.8 11h4.8l-.9 6.2L15.2 9h-4.8l.6-6.2Z"/>',
+  book: '<path d="M3.5 4.8A2.5 2.5 0 0 1 6 3.3h3.5v13.2H6a2.5 2.5 0 0 0-2.5 1.5V4.8Z"/><path d="M16.5 4.8A2.5 2.5 0 0 0 14 3.3h-3.5v13.2H14a2.5 2.5 0 0 1 2.5 1.5V4.8Z"/>',
+  copy: '<rect x="7" y="7" width="9" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/>',
+  download: '<path d="M10 3.5v9M6.5 9.5L10 13l3.5-3.5M4 15.5h12"/>',
+  shield: '<path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/>',
+  trash: '<path d="M4.5 5.5h11M8 3.5h4M6 5.5l.7 10.8h6.6L14 5.5"/>',
+  arrowRight: '<path d="M4.5 10h11M11 5.5L15.5 10 11 14.5"/>',
+  chev: '<path d="M7.5 5.5L12 10l-4.5 4.5"/>',
+  close: '<path d="M5 5l10 10M15 5L5 15"/>',
+};
+
+function docIcon(name: DocIconName, size = 14): string {
+  return `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DOC_ICON_PATHS[name]}</svg>`;
+}
+
+function ideTagClass(ide: string): string {
+  if (ide === "antigravity") return "agy";
+  if (ide === "claude-code") return "claude";
+  if (ide === "copilot-vscode") return "vsc";
+  return "";
+}
+
+function statusTagHtml(st: CheckStatus): string {
+  if (st === "pass") {
+    return `<span class="as-tag as-tag--live">${docIcon("pass", 13)} PASS</span>`;
+  }
+  if (st === "warn") {
+    return `<span class="as-tag as-tag--work">${docIcon("warn", 13)} WARN</span>`;
+  }
+  if (st === "fail") {
+    return `<span class="as-tag as-tag--err">${docIcon("fail", 13)} FAIL</span>`;
+  }
+  return `<span class="as-tag as-tag--idle">${docIcon("info", 13)} INFO</span>`;
 }
 
 function isModelMessageRelevantToIde(msg: string, lockedIde: HostIde | null): boolean {
@@ -694,6 +746,7 @@ export interface RenderDoctorGitignoreCardOptions {
   mcpReadOnly?: boolean;
   optionalOpen?: boolean;
   previewOpen?: boolean;
+  helpOpen?: boolean;
 }
 
 const GI_CATEGORY_META: Array<{
@@ -820,13 +873,14 @@ export function renderDoctorGitignoreCard(
     let ideBadgeHtml = "";
     if (!lockedIde && entry.ide && entry.ide !== "workspace") {
       if (entry.ide === "shared") {
-        ideBadgeHtml = `<span class="pill peer">Shared</span>`;
+        ideBadgeHtml = `<span class="as-tag as-tag--wait">Shared</span>`;
       } else {
         const meta = getIdeMeta(entry.ide);
-        ideBadgeHtml = `<span class="ide-chip" style="color:${meta.color};border-color:${meta.border};background:${meta.bg}">${escHtml(meta.short)}</span>`;
+        const cls = ideTagClass(entry.ide);
+        ideBadgeHtml = `<span class="tag-ide ${cls}">${escHtml(meta.short)}</span>`;
       }
     } else if (isForeignIde) {
-      ideBadgeHtml = `<span class="pill tool">Workspace Artifact</span>`;
+      ideBadgeHtml = `<span class="as-tag as-tag--idle">Workspace Artifact</span>`;
     }
 
     const entryReason = isForeignIde
@@ -849,27 +903,27 @@ export function renderDoctorGitignoreCard(
             ${ideBadgeHtml}
             ${
               entry.category === "shared_mixed"
-                ? `<span class="pill human">⚠ Mixed / User Content</span>`
+                ? `<span class="as-tag as-tag--work">⚠ Mixed / User Content</span>`
                 : ""
             }
             ${
               entry.inManagedBlock
-                ? `<span class="pill ok">Managed</span>`
+                ? `<span class="as-tag as-tag--live">Managed</span>`
                 : ""
             }
             ${
               entry.coveredByExistingRule
-                ? `<span class="pill dispatch">Existing rule</span>`
+                ? `<span class="as-tag as-tag--accent">Existing rule</span>`
                 : ""
             }
             ${
               entry.tracked
-                ? `<span class="pill blocker">Tracked (${entry.trackedPaths.length})</span>`
+                ? `<span class="as-tag as-tag--err">Tracked (${entry.trackedPaths.length})</span>`
                 : ""
             }
             ${
               !entry.exists
-                ? `<span class="pill tool">Not on disk</span>`
+                ? `<span class="as-tag as-tag--idle">Not on disk</span>`
                 : ""
             }
           </span>
@@ -955,9 +1009,18 @@ export function renderDoctorGitignoreCard(
           <span class="cp-badge ${statusMeta.cls}">${statusMeta.label}</span>
           ${
             mcpReadOnly
-              ? `<span class="pill dispatch">Read-Only (MCP App)</span>`
+              ? `<span class="as-tag as-tag--accent">Read-Only (MCP App)</span>`
               : ""
           }
+          <button
+            type="button"
+            class="help-toggle-btn"
+            data-doc-help="gitignore"
+            aria-expanded="${opts.helpOpen ? "true" : "false"}"
+            aria-controls="doc-help-gitignore"
+            data-tip="Use .gitignore for shared team rules, or .git/info/exclude for solo isolation in this local clone."
+            aria-label="Toggle explanation for Git Ignore isolation"
+          >?</button>
         </div>
         <div class="gi-target-wrap">
           <div class="gi-target-group" role="radiogroup" aria-label="Ignore file target">
@@ -991,6 +1054,12 @@ export function renderDoctorGitignoreCard(
       </div>
 
       <div class="board-panel-body gi-body">
+        <div class="as-guide-callout guidance-strip" id="doc-help-gitignore" ${opts.helpOpen ? "" : "hidden"}>
+          ${docIcon("info", 15)}
+          <div>
+            <strong>How this helps:</strong> Keep generated Agent Studio files out of team pull requests. Choose <code>.gitignore</code> to share ignore rules with teammates, or <code>.git/info/exclude</code> to keep rules private to this clone only.
+          </div>
+        </div>
         <p class="gi-intro muted">
           Keep Agent Studio artifacts local to your machine without polluting team commits. Managed rules live inside a delimited block and never touch your existing ignore rules.
         </p>
@@ -1047,7 +1116,7 @@ export function renderDoctorGitignoreCard(
             ${
               targetState?.malformedBlockError
                 ? `<div class="issue-row error gi-malformed-alert" role="alert">
-                    <span class="check-tag">✕ BLOCKED</span>
+                    <span class="as-tag as-tag--err">${docIcon("fail", 13)} BLOCKED</span>
                     <div>
                       <strong>Malformed managed block in <code>${escHtml(targetDisplay)}</code></strong>
                       <div>${escHtml(targetState.malformedBlockError)}</div>
@@ -1059,7 +1128,7 @@ export function renderDoctorGitignoreCard(
             ${
               preview?.action === "blocked" && preview?.blockedReason && preview.target === target && !targetState?.malformedBlockError
                 ? `<div class="issue-row error gi-malformed-alert" role="alert">
-                    <span class="check-tag">✕ BLOCKED</span>
+                    <span class="as-tag as-tag--err">${docIcon("fail", 13)} BLOCKED</span>
                     <div>${escHtml(preview.blockedReason)}</div>
                   </div>`
                 : ""
@@ -1101,9 +1170,18 @@ export function renderDoctorGitignoreCard(
             <details class="gi-preview-details" ${opts.previewOpen !== false ? "open" : ""}>
               <summary>
                 <span>Managed Block Preview (<code>${escHtml(targetDisplay)}</code>)</span>
-                <span class="pill dispatch">${escHtml(actionLabel)}</span>
+                <span class="as-tag as-tag--accent">${escHtml(actionLabel)}</span>
               </summary>
               <div class="gi-preview-body">
+                <div class="gi-preview-bar">
+                  <span class="code-block-lbl">${selected.size} rule(s)</span>
+                  <button
+                    type="button"
+                    class="guide-copy-btn"
+                    data-doc-copy-cmd="${escHtml(renderedBlock)}"
+                    aria-label="Copy managed gitignore block"
+                  >${docIcon("copy", 13)} Copy Block</button>
+                </div>
                 <div class="gi-preview-box" role="region" tabindex="0" aria-label="Managed gitignore block preview">
                   <pre class="guide-pre"><code>${escHtml(renderedBlock)}</code></pre>
                 </div>
@@ -1136,7 +1214,7 @@ export function renderDoctorGitignoreCard(
                     ${combinedWarnings
                       .map(
                         (w) =>
-                          `<div class="issue-row warn"><span class="check-tag">⚠ WARN</span><span>${escHtml(w)}</span></div>`
+                          `<div class="issue-row warn"><span class="as-tag as-tag--work">${docIcon("warn", 13)} WARN</span><span>${escHtml(w)}</span></div>`
                       )
                       .join("")}
                   </div>`
@@ -1161,7 +1239,7 @@ export function renderDoctorGitignoreCard(
               data-gi-refresh
               ${busy === "previewing" ? 'data-busy="true"' : ""}
               ${busy !== "idle" ? "disabled" : ""}
-            >${busy === "previewing" ? "⋯ Previewing…" : "↻ Refresh"}</button>
+            >${busy === "previewing" ? "Previewing…" : `${docIcon("refresh", 14)} Refresh`}</button>
             ${
               targetState?.managedBlockPresent
                 ? `<button
@@ -1209,8 +1287,12 @@ export class DoctorView {
   private guides: IdeUsageGuides | null = null;
   private activeGuideIde: GuideIdeId = "antigravity";
   private uninstallDialog: UninstallDialog;
+  private exportDialog: HTMLDialogElement | null = null;
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private lastCopyAnnouncement = "";
+  private checkFilter: "all" | "fail" | "warn" | "pass" = "all";
+  private guideNotesAll = false;
+  private openHelp = new Set<string>();
 
   private giController = new DoctorGitignoreController({
     preview: previewDoctorGitignore,
@@ -1222,6 +1304,10 @@ export class DoctorView {
   private giPreviewOpen = true;
   private giPendingAnnounce = false;
   private lastGiAnnouncement = "";
+  private loadSeq = 0;
+  private lastPayloadKey = "";
+  private pendingRender = false;
+  private onRootFocusOut: () => void;
 
   private testState: {
     status: "idle" | "sending" | "awaiting_sse" | "confirmed" | "error";
@@ -1250,14 +1336,46 @@ export class DoctorView {
         await this.load(this.currentProject, this.currentWorkspace || undefined);
       },
     });
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
   public dispose(): void {
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     this.uninstallDialog.dispose();
+    if (this.exportDialog) {
+      if (this.exportDialog.open) this.exportDialog.close();
+      this.exportDialog.remove();
+      this.exportDialog = null;
+    }
   }
 
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
     if (scope.lockedIde) {
       this.activeGuideIde = scope.lockedIde;
@@ -1267,21 +1385,37 @@ export class DoctorView {
       this.currentProject,
       this.getEffectiveWorkspace()
     );
-    this.render();
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+    } else {
+      this.render();
+    }
     if (this.data?.gitignore && !isMcpAppTransportActive()) {
       void this.refreshGitignorePreview();
     }
   }
 
   public async load(projectId: string, workspace?: string): Promise<void> {
+    const seq = ++this.loadSeq;
+    const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
+    const scopeChanged =
+      projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
+    if (scopeChanged) {
+      this.lastPayloadKey = "";
+    }
     const effectiveWorkspace = this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (!isBackgroundReload) {
+      this.render();
+    }
     try {
-      this.data = await fetchDoctor(projectId, effectiveWorkspace);
+      const nextData = await fetchDoctor(projectId, effectiveWorkspace);
+      if (seq !== this.loadSeq) return;
+      this.data = nextData;
       this.syncGitignoreStateFromReport(
         this.data.gitignore,
         projectId,
@@ -1291,28 +1425,54 @@ export class DoctorView {
         this.workspaceStatus = this.data.workspaceStatus;
       } else if (!this.data.teamYamlValid) {
         try {
-          this.workspaceStatus = await fetchWorkspaceStatus({
+          const wsStatus = await fetchWorkspaceStatus({
             project: projectId,
             workspace: effectiveWorkspace,
           });
+          if (seq !== this.loadSeq) return;
+          this.workspaceStatus = wsStatus;
         } catch {
+          if (seq !== this.loadSeq) return;
           this.workspaceStatus = null;
         }
       } else {
         this.workspaceStatus = null;
       }
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       try {
-        this.workspaceStatus = await fetchWorkspaceStatus({
+        const wsStatus = await fetchWorkspaceStatus({
           project: projectId,
           workspace: effectiveWorkspace,
         });
+        if (seq !== this.loadSeq) return;
+        this.workspaceStatus = wsStatus;
       } catch {
+        if (seq !== this.loadSeq) return;
         this.workspaceStatus = null;
       }
     } finally {
+      if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey) {
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (this.isFormControlFocused()) {
+        this.pendingRender = true;
+        return;
+      }
       this.render();
       if (this.data?.gitignore && !isMcpAppTransportActive()) {
         void this.refreshGitignorePreview();
@@ -1349,23 +1509,36 @@ export class DoctorView {
     if (slot) {
       slot.innerHTML =
         this.testState.status !== "idle"
-          ? `<div class="test-banner status-${escHtml(this.testState.status)}" role="status">
-              <strong>${
-                this.testState.status === "confirmed"
-                  ? "✓ Verified"
-                  : this.testState.status === "error"
-                    ? "✕ Failed"
-                    : "⋯ Testing"
-              }</strong>
-              <span>${escHtml(this.testState.message)}</span>
+          ? `<div class="test-banner status-${escHtml(this.testState.status)}" role="status" aria-live="polite">
+              <div class="test-banner-left">
+                ${
+                  this.testState.status === "confirmed"
+                    ? docIcon("pass", 15)
+                    : this.testState.status === "error"
+                      ? docIcon("fail", 15)
+                      : docIcon("bolt", 15)
+                }
+                <span><strong>${
+                  this.testState.status === "confirmed"
+                    ? "Verified:"
+                    : this.testState.status === "error"
+                      ? "Failed:"
+                      : "Testing:"
+                }</strong> ${escHtml(this.testState.message)}</span>
+              </div>
+              <span class="test-banner-meta">${
+                this.testState.status === "confirmed" ? "SSE Round-Trip" : "POST /api/doctor/test-event"
+              }</span>
             </div>`
           : "";
     }
     const sendBtn = this.root.querySelector<HTMLButtonElement>("[data-send-test]");
     if (sendBtn) {
       sendBtn.disabled = this.testState.status === "sending";
-      sendBtn.textContent =
-        this.testState.status === "sending" ? "⋯ Sending…" : "⚡ Send Test Event";
+      sendBtn.innerHTML =
+        this.testState.status === "sending"
+          ? `${docIcon("bolt", 14)} Sending…`
+          : `${docIcon("bolt", 14)} Send Test Event`;
     }
   }
 
@@ -1411,6 +1584,7 @@ export class DoctorView {
   }
 
   private render(): void {
+    this.pendingRender = false;
     if (this.loading && !this.data) {
       this.root.innerHTML = `<div class="view-placeholder">Running IDE &amp; telemetry diagnostics…</div>`;
       return;
@@ -1535,6 +1709,22 @@ export class DoctorView {
 
     const hostIdeCard = lockedIde ? visibleIdes[0] : undefined;
     const hostIdeMeta = lockedIde ? getIdeMeta(lockedIde) : null;
+    const visibleMigrationWarnings = (doc?.migrationWarnings ?? []).filter((w) =>
+      isMigrationWarningRelevantToIde(w, lockedIde)
+    );
+    const failCount = checks.filter((c) => c.status === "fail").length;
+    const warnCount =
+      checks.filter((c) => c.status === "warn" || c.status === "unknown").length +
+      driftFiles.length;
+    const overallHealth =
+      !doc?.teamYamlValid || failCount > 0 || doc?.ok === false
+        ? { cls: "as-tag--err", label: "ISSUES" }
+        : warnCount > 0 || visibleMigrationWarnings.length > 0
+          ? { cls: "as-tag--work", label: "WARN" }
+          : { cls: "as-tag--live", label: "PASS" };
+    const verifiedLabel = this.formatVerifiedLabel(doc?.timestamp);
+    const heroHelpOpen = this.isHelpOpen("hero");
+    const guardrailsHelpOpen = this.isHelpOpen("guardrails");
 
     this.root.innerHTML = `
       <div class="doctor-view">
@@ -1543,11 +1733,27 @@ export class DoctorView {
             ? `<div data-doc-banner-slot></div>`
             : ""
         }
-        <section class="card doctor-hero">
+        <section class="card doctor-hero" aria-labelledby="docHeroHeading">
           <div class="doctor-hero-top">
-            <div>
-              <h2>Setup &amp; Telemetry Doctor</h2>
-              <p class="muted">
+            <div class="doctor-hero-heading">
+              <div class="doctor-hero-title-row">
+                <h2 id="docHeroHeading">Setup &amp; Telemetry Doctor</h2>
+                <span class="as-tag ${overallHealth.cls}">
+                  <span class="as-tag-dot" aria-hidden="true"></span>
+                  ${overallHealth.label}
+                </span>
+                <span class="as-tag as-tag--idle mono">${escHtml(verifiedLabel)}</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  data-doc-help="hero"
+                  aria-expanded="${heroHelpOpen ? "true" : "false"}"
+                  aria-controls="doc-help-hero"
+                  data-tip="PASS means team.yaml is VALID and 0 files drifted. Run sync if drift > 0."
+                  aria-label="Toggle explanation for workspace health banner"
+                >?</button>
+              </div>
+              <p class="doctor-hero-desc">
                 ${
                   lockedIde && hostIdeMeta
                     ? `Live health verification for <strong>${escHtml(hostIdeMeta.label)}</strong> adapter, MCP guardrails, and SSE push telemetry in this workspace.`
@@ -1556,16 +1762,24 @@ export class DoctorView {
               </p>
             </div>
             <div class="doctor-hero-actions">
-              <button type="button" class="btn-secondary" data-jump-guides>📖 ${lockedIde && hostIdeMeta ? `${escHtml(hostIdeMeta.label)} Guide` : "Usage Guides"}</button>
+              <button
+                type="button"
+                class="as-guide-toggle"
+                data-doc-guide-notes
+                aria-pressed="${this.guideNotesAll ? "true" : "false"}"
+                title="Show or hide plain-English coaching notes across Doctor cards"
+              >${docIcon("info", 14)} <span>Guide Notes</span></button>
+              <button type="button" class="btn-secondary" data-jump-guides>${docIcon("book", 14)} ${lockedIde && hostIdeMeta ? `${escHtml(hostIdeMeta.label)} Guide` : "Usage Guides"}</button>
+              <button type="button" class="btn-secondary" data-doc-export>${docIcon("download", 14)} Export Report</button>
               <button
                 type="button"
                 class="btn-secondary"
                 data-doc-refresh
                 ${this.loading ? "disabled" : ""}
-              >${this.loading ? "Refreshing…" : "↻ Re-run Doctor"}</button>
+              >${docIcon("refresh", 14)} ${this.loading ? "Refreshing…" : "Re-run Diagnostics"}</button>
               ${
                 canUninstall
-                  ? `<button type="button" class="btn-danger-outline" data-doc-uninstall>Uninstall Agent Studio…</button>`
+                  ? `<button type="button" class="btn-danger-outline" data-doc-uninstall>${docIcon("trash", 14)} Uninstall…</button>`
                   : ""
               }
               <button
@@ -1573,7 +1787,7 @@ export class DoctorView {
                 class="btn-primary"
                 data-send-test
                 ${this.testState.status === "sending" ? "disabled" : ""}
-              >${this.testState.status === "sending" ? "⋯ Sending…" : "⚡ Send Test Event"}</button>
+              >${docIcon("bolt", 14)} ${this.testState.status === "sending" ? "Sending…" : "Send Test Event"}</button>
             </div>
           </div>
 
@@ -1587,7 +1801,14 @@ export class DoctorView {
                 ? `<div class="kpi-card"><span>Host IDE</span><b class="${hostIdeCard?.detected ? "kpi-ok" : "kpi-warn"}">${escHtml(hostIdeMeta.label)} · ${hostIdeCard?.detected ? "DETECTED" : "NOT FOUND"}</b></div>`
                 : `<div class="kpi-card"><span>IDEs Detected</span><b>${visibleIdes.filter((i) => i.detected).length} / ${visibleIdes.length}</b></div>`
             }
-            <div class="kpi-card"><span>Config Drift</span><b class="${driftFiles.length === 0 ? "kpi-ok" : "kpi-warn"}">${driftFiles.length}</b></div>
+            <div class="kpi-card"><span>Config Drift</span><b class="${driftFiles.length === 0 ? "kpi-ok" : "kpi-warn"}">${driftFiles.length === 0 ? "0 files" : `${driftFiles.length} drifted`}</b></div>
+          </div>
+
+          <div class="as-guide-callout guidance-strip" id="doc-help-hero" ${heroHelpOpen ? "" : "hidden"}>
+            ${docIcon("info", 15)}
+            <div>
+              <strong>How to read this:</strong> Healthy workspaces show <code>team.yaml VALID</code> and <code>0 files</code> drifted. If drift appears after editing <code>.agent-team/</code>, run <code>npx agent-studio sync</code> so your IDE agents receive the latest roles. Click <strong>Send Test Event</strong> anytime to prove live streaming works end-to-end.
+            </div>
           </div>
         </section>
 
@@ -1600,79 +1821,68 @@ export class DoctorView {
         ${this.renderModelIndexHealthCard(doc?.modelIndex, lockedIde)}
 
         <div class="doctor-bottom-grid">
-          <section class="card board-panel">
+          <section class="card board-panel" aria-labelledby="docGuardrailsHeading">
             <div class="card-head">
-              <span class="card-title">Guardrails &amp; Enforcement</span>
-              <span class="pill ok">Defense-in-Depth</span>
+              <div class="mi-health-title-group">
+                <span class="card-title" id="docGuardrailsHeading">Guardrails &amp; Enforcement</span>
+                <span class="as-tag as-tag--live">Defense-in-Depth</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  data-doc-help="guardrails"
+                  aria-expanded="${guardrailsHelpOpen ? "true" : "false"}"
+                  aria-controls="doc-help-guardrails"
+                  data-tip="Keeps orchestrator read-only and blocks moving tasks to done without a passing testrun."
+                  aria-label="Toggle explanation for Guardrails and Enforcement"
+                >?</button>
+              </div>
             </div>
             <div class="board-panel-body guardrail-list">
+              <div class="as-guide-callout guidance-strip" id="doc-help-guardrails" ${guardrailsHelpOpen ? "" : "hidden"}>
+                ${docIcon("info", 15)}
+                <div>
+                  <strong>How these work together:</strong> The Orchestrator stays read-only so it never overwrites code directly, while the server-side QA Gate blocks moving any task to <code>done</code> until <code>qa-validator</code> logs a passing testrun.
+                </div>
+              </div>
               <div class="issue-row ${guard?.orchestratorReadOnly !== false ? "ok" : "warn"}">
-                <span>${guard?.orchestratorReadOnly !== false ? "✓" : "⚠"}</span>
-                <span><strong>Orchestrator Read-Only Tool Allowlist</strong> — Edit/write/shell tools stripped across compiled IDE configs.</span>
+                <div class="issue-row-main">
+                  ${docIcon(guard?.orchestratorReadOnly !== false ? "pass" : "warn", 15)}
+                  <span><strong>Orchestrator Read-Only Tool Allowlist</strong> — Edit/write/shell tools stripped across compiled IDE configs.</span>
+                </div>
               </div>
               <div class="issue-row ${guard?.qaGateRequired !== false ? "ok" : "warn"}">
-                <span>${guard?.qaGateRequired !== false ? "✓" : "⚠"}</span>
-                <span><strong>Server-Side MCP QA Gate</strong> — Rejects <code>test → done</code> transitions without a closed passing testrun.</span>
+                <div class="issue-row-main">
+                  ${docIcon(guard?.qaGateRequired !== false ? "pass" : "warn", 15)}
+                  <span><strong>Server-Side MCP QA Gate</strong> — Rejects <code>test → done</code> transitions without a closed passing testrun.</span>
+                </div>
               </div>
               ${
                 lockedIde === "antigravity"
                   ? ""
                   : `<div class="issue-row ${guard?.blockDirectBoardEdits !== false ? "ok" : "warn"}">
-                      <span>${guard?.blockDirectBoardEdits !== false ? "✓" : "⚠"}</span>
-                      <span><strong>${
-                        lockedIde === "copilot-vscode"
-                          ? "preToolUse Hook Protection"
-                          : lockedIde === "claude-code"
-                            ? "PreToolUse Hook Protection"
-                            : "PreToolUse / preToolUse Hook Protection"
-                      }</strong> — Blocks direct edits to <code>pipeline/board.json</code> in ${
-                        lockedIde === "copilot-vscode"
-                          ? "VS Code / Copilot"
-                          : lockedIde === "claude-code"
-                            ? "Claude Code"
-                            : "Claude Code &amp; VS Code / Copilot"
-                      }.</span>
+                      <div class="issue-row-main">
+                        ${docIcon(guard?.blockDirectBoardEdits !== false ? "pass" : "warn", 15)}
+                        <span><strong>${
+                          lockedIde === "copilot-vscode"
+                            ? "preToolUse Hook Protection"
+                            : lockedIde === "claude-code"
+                              ? "PreToolUse Hook Protection"
+                              : "PreToolUse / preToolUse Hook Protection"
+                        }</strong> — Blocks direct edits to <code>pipeline/board.json</code> in ${
+                          lockedIde === "copilot-vscode"
+                            ? "VS Code / Copilot"
+                            : lockedIde === "claude-code"
+                              ? "Claude Code"
+                              : "Claude Code &amp; VS Code / Copilot"
+                        }.</span>
+                      </div>
                     </div>`
               }
             </div>
           </section>
 
-          <section class="card board-panel">
-            <div class="card-head">
-              <span class="card-title">System Checks &amp; Drift</span>
-              <span class="muted">${checks.length} checks</span>
-            </div>
-            <div class="board-panel-body">
-              ${
-                checks.length === 0 && driftFiles.length === 0
-                  ? `<div class="issue-row ok">✓ All adapter hashes and telemetry paths look healthy.</div>`
-                  : [
-                      ...checks.map(
-                        (c) => `
-                          <div class="issue-row ${c.status === "pass" ? "ok" : c.status === "fail" ? "error" : "warn"}">
-                            <span class="check-tag">${escHtml(statusIcon(c.status))}</span>
-                            <div>
-                              <strong>${escHtml(c.label)}</strong> — ${escHtml(c.detail)}
-                              ${c.fixHint ? `<div class="muted">Fix: <code>${escHtml(c.fixHint)}</code></div>` : ""}
-                            </div>
-                          </div>
-                        `
-                      ),
-                      ...driftFiles.map((d) => {
-                        const needsForce =
-                          d.status === "modified" ||
-                          (d.reason ?? "").toLowerCase().includes("--force");
-                        const syncCmd = needsForce ? "agent-studio sync --force" : "agent-studio sync";
-                        return `
-                          <div class="issue-row warn">
-                            <span class="check-tag">DRIFT</span>
-                            <div><code>${escHtml(d.file)}</code> (${escHtml(d.status)})${d.reason ? ` — ${escHtml(d.reason)}` : ""} · run <code>${escHtml(syncCmd)}</code></div>
-                          </div>
-                        `;
-                      }),
-                    ].join("")
-              }
-            </div>
+          <section class="card board-panel" aria-labelledby="docChecksHeading" data-check-ledger-card>
+            ${this.renderCheckLedgerCardInner(checks, driftFiles)}
           </section>
         </div>
 
@@ -1688,12 +1898,15 @@ export class DoctorView {
             mcpReadOnly: isMcpAppTransportActive(),
             optionalOpen: this.giOptionalOpen,
             previewOpen: this.giPreviewOpen,
+            helpOpen: this.isHelpOpen("gitignore"),
           })}
         </div>
 
         ${this.renderTeamReevaluationCard(doc, lockedIde)}
 
         <div data-ide-guides-slot></div>
+
+        <div class="visually-hidden" role="status" aria-live="polite" data-doc-global-status></div>
       </div>
     `;
 
@@ -1729,11 +1942,17 @@ export class DoctorView {
       });
 
     this.root
+      .querySelector("[data-doc-export]")
+      ?.addEventListener("click", () => this.openExportReportDialog());
+
+    this.root
       .querySelector("[data-doc-refresh]")
       ?.addEventListener("click", () => void this.load(this.currentProject));
     this.root
       .querySelector("[data-send-test]")
       ?.addEventListener("click", () => void this.triggerTestEvent());
+
+    this.bindHeroGuidanceAndCheckEvents();
 
     const guidesSlot = this.root.querySelector("[data-ide-guides-slot]") as HTMLElement | null;
     if (guidesSlot) {
@@ -1828,6 +2047,7 @@ export class DoctorView {
       mcpReadOnly: isMcpAppTransportActive(),
       optionalOpen: this.giOptionalOpen,
       previewOpen: this.giPreviewOpen,
+      helpOpen: this.isHelpOpen("gitignore"),
     });
 
     if (announceNotice) {
@@ -2008,22 +2228,27 @@ export class DoctorView {
 
   private bindCopyButtons(container: HTMLElement): void {
     container.querySelectorAll<HTMLButtonElement>("[data-doc-copy-cmd]").forEach((btn) => {
+      if (btn.dataset.docCopyBound === "1") return;
+      btn.dataset.docCopyBound = "1";
       btn.addEventListener("click", async () => {
         const cmd = btn.dataset.docCopyCmd ?? "";
         if (!cmd) return;
-        const origLabel = btn.dataset.origLabel ?? (btn.textContent || "Copy CLI");
-        btn.dataset.origLabel = origLabel;
+        const origHtml = btn.dataset.origHtml ?? btn.innerHTML;
+        btn.dataset.origHtml = origHtml;
         const prevTimer = this.copyTimers.get(btn);
         if (prevTimer != null) window.clearTimeout(prevTimer);
         const ok = await copyTextSafe(cmd);
-        btn.textContent = ok ? "Copied ✓" : "Copy failed";
+        btn.innerHTML = ok
+          ? `${docIcon("pass", 13)} Copied`
+          : `${docIcon("fail", 13)} Failed`;
         btn.classList.toggle("copied", ok);
         btn.toggleAttribute("data-copied", ok);
         btn.toggleAttribute("data-failed", !ok);
 
-        const statusEl = btn
-          .closest(".card")
-          ?.querySelector<HTMLElement>("[data-doc-copy-status]");
+        const statusEl =
+          btn.closest(".card")?.querySelector<HTMLElement>("[data-doc-copy-status]") ??
+          btn.closest("dialog")?.querySelector<HTMLElement>("[data-doc-copy-status]") ??
+          this.root.querySelector<HTMLElement>("[data-doc-global-status]");
         if (statusEl) {
           let announcement = ok ? "Copied to clipboard" : "Copy failed";
           if (announcement === this.lastCopyAnnouncement) announcement += "\u00A0";
@@ -2035,7 +2260,7 @@ export class DoctorView {
         }
 
         const timer = window.setTimeout(() => {
-          btn.textContent = origLabel;
+          btn.innerHTML = origHtml;
           btn.classList.remove("copied");
           btn.removeAttribute("data-copied");
           btn.removeAttribute("data-failed");
@@ -2044,6 +2269,381 @@ export class DoctorView {
         this.copyTimers.set(btn, timer);
       });
     });
+  }
+
+  private formatVerifiedLabel(timestamp?: string): string {
+    if (timestamp) {
+      const d = new Date(timestamp);
+      if (!Number.isNaN(d.getTime())) {
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        const ss = String(d.getSeconds()).padStart(2, "0");
+        return `Verified ${hh}:${mm}:${ss}`;
+      }
+    }
+    return this.data ? "Verified live" : "Pending";
+  }
+
+  private isHelpOpen(key: string): boolean {
+    return this.guideNotesAll || this.openHelp.has(key);
+  }
+
+  private syncHelpVisibilityDom(): void {
+    const notesBtn = this.root.querySelector<HTMLButtonElement>("[data-doc-guide-notes]");
+    if (notesBtn) {
+      notesBtn.setAttribute("aria-pressed", this.guideNotesAll ? "true" : "false");
+    }
+    this.root.querySelectorAll<HTMLButtonElement>("[data-doc-help]").forEach((btn) => {
+      const key = btn.dataset.docHelp;
+      if (!key) return;
+      const open = this.isHelpOpen(key);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      const callout = this.root.querySelector<HTMLElement>(`#doc-help-${key}`);
+      if (callout) {
+        callout.hidden = !open;
+      }
+    });
+  }
+
+  private getScopedChecksAndDrift(): {
+    checks: DoctorApiResponse["checks"];
+    driftFiles: NonNullable<DoctorApiResponse["driftFiles"]>;
+  } {
+    const lockedIde = this.embedScope.lockedIde;
+    const checks = (this.data?.checks ?? []).filter((c) => {
+      if (!lockedIde) return true;
+      if (c.id.startsWith("telemetry-") && c.id !== `telemetry-${lockedIde}`) return false;
+      if (lockedIde === "antigravity" && c.id === "ide-hooks") return false;
+      if (c.id.includes("model") && !isModelMessageRelevantToIde(`${c.label} ${c.detail}`, lockedIde)) {
+        return false;
+      }
+      return true;
+    });
+    const driftFiles = (this.data?.driftFiles ?? []).filter((d) => {
+      if (!lockedIde) return true;
+      return !d.ide || d.ide === lockedIde;
+    });
+    return { checks, driftFiles };
+  }
+
+  private renderCheckLedgerCardInner(
+    checks: DoctorApiResponse["checks"],
+    driftFiles: NonNullable<DoctorApiResponse["driftFiles"]>
+  ): string {
+    const failChecks = checks.filter((c) => c.status === "fail");
+    const warnChecks = checks.filter((c) => c.status === "warn" || c.status === "unknown");
+    const passChecks = checks.filter((c) => c.status === "pass");
+    const allCount = checks.length + driftFiles.length;
+    const failCount = failChecks.length;
+    const warnCount = warnChecks.length + driftFiles.length;
+    const passCount = passChecks.length;
+
+    const showChecks =
+      this.checkFilter === "all"
+        ? checks
+        : this.checkFilter === "fail"
+          ? failChecks
+          : this.checkFilter === "warn"
+            ? warnChecks
+            : passChecks;
+    const showDrift =
+      this.checkFilter === "all" || this.checkFilter === "warn" ? driftFiles : [];
+
+    const rowsHtml =
+      showChecks.length === 0 && showDrift.length === 0
+        ? `<div class="issue-row ok">
+            <div class="issue-row-main">
+              ${docIcon("pass", 15)}
+              <span>${
+                allCount === 0
+                  ? "All adapter hashes and telemetry paths look healthy."
+                  : `No ${escHtml(this.checkFilter)} checks in this scope.`
+              }</span>
+            </div>
+          </div>`
+        : [
+            ...showChecks.map((c) => {
+              const rowCls = c.status === "pass" ? "ok" : c.status === "fail" ? "error" : "warn";
+              return `
+                <div class="issue-row ${rowCls}">
+                  <div class="issue-row-main">
+                    ${statusTagHtml(c.status)}
+                    <div class="issue-row-copy">
+                      <strong>${escHtml(c.label)}</strong>
+                      <span>${escHtml(c.detail)}</span>
+                      ${
+                        c.fixHint
+                          ? `<div class="issue-fix-row">
+                              <code>${escHtml(c.fixHint)}</code>
+                              <button
+                                type="button"
+                                class="guide-copy-btn"
+                                data-doc-copy-cmd="${escHtml(c.fixHint)}"
+                                aria-label="Copy remediation command for ${escHtml(c.label)}"
+                              >${docIcon("copy", 13)} Copy Fix</button>
+                            </div>`
+                          : ""
+                      }
+                    </div>
+                  </div>
+                </div>
+              `;
+            }),
+            ...showDrift.map((d) => {
+              const needsForce =
+                d.status === "modified" ||
+                (d.reason ?? "").toLowerCase().includes("--force");
+              const syncCmd = needsForce ? "npx agent-studio sync --force" : "npx agent-studio sync";
+              return `
+                <div class="issue-row warn">
+                  <div class="issue-row-main">
+                    <span class="as-tag as-tag--work">${docIcon("warn", 13)} DRIFT</span>
+                    <div class="issue-row-copy">
+                      <span><code>${escHtml(d.file)}</code> (${escHtml(d.status)})${d.reason ? ` — ${escHtml(d.reason)}` : ""}</span>
+                      <div class="issue-fix-row">
+                        <code>${escHtml(syncCmd)}</code>
+                        <button
+                          type="button"
+                          class="guide-copy-btn"
+                          data-doc-copy-cmd="${escHtml(syncCmd)}"
+                          aria-label="Copy sync command for ${escHtml(d.file)}"
+                        >${docIcon("copy", 13)} Copy Sync</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }),
+          ].join("");
+
+    return `
+      <div class="card-head">
+        <div class="mi-health-title-group">
+          <span class="card-title" id="docChecksHeading">Structured Check Ledger</span>
+          <span class="as-tag as-tag--idle">${allCount} checks</span>
+        </div>
+        <div class="mi-health-actions">
+          <div class="check-filter-group" role="group" aria-label="Filter check ledger">
+            <button type="button" class="check-filter-btn" data-check-filter="all" aria-pressed="${this.checkFilter === "all" ? "true" : "false"}">All</button>
+            <button type="button" class="check-filter-btn" data-check-filter="fail" aria-pressed="${this.checkFilter === "fail" ? "true" : "false"}">Fail (${failCount})</button>
+            <button type="button" class="check-filter-btn" data-check-filter="warn" aria-pressed="${this.checkFilter === "warn" ? "true" : "false"}">Warn (${warnCount})</button>
+            <button type="button" class="check-filter-btn" data-check-filter="pass" aria-pressed="${this.checkFilter === "pass" ? "true" : "false"}">Pass (${passCount})</button>
+          </div>
+          <button
+            type="button"
+            class="guide-copy-btn"
+            data-doc-copy-cmd="npx agent-studio doctor"
+            aria-label="Copy npx agent-studio doctor CLI command"
+          >${docIcon("copy", 13)} doctor CLI</button>
+        </div>
+      </div>
+      <div class="board-panel-body">
+        ${rowsHtml}
+        <span class="visually-hidden" role="status" aria-live="polite" data-doc-copy-status></span>
+      </div>
+    `;
+  }
+
+  private bindHeroGuidanceAndCheckEvents(): void {
+    this.root.querySelector("[data-doc-guide-notes]")?.addEventListener("click", () => {
+      this.guideNotesAll = !this.guideNotesAll;
+      this.syncHelpVisibilityDom();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("[data-doc-help]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.docHelp;
+        if (!key) return;
+        if (this.guideNotesAll) {
+          this.guideNotesAll = false;
+          for (const k of ["hero", "model-index", "guardrails", "gitignore"]) {
+            if (k !== key) this.openHelp.add(k);
+          }
+          this.openHelp.delete(key);
+        } else if (this.openHelp.has(key)) {
+          this.openHelp.delete(key);
+        } else {
+          this.openHelp.add(key);
+        }
+        this.syncHelpVisibilityDom();
+      });
+    });
+
+    this.bindCheckLedgerEvents();
+  }
+
+  private bindCheckLedgerEvents(): void {
+    const ledgerCard = this.root.querySelector<HTMLElement>("[data-check-ledger-card]");
+    if (!ledgerCard) return;
+    ledgerCard.querySelectorAll<HTMLButtonElement>("[data-check-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.checkFilter as "all" | "fail" | "warn" | "pass" | undefined;
+        if (!next || next === this.checkFilter) return;
+        this.checkFilter = next;
+        const { checks, driftFiles } = this.getScopedChecksAndDrift();
+        ledgerCard.innerHTML = this.renderCheckLedgerCardInner(checks, driftFiles);
+        this.bindCheckLedgerEvents();
+        this.bindCopyButtons(ledgerCard);
+        ledgerCard
+          .querySelector<HTMLButtonElement>(`[data-check-filter="${next}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    });
+  }
+
+  private buildSanitizedDiagnosticsSnapshot(): Record<string, unknown> {
+    const lockedIde = this.embedScope.lockedIde;
+    const ides = (this.data?.ides ?? []).filter((c) => !lockedIde || c.ide === lockedIde);
+    const { checks, driftFiles } = this.getScopedChecksAndDrift();
+    const migrationWarnings = (this.data?.migrationWarnings ?? []).filter((w) =>
+      isMigrationWarningRelevantToIde(w, lockedIde)
+    );
+    const mi = this.data?.modelIndex;
+    return {
+      exportedAt: new Date().toISOString(),
+      project: this.currentProject || this.data?.project || undefined,
+      scope: lockedIde ? { embedMode: true, lockedIde } : { embedMode: false },
+      nodeVersion: this.data?.nodeVersion,
+      teamYamlValid: this.data?.teamYamlValid,
+      ok: this.data?.ok,
+      timestamp: this.data?.timestamp,
+      ides: ides.map((c) => ({
+        ide: c.ide,
+        name: c.name,
+        detected: c.detected,
+        adapterStatus: c.adapterStatus,
+        mcpConfigured: c.mcpConfigured,
+        hooksConfigured: c.hooksConfigured,
+        sessionCount: c.sessionCount,
+        configDrift: c.configDrift,
+        telemetryReachable: c.telemetryReachable,
+      })),
+      guardrails: this.data?.guardrails,
+      checks,
+      driftFiles,
+      migrationWarnings,
+      modelIndex: mi
+        ? {
+            valid: mi.valid,
+            policy: mi.policy,
+            layers: mi.layers,
+            errors: mi.errors.filter((e) => isModelMessageRelevantToIde(e, lockedIde)),
+            warnings: mi.warnings.filter((w) => isModelMessageRelevantToIde(w, lockedIde)),
+          }
+        : undefined,
+      gitignore: this.data?.gitignore
+        ? {
+            status: this.data.gitignore.status,
+            activeTarget: this.data.gitignore.activeTarget,
+            hasTrackedFiles: this.data.gitignore.hasTrackedFiles,
+            trackedCount: this.data.gitignore.trackedPaths.length,
+          }
+        : undefined,
+    };
+  }
+
+  private ensureExportDialog(): HTMLDialogElement {
+    if (this.exportDialog) return this.exportDialog;
+    const dlg = document.createElement("dialog");
+    dlg.className = "doc-export-dialog";
+    dlg.setAttribute("closedby", "any");
+    dlg.setAttribute("aria-labelledby", "docExportTitle");
+    document.body.appendChild(dlg);
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent): boolean => {
+        const r = dlg.getBoundingClientRect();
+        return (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        );
+      };
+      dlg.addEventListener("pointerdown", (e) => {
+        pressedOutside = isOutside(e);
+      });
+      dlg.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutside(e)) {
+          dlg.close();
+        }
+        pressedOutside = false;
+      });
+    }
+
+    this.exportDialog = dlg;
+    return dlg;
+  }
+
+  private openExportReportDialog(): void {
+    const dlg = this.ensureExportDialog();
+    const jsonText = JSON.stringify(this.buildSanitizedDiagnosticsSnapshot(), null, 2);
+    const filename = `agent-studio-doctor-${(this.currentProject || "workspace").replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
+
+    dlg.innerHTML = `
+      <div class="doc-export-shell">
+        <div class="doc-export-handle" aria-hidden="true"></div>
+        <div class="doc-export-head">
+          <div class="doc-export-title-group">
+            <h2 id="docExportTitle">Sanitized Diagnostics Report</h2>
+            <span class="as-tag as-tag--accent">JSON Snapshot</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" data-doc-export-close aria-label="Close export dialog">${docIcon("close", 14)}</button>
+        </div>
+        <div class="doc-export-body">
+          <p class="doc-export-note">
+            Tokens, credentials, and raw cross-IDE telemetry outside the active scope are omitted. Share this snapshot when reporting adapter or sync issues.
+          </p>
+          <div class="code-block-wrap">
+            <div class="code-block-bar">
+              <span class="code-block-lbl">${escHtml(filename)}</span>
+              <button
+                type="button"
+                class="guide-copy-btn"
+                data-doc-copy-cmd="${escHtml(jsonText)}"
+                aria-label="Copy sanitized JSON report"
+              >${docIcon("copy", 13)} Copy JSON</button>
+            </div>
+            <div class="code-scroll doc-export-scroll" role="region" tabindex="0" aria-label="Sanitized diagnostics JSON">
+              <pre class="guide-pre"><code>${escHtml(jsonText)}</code></pre>
+            </div>
+          </div>
+        </div>
+        <div class="doc-export-foot">
+          <span class="reeval-copy-status" role="status" aria-live="polite" data-doc-copy-status></span>
+          <div class="doc-export-actions">
+            <button type="button" class="btn-secondary" data-doc-export-download>${docIcon("download", 14)} Download .json</button>
+            <button type="button" class="btn-primary" data-doc-export-close autofocus>Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    dlg.querySelectorAll("[data-doc-export-close]").forEach((btn) => {
+      btn.addEventListener("click", () => dlg.close());
+    });
+    dlg.querySelector("[data-doc-export-download]")?.addEventListener("click", () => {
+      try {
+        const blob = new Blob([jsonText], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Fallback: copy to clipboard if blob download blocked in sandboxed iframe
+        void copyTextSafe(jsonText);
+      }
+    });
+    this.bindCopyButtons(dlg);
+
+    if (!dlg.open) {
+      dlg.showModal();
+    }
   }
 
   private renderMigrationWarningsCard(
@@ -2059,15 +2659,16 @@ export class DoctorView {
         <div class="card-head">
           <div class="mi-health-title-group">
             <span class="card-title" id="docMigrationHeading">Migration &amp; Upgrade Advisories</span>
-            <span class="cp-badge cp-running">${visible.length} notice${visible.length === 1 ? "" : "s"}</span>
+            <span class="as-tag as-tag--work">${visible.length} notice${visible.length === 1 ? "" : "s"}</span>
           </div>
           <div class="mi-health-actions">
+            <span class="reeval-copy-status" role="status" aria-live="polite" data-doc-copy-status></span>
             <button
               type="button"
               class="guide-copy-btn"
-              data-doc-copy-cmd="agent-studio upgrade --dry-run"
+              data-doc-copy-cmd="npx agent-studio upgrade --dry-run"
               aria-label="Copy agent-studio upgrade dry-run command"
-            >Copy Upgrade CLI</button>
+            >${docIcon("copy", 13)} Copy Upgrade CLI</button>
           </div>
         </div>
         <div class="board-panel-body">
@@ -2081,16 +2682,16 @@ export class DoctorView {
                   w.severity === "error" ? "error" : w.severity === "info" ? "info" : "warn";
                 const sevTag =
                   w.severity === "error"
-                    ? "✕ ACTION"
+                    ? `<span class="as-tag as-tag--err">${docIcon("fail", 13)} ACTION</span>`
                     : w.severity === "info"
-                      ? "• INFO"
-                      : "⚠ MIGRATE";
+                      ? `<span class="as-tag as-tag--wait">${docIcon("info", 13)} INFO</span>`
+                      : `<span class="as-tag as-tag--work">${docIcon("warn", 13)} MIGRATE</span>`;
                 const ideMetas = !lockedIde
-                  ? parseIdeTokens(w.ide).map((id) => getIdeMeta(id))
+                  ? parseIdeTokens(w.ide).map((id) => ({ id, meta: getIdeMeta(id) }))
                   : [];
                 return `
                   <li class="issue-row ${sevClass} migration-warning-item">
-                    <span class="check-tag">${sevTag}</span>
+                    ${sevTag}
                     <div class="migration-warning-body">
                       ${
                         w.title || ideMetas.length > 0 || w.path
@@ -2098,8 +2699,8 @@ export class DoctorView {
                               ${w.title ? `<strong>${escHtml(w.title)}</strong>` : ""}
                               ${ideMetas
                                 .map(
-                                  (m) =>
-                                    `<span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.short)}</span>`
+                                  ({ id, meta }) =>
+                                    `<span class="tag-ide ${ideTagClass(id)}">${escHtml(meta.short)}</span>`
                                 )
                                 .join("")}
                               ${w.path ? `<code class="migration-warning-path">${escHtml(w.path)}</code>` : ""}
@@ -2116,7 +2717,7 @@ export class DoctorView {
                                 class="guide-copy-btn migration-fix-copy"
                                 data-doc-copy-cmd="${escHtml(w.fixHint)}"
                                 aria-label="Copy fix command"
-                              >Copy</button>
+                              >${docIcon("copy", 13)} Copy</button>
                             </div>`
                           : ""
                       }
@@ -2144,37 +2745,58 @@ export class DoctorView {
     );
     const hasErr = !mi.valid || filteredErrors.length > 0;
     const hasWarn = filteredWarnings.length > 0;
-    const statusBadgeClass = hasErr ? "cp-failed" : hasWarn ? "cp-running" : "cp-passed";
-    const statusBadgeText = hasErr ? "✕ ERRORS" : hasWarn ? "⚠ WARNINGS" : "✓ HEALTHY";
+    const statusTagHtmlStr = hasErr
+      ? `<span class="as-tag as-tag--err">${docIcon("fail", 13)} ERRORS</span>`
+      : hasWarn
+        ? `<span class="as-tag as-tag--work">${docIcon("warn", 13)} WARNINGS</span>`
+        : `<span class="as-tag as-tag--live">${docIcon("pass", 13)} HEALTHY</span>`;
     const quickCli = lockedIde
       ? `agent-studio models show --ide ${lockedIde}`
       : "agent-studio models show";
+    const miHelpOpen = this.isHelpOpen("model-index");
 
     return `
       <section class="card model-index-health" aria-labelledby="docModelIndexHeading">
         <div class="card-head">
           <div class="mi-health-title-group">
             <span class="card-title" id="docModelIndexHeading">Model Index &amp; Routing Health</span>
-            <span class="pill dispatch">Policy: ${escHtml(mi.policy)}</span>
-            <span class="cp-badge ${statusBadgeClass}">${statusBadgeText}</span>
+            <span class="as-tag as-tag--wait">Policy: ${escHtml(mi.policy)}</span>
+            ${statusTagHtmlStr}
           </div>
           <div class="mi-health-actions">
-            <button type="button" class="guide-copy-btn" data-doc-copy-cmd="${escHtml(quickCli)}">Copy CLI</button>
+            <span class="reeval-copy-status" role="status" aria-live="polite" data-doc-copy-status></span>
+            <button
+              type="button"
+              class="help-toggle-btn"
+              data-doc-help="model-index"
+              aria-expanded="${miHelpOpen ? "true" : "false"}"
+              aria-controls="doc-help-model-index"
+              data-tip="prefer-fallback reserves reasoning models for design/review while keeping routine QA on fast models."
+              aria-label="Toggle explanation for Model Index health"
+            >?</button>
+            <button type="button" class="guide-copy-btn" data-doc-copy-cmd="${escHtml(quickCli)}">${docIcon("copy", 13)} Copy CLI</button>
             ${
               this.onOpenTeam
-                ? `<button type="button" class="btn-secondary btn-sm" data-doc-open-team>Manage Model Routing →</button>`
+                ? `<button type="button" class="btn-secondary btn-sm" data-doc-open-team>Manage Model Routing ${docIcon("arrowRight", 13)}</button>`
                 : ""
             }
           </div>
         </div>
 
         <div class="board-panel-body">
+          <div class="as-guide-callout guidance-strip" id="doc-help-model-index" ${miHelpOpen ? "" : "hidden"}>
+            ${docIcon("info", 15)}
+            <div>
+              <strong>Why Model Index matters:</strong> Routing policies keep expensive reasoning models reserved for Architecture, UX, and Code Review while routing routine QA and searches to fast models. <strong>Workspace Overlay</strong> customizes this repo; <strong>Global Overlay</strong> applies your defaults everywhere.
+            </div>
+          </div>
+
           <div class="mi-health-layers">
             <div class="mi-health-layer">
               <div class="mi-health-layer-top">
                 <strong>Workspace Overlay</strong>
-                <span class="pill ${mi.layers.workspaceExists ? "ok" : "tool"}">
-                  ${mi.layers.workspaceExists ? "✓ Active" : "○ Built-in Defaults"}
+                <span class="as-tag ${mi.layers.workspaceExists ? "as-tag--live" : "as-tag--idle"}">
+                  ${mi.layers.workspaceExists ? `${docIcon("pass", 13)} Active` : "Built-in Defaults"}
                 </span>
               </div>
               <code>${escHtml(mi.layers.workspacePath)}</code>
@@ -2187,8 +2809,8 @@ export class DoctorView {
             <div class="mi-health-layer">
               <div class="mi-health-layer-top">
                 <strong>Global Overlay</strong>
-                <span class="pill ${mi.layers.globalExists ? "ok" : "tool"}">
-                  ${mi.layers.globalExists ? "✓ Present" : "○ Not Created"}
+                <span class="as-tag ${mi.layers.globalExists ? "as-tag--live" : "as-tag--idle"}">
+                  ${mi.layers.globalExists ? `${docIcon("pass", 13)} Present` : "Not Created"}
                 </span>
               </div>
               <code>${escHtml(mi.layers.globalPath)}</code>
@@ -2204,8 +2826,10 @@ export class DoctorView {
             .map(
               (err) => `
                 <div class="issue-row error">
-                  <span class="check-tag">✕ ERR</span>
-                  <span>${escHtml(err)}</span>
+                  <div class="issue-row-main">
+                    <span class="as-tag as-tag--err">${docIcon("fail", 13)} ERR</span>
+                    <span>${escHtml(err)}</span>
+                  </div>
                 </div>
               `
             )
@@ -2215,8 +2839,10 @@ export class DoctorView {
             .map(
               (warn) => `
                 <div class="issue-row warn">
-                  <span class="check-tag">⚠ WARN</span>
-                  <span>${escHtml(warn)}</span>
+                  <div class="issue-row-main">
+                    <span class="as-tag as-tag--work">${docIcon("warn", 13)} WARN</span>
+                    <span>${escHtml(warn)}</span>
+                  </div>
                 </div>
               `
             )
@@ -2225,8 +2851,10 @@ export class DoctorView {
           ${
             filteredErrors.length === 0 && filteredWarnings.length === 0
               ? `<div class="issue-row ok">
-                  <span class="check-tag">✓ PASS</span>
-                  <span>Model Index overlays and host routing policies are valid${lockedIde ? ` for ${escHtml(getIdeMeta(lockedIde).label)}` : ""}.</span>
+                  <div class="issue-row-main">
+                    ${docIcon("pass", 15)}
+                    <span>Model Index overlays and host routing policies are valid${lockedIde ? ` for ${escHtml(getIdeMeta(lockedIde).label)}` : ""}.</span>
+                  </div>
                 </div>`
               : ""
           }
@@ -2247,7 +2875,7 @@ export class DoctorView {
         <div class="card-head">
           <div class="mi-health-title-group">
             <span class="card-title" id="docReevalHeading">Team Re-evaluation &amp; Upgrade Audit</span>
-            <span class="pill dispatch">Audit Mode</span>
+            <span class="as-tag as-tag--wait">Audit Mode</span>
           </div>
           <div class="mi-health-actions">
             <span class="reeval-copy-status" role="status" data-doc-copy-status></span>
@@ -2255,12 +2883,12 @@ export class DoctorView {
               type="button"
               class="guide-copy-btn"
               data-doc-copy-cmd="${escHtml(guide.upgradeCommands)}"
-            >Copy Upgrade CLI</button>
+            >${docIcon("copy", 13)} Copy Upgrade CLI</button>
             <button
               type="button"
               class="guide-copy-btn"
               data-doc-copy-cmd="${escHtml(guide.auditPrompt)}"
-            >Copy Audit Prompt</button>
+            >${docIcon("copy", 13)} Copy Audit Prompt</button>
           </div>
         </div>
 
@@ -2278,7 +2906,7 @@ export class DoctorView {
                   type="button"
                   class="guide-copy-btn"
                   data-doc-copy-cmd="${escHtml(guide.upgradeCommands)}"
-                >Copy CLI</button>
+                >${docIcon("copy", 13)} Copy CLI</button>
               </div>
               <p class="muted">Preview and fast-forward stock skills, hooks, and global <code>team-setup</code> while preserving custom <code>.agent-team/*.md</code> files.</p>
               <div class="reeval-code-box" role="region" tabindex="0" aria-label="Upgrade CLI commands">
@@ -2294,7 +2922,7 @@ export class DoctorView {
                   type="button"
                   class="guide-copy-btn"
                   data-doc-copy-cmd="${escHtml(guide.auditPrompt)}"
-                >Copy Prompt</button>
+                >${docIcon("copy", 13)} Copy Prompt</button>
               </div>
               <p class="muted">${escHtml(guide.invokeHint)}</p>
               <div class="reeval-code-box reeval-prompt-box" role="region" tabindex="0" aria-label="Re-evaluation audit prompt">
@@ -2310,7 +2938,7 @@ export class DoctorView {
                   type="button"
                   class="guide-copy-btn"
                   data-doc-copy-cmd="${escHtml(guide.verifyCommands)}"
-                >Copy CLI</button>
+                >${docIcon("copy", 13)} Copy CLI</button>
               </div>
               <p class="muted">After approving the keep/prune/add/update diff via <code>ask_human</code>, recompile IDE adapters to prune stale agents and confirm zero drift.</p>
               <div class="reeval-code-box" role="region" tabindex="0" aria-label="Sync and doctor verification commands">
@@ -2338,27 +2966,36 @@ export class DoctorView {
 
   private renderIdeCard(card: IdeHealthCard): string {
     const meta = getIdeMeta(card.ide);
+    const cls = ideTagClass(card.ide);
+    const syncCmd = `npx agent-studio sync --ides ${card.ide}`;
     return `
       <article class="card ide-health-card">
         <div class="card-head">
           <div class="ide-card-title">
-            <span class="ide-chip" style="color:${meta.color};border-color:${meta.border};background:${meta.bg}">${escHtml(meta.short)}</span>
+            <span class="tag-ide ${cls}">${escHtml(meta.short)}</span>
             <strong>${escHtml(card.name || meta.label)}</strong>
           </div>
-          <span class="cp-badge cp-${card.detected ? "passed" : "running"}">${card.detected ? "DETECTED" : "NOT FOUND"}</span>
+          <span class="as-tag ${card.detected ? "as-tag--live" : "as-tag--work"}">
+            <span class="as-tag-dot" aria-hidden="true"></span>
+            ${card.detected ? "DETECTED" : "NOT FOUND"}
+          </span>
         </div>
         <div class="ide-card-body">
           <div class="ide-stat-row">
             <span>Adapter Health</span>
-            <span class="status-text st-${escHtml(card.adapterStatus)}">${escHtml(statusIcon(card.adapterStatus))}</span>
+            ${statusTagHtml(card.adapterStatus)}
           </div>
           <div class="ide-stat-row">
             <span>MCP Server Wired</span>
-            <span>${card.mcpConfigured ? "✓ Configured" : "— Not wired"}</span>
+            <span class="ide-stat-val ${card.mcpConfigured ? "is-ok" : "is-err"}">
+              ${card.mcpConfigured ? `${docIcon("pass", 13)} Configured` : `${docIcon("fail", 13)} Not wired`}
+            </span>
           </div>
           <div class="ide-stat-row">
             <span>Telemetry Hooks</span>
-            <span>${card.hooksConfigured ? "✓ Active" : "Passive only"}</span>
+            <span class="ide-stat-val ${card.hooksConfigured ? "is-ok" : ""}">
+              ${card.hooksConfigured ? `${docIcon("pass", 13)} Active` : "Passive only"}
+            </span>
           </div>
           ${
             card.sessionCount != null
@@ -2367,20 +3004,47 @@ export class DoctorView {
           }
           ${
             card.telemetryPath
-              ? `<div class="ide-path"><code>${escHtml(card.telemetryPath)}</code></div>`
+              ? `<div class="ide-path-box" title="${escHtml(card.telemetryPath)}">
+                  <span class="ide-path-text">${escHtml(card.telemetryPath)}</span>
+                  <button
+                    type="button"
+                    class="guide-copy-btn"
+                    data-doc-copy-cmd="${escHtml(card.telemetryPath)}"
+                    aria-label="Copy ${escHtml(meta.label)} telemetry path"
+                  >${docIcon("copy", 13)}</button>
+                </div>`
               : ""
           }
           ${
             card.configDrift.length > 0
-              ? `<div class="issue-row warn">⚠ ${card.configDrift.length} drifted file(s): ${escHtml(card.configDrift.join(", "))}</div>`
-              : `<div class="issue-row ok">✓ Zero config drift</div>`
+              ? `<div class="issue-row warn">
+                  <div class="issue-row-main">
+                    ${docIcon("warn", 15)}
+                    <div class="issue-row-copy">
+                      <strong>${card.configDrift.length} drifted file(s)</strong>
+                      <span class="muted">${escHtml(card.configDrift.join(", "))}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="guide-copy-btn"
+                    data-doc-copy-cmd="${escHtml(syncCmd)}"
+                    aria-label="Copy sync command for ${escHtml(meta.label)}"
+                  >${docIcon("copy", 13)} Sync CLI</button>
+                </div>`
+              : `<div class="issue-row ok">
+                  <div class="issue-row-main">
+                    ${docIcon("pass", 15)}
+                    <span>Zero config drift</span>
+                  </div>
+                </div>`
           }
           <div class="ide-card-foot">
             <button
               type="button"
               class="ide-guide-jump"
               data-open-guide="${escHtml(card.ide)}"
-            >📖 View ${escHtml(meta.label)} Guide →</button>
+            ><span>View ${escHtml(meta.label)} Guide</span> ${docIcon("arrowRight", 14)}</button>
           </div>
         </div>
       </article>

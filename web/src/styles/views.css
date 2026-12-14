@@ -1577,7 +1577,7 @@ dialog.board-sheet-dialog .sheet-body {
 }
 
 .mockup-item.active {
-  background: #172554;
+  background: var(--surface-active);
   border-color: var(--sky);
 }
 
@@ -1658,7 +1658,7 @@ dialog.board-sheet-dialog .sheet-body {
 .preset-bar {
   display: inline-flex;
   gap: 4px;
-  background: #090e19;
+  background: var(--surface-sunken);
   padding: 3px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -1946,7 +1946,7 @@ dialog.board-sheet-dialog .sheet-body {
   padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: #0d1424;
+  background: var(--surface-elevated);
   color: var(--text);
   box-shadow: var(--shadow-elevated);
   min-width: 240px;
@@ -2016,7 +2016,7 @@ dialog.board-sheet-dialog .sheet-body {
 }
 
 .msc-target-option.active {
-  background: #172554;
+  background: var(--surface-active);
   border-color: var(--sky);
 }
 
@@ -2266,24 +2266,26 @@ dialog.board-sheet-dialog .sheet-body {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 99px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  color: #67e8f9;
-  border: 1px solid rgba(6, 182, 212, 0.42);
-  background: rgba(6, 182, 212, 0.12);
+  color: var(--status-wait-fg);
+  border: 1px solid var(--status-wait-border);
+  background: var(--status-wait-bg);
 }
 
 .msc-working-phase-badge.is-warning {
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.14);
+  color: var(--status-work-fg);
+  border-color: var(--status-work-border);
+  background: var(--status-work-bg);
 }
 
 .msc-working-card.is-warning[data-phase="blocked"] .msc-working-phase-badge.is-warning {
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.45);
-  background: rgba(244, 63, 94, 0.14);
+  border-radius: var(--radius-xs);
+  color: var(--status-err-fg);
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
 }
 
 .msc-working-elapsed {
@@ -2428,7 +2430,7 @@ dialog.board-sheet-dialog .sheet-body {
   flex-shrink: 0;
   border-top: 1px solid var(--border);
   padding: 10px 12px;
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2493,7 +2495,7 @@ dialog.board-sheet-dialog .sheet-body {
   right: 12px;
   bottom: calc(100% - 4px);
   z-index: 25;
-  background: #0d1424;
+  background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   box-shadow: var(--shadow-elevated);
@@ -2521,7 +2523,7 @@ dialog.board-sheet-dialog .sheet-body {
 
 .msc-mention-option.is-active,
 .msc-mention-option:hover {
-  background: #172554;
+  background: var(--surface-active);
 }
 
 .msc-input-wrap {
@@ -2620,7 +2622,7 @@ dialog.mockups-gallery-dialog {
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
-  background: #0d1424;
+  background: var(--surface-elevated);
   color: var(--text);
   overflow: hidden;
 }
@@ -2898,7 +2900,7 @@ dialog.msc-target-sheet::backdrop {
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  background: #090e19;
+  background: var(--surface-sunken);
   padding: 3px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -2933,7 +2935,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .guide-tab[aria-selected="true"] {
-  background: #1a2744;
+  background: var(--surface-active);
   color: var(--text-strong);
 }
 
@@ -2965,7 +2967,7 @@ dialog.msc-target-sheet::backdrop {
   flex-wrap: wrap;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-left-width: 3px;
 }
@@ -2990,7 +2992,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .guide-card {
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 13px;
@@ -3300,7 +3302,7 @@ dialog.msc-target-sheet::backdrop {
   gap: 10px;
   flex-wrap: wrap;
   padding: 9px 11px;
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -3319,7 +3321,7 @@ dialog.msc-target-sheet::backdrop {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  background: #141c2e;
+  background: var(--surface-2);
   border: 1px solid var(--border-strong);
   color: #e2e8f0;
 }
@@ -3343,7 +3345,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .cp-card {
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 11px;
@@ -3528,12 +3530,12 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .cap-chip {
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
-  color: #cbd5e1;
-  background: #0a0f1a;
+  color: var(--text-secondary);
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   padding: 1px 6px;
 }
 
@@ -3864,7 +3866,7 @@ dialog.msc-target-sheet::backdrop {
   gap: 12px 16px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -3988,7 +3990,7 @@ dialog.msc-target-sheet::backdrop {
 
 /* Per-Role Model Controls on .roster-card */
 .roster-model-box {
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 10px;
@@ -4016,29 +4018,30 @@ dialog.msc-target-sheet::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.04em;
   border: 1px solid transparent;
 }
 
 .tier-pill.tier-fast {
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.16);
-  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--status-live-fg);
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
 }
 
 .tier-pill.tier-balanced {
-  color: #7dd3fc;
-  background: rgba(56, 189, 248, 0.16);
-  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--status-wait-fg);
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
 }
 
 .tier-pill.tier-reasoning {
-  color: #e9d5ff;
-  background: rgba(168, 85, 247, 0.22);
-  border-color: rgba(192, 132, 252, 0.5);
+  color: var(--status-think-fg);
+  background: var(--status-think-bg);
+  border-color: var(--status-think-border);
 }
 
 .roster-model-controls {
@@ -5070,7 +5073,7 @@ dialog.msc-target-sheet::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: #090e19;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 2px;
@@ -5096,7 +5099,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .seg-btn[aria-pressed="true"] {
-  background: #1a2744;
+  background: var(--surface-active);
   border-color: rgba(56, 189, 248, 0.48);
   color: var(--text-strong);
 }
@@ -5108,7 +5111,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .usage-view .ide-pill[aria-pressed="true"] {
-  background: #1d2c4c;
+  background: var(--surface-active);
   border-color: rgba(56, 189, 248, 0.48);
   color: #f8fafc;
 }
@@ -5196,7 +5199,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .insight-card {
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 10px 11px;
@@ -5209,12 +5212,12 @@ dialog.msc-target-sheet::backdrop {
 
 .insight-card[data-severity="warning"] {
   border-color: rgba(245, 158, 11, 0.45);
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), #0a0f1a 55%);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), var(--surface-sunken) 55%);
 }
 
 .insight-card[data-severity="opportunity"] {
   border-color: rgba(56, 189, 248, 0.4);
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.05), #0a0f1a 55%);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.05), var(--surface-sunken) 55%);
 }
 
 .insight-head {
@@ -5442,7 +5445,7 @@ dialog.msc-target-sheet::backdrop {
 .cat-track {
   height: 8px;
   border-radius: 99px;
-  background: #090e19;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   overflow: hidden;
 }
@@ -5482,7 +5485,7 @@ dialog.msc-target-sheet::backdrop {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
-  background: #0d1424;
+  background: var(--surface-elevated);
 }
 
 .data-table th {
@@ -5548,7 +5551,7 @@ dialog.msc-target-sheet::backdrop {
     margin-block-end: 8px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: #0a0f1a;
+    background: var(--surface-sunken);
     overflow: hidden;
   }
   .data-table tbody th[scope="row"] {
@@ -5581,7 +5584,7 @@ dialog.msc-target-sheet::backdrop {
   border-radius: 99px;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  background: #060a12;
+  background: var(--surface-sunken);
   gap: 1px;
 }
 
@@ -5724,7 +5727,7 @@ dialog.retro-dialog::backdrop {
 .retro-head {
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
-  background: #090e19;
+  background: var(--surface-sunken);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -5758,7 +5761,7 @@ dialog.retro-dialog::backdrop {
 .retro-foot {
   padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border);
-  background: #090e19;
+  background: var(--surface-sunken);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5798,7 +5801,7 @@ dialog.retro-dialog::backdrop {
 }
 
 .proposal-card {
-  background: #0a0f1a;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 10px 12px;
@@ -6067,21 +6070,21 @@ dialog.retro-dialog::backdrop {
 }
 
 .woc-feedback.is-ok {
-  background: rgba(16, 185, 129, 0.14);
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #6ee7b7;
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
 }
 
 .woc-feedback.is-err {
-  background: rgba(244, 63, 94, 0.14);
-  border-color: rgba(244, 63, 94, 0.5);
-  color: #fda4af;
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
 }
 
 .woc-feedback.is-info {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.45);
-  color: #bae6fd;
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
+  color: var(--status-wait-fg);
 }
 
 .woc-actions {
@@ -6182,15 +6185,15 @@ dialog.retro-dialog::backdrop {
 }
 
 .wob-feedback.is-err {
-  color: #fda4af;
+  color: var(--status-err-fg);
 }
 
 .wob-feedback.is-ok {
-  color: #6ee7b7;
+  color: var(--status-live-fg);
 }
 
 .wob-feedback.is-info {
-  color: #bae6fd;
+  color: var(--status-wait-fg);
 }
 
 .wob-actions {
@@ -6424,46 +6427,47 @@ dialog.uninstall-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   border: 1px solid var(--border-strong);
 }
 
 .ud-badge-delete {
-  background: rgba(244, 63, 94, 0.16);
-  border-color: rgba(244, 63, 94, 0.5);
-  color: #fda4af;
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
 }
 
 .ud-badge-unmerge {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.48);
-  color: #7dd3fc;
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
+  color: var(--status-wait-fg);
 }
 
 .ud-badge-preserve {
-  background: rgba(16, 185, 129, 0.14);
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #6ee7b7;
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
 }
 
 .ud-badge-review,
 .ud-mod-badge {
-  background: rgba(245, 158, 11, 0.16);
-  border-color: rgba(245, 158, 11, 0.55);
-  color: #fde68a;
+  background: var(--status-work-bg);
+  border-color: var(--status-work-border);
+  color: var(--status-work-fg);
 }
 
 .ud-pill-global {
-  background: rgba(168, 85, 247, 0.16);
-  border-color: rgba(192, 132, 252, 0.45);
-  color: #e9d5ff;
+  background: var(--status-think-bg);
+  border-color: var(--status-think-border);
+  color: var(--status-think-fg);
 }
 
 .ud-item-reason {
   font-size: 11.5px;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .ud-item-detail {
@@ -6475,7 +6479,7 @@ dialog.uninstall-dialog::backdrop {
 .ud-result-banner,
 .ud-mcp-notice {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 12px;
   line-height: 1.45;
   display: flex;
@@ -6484,28 +6488,28 @@ dialog.uninstall-dialog::backdrop {
 }
 
 .ud-alert.is-err {
-  background: rgba(244, 63, 94, 0.14);
-  border: 1px solid rgba(244, 63, 94, 0.55);
-  color: #fecdd3;
+  background: var(--status-err-bg);
+  border: 1px solid var(--status-err-border);
+  color: var(--status-err-fg);
 }
 
 .ud-alert.is-warn,
 .ud-result-banner.is-warn {
-  background: rgba(245, 158, 11, 0.14);
-  border: 1px solid rgba(245, 158, 11, 0.5);
-  color: #fde68a;
+  background: var(--status-work-bg);
+  border: 1px solid var(--status-work-border);
+  color: var(--status-work-fg);
 }
 
 .ud-result-banner.is-ok {
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(16, 185, 129, 0.5);
-  color: #6ee7b7;
+  background: var(--status-live-bg);
+  border: 1px solid var(--status-live-border);
+  color: var(--status-live-fg);
 }
 
 .ud-mcp-notice {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: var(--text);
+  background: var(--status-wait-bg);
+  border: 1px solid var(--status-wait-border);
+  color: var(--text-primary);
 }
 
 .ud-simple-list {
@@ -6526,7 +6530,7 @@ dialog.uninstall-dialog::backdrop {
 .ud-foot {
   padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border);
-  background: #090e19;
+  background: var(--surface-sunken);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6796,7 +6800,7 @@ dialog.uninstall-dialog::backdrop {
 
 .ctxpool-list-pane,
 .ctxpool-detail-pane {
-  background: #090e19;
+  background: var(--surface-sunken);
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 10px;
@@ -7226,7 +7230,7 @@ dialog.ctxpool-confirm-dialog::backdrop {
 
 .gi-target-btn.is-active,
 .gi-target-btn[aria-checked="true"] {
-  background: #172554;
+  background: var(--surface-active);
   border-color: rgba(56, 189, 248, 0.55);
   color: #ffffff;
 }
@@ -7439,7 +7443,7 @@ legend.gi-group-title {
 }
 
 .gi-entry-warning {
-  color: #fde68a;
+  color: var(--status-work-fg);
 }
 
 .gi-malformed-alert > div,

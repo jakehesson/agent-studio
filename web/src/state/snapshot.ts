@@ -578,6 +578,20 @@ export function buildSnapshot(
   const usageAccById = new Map<string, UsageAcc>();
   const baseUsageById = new Map<string, AgentUsageMetrics>();
   const edgeMap = new Map<string, AgentEdgeSnapshot>();
+  const pendingSpawnByCallId = new Map<
+    string,
+    {
+      childId: string;
+      parentId: string;
+      hadPriorActivity: boolean;
+      prevSummary?: string;
+      prevThinkingSince?: string;
+      prevThinkingEpoch?: number;
+      prevReportedDone: boolean;
+      prevHasBlocker: boolean;
+      prevMessagesReceived: number;
+    }
+  >();
 
   // Seed roster from baseSnapshot so idle/undispatched agents retain their identity
   // (stash final usage separately so historical scrubbing never freezes end-of-session totals)
@@ -963,12 +977,58 @@ export function buildSnapshot(
         actor.summary = ev.summary || `Finished ${ev.toolName ?? "tool"}`;
         if (isErrorEvent(ev)) {
           hasBlocker.set(actor.id, true);
+          if (ev.toolCallId && pendingSpawnByCallId.has(ev.toolCallId)) {
+            const spawnInfo = pendingSpawnByCallId.get(ev.toolCallId)!;
+            pendingSpawnByCallId.delete(ev.toolCallId);
+            const child = agentMap.get(spawnInfo.childId);
+            if (child) {
+              activeChildren.get(spawnInfo.parentId)?.delete(child.id);
+              if (spawnInfo.hadPriorActivity) {
+                child.summary = spawnInfo.prevSummary;
+                child.thinkingSince = spawnInfo.prevThinkingSince;
+                child.thinkingEpoch = spawnInfo.prevThinkingEpoch;
+                child.messagesReceived = spawnInfo.prevMessagesReceived;
+                reportedDone.set(child.id, spawnInfo.prevReportedDone);
+                hasBlocker.set(child.id, spawnInfo.prevHasBlocker);
+                const lastAct = child.recentActions?.[child.recentActions.length - 1];
+                if (lastAct?.kind === "subagent_spawn") {
+                  child.recentActions!.pop();
+                }
+              } else {
+                child.thinkingSince = undefined;
+                child.thinkingEpoch = undefined;
+                reportedDone.set(child.id, true);
+                hasBlocker.set(child.id, true);
+                child.summary = ev.summary || "Spawn failed";
+              }
+            }
+          }
         }
         pushAction(actor, ev);
         break;
       }
       case "subagent_spawn": {
         const childId = ev.targetAgentId || "subagent";
+        const existingBefore = agentMap.get(childId);
+        const hadPriorActivity = Boolean(
+          existingBefore &&
+            ((existingBefore.steps ?? 0) > 0 ||
+              (existingBefore.recentActions?.length ?? 0) > 0 ||
+              reportedDone.get(childId) === true),
+        );
+        const snapBefore = existingBefore
+          ? {
+              childId: existingBefore.id,
+              parentId: actor.id,
+              hadPriorActivity,
+              prevSummary: existingBefore.summary,
+              prevThinkingSince: existingBefore.thinkingSince,
+              prevThinkingEpoch: existingBefore.thinkingEpoch,
+              prevReportedDone: reportedDone.get(existingBefore.id) ?? false,
+              prevHasBlocker: hasBlocker.get(existingBefore.id) ?? false,
+              prevMessagesReceived: existingBefore.messagesReceived,
+            }
+          : undefined;
         const childLabel =
           (typeof ev.payload?.agentLabel === "string" && ev.payload.agentLabel.trim()) ||
           (typeof ev.payload?.agentType === "string" && ev.payload.agentType.trim()) ||
@@ -980,6 +1040,20 @@ export function buildSnapshot(
           ide: ev.ide,
           nodeType: "agent",
         });
+        if (ev.toolCallId) {
+          pendingSpawnByCallId.set(
+            ev.toolCallId,
+            snapBefore ?? {
+              childId: child.id,
+              parentId: actor.id,
+              hadPriorActivity: false,
+              prevSummary: child.summary,
+              prevReportedDone: false,
+              prevHasBlocker: false,
+              prevMessagesReceived: 0,
+            },
+          );
+        }
         child.messagesReceived += 1;
         child.lastEventAt = ev.ts;
         child.lastEpoch = ev.epoch;
@@ -1029,6 +1103,12 @@ export function buildSnapshot(
         doneNode.lastEventAt = ev.ts;
         doneNode.lastEpoch = ev.epoch;
         reportedDone.set(doneNode.id, true);
+        if (ev.toolCallId) {
+          pendingSpawnByCallId.delete(ev.toolCallId);
+        }
+        for (const [k, v] of pendingSpawnByCallId.entries()) {
+          if (v.childId === doneNode.id) pendingSpawnByCallId.delete(k);
+        }
         waitingReason.set(doneNode.id, null);
         if (ev.payload?.canceled === true) {
           hasBlocker.set(doneNode.id, false);
@@ -1101,6 +1181,32 @@ export function buildSnapshot(
         reportedDone.set(actor.id, true);
         if (isErrorEvent(ev)) {
           hasBlocker.set(actor.id, true);
+          if (ev.toolCallId && pendingSpawnByCallId.has(ev.toolCallId)) {
+            const spawnInfo = pendingSpawnByCallId.get(ev.toolCallId)!;
+            pendingSpawnByCallId.delete(ev.toolCallId);
+            const child = agentMap.get(spawnInfo.childId);
+            if (child) {
+              activeChildren.get(spawnInfo.parentId)?.delete(child.id);
+              if (spawnInfo.hadPriorActivity) {
+                child.summary = spawnInfo.prevSummary;
+                child.thinkingSince = spawnInfo.prevThinkingSince;
+                child.thinkingEpoch = spawnInfo.prevThinkingEpoch;
+                child.messagesReceived = spawnInfo.prevMessagesReceived;
+                reportedDone.set(child.id, spawnInfo.prevReportedDone);
+                hasBlocker.set(child.id, spawnInfo.prevHasBlocker);
+                const lastAct = child.recentActions?.[child.recentActions.length - 1];
+                if (lastAct?.kind === "subagent_spawn") {
+                  child.recentActions!.pop();
+                }
+              } else {
+                child.thinkingSince = undefined;
+                child.thinkingEpoch = undefined;
+                reportedDone.set(child.id, true);
+                hasBlocker.set(child.id, true);
+                child.summary = ev.summary || "Spawn failed";
+              }
+            }
+          }
         } else {
           hasBlocker.set(actor.id, false);
         }

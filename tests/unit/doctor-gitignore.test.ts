@@ -678,4 +678,45 @@ describe("Doctor Gitignore & Solo Isolation (S1-124)", () => {
     const postText = formatDoctorText(postReport);
     assert.match(postText, /Git Isolation: OK \(\.gitignore,/);
   });
+
+  it("BUG-60: resolves gitSubdirPrefix accurately when projectRoot uses a Windows 8.3 short path", async () => {
+    if (process.platform !== "win32") return;
+    setupIsolatedEnv();
+    const longRepo = makeTempDir("av-gi-83-runneradmin mono ");
+    let shortRepo = longRepo;
+    try {
+      shortRepo = execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          "(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:TARGET_DIR).ShortPath",
+        ],
+        {
+          encoding: "utf8",
+          windowsHide: true,
+          env: { ...process.env, TARGET_DIR: longRepo },
+        },
+      ).trim();
+    } catch {
+      return;
+    }
+    if (!shortRepo || shortRepo.toLowerCase() === longRepo.toLowerCase()) {
+      return;
+    }
+
+    initGitRepo(longRepo);
+    fs.writeFileSync(path.join(longRepo, "README.md"), "# Mono\n", "utf8");
+    gitCmd(longRepo, ["add", "README.md"]);
+    gitCmd(longRepo, ["commit", "-m", "init"]);
+
+    const shortSubProj = path.join(shortRepo, "packages", "app");
+    fs.mkdirSync(shortSubProj, { recursive: true });
+    await runInit(["--project", shortSubProj, "--quiet"]);
+
+    const info = inspectGitRepositorySync(shortSubProj);
+    assert.equal(info.isGitRepo, true);
+    assert.equal(info.excludeAvailable, true);
+    assert.equal(info.gitSubdirPrefix, "packages/app");
+  });
 });

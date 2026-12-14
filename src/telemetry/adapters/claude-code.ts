@@ -580,6 +580,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
         prompt: string;
         matchedSubId?: string;
         matchedFromResult?: string;
+        failed?: boolean;
         spawnEvent?: EnrichedEvent;
         doneEvent?: EnrichedEvent;
       }
@@ -591,6 +592,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
       prompt: string;
       matchedSubId?: string;
       matchedFromResult?: string;
+      failed?: boolean;
       spawnEvent?: EnrichedEvent;
       doneEvent?: EnrichedEvent;
     }> = [];
@@ -894,6 +896,8 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                     spawnInfo.matchedFromResult = matchText.startsWith("agent-")
                       ? matchText
                       : `agent-${matchText}`;
+                  } else if (isErr) {
+                    spawnInfo.failed = true;
                   }
                   const inlineBody = resultText ? resultText.slice(0, 1000) : "";
                   spawnInfo.doneEvent = emit({
@@ -1037,7 +1041,15 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                   .toLowerCase()
                   .replace(/[^a-z0-9_-]+/g, "-")
                   .slice(0, 32);
-                const subId = subType || `subagent-${callId.slice(0, 6)}`;
+                const baseSubId = subType || `subagent-${callId.slice(0, 6)}`;
+                let subId = baseSubId;
+                if (spawnRecords.some((r) => r.targetAgentId === subId)) {
+                  let n = 2;
+                  while (spawnRecords.some((r) => r.targetAgentId === `${baseSubId}-${n}`)) {
+                    n++;
+                  }
+                  subId = `${baseSubId}-${n}`;
+                }
                 const subLabel = cleanHumanSummary(
                   String(
                     input.name ?? input.description ?? input.subagent_type ?? prettifyAgentLabel(subId),
@@ -1233,14 +1245,14 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
       for (const sub of loadedSubs) {
         // 1. Exact match by tool_result agentId
         let matched = spawnRecords.find(
-          (r) => !r.matchedSubId && r.matchedFromResult === sub.subId,
+          (r) => !r.failed && !r.matchedSubId && r.matchedFromResult === sub.subId,
         );
         // 2. Match by initial user prompt
         if (!matched && sub.firstPrompt) {
           const normSubPrompt = sub.firstPrompt.replace(/\s+/g, " ").trim();
           const prefix = normSubPrompt.slice(0, 80);
           matched = spawnRecords.find((r) => {
-            if (r.matchedSubId || !r.prompt) return false;
+            if (r.failed || r.matchedSubId || !r.prompt) return false;
             const normSpawnPrompt = r.prompt.replace(/\s+/g, " ").trim();
             return (
               normSpawnPrompt === normSubPrompt ||
@@ -1252,7 +1264,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
         }
         // 3. Fallback by chronological order
         if (!matched) {
-          matched = spawnRecords.find((r) => !r.matchedSubId);
+          matched = spawnRecords.find((r) => !r.failed && !r.matchedSubId);
         }
 
         let resolvedLabel = prettifyAgentLabel(sub.subId);

@@ -1277,4 +1277,118 @@ describe("S1-97 Usage Insights & Session Retrospective Engine", () => {
     assert.equal(report.scope.sessionCount, 1);
     assert.deepEqual(report.scope.sessionIds, ["real-session-1"]);
   });
+
+  it("8. BUG-36: classifies Gemini 4 Hydrogen Tiered High/Xhigh and Gemini 4 Neon accurately in retrospective roleComparison", () => {
+    const snap = makeSnapshotWithUsage({
+      sessionId: "bug36-hydrogen-tiers",
+      ide: "antigravity",
+      events: [
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "backend-engineer",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:00:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Hydrogen Tiered High",
+            inputTokens: 4000,
+            outputTokens: 600,
+            isTotal: true,
+          },
+        }),
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "frontend-engineer",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:01:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Hydrogen Tiered High",
+            inputTokens: 3500,
+            outputTokens: 500,
+            isTotal: true,
+          },
+        }),
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "ux-designer",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:02:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Hydrogen Tiered Xhigh",
+            inputTokens: 5000,
+            outputTokens: 800,
+            isTotal: true,
+          },
+        }),
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "code-reviewer",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:03:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Hydrogen Tiered Xhigh",
+            inputTokens: 4500,
+            outputTokens: 700,
+            isTotal: true,
+          },
+        }),
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "architect",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:04:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Neon",
+            inputTokens: 3000,
+            outputTokens: 400,
+            isTotal: true,
+          },
+        }),
+        makeEv({
+          sessionId: "bug36-hydrogen-tiers",
+          agentId: "qa-validator",
+          kind: "assistant_turn_end",
+          ts: "2026-12-14T04:05:00.000Z",
+          usageDelta: {
+            model: "Gemini 4 Hydrogen Tiered Xhigh",
+            inputTokens: 2500,
+            outputTokens: 300,
+            isTotal: true,
+          },
+        }),
+      ],
+    });
+
+    const packet = computeSessionRetrospectivePacket({
+      targetSnapshot: snap,
+      baselineSnapshots: [],
+      baselineWindow: "7d",
+    });
+    SessionRetrospectivePacketSchema.parse(packet);
+
+    const byRole = new Map(packet.roleComparison.map((r) => [r.role, r]));
+    assert.equal(byRole.get("backend-engineer")?.observedTier, "balanced");
+    assert.equal(byRole.get("backend-engineer")?.configuredTier, "balanced");
+    assert.equal(byRole.get("backend-engineer")?.tierMismatch, false);
+
+    assert.equal(byRole.get("frontend-engineer")?.observedTier, "balanced");
+    assert.equal(byRole.get("frontend-engineer")?.configuredTier, "balanced");
+    assert.equal(byRole.get("frontend-engineer")?.tierMismatch, false);
+
+    assert.equal(byRole.get("ux-designer")?.observedTier, "reasoning");
+    assert.equal(byRole.get("ux-designer")?.configuredTier, "reasoning");
+    assert.equal(byRole.get("ux-designer")?.tierMismatch, false);
+
+    assert.equal(byRole.get("code-reviewer")?.observedTier, "reasoning");
+    assert.equal(byRole.get("code-reviewer")?.configuredTier, "reasoning");
+    assert.equal(byRole.get("code-reviewer")?.tierMismatch, false);
+
+    assert.equal(byRole.get("architect")?.observedTier, "reasoning");
+    assert.equal(byRole.get("architect")?.configuredTier, "reasoning");
+    assert.equal(byRole.get("architect")?.tierMismatch, false);
+
+    // qa-validator is configured balanced but ran Tiered Xhigh (reasoning) -> true mismatch
+    assert.equal(byRole.get("qa-validator")?.observedTier, "reasoning");
+    assert.equal(byRole.get("qa-validator")?.configuredTier, "balanced");
+    assert.equal(byRole.get("qa-validator")?.tierMismatch, true);
+  });
 });

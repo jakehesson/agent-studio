@@ -9,6 +9,7 @@ import type {
   FeedbackStatusResponse,
 } from "../types.js";
 import { copyTextSafe, escHtml } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
 import {
   buildPrefilledIssueUrl,
   FEEDBACK_CATEGORY_META,
@@ -92,7 +93,7 @@ export class FeedbackDialog {
             <span class="pill dispatch">${escHtml(FEEDBACK_GITHUB_OWNER)}/${escHtml(FEEDBACK_GITHUB_REPO)}</span>
           </div>
           <div class="insp-head-actions">
-            <button type="button" class="insp-icon-btn" data-fb-close aria-label="Close feedback dialog">✕</button>
+            <button type="button" class="insp-icon-btn" data-fb-close aria-label="Close feedback dialog">${renderIcon("close", { size: 16 })}</button>
           </div>
         </div>
 
@@ -138,7 +139,7 @@ export class FeedbackDialog {
                   placeholder="Concise summary of the bug, feature, or telemetry note"
                 />
                 <div id="fbTitleError" class="fb-field-error">
-                  <span aria-hidden="true">⚠</span> Error: Please enter a title (1–200 characters).
+                  <span aria-hidden="true">${renderIcon("warning", { size: 13 })}</span> Error: Please enter a title (1–200 characters).
                 </div>
               </div>
 
@@ -159,7 +160,7 @@ export class FeedbackDialog {
                   placeholder="Steps to reproduce, expected vs. actual behavior, or details…"
                 ></textarea>
                 <div id="fbBodyError" class="fb-field-error">
-                  <span aria-hidden="true">⚠</span> Error: Please enter a description (1–4000 characters).
+                  <span aria-hidden="true">${renderIcon("warning", { size: 13 })}</span> Error: Please enter a description (1–4000 characters).
                 </div>
               </div>
 
@@ -581,7 +582,9 @@ export class FeedbackDialog {
     });
     const fullText = `# ${title}\n\n${md}`;
     const ok = await copyTextSafe(fullText);
-    btn.textContent = ok ? "Copied ✓" : "Copy failed";
+    btn.innerHTML = ok
+      ? `${renderIcon("check", { size: 14 })}<span>Copied</span>`
+      : "Copy failed";
     btn.classList.toggle("copied", ok);
     if (ok) this.announcePolite("Copied feedback Markdown to clipboard.");
     window.setTimeout(() => {
@@ -615,7 +618,7 @@ export class FeedbackDialog {
         ? `Issue #${this.submittedResult.issueNumber}`
         : "GitHub Issue";
       this.successPanelEl.innerHTML = `
-        <div class="fb-success-badge" aria-hidden="true">✓</div>
+        <div class="fb-success-badge" aria-hidden="true">${renderIcon("check", { size: 20 })}</div>
         <h2 class="fb-success-title">${escHtml(numLabel)} Created</h2>
         <p class="fb-success-copy">
           Your feedback has been posted to <code>${escHtml(FEEDBACK_GITHUB_OWNER)}/${escHtml(FEEDBACK_GITHUB_REPO)}</code>.
@@ -626,7 +629,7 @@ export class FeedbackDialog {
           target="_blank"
           rel="noopener noreferrer"
           data-fb-issue-link
-        >View ${escHtml(numLabel)} on GitHub ↗</a>
+        ><span>View ${escHtml(numLabel)} on GitHub</span>${renderIcon("external", { size: 14 })}</a>
       `;
     } else {
       this.formPanelEl.hidden = false;

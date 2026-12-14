@@ -7363,6 +7363,299 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
     assert.ok(snapBlocked.counters.activeAgents >= 2);
     assert.equal(snapBlocked.status, "BLOCKED");
   });
+
+  it("BUG-59: failed invoke_subagent never wakes an existing idle subagent or emits phantom subagent_spawn, while valid subsequent spawns still correlate", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "as-bug59-"));
+    try {
+      const brainDir = path.join(tmpDir, "brain");
+      const rootCid = "11111111-1111-1111-1111-111111111111";
+      const child1Cid = "22222222-2222-2222-2222-222222222222";
+      const child2Cid = "33333333-3333-3333-3333-333333333333";
+
+      const mkLog = async (cid: string, rows: unknown[]) => {
+        const dir = path.join(brainDir, cid, ".system_generated", "logs");
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(
+          path.join(dir, "transcript.jsonl"),
+          rows.map((r) => JSON.stringify(r)).join("\n") + "\n",
+          "utf8",
+        );
+      };
+
+      const baseTs = "2026-12-14T03:10:";
+      await mkLog(rootCid, [
+        {
+          step_index: 0,
+          type: "USER_INPUT",
+          created_at: `${baseTs}00Z`,
+          content: "Active Workspaces:\n- c:/Projects/DemoApp\nRun phase 1",
+        },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}02Z`,
+          tool_calls: [
+            {
+              name: "invoke_subagent",
+              args: {
+                TypeName: '"frontend-engineer"',
+                Role: '"Phase 1 Foundation Frontend Engineer #1"',
+                Prompt: '"Build phase 1 UI"',
+              },
+            },
+          ],
+        },
+        {
+          step_index: 2,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          created_at: `${baseTs}03Z`,
+          content: `Created the following subagent: {"conversationId": "${child1Cid}"}`,
+        },
+        {
+          step_index: 3,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}20Z`,
+          tool_calls: [
+            {
+              name: "call_mcp_tool",
+              args: { ToolName: '"board"', Arguments: '{"op":"move"}' },
+            },
+            {
+              name: "invoke_subagent",
+              args: {
+                TypeName: '"frontend-engineer"',
+                Role: '"BUG-58 Select Collapse Fixer"',
+                Prompt: '"Fix select collapse"',
+              },
+            },
+          ],
+        },
+        {
+          step_index: 4,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          created_at: `${baseTs}21Z`,
+          content: "BUG-58 [dev]",
+        },
+        {
+          step_index: 5,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "ERROR",
+          error: 'subagent "frontend-engineer" not found or not allowed to be invoked',
+          created_at: `${baseTs}22Z`,
+          content:
+            'Encountered error in step execution: subagent "frontend-engineer" not found or not allowed to be invoked',
+        },
+        {
+          step_index: 6,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}30Z`,
+          content: "Handled failed spawn via existing worker.",
+        },
+      ]);
+
+      await mkLog(child1Cid, [
+        {
+          step_index: 0,
+          type: "SYSTEM_MESSAGE",
+          created_at: `${baseTs}04Z`,
+          content: "[Message] sender=11111111 content=Build phase 1 UI",
+        },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}10Z`,
+          content: "Phase 1 UI complete.",
+        },
+      ]);
+
+      const adapter = new AntigravityAdapter({ brainDir });
+      const discovered = await adapter.discoverSessions();
+      assert.equal(discovered.length, 1);
+      const events = await adapter.parseSession(discovered[0]!);
+
+      // Exactly 1 subagent_spawn (for child1Cid); failed invoke_subagent becomes tool_start + tool_end(isError)
+      const spawns = events.filter((e) => e.kind === "subagent_spawn");
+      assert.equal(spawns.length, 1);
+      assert.equal(spawns[0]?.targetAgentId, "frontend-engineer");
+      assert.ok(
+        events.some(
+          (e) =>
+            e.kind === "tool_end" &&
+            e.toolName === "invoke_subagent" &&
+            e.isError === true,
+        ),
+      );
+
+      const snap = buildSessionSnapshot(events, {
+        sessionId: rootCid,
+        ide: "antigravity",
+        nowEpochSec: Date.parse(`${baseTs}35Z`) / 1000,
+      });
+      const feNode = snap.agents.find((a) => a.id === "frontend-engineer");
+      assert.ok(feNode);
+      assert.equal(feNode.status, "DONE");
+      assert.notEqual(feNode.action, "Spawned");
+      assert.equal(snap.counters.activeAgents, 0);
+
+      // 2. Valid subsequent invoke_subagent alongside send_message still correlates cleanly as frontend-engineer-2
+      await mkLog(rootCid, [
+        {
+          step_index: 0,
+          type: "USER_INPUT",
+          created_at: `${baseTs}00Z`,
+          content: "Active Workspaces:\n- c:/Projects/DemoApp\nRun phase 1",
+        },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}02Z`,
+          tool_calls: [
+            {
+              name: "invoke_subagent",
+              args: {
+                TypeName: '"frontend-engineer"',
+                Role: '"Phase 1 FE"',
+                Prompt: '"Build phase 1 UI"',
+              },
+            },
+          ],
+        },
+        {
+          step_index: 2,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          created_at: `${baseTs}03Z`,
+          content: `Created the following subagent: {"conversationId": "${child1Cid}"}`,
+        },
+        {
+          step_index: 3,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}20Z`,
+          tool_calls: [
+            {
+              name: "send_message",
+              args: {
+                Recipient: '"peer-1"',
+                Message: '"Heads up"',
+              },
+            },
+            {
+              name: "invoke_subagent",
+              args: {
+                TypeName: '"frontend-engineer"',
+                Role: '"Phase 2 FE"',
+                Prompt: '"Build phase 2 UI"',
+              },
+            },
+          ],
+        },
+        {
+          step_index: 4,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          created_at: `${baseTs}21Z`,
+          content: 'Message sent to "peer-1".',
+        },
+        {
+          step_index: 5,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          created_at: `${baseTs}22Z`,
+          content: `Created the following subagent: {"conversationId": "${child2Cid}"}`,
+        },
+      ]);
+      await mkLog(child2Cid, [
+        {
+          step_index: 0,
+          type: "SYSTEM_MESSAGE",
+          created_at: `${baseTs}23Z`,
+          content: "[Message] sender=11111111 content=Build phase 2 UI",
+        },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          created_at: `${baseTs}26Z`,
+          content: "Phase 2 UI complete.",
+        },
+      ]);
+
+      const events2 = await adapter.parseSession(discovered[0]!);
+      const spawns2 = events2.filter((e) => e.kind === "subagent_spawn");
+      assert.equal(spawns2.length, 2);
+      assert.equal(spawns2[0]?.targetAgentId, "frontend-engineer");
+      assert.equal(spawns2[1]?.targetAgentId, "frontend-engineer-2");
+
+      // 3. buildSessionSnapshot defense-in-depth: error tool_end matching subagent_spawn toolCallId reverts DONE node
+      const t0 = 1_700_000_000;
+      const mkEv = (id: string, overrides: Partial<EnrichedEvent>): EnrichedEvent => ({
+        id,
+        mergeKey: id,
+        ts: toIsoTest(overrides.epoch ?? t0),
+        epoch: overrides.epoch ?? t0,
+        ide: "antigravity",
+        channel: "passive",
+        sessionId: "s-bug59",
+        agentId: "root",
+        kind: "tool_start",
+        summary: id,
+        ...overrides,
+      });
+      const snapRevert = buildSessionSnapshot(
+        [
+          mkEv("e1", {
+            kind: "subagent_spawn",
+            targetAgentId: "frontend-engineer",
+            toolCallId: "spawn-1",
+            epoch: t0,
+            summary: "Spawned FE 1",
+          }),
+          mkEv("e2", {
+            agentId: "frontend-engineer",
+            parentAgentId: "root",
+            kind: "subagent_done",
+            epoch: t0 + 5,
+            summary: "Phase 1 UI complete",
+          }),
+          mkEv("e3", {
+            kind: "subagent_spawn",
+            targetAgentId: "frontend-engineer",
+            toolCallId: "spawn-err",
+            epoch: t0 + 20,
+            summary: "Spawned FE 2",
+          }),
+          mkEv("e4", {
+            kind: "tool_end",
+            toolName: "invoke_subagent",
+            toolCallId: "spawn-err",
+            epoch: t0 + 21,
+            summary: "Failed: Spawn FE 2",
+            status: "error",
+            isError: true,
+          }),
+          mkEv("e5", {
+            kind: "assistant_turn_end",
+            epoch: t0 + 22,
+            summary: "Recovered with fallback",
+          }),
+        ],
+        { sessionId: "s-bug59", ide: "antigravity", nowEpochSec: t0 + 25 },
+      );
+      const revertedFe = snapRevert.agents.find((a) => a.id === "frontend-engineer");
+      assert.equal(revertedFe?.status, "DONE");
+      assert.equal(revertedFe?.action, "Phase 1 UI complete");
+      assert.equal(snapRevert.counters.activeAgents, 0);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 function toIsoTest(epochSec: number): string {

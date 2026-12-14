@@ -28,11 +28,21 @@ import type {
   WorkflowModelRouting,
   WorkspaceSetupStatus,
 } from "../types.js";
-import { escHtml, getIdeMeta, trunc } from "../utils.js";
+import { copyTextSafe, escHtml, getIdeMeta } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
 
-type SourceFilter = "all" | "project-custom" | "global" | TeamSourceIde;
-type CatalogTab = "skills" | "definitions";
+type TeamWorkspaceTab = "roster" | "explorer" | "routing";
+type RosterFilter = "all" | "reasoning" | "balanced" | "fast" | "orch-qa";
+type SourceFilter =
+  | "all"
+  | "project-custom"
+  | "global"
+  | "core"
+  | "workspace"
+  | TeamSourceIde;
+type CatalogTab = "definitions" | "skills";
 type DefinitionScope = "project" | "global";
+type SkillOrigin = "core" | "workspace";
 
 interface DefinitionClassification {
   isRoster: boolean;
@@ -49,8 +59,31 @@ const IDE_SOURCE_FILTERS: Array<{ id: TeamSourceIde; label: string }> = [
   { id: "copilot-vscode", label: "VS Code" },
 ];
 
+const CORE_SKILL_IDS = new Set([
+  "agile-board-workflow",
+  "architecture-review",
+  "architecture-spec",
+  "code-review",
+  "model-routing",
+  "platform-validation",
+  "qa-validation",
+  "release-management",
+  "session-retrospective",
+  "team-setup",
+  "token-efficiency",
+  "ux-review",
+]);
+
 function normalizePosixPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function getDefinitionKey(def: TeamDefinitionEntry): string {
+  return `${def.source_ide}::${def.id}::${def.source_path}`;
+}
+
+function getSkillKey(skill: TeamSkillEntry): string {
+  return `${skill.source_ide}::${skill.id}::${skill.source_path}`;
 }
 
 function getDefinitionScope(
@@ -61,7 +94,6 @@ function getDefinitionScope(
   const normPath = normalizePosixPath(def.source_path || "");
   if (!normPath) return "project";
 
-  // Global IDE directories outside any workspace root
   if (
     normPath.includes("/.gemini/antigravity/agents/") ||
     normPath.includes("/.gemini/config/plugins/") ||
@@ -120,27 +152,45 @@ function classifyDefinition(
   };
 }
 
-function renderDefinitionScopeBadges(info: DefinitionClassification): string {
-  const badges: string[] = [];
-  if (info.isProjectCustom) {
-    badges.push(`<span class="def-scope-badge is-project">Project Agent</span>`);
-  } else if (info.isRoster) {
-    badges.push(`<span class="def-scope-badge is-roster">Team Roster</span>`);
+function classifySkillOrigin(skill: TeamSkillEntry): SkillOrigin {
+  const cleanId = skill.id.toLowerCase();
+  if (CORE_SKILL_IDS.has(cleanId)) return "core";
+  const normPath = normalizePosixPath(skill.source_path || "");
+  for (const coreId of CORE_SKILL_IDS) {
+    if (normPath.includes(`/skills/${coreId}/`)) return "core";
   }
-  if (info.scope === "global") {
-    badges.push(`<span class="def-scope-badge is-global">Global</span>`);
-  }
-  return badges.join("");
+  return "workspace";
 }
 
-function describeDefinitionScope(info: DefinitionClassification): string {
-  if (info.isProjectCustom) return "Project-local (Custom / non-roster)";
-  if (info.scope === "global") {
-    return info.isRoster
-      ? "Global plugin (Team Roster)"
-      : "Global (~/.gemini, ~/.claude, or ~/.copilot / $COPILOT_HOME)";
+function extractSkillTriggers(skill: TeamSkillEntry): string {
+  const desc = (skill.description || "").trim();
+  const useWhenMatch = desc.match(/(?:use\s+when|trigger\s+on|triggers?:)\s+(.+)/i);
+  if (useWhenMatch?.[1]) {
+    return useWhenMatch[1].trim();
   }
-  return "Project-local (Team Roster)";
+  if (desc) return desc;
+  const firstBodyLine = (skill.preview || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith("---") && !l.startsWith("#") && !l.startsWith("name:"));
+  return firstBodyLine || "Loaded on demand when matching agent task context.";
+}
+
+function sourceIdeBadgeClass(source: TeamSourceIde): string {
+  if (source === "canonical") return "is-canonical";
+  return `is-${source}`;
+}
+
+function sourceIdeLabel(source: TeamSourceIde, short = false): string {
+  if (source === "canonical") return "Canonical";
+  const meta = getIdeMeta(source);
+  return short ? meta.short : meta.label;
+}
+
+function policySummaryLabel(policy: ModelRoutingPolicy): string {
+  if (policy === "defer-to-host") return "Defer to Host Picker";
+  if (policy === "pinned") return "Pinned Exact Models";
+  return "Prefer Fallback";
 }
 
 function getPolicyOptionLabel(
@@ -235,58 +285,6 @@ function formatSelectionPriority(priority?: readonly string[]): string {
     .join(" → ");
 }
 
-function sourceBadgeMeta(source: TeamSourceIde): {
-  label: string;
-  color: string;
-  bg: string;
-  border: string;
-} {
-  if (source === "canonical") {
-    return {
-      label: "CANONICAL",
-      color: "#a5b4fc",
-      bg: "rgba(129, 140, 248, 0.16)",
-      border: "rgba(129, 140, 248, 0.45)",
-    };
-  }
-  const m = getIdeMeta(source);
-  return { label: m.label, color: m.color, bg: m.bg, border: m.border };
-}
-
-function roleBadgeClass(roleType: string): string {
-  const r = roleType.toLowerCase();
-  if (r === "orchestrator") return "role-orch";
-  if (r === "qa") return "role-qa";
-  if (r === "setup" || r === "ops") return "role-setup";
-  return "role-spec";
-}
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.style.pointerEvents = "none";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 function parseOverrideObject(raw: IdeModelOverride | undefined): {
   mode: "tier" | "custom" | "omit";
   primary: string;
@@ -337,6 +335,7 @@ export class TeamView {
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private modelIndex: ModelIndexView | null = null;
   private loading = false;
+  private loadSeq = 0;
   private savingRouting = false;
   private syncOnSave = true;
   private routingStatus: {
@@ -345,12 +344,30 @@ export class TeamView {
     retryFn?: () => void;
   } | null = null;
   private errorMsg: string | null = null;
-  private sourceFilter: SourceFilter = "all";
+
+  // Cycle 3 Rev 2 calm 3-tab workspace state
+  private activeTab: TeamWorkspaceTab = "roster";
+  private showGuides = false;
+  private expandedTips = new Set<string>();
+  private rosterFilter: RosterFilter = "all";
+  private rosterSearch = "";
+  private selectedRoleId = "";
   private catalogTab: CatalogTab = "definitions";
+  private sourceFilter: SourceFilter = "all";
+  private explorerSearch = "";
+  private selectedDefKey = "";
+  private selectedSkillKey = "";
+
+  private copyAnnounceToggle = false;
+  private copyTimers = new WeakMap<HTMLButtonElement, number>();
+  private lastPayloadKey = "";
+  private pendingRender = false;
+  private onRootFocusOut: () => void;
 
   private dialog: HTMLDialogElement;
   private modelIndexDialog: ModelIndexDialog;
   private modalCopyText = "";
+  private modalCopyLabel = "Copy Prompt";
 
   constructor(
     root: HTMLElement,
@@ -367,13 +384,16 @@ export class TeamView {
       <div class="insp-sheet-shell">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="insp-sheet-head">
-          <h1 class="insp-title-row mi-dialog-h1" id="teamDialogTitle" data-td-title>Agent Details</h1>
+          <div class="insp-title-row" data-td-title>
+            <h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">Agent Details</h1>
+          </div>
           <div class="insp-head-actions">
-            <button type="button" class="copy-btn" data-td-copy>Copy Prompt</button>
-            <button type="button" class="insp-icon-btn" data-td-close aria-label="Close details">✕</button>
+            <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-td-copy>${renderIcon("copy", { size: 13 })} <span>Copy Prompt</span></button>
+            <button type="button" class="insp-icon-btn" data-td-close aria-label="Close details">${renderIcon("close", { size: 16 })}</button>
           </div>
         </div>
         <div class="insp-sheet-body" data-td-body></div>
+        <div class="visually-hidden" role="status" aria-live="polite" data-td-live-announcer></div>
       </div>
     `;
     document.body.appendChild(dlg);
@@ -408,13 +428,7 @@ export class TeamView {
     const copyBtn = dlg.querySelector<HTMLButtonElement>("[data-td-copy]");
     copyBtn?.addEventListener("click", async () => {
       if (!this.modalCopyText || !copyBtn) return;
-      const ok = await copyTextSafe(this.modalCopyText);
-      copyBtn.textContent = ok ? "Copied ✓" : "Copy failed";
-      copyBtn.classList.toggle("copied", ok);
-      window.setTimeout(() => {
-        copyBtn.textContent = "Copy Prompt";
-        copyBtn.classList.remove("copied");
-      }, 1600);
+      await this.triggerCopyButton(copyBtn, this.modalCopyText, this.modalCopyLabel, true);
     });
 
     this.modelIndexDialog = new ModelIndexDialog({
@@ -424,22 +438,52 @@ export class TeamView {
       },
     });
 
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
+
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
   public dispose(): void {
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
     this.modelIndexDialog.dispose();
   }
 
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
     if (
       scope.lockedIde &&
       this.sourceFilter !== "all" &&
       this.sourceFilter !== "project-custom" &&
       this.sourceFilter !== "global" &&
+      this.sourceFilter !== "core" &&
+      this.sourceFilter !== "workspace" &&
       this.sourceFilter !== "canonical" &&
       this.sourceFilter !== scope.lockedIde
     ) {
@@ -448,6 +492,10 @@ export class TeamView {
     this.modelIndexDialog.updateContext({
       embedScope: this.embedScope,
     });
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+      return;
+    }
     this.render();
   }
 
@@ -456,13 +504,23 @@ export class TeamView {
     workspace?: string,
     restoreFocusSelector?: string
   ): Promise<void> {
+    const seq = ++this.loadSeq;
+    const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
+    const scopeChanged =
+      projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
+    if (scopeChanged) {
+      this.lastPayloadKey = "";
+    }
     const effectiveWorkspace =
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (!isBackgroundReload) {
+      this.render();
+    }
 
     try {
       const [teamRes, miRes] = await Promise.allSettled([
@@ -477,17 +535,22 @@ export class TeamView {
         }),
       ]);
 
+      if (seq !== this.loadSeq) return;
+
       if (teamRes.status === "fulfilled") {
         this.data = teamRes.value;
         if (teamRes.value.workspaceStatus) {
           this.workspaceStatus = teamRes.value.workspaceStatus;
         } else if (!teamRes.value.hasManifest) {
           try {
-            this.workspaceStatus = await fetchWorkspaceStatus({
+            const wsStatus = await fetchWorkspaceStatus({
               project: projectId,
               workspace: effectiveWorkspace,
             });
+            if (seq !== this.loadSeq) return;
+            this.workspaceStatus = wsStatus;
           } catch {
+            if (seq !== this.loadSeq) return;
             this.workspaceStatus = null;
           }
         } else {
@@ -508,19 +571,88 @@ export class TeamView {
         throw teamRes.reason;
       }
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       try {
-        this.workspaceStatus = await fetchWorkspaceStatus({
+        const wsStatus = await fetchWorkspaceStatus({
           project: projectId,
           workspace: effectiveWorkspace,
         });
+        if (seq !== this.loadSeq) return;
+        this.workspaceStatus = wsStatus;
       } catch {
+        if (seq !== this.loadSeq) return;
         this.workspaceStatus = null;
       }
     } finally {
+      if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          mi: this.modelIndex,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey && !restoreFocusSelector) {
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (!restoreFocusSelector && this.isFormControlFocused()) {
+        this.pendingRender = true;
+        return;
+      }
       this.render(restoreFocusSelector);
     }
+  }
+
+  private isCoverViewport(): boolean {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 639px)").matches
+    );
+  }
+
+  private isTipVisible(tipKey: string): boolean {
+    return this.showGuides || this.expandedTips.has(tipKey);
+  }
+
+  private announceLive(message: string, inDialog = false): void {
+    const slot = inDialog
+      ? this.dialog.querySelector<HTMLElement>("[data-td-live-announcer]")
+      : this.root.querySelector<HTMLElement>("[data-team-live-announcer]");
+    if (!slot) return;
+    this.copyAnnounceToggle = !this.copyAnnounceToggle;
+    slot.textContent = `${message}${this.copyAnnounceToggle ? "\u00A0" : ""}`;
+  }
+
+  private async triggerCopyButton(
+    btn: HTMLButtonElement,
+    text: string,
+    defaultLabel: string,
+    inDialog = false
+  ): Promise<void> {
+    const ok = await copyTextSafe(text);
+    const prevTimer = this.copyTimers.get(btn);
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+
+    btn.dataset.copied = ok ? "true" : "false";
+    btn.classList.toggle("btn-copied", ok);
+    btn.innerHTML = `${renderIcon(ok ? "check" : "alert", { size: 13 })} <span>${ok ? "Copied" : "Failed"}</span>`;
+    this.announceLive(ok ? "Copied to clipboard" : "Copy failed", inDialog);
+
+    const timer = window.setTimeout(() => {
+      delete btn.dataset.copied;
+      btn.classList.remove("btn-copied");
+      btn.innerHTML = `${renderIcon("copy", { size: 13 })} <span>${escHtml(defaultLabel)}</span>`;
+      this.copyTimers.delete(btn);
+    }, 1500);
+    this.copyTimers.set(btn, timer);
   }
 
   private getEffectiveWorkflowRouting(team: TeamDetailsResponse): WorkflowModelRouting {
@@ -746,18 +878,16 @@ export class TeamView {
     };
   }
 
-  private formatResolvedPillText(
+  private formatResolvedModelCell(
     ide: HostIde,
     res: ResolvedIdeModel,
-    respectHost: boolean,
-    isSingleLockedIde: boolean
-  ): { text: string; cue: string } {
-    const meta = getIdeMeta(ide);
-    const prefix = isSingleLockedIde ? meta.label : meta.short;
+    respectHost: boolean
+  ): { modelText: string; cue: string; omitted: boolean } {
     if (res.omitted) {
       return {
-        text: `${prefix}: Omitted — Host Auto / Fusion`,
+        modelText: "Omitted (Host Auto)",
         cue: ide === "copilot-vscode" ? "Copilot Fusion / Auto" : "Host Picker",
+        omitted: true,
       };
     }
     const rawPrimary = Array.isArray(res.model) ? res.model[0] : res.model;
@@ -766,39 +896,73 @@ export class TeamView {
         ? rawPrimary.trim()
         : res.fallback?.[0]?.trim() || "auto";
     const extraCount = Array.isArray(res.model) ? Math.max(0, res.model.length - 1) : 0;
-    const modelLabel = extraCount > 0 ? `${primary} (+${extraCount})` : primary;
+    const modelText = extraCount > 0 ? `${primary} (+${extraCount})` : primary;
 
     let cue = "";
     if (ide === "copilot-vscode") {
-      cue = res.copilotPolicy === "required" ? "required (bypasses Fusion)" : "preferred · Fusion OK";
+      cue = res.copilotPolicy === "required" ? "Required (bypasses Fusion)" : "Preferred · Fusion OK";
     } else if (ide === "antigravity") {
-      cue = respectHost ? "/swarm OK" : "subagent hint";
+      cue = respectHost ? "/swarm compatible" : "Subagent hint";
     } else if (ide === "claude-code") {
       cue = "/model overrideable";
     }
 
-    return {
-      text: `${prefix}: ${modelLabel}`,
-      cue,
-    };
+    return { modelText, cue, omitted: false };
+  }
+
+  private getRoleEffectiveTier(role: TeamRosterEntry): {
+    activeTier: ModelTier;
+    recTier: ModelTier;
+    explicitTier: ModelTier | "";
+    rationale: string;
+  } {
+    const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
+    const rec = effIndex.roleRecommendations[role.id];
+    const resolvedRole = this.getResolvedRoleRouting(role.id);
+    const recTier = rec?.tier ?? defaultTierForRole(role.roleType, role.id);
+    const explicitTier = role.modelTier ?? resolvedRole?.modelTier ?? "";
+    const activeTier = explicitTier || recTier;
+    const rationale =
+      rec?.rationale ||
+      `${role.name} uses the ${recTier} tier by default based on ${role.roleType} workload complexity.`;
+    return { activeTier, recTier, explicitTier, rationale };
   }
 
   private openDetailModal(
     titleHtml: string,
     bodyHtml: string,
     copyText: string,
-    showCopy = true
+    showCopy = true,
+    copyLabel = "Copy Prompt"
   ): void {
     this.modalCopyText = copyText;
+    this.modalCopyLabel = copyLabel;
     const titleEl = this.dialog.querySelector("[data-td-title]");
     const bodyEl = this.dialog.querySelector("[data-td-body]");
     const copyBtn = this.dialog.querySelector<HTMLButtonElement>("[data-td-copy]");
     if (titleEl) titleEl.innerHTML = titleHtml;
     if (bodyEl) bodyEl.innerHTML = bodyHtml;
-    if (copyBtn) copyBtn.hidden = !showCopy;
+    if (copyBtn) {
+      copyBtn.hidden = !showCopy;
+      delete copyBtn.dataset.copied;
+      copyBtn.classList.remove("btn-copied");
+      copyBtn.innerHTML = `${renderIcon("copy", { size: 13 })} <span>${escHtml(copyLabel)}</span>`;
+    }
     if (!this.dialog.open) {
       this.dialog.showModal();
     }
+  }
+
+  private openRosterCoverSheet(entry: TeamRosterEntry, team: TeamDetailsResponse): void {
+    const { activeTier } = this.getRoleEffectiveTier(entry);
+    const titleHtml = `
+      <h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">${escHtml(entry.name)}</h1>
+      <span class="team-tier-tag tier-${activeTier}">${escHtml(activeTier)}</span>
+    `;
+    const bodyHtml = this.renderRoleWorkbench(entry, team, { inSheet: true });
+    this.openDetailModal(titleHtml, bodyHtml, entry.preview || "", true, "Copy Prompt");
+    const bodyEl = this.dialog.querySelector<HTMLElement>("[data-td-body]");
+    if (bodyEl) this.bindWorkbenchEvents(bodyEl, team, entry, true);
   }
 
   private openRoleOverrideModal(entry: TeamRosterEntry, team: TeamDetailsResponse): void {
@@ -808,11 +972,14 @@ export class TeamView {
     const rec = effIndex.roleRecommendations[entry.id];
     const resolvedRole = this.getResolvedRoleRouting(entry.id);
     const currentTier =
-      entry.modelTier ?? resolvedRole?.modelTier ?? rec?.tier ?? defaultTierForRole(entry.roleType, entry.id);
+      entry.modelTier ??
+      resolvedRole?.modelTier ??
+      rec?.tier ??
+      defaultTierForRole(entry.roleType, entry.id);
 
     const titleHtml = `
-      <span class="insp-title">Model Overrides: ${escHtml(entry.name)}</span>
-      <span class="tier-pill tier-${currentTier}">${escHtml(currentTier.toUpperCase())}</span>
+      <h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">Model Overrides: ${escHtml(entry.name)}</h1>
+      <span class="team-tier-tag tier-${currentTier}">${escHtml(currentTier)}</span>
     `;
 
     const cliCmd = `agent-studio models set-role ${entry.id} --tier ${currentTier} --ide ${visibleIdes[0] ?? "antigravity"} --model inherit --sync`;
@@ -820,8 +987,7 @@ export class TeamView {
     const ideSectionsHtml = visibleIdes
       .map((ide) => {
         const meta = getIdeMeta(ide);
-        const existingOverride =
-          resolvedRole?.models?.[ide] ?? entry.models?.[ide];
+        const existingOverride = resolvedRole?.models?.[ide] ?? entry.models?.[ide];
         const parsed = parseOverrideObject(existingOverride);
         const catalog = effIndex.ides[ide].catalog;
         const datalistId = `role-dl-${entry.id}-${ide}`;
@@ -830,7 +996,7 @@ export class TeamView {
         return `
           <fieldset class="ro-ide-fieldset" data-ro-ide="${escHtml(ide)}">
             <legend>
-              <span class="ide-chip" style="color:${meta.color};border-color:${meta.border};background:${meta.bg}">${escHtml(meta.label)}</span>
+              <span class="team-ide-badge is-${escHtml(ide)}">${escHtml(meta.label)}</span>
               <span class="muted">(${escHtml(effIndex.ides[ide].mode)})</span>
             </legend>
 
@@ -917,8 +1083,8 @@ export class TeamView {
                 <span class="muted">Apply per-role overrides via CLI:</span>
               </div>
               <div class="mi-cli-row">
-                <div class="code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Role override CLI command"><code>${escHtml(cliCmd)}</code></div>
-                <button type="button" class="guide-copy-btn" data-ro-copy-cli="${escHtml(cliCmd)}">Copy CLI</button>
+                <div class="team-code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Role override CLI command"><code>${escHtml(cliCmd)}</code></div>
+                <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-ro-copy-cli="${escHtml(cliCmd)}">${renderIcon("copy", { size: 13 })} <span>Copy CLI</span></button>
               </div>
             </div>
           `
@@ -931,8 +1097,8 @@ export class TeamView {
         ${
           !isMcp
             ? `<div class="ro-actions">
-                <button type="button" class="btn-secondary" data-ro-cancel>Cancel</button>
-                <button type="submit" class="btn-primary" data-ro-save>Save Role Overrides</button>
+                <button type="button" class="as-btn as-btn--sm" data-ro-cancel>Cancel</button>
+                <button type="submit" class="as-btn as-btn--primary as-btn--sm" data-ro-save>Save Role Overrides</button>
               </div>`
             : ""
         }
@@ -950,13 +1116,7 @@ export class TeamView {
 
     bodyEl.querySelector<HTMLButtonElement>("[data-ro-copy-cli]")?.addEventListener("click", async (ev) => {
       const btn = ev.currentTarget as HTMLButtonElement;
-      const ok = await copyTextSafe(cliCmd);
-      btn.textContent = ok ? "Copied ✓" : "Copy failed";
-      btn.classList.toggle("copied", ok);
-      window.setTimeout(() => {
-        btn.textContent = "Copy CLI";
-        btn.classList.remove("copied");
-      }, 1500);
+      await this.triggerCopyButton(btn, cliCmd, "Copy CLI", true);
     });
 
     visibleIdes.forEach((ide) => {
@@ -988,8 +1148,7 @@ export class TeamView {
           modelsPatch[ide] = { omit: true };
         } else if (checked === "custom") {
           const primary =
-            fs?.querySelector<HTMLInputElement>(`[data-ro-primary="${ide}"]`)?.value.trim() ??
-            "";
+            fs?.querySelector<HTMLInputElement>(`[data-ro-primary="${ide}"]`)?.value.trim() ?? "";
           const fbRaw =
             fs?.querySelector<HTMLInputElement>(`[data-ro-fallback="${ide}"]`)?.value ?? "";
           const fbList = fbRaw
@@ -1006,7 +1165,7 @@ export class TeamView {
 
           if (!primary && fbList.length === 0) {
             if (statusSlot) {
-              statusSlot.innerHTML = `<div class="issue-row error">✕ Enter a primary model ID or fallback list for ${escHtml(getIdeMeta(ide).label)}.</div>`;
+              statusSlot.innerHTML = `<div class="issue-row error">Enter a primary model ID or fallback list for ${escHtml(getIdeMeta(ide).label)}.</div>`;
             }
             fs?.querySelector<HTMLInputElement>(`[data-ro-primary="${ide}"]`)?.focus();
             return;
@@ -1031,7 +1190,7 @@ export class TeamView {
         saveBtn.textContent = "Saving…";
       }
       if (statusSlot) {
-        statusSlot.innerHTML = `<div class="issue-row">⋯ Saving role overrides…</div>`;
+        statusSlot.innerHTML = `<div class="issue-row">Saving role overrides…</div>`;
       }
       try {
         await patchTeamRouting({
@@ -1053,7 +1212,7 @@ export class TeamView {
         await this.load(this.currentProject, this.currentWorkspace || undefined);
       } catch (err) {
         if (statusSlot) {
-          statusSlot.innerHTML = `<div class="issue-row error">✕ ${escHtml(err instanceof Error ? err.message : String(err))}</div>`;
+          statusSlot.innerHTML = `<div class="issue-row error">${escHtml(err instanceof Error ? err.message : String(err))}</div>`;
         }
         if (saveBtn) {
           saveBtn.disabled = false;
@@ -1063,171 +1222,98 @@ export class TeamView {
     });
   }
 
-  private openRosterDetail(entry: TeamRosterEntry): void {
-    const lockedIde = this.embedScope.lockedIde;
-    const compiled = (this.data?.definitions ?? []).filter(
-      (d) =>
-        d.source_ide !== "canonical" &&
-        (!lockedIde || d.source_ide === lockedIde) &&
-        (d.id === entry.id || d.id.endsWith(`-${entry.id}`))
-    );
-
-    const titleHtml = `
-      <span class="insp-title">${escHtml(entry.name)}</span>
-      <span class="team-role-badge ${roleBadgeClass(entry.roleType)}">${escHtml(entry.roleType)}</span>
-      <span class="pill dispatch">${escHtml(entry.boardRole)}</span>
-    `;
-
-    const compiledHtml =
-      compiled.length > 0
-        ? `
-          <div class="td-section">
-            <div class="td-section-hdr">${
-              lockedIde
-                ? `Compiled Tool Allowlist (${escHtml(getIdeMeta(lockedIde).label)})`
-                : "Compiled Tool Allowlists Across IDEs"
-            }</div>
-            <div class="td-compiled-grid">
-              ${compiled
-                .map((c) => {
-                  const m = sourceBadgeMeta(c.source_ide);
-                  const tools = c.tools ?? [];
-                  return `
-                    <div class="td-compiled-card">
-                      <div class="td-compiled-top">
-                        <span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>
-                        <code class="td-path-sm">${escHtml(c.source_path)}</code>
-                      </div>
-                      <div class="chip-wrap">
-                        ${
-                          tools.length > 0
-                            ? tools.map((t) => `<span class="cap-chip">${escHtml(t)}</span>`).join("")
-                            : `<span class="muted">Inherited / default tools</span>`
-                        }
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>
-          </div>
-        `
-        : "";
-
+  private openPromptTextModal(
+    title: string,
+    subtitle: string,
+    content: string,
+    copyLabel = "Copy Prompt"
+  ): void {
+    const titleHtml = `<h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">${escHtml(title)}</h1>`;
     const bodyHtml = `
-      <div class="insp-meta">
-        <span><b>ID:</b> <code>${escHtml(entry.id)}</code></span>
-        <span><b>Source:</b> <code>${escHtml(entry.source_path || entry.promptFile)}</code></span>
-        <span><b>Size:</b> ~${entry.est_tokens} tokens (${entry.chars} chars)</span>
-      </div>
-      ${entry.description ? `<div class="insp-summary">${escHtml(entry.description)}</div>` : ""}
-      ${
-        entry.capabilities.length > 0
-          ? `<div class="td-section">
-              <div class="td-section-hdr">Canonical Capabilities</div>
-              <div class="chip-wrap">${entry.capabilities.map((c) => `<span class="cap-chip">${escHtml(c)}</span>`).join("")}</div>
-            </div>`
-          : ""
-      }
-      ${
-        entry.handoffs.length > 0
-          ? `<div class="td-section">
-              <div class="td-section-hdr">Handoffs</div>
-              <div class="chip-wrap">${entry.handoffs.map((h) => `<span class="handoff-pill">→ ${escHtml(h)}</span>`).join("")}</div>
-            </div>`
-          : ""
-      }
-      ${compiledHtml}
-      <div class="td-section">
-        <div class="td-section-hdr">Prompt Preview</div>
-        <div class="insp-pre-wrap" role="region" tabindex="0" aria-label="Agent prompt preview">
-          <pre class="insp-pre"><code>${escHtml(entry.preview || "(empty prompt)")}</code></pre>
-        </div>
+      <div class="team-detail-meta-line"><code>${escHtml(subtitle)}</code></div>
+      <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="${escHtml(title)} preview">
+        <pre class="team-prompt-pre"><code>${escHtml(content || "(empty)")}</code></pre>
       </div>
     `;
-
-    this.openDetailModal(titleHtml, bodyHtml, entry.preview || "", true);
+    this.openDetailModal(titleHtml, bodyHtml, content || "", true, copyLabel);
   }
 
   private openSkillDetail(skill: TeamSkillEntry): void {
-    const m = sourceBadgeMeta(skill.source_ide);
+    const origin = classifySkillOrigin(skill);
+    const triggers = extractSkillTriggers(skill);
     const titleHtml = `
-      <span class="insp-title">${escHtml(skill.name || skill.id)}</span>
-      <span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>
+      <h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">${escHtml(skill.name || skill.id)}</h1>
+      <span class="as-tag ${origin === "workspace" ? "as-tag--accent" : "as-tag--wait"}">${origin === "core" ? "Core Skill" : "Workspace Skill"}</span>
+      <span class="team-ide-badge ${sourceIdeBadgeClass(skill.source_ide)}">${escHtml(sourceIdeLabel(skill.source_ide))}</span>
     `;
     const bodyHtml = `
-      <div class="insp-meta">
-        <span><b>ID:</b> <code>${escHtml(skill.id)}</code></span>
-        <span><b>Source:</b> <code>${escHtml(skill.source_path)}</code></span>
-        <span><b>Size:</b> ~${skill.est_tokens} tokens (${skill.chars} chars)</span>
+      <div class="team-detail-meta-line">
+        <code>${escHtml(skill.source_path)}</code>
+        <span>~${skill.est_tokens} tokens</span>
       </div>
-      ${skill.description ? `<div class="insp-summary">${escHtml(skill.description)}</div>` : ""}
-      <div class="td-section">
-        <div class="td-section-hdr">SKILL.md Preview</div>
-        <div class="insp-pre-wrap" role="region" tabindex="0" aria-label="Skill instructions preview">
-          <pre class="insp-pre"><code>${escHtml(skill.preview || "(empty skill)")}</code></pre>
+      ${skill.description ? `<p class="team-detail-desc">${escHtml(skill.description)}</p>` : ""}
+      <section class="team-detail-section is-sunken">
+        <div class="team-detail-section-head"><h3>When This Skill Activates</h3></div>
+        <div class="team-detail-desc">${escHtml(triggers)}</div>
+      </section>
+      <section class="team-detail-section is-sunken">
+        <div class="team-detail-section-head"><h3>SKILL.md Preview</h3></div>
+        <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="Skill instructions preview">
+          <pre class="team-prompt-pre"><code>${escHtml(skill.preview || "(empty skill)")}</code></pre>
         </div>
-      </div>
+      </section>
     `;
-    this.openDetailModal(titleHtml, bodyHtml, skill.preview || "", true);
+    this.openDetailModal(titleHtml, bodyHtml, skill.preview || "", true, "Copy SKILL.md");
   }
 
   private openDefinitionDetail(def: TeamDefinitionEntry): void {
-    const m = sourceBadgeMeta(def.source_ide);
     const rosterIds = new Set((this.data?.roster ?? []).map((r) => r.id));
     const info = this.data ? classifyDefinition(def, this.data, rosterIds) : null;
-    const titleHtml = `
-      <span class="insp-title">${escHtml(def.name || def.id)}</span>
-      ${info ? renderDefinitionScopeBadges(info) : ""}
-      <span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>
-      ${def.roleType ? `<span class="team-role-badge ${roleBadgeClass(def.roleType)}">${escHtml(def.roleType)}</span>` : ""}
-    `;
     const tools = def.tools ?? [];
     const caps = def.capabilities ?? [];
-    const handoffs = def.handoffs ?? [];
-
-    const bodyHtml = `
-      <div class="insp-meta">
-        <span><b>ID:</b> <code>${escHtml(def.id)}</code></span>
-        ${info ? `<span><b>Scope:</b> ${escHtml(describeDefinitionScope(info))}</span>` : ""}
-        ${def.boardRole ? `<span><b>Board Role:</b> ${escHtml(def.boardRole)}</span>` : ""}
-        ${def.model ? `<span><b>Model:</b> <code>${escHtml(def.model)}</code></span>` : ""}
-        <span><b>Size:</b> ~${def.est_tokens} tokens (${def.chars} chars)</span>
-        <span><b>Source:</b> <code>${escHtml(def.source_path)}</code></span>
-      </div>
-      ${def.description ? `<div class="insp-summary">${escHtml(def.description)}</div>` : ""}
+    const titleHtml = `
+      <h1 class="insp-title mi-dialog-h1" id="teamDialogTitle">${escHtml(def.name || def.id)}</h1>
+      <span class="team-ide-badge ${sourceIdeBadgeClass(def.source_ide)}">${escHtml(sourceIdeLabel(def.source_ide))}</span>
       ${
-        tools.length > 0
-          ? `<div class="td-section">
-              <div class="td-section-hdr">Compiled Tool Allowlist</div>
-              <div class="chip-wrap">${tools.map((t) => `<span class="cap-chip">${escHtml(t)}</span>`).join("")}</div>
-            </div>`
-          : ""
+        info?.isProjectCustom
+          ? `<span class="as-tag as-tag--accent">Project Custom</span>`
+          : info?.scope === "global"
+            ? `<span class="as-tag as-tag--work">Global</span>`
+            : ""
       }
-      ${
-        caps.length > 0
-          ? `<div class="td-section">
-              <div class="td-section-hdr">Capabilities</div>
-              <div class="chip-wrap">${caps.map((c) => `<span class="cap-chip">${escHtml(c)}</span>`).join("")}</div>
-            </div>`
-          : ""
-      }
-      ${
-        handoffs.length > 0
-          ? `<div class="td-section">
-              <div class="td-section-hdr">Handoffs</div>
-              <div class="chip-wrap">${handoffs.map((h) => `<span class="handoff-pill">→ ${escHtml(h)}</span>`).join("")}</div>
-            </div>`
-          : ""
-      }
-      <div class="td-section">
-        <div class="td-section-hdr">Definition Preview</div>
-        <div class="insp-pre-wrap" role="region" tabindex="0" aria-label="Agent definition preview">
-          <pre class="insp-pre"><code>${escHtml(def.preview || "(empty definition)")}</code></pre>
-        </div>
-      </div>
     `;
-    this.openDetailModal(titleHtml, bodyHtml, def.preview || "", true);
+    const bodyHtml = `
+      <div class="team-detail-meta-line">
+        <code>${escHtml(def.source_path)}</code>
+        <span>~${def.est_tokens} tokens</span>
+      </div>
+      ${def.description ? `<p class="team-detail-desc">${escHtml(def.description)}</p>` : ""}
+      <section class="team-detail-section is-sunken">
+        <div class="team-kv-grid">
+          <span class="team-kv-label">Model Setting</span>
+          <code class="mono">${escHtml(def.model || "inherited")}</code>
+          <span class="team-kv-label">Board Role</span>
+          <span>${escHtml(def.boardRole || def.roleType || "specialist")}</span>
+          <span class="team-kv-label">Tool Allowlist</span>
+          <div class="team-tag-wrap">
+            ${
+              tools.length > 0
+                ? tools.map((t) => `<span class="as-tag">${escHtml(t)}</span>`).join("")
+                : caps.length > 0
+                  ? caps.map((c) => `<span class="as-tag">${escHtml(c)}</span>`).join("")
+                  : `<span class="muted">Inherited / default tools</span>`
+            }
+          </div>
+        </div>
+      </section>
+      <section class="team-detail-section is-sunken">
+        <div class="team-detail-section-head"><h3>Compiled Prompt &amp; Frontmatter</h3></div>
+        <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="Agent definition preview">
+          <pre class="team-prompt-pre"><code>${escHtml(def.preview || "(empty definition)")}</code></pre>
+        </div>
+      </section>
+    `;
+    this.openDetailModal(titleHtml, bodyHtml, def.preview || "", true, "Copy Prompt");
   }
 
   private async mutateRouting(
@@ -1267,7 +1353,10 @@ export class TeamView {
   private async adoptGlobalCatalog(team: TeamDetailsResponse): Promise<void> {
     if (this.savingRouting || !this.modelIndex) return;
     this.savingRouting = true;
-    this.routingStatus = { kind: "info", text: "Adopting global catalog into .agent-team/model-index.json…" };
+    this.routingStatus = {
+      kind: "info",
+      text: "Adopting global catalog into .agent-team/model-index.json…",
+    };
     this.render();
     try {
       const visibleIdes = this.getVisibleHostIdes(team);
@@ -1310,249 +1399,14 @@ export class TeamView {
     }
   }
 
-  private renderModelRoutingBar(team: TeamDetailsResponse): string {
-    const wf = this.getEffectiveWorkflowRouting(team);
-    const isMcp = Boolean(this.embedScope.mcpAppMode);
-    const layers = this.modelIndex?.layers;
-    const summary = team.modelIndexSummary;
-
-    const hasWorkspace = Boolean(layers?.workspaceExists ?? summary?.hasWorkspaceOverlay);
-    const hasGlobal = Boolean(layers?.globalExists ?? summary?.hasGlobalOverlay);
-    const globalDiffers = Boolean(
-      layers?.globalDiffersFromWorkspace ?? summary?.globalDiffersFromWorkspace
-    );
-
-    const sourceBadgeText = hasWorkspace
-      ? "Workspace .agent-team/model-index.json"
-      : hasGlobal
-        ? "Global Overlay"
-        : "Built-in Defaults";
-    const sourceBadgeClass = hasWorkspace ? "ok" : hasGlobal ? "dispatch" : "tool";
-
-    const lockedIde = this.embedScope.lockedIde;
-    const policyDesc = getPolicyDescription(wf.policy, lockedIde);
-    const respectLabel = getRespectOrchestratorLabel(lockedIde);
-    const priorityLabel = formatSelectionPriority(
-      wf.selectionPriority ?? this.modelIndex?.effective.selectionPriority
-    );
-    const cliPolicyCmd = `agent-studio models set-policy ${wf.policy} --respect-host ${wf.respectBuiltInOrchestrators ? "true" : "false"} --sync`;
-    const humanQuestionsMode = team.workflow?.humanQuestions ?? "studio-mcp";
-    const cliQuestionsCmd = `agent-studio models set-questions ${humanQuestionsMode === "studio-mcp" ? "native-ide" : "studio-mcp"} --sync`;
-
-    return `
-      <section
-        class="card model-routing-bar"
-        aria-labelledby="modelRoutingHeading"
-        aria-busy="${this.savingRouting ? "true" : "false"}"
-      >
-        <div class="mr-bar-top">
-          <div class="mr-title-group">
-            <h3 id="modelRoutingHeading">Model Routing &amp; Host Compatibility</h3>
-            <span class="pill ${sourceBadgeClass}">${escHtml(sourceBadgeText)}</span>
-            <span class="pill tool" title="Deterministic candidate ranking order">${escHtml(priorityLabel)}</span>
-          </div>
-          <div class="mr-bar-actions">
-            ${
-              globalDiffers && !isMcp
-                ? `<button type="button" class="btn-secondary btn-sm" data-mr-adopt ${this.savingRouting ? "disabled" : ""}>Adopt Global Catalog</button>`
-                : ""
-            }
-            <button type="button" class="btn-secondary btn-sm" data-mr-open-index>
-              ${isMcp ? "Inspect Model Index" : "Inspect / Edit Model Index"}
-            </button>
-          </div>
-        </div>
-
-        <div class="mr-controls-row">
-          ${
-            isMcp
-              ? `
-                <div class="mr-mcp-summary">
-                  <span class="pill dispatch">Policy: ${escHtml(wf.policy)}</span>
-                  <span class="pill ${wf.respectBuiltInOrchestrators ? "ok" : "tool"}">
-                    ${wf.respectBuiltInOrchestrators ? "✓" : "○"} ${escHtml(respectLabel)}
-                  </span>
-                  <span class="pill ${humanQuestionsMode === "studio-mcp" ? "ok" : "tool"}">
-                    Questions: ${humanQuestionsMode === "studio-mcp" ? "Studio Direct (ask_human)" : "Native IDE"}
-                  </span>
-                </div>
-                <div class="mi-cli-row">
-                  <div class="code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Set model routing policy CLI command"><code>${escHtml(cliPolicyCmd)}</code></div>
-                  <button type="button" class="guide-copy-btn" data-mr-copy-cli="${escHtml(cliPolicyCmd)}">Copy CLI</button>
-                </div>
-                <div class="mi-cli-row">
-                  <div class="code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Set human questions mode CLI command"><code>${escHtml(cliQuestionsCmd)}</code></div>
-                  <button type="button" class="guide-copy-btn" data-mr-copy-cli="${escHtml(cliQuestionsCmd)}">Copy CLI</button>
-                </div>
-              `
-              : `
-                <div class="mr-field">
-                  <label for="mrPolicySelect">Default Routing Policy</label>
-                  <select id="mrPolicySelect" class="ctx-select mr-select" data-mr-policy ${this.savingRouting ? "disabled" : ""}>
-                    <option value="prefer-fallback" ${wf.policy === "prefer-fallback" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("prefer-fallback", lockedIde))}</option>
-                    <option value="defer-to-host" ${wf.policy === "defer-to-host" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("defer-to-host", lockedIde))}</option>
-                    <option value="pinned" ${wf.policy === "pinned" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("pinned", lockedIde))}</option>
-                  </select>
-                </div>
-
-                <div class="mr-field">
-                  <label>Human Questions</label>
-                  <div class="pill-toggle-group" role="group" aria-label="Human Questions Mode">
-                    <button type="button" class="pill-btn ${humanQuestionsMode === "studio-mcp" ? "active" : ""}" data-action="set-human-questions" data-mode="studio-mcp" ${this.savingRouting ? "disabled" : ""}>Studio Direct (ask_human)</button>
-                    <button type="button" class="pill-btn ${humanQuestionsMode === "native-ide" ? "active" : ""}" data-action="set-human-questions" data-mode="native-ide" ${this.savingRouting ? "disabled" : ""}>Native IDE</button>
-                  </div>
-                </div>
-
-                <div class="mr-toggles">
-                  <label class="mi-check-label">
-                    <input type="checkbox" data-mr-respect-host ${wf.respectBuiltInOrchestrators ? "checked" : ""} ${this.savingRouting ? "disabled" : ""} />
-                    <span>${escHtml(respectLabel)}</span>
-                  </label>
-                  <label class="mi-check-label">
-                    <input type="checkbox" data-mr-sync-toggle ${this.syncOnSave ? "checked" : ""} ${this.savingRouting ? "disabled" : ""} />
-                    <span>Sync IDEs on Save</span>
-                  </label>
-                </div>
-              `
-          }
-        </div>
-
-        <p class="mr-policy-desc muted">${escHtml(policyDesc)}</p>
-
-        <div class="mr-status-slot" role="status" aria-live="polite" data-mr-status>
-          ${
-            this.routingStatus
-              ? `<div class="issue-row ${this.routingStatus.kind === "ok" ? "ok" : this.routingStatus.kind === "error" ? "error" : ""}">
-                  <span>${this.routingStatus.kind === "ok" ? "✓" : this.routingStatus.kind === "error" ? "✕" : "⋯"}</span>
-                  <span class="mr-status-text">${escHtml(this.routingStatus.text)}</span>
-                  ${
-                    this.routingStatus.retryFn
-                      ? `<button type="button" class="btn-secondary btn-sm" data-mr-retry>Retry</button>`
-                      : ""
-                  }
-                </div>`
-              : ""
-          }
-        </div>
-      </section>
-    `;
-  }
-
-  private renderRosterModelSection(
-    r: TeamRosterEntry,
-    team: TeamDetailsResponse
-  ): string {
-    const wf = this.getEffectiveWorkflowRouting(team);
-    const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
-    const rec = effIndex.roleRecommendations[r.id];
-    const resolvedRole = this.getResolvedRoleRouting(r.id);
-    const recTier = rec?.tier ?? defaultTierForRole(r.roleType, r.id);
-    const activeTier = r.modelTier ?? resolvedRole?.modelTier ?? recTier;
-    const rolePolicyOverride = r.modelPolicy ?? resolvedRole?.modelPolicy;
-    const isMcp = Boolean(this.embedScope.mcpAppMode);
-    const lockedIde = this.embedScope.lockedIde;
-    const visibleIdes = this.getVisibleHostIdes(team);
-    const tierSelectId = `role-tier-${r.id}`;
-    const policySelectId = `role-policy-${r.id}`;
-
-    const hostCueBadges: string[] = [];
-    if (r.roleType.toLowerCase() === "orchestrator" || rec?.deferToHostOrchestrator) {
-      hostCueBadges.push(getHostCueBadgeText(lockedIde));
-    }
-    if (rec?.multimodalPreferred) {
-      hostCueBadges.push("Multimodal");
-    }
-
-    const pillsHtml = visibleIdes
-      .map((ide) => {
-        const res = this.resolvePreviewForRoleIde(r, ide, team);
-        const m = getIdeMeta(ide);
-        const formatted = this.formatResolvedPillText(
-          ide,
-          res,
-          wf.respectBuiltInOrchestrators,
-          Boolean(lockedIde)
-        );
-        return `
-          <span
-            class="resolved-model-pill ${res.omitted ? "is-omitted" : ""}"
-            style="border-color:${m.border};background:${m.bg}"
-            title="${escHtml(formatted.cue)}"
-          >
-            <strong style="color:${m.color}">${escHtml(formatted.text)}</strong>
-            ${
-              lockedIde && formatted.cue
-                ? `<span class="rm-cue muted">· ${escHtml(formatted.cue)}</span>`
-                : ""
-            }
-          </span>
-        `;
-      })
-      .join("");
-
-    return `
-      <div class="roster-model-box">
-        <div class="roster-model-head">
-          <div class="roster-model-badges">
-            <span class="tier-pill tier-${activeTier}">${escHtml(activeTier.toUpperCase())}</span>
-            ${hostCueBadges
-              .map((c) => `<span class="pill dispatch">${escHtml(c)}</span>`)
-              .join("")}
-          </div>
-          ${
-            isMcp
-              ? `<span class="pill tool">${escHtml(rolePolicyOverride ?? `inherit (${wf.policy})`)}</span>`
-              : ""
-          }
-        </div>
-
-        ${
-          isMcp
-            ? `<div class="ro-mcp-cli"><code>agent-studio models set-role ${escHtml(r.id)} --tier ${escHtml(activeTier)}</code></div>`
-            : `
-              <div class="roster-model-controls">
-                <div class="rm-ctrl">
-                  <label for="${escHtml(tierSelectId)}">Model Tier</label>
-                  <select
-                    id="${escHtml(tierSelectId)}"
-                    class="ctx-select rm-select"
-                    data-role-tier="${escHtml(r.id)}"
-                    ${this.savingRouting ? "disabled" : ""}
-                  >
-                    <option value="" ${!r.modelTier && !resolvedRole?.modelTier ? "selected" : ""}>Index Default (${escHtml(recTier)})</option>
-                    <option value="fast" ${(r.modelTier ?? resolvedRole?.modelTier) === "fast" ? "selected" : ""}>Fast</option>
-                    <option value="balanced" ${(r.modelTier ?? resolvedRole?.modelTier) === "balanced" ? "selected" : ""}>Balanced</option>
-                    <option value="reasoning" ${(r.modelTier ?? resolvedRole?.modelTier) === "reasoning" ? "selected" : ""}>Reasoning</option>
-                  </select>
-                </div>
-
-                <div class="rm-ctrl">
-                  <label for="${escHtml(policySelectId)}">Role Policy</label>
-                  <select
-                    id="${escHtml(policySelectId)}"
-                    class="ctx-select rm-select"
-                    data-role-policy="${escHtml(r.id)}"
-                    ${this.savingRouting ? "disabled" : ""}
-                  >
-                    <option value="" ${!rolePolicyOverride ? "selected" : ""}>Inherit (${escHtml(wf.policy)})</option>
-                    <option value="prefer-fallback" ${rolePolicyOverride === "prefer-fallback" ? "selected" : ""}>Prefer Fallback</option>
-                    <option value="defer-to-host" ${rolePolicyOverride === "defer-to-host" ? "selected" : ""}>Defer to Host</option>
-                    <option value="pinned" ${rolePolicyOverride === "pinned" ? "selected" : ""}>Pinned</option>
-                  </select>
-                </div>
-              </div>
-            `
-        }
-
-        <div class="resolved-model-strip" aria-label="Resolved host models">
-          ${pillsHtml}
+  private renderOnboardingView(wsStatus: WorkspaceSetupStatus): void {
+    this.root.innerHTML = `
+      <div class="team-shell">
+        <div class="team-onboarding-scroll">
+          <div class="view-empty-wrap" data-team-onboarding-slot></div>
         </div>
       </div>
     `;
-  }
-
-  private renderOnboardingView(wsStatus: WorkspaceSetupStatus): void {
-    this.root.innerHTML = `<div class="view-empty-wrap" data-team-onboarding-slot></div>`;
     const slot = this.root.querySelector<HTMLElement>("[data-team-onboarding-slot]");
     if (!slot) return;
     mountWorkspaceOnboardingCard(slot, {
@@ -1571,7 +1425,13 @@ export class TeamView {
   }
 
   private render(restoreFocusSelector?: string): void {
-    const prevScrollTop = this.root.querySelector<HTMLElement>(".team-view")?.scrollTop ?? 0;
+    this.pendingRender = false;
+    const prevMasterScroll =
+      this.root.querySelector<HTMLElement>(".team-md-list-scroll")?.scrollTop ?? 0;
+    const prevDetailScroll =
+      this.root.querySelector<HTMLElement>(".team-md-detail")?.scrollTop ?? 0;
+    const prevSettingsScroll =
+      this.root.querySelector<HTMLElement>(".team-settings-scroll")?.scrollTop ?? 0;
 
     if (this.loading && !this.data) {
       this.root.innerHTML = `<div class="view-placeholder">Loading Agent Team manifest &amp; IDE definitions…</div>`;
@@ -1585,12 +1445,16 @@ export class TeamView {
 
     if (this.errorMsg && !this.data) {
       this.root.innerHTML = `
-        <div class="view-empty-wrap">
-          <div class="view-empty-card">
-            <h2>Agent Team Details Unavailable</h2>
-            <p>${escHtml(this.errorMsg)}</p>
-            <p class="muted">Run <code>npx agent-studio init</code> to create <code>.agent-team/team.yaml</code> and compile native IDE adapters.</p>
-            <button type="button" class="btn-primary" data-team-refresh>Retry</button>
+        <div class="team-shell">
+          <div class="team-onboarding-scroll">
+            <div class="view-empty-wrap">
+              <div class="view-empty-card">
+                <h2>Agent Team Details Unavailable</h2>
+                <p>${escHtml(this.errorMsg)}</p>
+                <p class="muted">Run <code>npx agent-studio init</code> to create <code>.agent-team/team.yaml</code> and compile native IDE adapters.</p>
+                <button type="button" class="as-btn as-btn--primary" data-team-refresh>Retry</button>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -1606,29 +1470,14 @@ export class TeamView {
       return;
     }
 
-    const enf = team.workflow.enforcement;
-    const checkpoints = Object.entries(team.workflow.checkpoints ?? {});
     const lockedIde = this.embedScope.lockedIde;
-
-    const visibleTargets = lockedIde
-      ? [lockedIde]
-      : team.targets;
-
-    const visibleIdeFilters = lockedIde
-      ? IDE_SOURCE_FILTERS.filter(
-          (f) => f.id === "canonical" || f.id === lockedIde
-        )
-      : IDE_SOURCE_FILTERS;
+    const isMcp = Boolean(this.embedScope.mcpAppMode);
 
     const scopedSkills = lockedIde
-      ? team.skills.filter(
-          (s) => s.source_ide === "canonical" || s.source_ide === lockedIde
-        )
+      ? team.skills.filter((s) => s.source_ide === "canonical" || s.source_ide === lockedIde)
       : team.skills;
     const scopedDefs = lockedIde
-      ? team.definitions.filter(
-          (d) => d.source_ide === "canonical" || d.source_ide === lockedIde
-        )
+      ? team.definitions.filter((d) => d.source_ide === "canonical" || d.source_ide === lockedIde)
       : team.definitions;
 
     const rosterIds = new Set(team.roster.map((r) => r.id));
@@ -1642,263 +1491,266 @@ export class TeamView {
       if (info.scope === "global") globalCount += 1;
     }
 
-    const activeSourceFilter: SourceFilter =
-      this.catalogTab === "skills" &&
-      (this.sourceFilter === "project-custom" || this.sourceFilter === "global")
-        ? "all"
-        : this.sourceFilter === "global" && globalCount === 0
-          ? "all"
-          : this.sourceFilter;
+    const activeTabId =
+      this.activeTab === "roster"
+        ? "teamTabRoster"
+        : this.activeTab === "explorer"
+          ? "teamTabExplorer"
+          : "teamTabRouting";
 
-    const filteredSkills =
-      activeSourceFilter === "all"
-        ? scopedSkills
-        : scopedSkills.filter((s) => s.source_ide === activeSourceFilter);
-    const filteredDefs =
-      activeSourceFilter === "all"
-        ? scopedDefs
-        : activeSourceFilter === "project-custom"
-          ? scopedDefs.filter((d) => defClassifications.get(d)?.isProjectCustom)
-          : activeSourceFilter === "global"
-            ? scopedDefs.filter((d) => defClassifications.get(d)?.scope === "global")
-            : scopedDefs.filter((d) => d.source_ide === activeSourceFilter);
+    let panelHtml = "";
+    let filteredDefs: TeamDefinitionEntry[] = [];
+    let filteredSkills: TeamSkillEntry[] = [];
 
-    const catalogFilterChips: Array<{ id: SourceFilter; label: string; isCustom?: boolean }> = [
-      {
-        id: "all",
-        label: `All (${this.catalogTab === "skills" ? scopedSkills.length : scopedDefs.length})`,
-      },
-    ];
-    if (this.catalogTab === "definitions") {
-      catalogFilterChips.push({
-        id: "project-custom",
-        label: `Project / Custom (${projectCustomCount})`,
-        isCustom: true,
-      });
-      if (globalCount > 0) {
-        catalogFilterChips.push({
-          id: "global",
-          label: `Global (${globalCount})`,
-        });
-      }
-    }
-    for (const f of visibleIdeFilters) {
-      catalogFilterChips.push({ id: f.id, label: f.label });
+    if (this.activeTab === "roster") {
+      panelHtml = this.renderRosterTab(team, projectCustomCount);
+    } else if (this.activeTab === "explorer") {
+      const res = this.renderExplorerTab(
+        team,
+        scopedDefs,
+        scopedSkills,
+        defClassifications,
+        projectCustomCount,
+        globalCount
+      );
+      panelHtml = res.html;
+      filteredDefs = res.filteredDefs;
+      filteredSkills = res.filteredSkills;
+    } else {
+      panelHtml = this.renderRoutingTab(team);
     }
 
     this.root.innerHTML = `
-      <div class="team-view">
-        <section class="card team-hero">
-          <div class="team-hero-top">
-            <div class="team-hero-copy">
-              <div class="team-title-row">
-                <h2>${escHtml(team.project.title || team.project.id)}</h2>
-                <span class="cp-badge cp-${team.hasManifest ? "passed" : "running"}">
-                  ${team.hasManifest ? "✓ .agent-team/team.yaml" : "DISCOVERED ONLY"}
-                </span>
-              </div>
-              ${
-                team.project.description
-                  ? `<p class="muted">${escHtml(team.project.description)}</p>`
-                  : ""
-              }
-              <div class="team-targets-row">
-                ${visibleTargets
-                  .map((t) => {
-                    const m = getIdeMeta(t);
-                    return `<span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>`;
-                  })
-                  .join("")}
-                ${
-                  team.project.root
-                    ? `<code class="team-root-path">${escHtml(team.project.root)}</code>`
-                    : ""
-                }
-              </div>
+      <div class="team-shell">
+        <header class="team-header">
+          <div class="team-header-top">
+            <div class="team-title-group">
+              <h2>Agent Team</h2>
+              <span
+                class="team-sync-status ${team.hasManifest ? "" : "is-discovered"}"
+                title="${escHtml(team.project.root || ".agent-team/team.yaml")}"
+              >
+                <span class="team-sync-dot" aria-hidden="true"></span>
+                <span>${team.hasManifest ? "Synced · .agent-team/" : "Discovered only"}</span>
+              </span>
             </div>
-            <div class="team-hero-actions">
+
+            <div class="team-header-actions">
               <button
                 type="button"
-                class="btn-secondary"
+                class="as-guide-toggle"
+                data-team-guides-toggle
+                aria-pressed="${this.showGuides ? "true" : "false"}"
+              >
+                ${renderIcon("help", { size: 14 })}
+                <span>Guide Notes</span>
+              </button>
+              <button type="button" class="as-btn as-btn--sm" data-mr-open-index>
+                ${renderIcon("sliders", { size: 14 })}
+                <span>${isMcp ? "Model Index" : "Edit Model Index"}</span>
+              </button>
+              <button
+                type="button"
+                class="as-btn as-btn--ghost as-btn--sm"
                 data-team-refresh
+                aria-label="Refresh team manifest"
                 ${this.loading ? "disabled" : ""}
-              >${this.loading ? "Refreshing…" : "↻ Refresh"}</button>
+              >
+                ${renderIcon("refresh", { size: 14 })}
+              </button>
             </div>
           </div>
 
-          <div class="team-workflow-bar">
-            <div class="stage-pipeline" aria-label="Workflow lifecycle stages">
-              ${team.workflow.stages
-                .map(
-                  (st, i) =>
-                    `${i > 0 ? `<span class="stage-arrow" aria-hidden="true">→</span>` : ""}<span class="stage-pill">${escHtml(st)}</span>`
-                )
-                .join("")}
-            </div>
-            <div class="enforcement-pills" aria-label="Active guardrails">
-              <span class="pill ${enf.orchestratorReadOnly ? "ok" : "tool"}">
-                ${enf.orchestratorReadOnly ? "✓" : "○"} Read-Only Orchestrator
-              </span>
-              <span class="pill ${enf.qaGateRequired ? "ok" : "tool"}">
-                ${enf.qaGateRequired ? "✓" : "○"} QA Gate Required
-              </span>
-              <span class="pill ${enf.blockDirectBoardEdits ? "ok" : "tool"}">
-                ${enf.blockDirectBoardEdits ? "✓" : "○"} Board Edits Blocked
-              </span>
-            </div>
+          <div class="team-underline-tabs" role="tablist" aria-label="Agent Team workspace sections">
+            <button
+              type="button"
+              role="tab"
+              class="team-u-tab"
+              id="teamTabRoster"
+              data-team-tab="roster"
+              aria-selected="${this.activeTab === "roster" ? "true" : "false"}"
+              tabindex="${this.activeTab === "roster" ? "0" : "-1"}"
+            >
+              <span>Team Roster</span>
+              <span class="team-tab-count">(${team.roster.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="team-u-tab"
+              id="teamTabExplorer"
+              data-team-tab="explorer"
+              aria-selected="${this.activeTab === "explorer" ? "true" : "false"}"
+              tabindex="${this.activeTab === "explorer" ? "0" : "-1"}"
+            >
+              <span>Prompts &amp; Skills</span>
+              <span class="team-tab-count">(${scopedDefs.length + scopedSkills.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="team-u-tab"
+              id="teamTabRouting"
+              data-team-tab="routing"
+              aria-selected="${this.activeTab === "routing" ? "true" : "false"}"
+              tabindex="${this.activeTab === "routing" ? "0" : "-1"}"
+            >
+              <span>Routing &amp; Guardrails</span>
+            </button>
           </div>
+        </header>
 
+        ${
+          this.routingStatus
+            ? `<div
+                class="team-status-toast ${this.routingStatus.kind === "error" ? "is-error" : this.routingStatus.kind === "info" ? "is-info" : ""}"
+                role="status"
+                aria-live="polite"
+                data-mr-status
+              >
+                <span class="team-status-toast-msg">
+                  ${renderIcon(
+                    this.routingStatus.kind === "error"
+                      ? "warning"
+                      : this.routingStatus.kind === "ok"
+                        ? "check"
+                        : "info",
+                    { size: 14 }
+                  )}
+                  <span>${escHtml(this.routingStatus.text)}</span>
+                </span>
+                <span class="team-status-toast-actions">
+                  ${
+                    this.routingStatus.retryFn
+                      ? `<button type="button" class="as-btn as-btn--sm" data-mr-retry>Retry</button>`
+                      : ""
+                  }
+                  <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-team-dismiss-toast>Dismiss</button>
+                </span>
+              </div>`
+            : `<div class="visually-hidden" role="status" aria-live="polite" data-mr-status></div>`
+        }
+
+        <div class="team-panel-area" role="tabpanel" aria-labelledby="${activeTabId}">
+          ${panelHtml}
+        </div>
+        <div class="visually-hidden" role="status" aria-live="polite" data-team-live-announcer></div>
+      </div>
+    `;
+
+    this.bindInteractions(team, scopedDefs, scopedSkills, filteredDefs, filteredSkills);
+
+    const nextMaster = this.root.querySelector<HTMLElement>(".team-md-list-scroll");
+    if (nextMaster && prevMasterScroll > 0) nextMaster.scrollTop = prevMasterScroll;
+    const nextDetail = this.root.querySelector<HTMLElement>(".team-md-detail");
+    if (nextDetail && prevDetailScroll > 0) nextDetail.scrollTop = prevDetailScroll;
+    const nextSettings = this.root.querySelector<HTMLElement>(".team-settings-scroll");
+    if (nextSettings && prevSettingsScroll > 0) nextSettings.scrollTop = prevSettingsScroll;
+
+    if (restoreFocusSelector) {
+      this.root.querySelector<HTMLElement>(restoreFocusSelector)?.focus();
+    }
+  }
+
+  private renderRosterTab(team: TeamDetailsResponse, projectCustomCount: number): string {
+    const wf = this.getEffectiveWorkflowRouting(team);
+    const lockedIde = this.embedScope.lockedIde;
+    const visibleIdes = this.getVisibleHostIdes(team);
+    const humanQuestionsMode = team.workflow?.humanQuestions ?? "studio-mcp";
+    const rq = this.rosterSearch.trim().toLowerCase();
+
+    const hasFastRole = team.roster.some(
+      (r) => this.getRoleEffectiveTier(r).activeTier === "fast"
+    );
+
+    const filtered = team.roster.filter((r) => {
+      const { activeTier } = this.getRoleEffectiveTier(r);
+      if (
+        this.rosterFilter === "reasoning" ||
+        this.rosterFilter === "balanced" ||
+        this.rosterFilter === "fast"
+      ) {
+        if (activeTier !== this.rosterFilter) return false;
+      } else if (this.rosterFilter === "orch-qa") {
+        const rt = r.roleType.toLowerCase();
+        if (rt !== "orchestrator" && rt !== "qa" && rt !== "setup" && r.boardRole !== "ops") {
+          return false;
+        }
+      }
+      if (!rq) return true;
+      return `${r.name} ${r.id} ${r.boardRole} ${r.roleType} ${r.description} ${r.capabilities.join(" ")}`
+        .toLowerCase()
+        .includes(rq);
+    });
+
+    const activeRole =
+      filtered.find((r) => r.id === this.selectedRoleId) ||
+      filtered[0] ||
+      team.roster[0] ||
+      null;
+    if (activeRole) this.selectedRoleId = activeRole.id;
+
+    const filterChips: Array<{ id: RosterFilter; label: string }> = [
+      { id: "all", label: `All (${team.roster.length})` },
+      { id: "reasoning", label: "Reasoning" },
+      { id: "balanced", label: "Balanced" },
+      ...(hasFastRole ? [{ id: "fast" as RosterFilter, label: "Fast" }] : []),
+      { id: "orch-qa", label: "Orch / QA / Ops" },
+    ];
+
+    return `
+      <div class="team-summary-strip">
+        <div class="team-summary-facts">
+          <span>Policy: <strong>${escHtml(policySummaryLabel(wf.policy))}</strong></span>
+          <span class="team-dot-sep" aria-hidden="true">·</span>
+          <span>Questions: <strong>${humanQuestionsMode === "studio-mcp" ? "Studio Direct" : "Native IDE"}</strong></span>
+          <span class="team-dot-sep" aria-hidden="true">·</span>
+          <span>Smart Zone: <strong>&le; 45%</strong></span>
+        </div>
+        <div class="team-summary-actions">
           ${
-            checkpoints.length > 0
-              ? `<div class="team-cp-grid" aria-label="Verification checkpoints">
-                  ${checkpoints
-                    .map(
-                      ([cpId, cp]) => `
-                        <article class="cp-card">
-                          <div class="cp-card-head">
-                            <div>
-                              <span class="pill dispatch">${escHtml(cpId)}</span>
-                              <strong>${escHtml(cp.title)}</strong>
-                            </div>
-                            ${
-                              cp.command
-                                ? `<button type="button" class="guide-copy-btn" data-copy-cp="${escHtml(cpId)}">Copy</button>`
-                                : ""
-                            }
-                          </div>
-                          ${
-                            cp.command
-                              ? `<div class="code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="${escHtml(cpId)} command"><code>${escHtml(cp.command)}</code></div>`
-                              : ""
-                          }
-                        </article>
-                      `
-                    )
-                    .join("")}
-                </div>`
+            projectCustomCount > 0
+              ? `<button type="button" class="as-btn as-btn--ghost as-btn--sm" data-jump-project-custom>+${projectCustomCount} Custom Agent &rarr;</button>`
               : ""
           }
-        </section>
+          <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-jump-routing>Routing Settings &rarr;</button>
+        </div>
+      </div>
 
-        ${this.renderModelRoutingBar(team)}
+      <div class="team-guide-banner-wrap" ${this.isTipVisible("roster") ? "" : "hidden"}>
+        <div class="as-guide-callout" ${this.isTipVisible("roster") ? "" : "hidden"}>
+          <strong>How Roster Routing Works:</strong> Select any teammate to adjust their <b>Model Tier</b> (<code>Reasoning</code> for high-leverage design/review, <code>Balanced</code> for coding/QA), inspect resolved IDE models, or view their prompt.
+        </div>
+      </div>
 
-        <section class="team-section" aria-labelledby="teamRosterHeading">
-          <div class="team-section-head">
-            <div class="team-section-title-row">
-              <h3 id="teamRosterHeading">Canonical Team Roster (${team.roster.length})</h3>
+      <div class="team-md-workspace">
+        <div class="team-md-master">
+          <div class="team-md-master-controls">
+            <div class="team-search-box">
+              ${renderIcon("search", { size: 14 })}
+              <input
+                type="search"
+                class="team-search-input"
+                id="rosterSearchInput"
+                placeholder="Find role, capability, or ID…"
+                value="${escHtml(this.rosterSearch)}"
+                aria-label="Filter team roster"
+              />
               ${
-                projectCustomCount > 0
-                  ? `<button
-                      type="button"
-                      class="team-custom-jump-pill"
-                      data-jump-project-custom
-                      title="Jump to project-specific non-roster agents"
-                    >+ ${projectCustomCount} Project Agent${projectCustomCount === 1 ? "" : "s"} ↓</button>`
+                this.rosterSearch
+                  ? `<button type="button" class="team-search-clear" data-roster-search-clear aria-label="Clear roster search">${renderIcon("close", { size: 13 })}</button>`
                   : ""
               }
             </div>
-            <span class="muted">Single source of truth in <code>.agent-team/</code></span>
-          </div>
-          ${
-            team.roster.length === 0
-              ? `<div class="card"><div class="board-panel-body muted">No canonical roster entries found in <code>.agent-team/team.yaml</code>. Run <code>agent-studio init</code> to scaffold the blueprint.</div></div>`
-              : `<div class="team-roster-grid">
-                  ${team.roster
-                    .map(
-                      (r) => `
-                        <article class="card roster-card">
-                          <div class="roster-card-head">
-                            <div class="roster-title-wrap">
-                              <strong>${escHtml(r.name)}</strong>
-                              <code class="roster-id">${escHtml(r.id)}</code>
-                            </div>
-                            <div class="roster-badges">
-                              <span class="team-role-badge ${roleBadgeClass(r.roleType)}">${escHtml(r.roleType)}</span>
-                              <span class="pill tool">${escHtml(r.boardRole)}</span>
-                            </div>
-                          </div>
-                          <div class="roster-card-body">
-                            <p class="roster-desc">${escHtml(r.description || "Specialist role")}</p>
-                            ${this.renderRosterModelSection(r, team)}
-                            ${
-                              r.capabilities.length > 0
-                                ? `<div class="chip-wrap">${r.capabilities
-                                    .map((c) => `<span class="cap-chip">${escHtml(c)}</span>`)
-                                    .join("")}</div>`
-                                : ""
-                            }
-                            ${
-                              r.handoffs.length > 0
-                                ? `<div class="chip-wrap">${r.handoffs
-                                    .map((h) => `<span class="handoff-pill">→ ${escHtml(h)}</span>`)
-                                    .join("")}</div>`
-                                : ""
-                            }
-                          </div>
-                          <div class="roster-card-foot">
-                            <span class="muted token-est">~${r.est_tokens} tokens</span>
-                            <div class="roster-foot-actions">
-                              <button
-                                type="button"
-                                class="btn-secondary btn-sm"
-                                data-roster-override="${escHtml(r.id)}"
-                              >${this.embedScope.mcpAppMode ? "Inspect Overrides…" : "Customize Model…"}</button>
-                              <button
-                                type="button"
-                                class="ide-guide-jump roster-prompt-btn"
-                                data-roster-id="${escHtml(r.id)}"
-                              >View Prompt →</button>
-                            </div>
-                          </div>
-                        </article>
-                      `
-                    )
-                    .join("")}
-                </div>`
-          }
-        </section>
-
-        <section class="card team-catalog" aria-labelledby="teamCatalogHeading">
-          <div class="team-catalog-head">
-            <div class="team-catalog-top">
-              <div class="team-catalog-title-wrap">
-                <h3 id="teamCatalogHeading">Skills &amp; Discovered IDE Definitions</h3>
-                ${
-                  projectCustomCount > 0
-                    ? `<button
-                        type="button"
-                        class="team-catalog-hint-btn"
-                        data-jump-project-custom
-                      >${projectCustomCount} project-specific non-roster agent${projectCustomCount === 1 ? "" : "s"}</button>`
-                    : ""
-                }
-              </div>
-              <div class="guide-tabs" role="tablist" aria-label="Catalog view">
-                <button
-                  type="button"
-                  role="tab"
-                  class="guide-tab"
-                  data-catalog-tab="definitions"
-                  aria-selected="${this.catalogTab === "definitions" ? "true" : "false"}"
-                >Agents &amp; Definitions (${filteredDefs.length})</button>
-                <button
-                  type="button"
-                  role="tab"
-                  class="guide-tab"
-                  data-catalog-tab="skills"
-                  aria-selected="${this.catalogTab === "skills" ? "true" : "false"}"
-                >Skills (${filteredSkills.length})</button>
-              </div>
-            </div>
-            <div class="source-filter-bar" role="group" aria-label="Filter by source IDE or agent scope">
-              ${catalogFilterChips
+            <div class="team-filter-strip" role="group" aria-label="Filter roster">
+              ${filterChips
                 .map(
                   (f) => `
                     <button
                       type="button"
-                      class="filter-chip ${f.isCustom ? "filter-chip-custom" : ""}"
-                      data-source-filter="${f.id}"
-                      aria-pressed="${activeSourceFilter === f.id ? "true" : "false"}"
+                      class="team-f-chip"
+                      data-roster-filter="${f.id}"
+                      aria-pressed="${this.rosterFilter === f.id ? "true" : "false"}"
                     >${escHtml(f.label)}</button>
                   `
                 )
@@ -1906,185 +1758,1028 @@ export class TeamView {
             </div>
           </div>
 
-          <div class="team-catalog-body">
+          <div class="team-md-list-scroll" role="listbox" aria-label="Canonical team roster">
             ${
-              this.catalogTab === "skills"
-                ? this.renderSkillsGrid(filteredSkills)
-                : this.renderDefinitionsGrid(filteredDefs, defClassifications, activeSourceFilter)
+              team.roster.length === 0
+                ? `<div class="team-detail-section"><p class="team-detail-desc">No canonical roster entries found in <code>.agent-team/team.yaml</code>. Run <code>agent-studio init</code> to scaffold the blueprint.</p></div>`
+                : filtered.length === 0
+                  ? `<div class="team-detail-section">
+                      <p class="team-detail-desc">No roles match that filter.</p>
+                      <button type="button" class="as-btn as-btn--sm" data-reset-roster-filters>Show All Roles</button>
+                    </div>`
+                  : filtered
+                      .map((r) => {
+                        const { activeTier } = this.getRoleEffectiveTier(r);
+                        const selected = Boolean(activeRole && activeRole.id === r.id);
+                        const previewModel = lockedIde
+                          ? `${getIdeMeta(lockedIde).short}: ${this.formatResolvedModelCell(lockedIde, this.resolvePreviewForRoleIde(r, lockedIde, team), wf.respectBuiltInOrchestrators).modelText}`
+                          : visibleIdes
+                              .map(
+                                (ide) =>
+                                  this.formatResolvedModelCell(
+                                    ide,
+                                    this.resolvePreviewForRoleIde(r, ide, team),
+                                    wf.respectBuiltInOrchestrators
+                                  ).modelText
+                              )
+                              .join(" · ");
+
+                        return `
+                          <button
+                            type="button"
+                            class="team-list-row"
+                            data-select-role="${escHtml(r.id)}"
+                            aria-pressed="${selected ? "true" : "false"}"
+                          >
+                            <div class="team-list-row-top">
+                              <span class="team-list-row-name">${escHtml(r.name)}</span>
+                              <span class="team-tier-tag tier-${activeTier}">${escHtml(activeTier)}</span>
+                            </div>
+                            <div class="team-list-row-sub">
+                              <span class="team-list-row-model">${escHtml(previewModel)}</span>
+                              <span class="team-list-row-role">${escHtml(r.boardRole)}</span>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join("")
             }
           </div>
+        </div>
+
+        <div class="team-md-detail" aria-live="polite">
+          ${
+            activeRole
+              ? this.renderRoleWorkbench(activeRole, team)
+              : `<div class="team-detail-section"><p class="team-detail-desc">Select a teammate to inspect their routing, handoffs, and prompt.</p></div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  private renderRoleWorkbench(
+    role: TeamRosterEntry,
+    team: TeamDetailsResponse,
+    opts?: { inSheet?: boolean }
+  ): string {
+    const wf = this.getEffectiveWorkflowRouting(team);
+    const { activeTier, recTier, explicitTier, rationale } = this.getRoleEffectiveTier(role);
+    const resolvedRole = this.getResolvedRoleRouting(role.id);
+    const rolePolicyOverride = role.modelPolicy ?? resolvedRole?.modelPolicy;
+    const isMcp = Boolean(this.embedScope.mcpAppMode);
+    const lockedIde = this.embedScope.lockedIde;
+    const visibleIdes = this.getVisibleHostIdes(team);
+    const policySelectId = opts?.inSheet ? `wbPolicySel-sheet-${role.id}` : `wbPolicySel-${role.id}`;
+    const effIndex = this.modelIndex?.effective ?? buildDefaultModelIndex();
+    const rec = effIndex.roleRecommendations[role.id];
+
+    const hostCueTags: string[] = [];
+    if (role.roleType.toLowerCase() === "orchestrator" || rec?.deferToHostOrchestrator) {
+      hostCueTags.push(getHostCueBadgeText(lockedIde));
+    }
+    if (rec?.multimodalPreferred) {
+      hostCueTags.push("Multimodal");
+    }
+
+    return `
+      <div class="team-detail-card-head">
+        <div class="team-detail-title-col">
+          <div class="team-detail-title-row">
+            ${opts?.inSheet ? "" : `<h3>${escHtml(role.name)}</h3>`}
+            <span class="as-tag">${escHtml(role.roleType)}</span>
+            <span class="as-tag as-tag--accent">board: ${escHtml(role.boardRole)}</span>
+            ${hostCueTags.map((tag) => `<span class="as-tag as-tag--wait">${escHtml(tag)}</span>`).join("")}
+          </div>
+          <div class="team-detail-meta-line">
+            <code>${escHtml(role.source_path || role.promptFile)}</code>
+            <span>· ~${role.est_tokens} prompt tokens</span>
+          </div>
+        </div>
+        <div class="team-detail-actions">
+          <button
+            type="button"
+            class="as-btn as-btn--sm"
+            data-roster-override="${escHtml(role.id)}"
+          >${isMcp ? "Inspect Overrides…" : "Customize Per-IDE…"}</button>
+          <button
+            type="button"
+            class="as-btn as-btn--primary as-btn--sm"
+            data-open-role-prompt="${escHtml(role.id)}"
+          >Open Prompt &rarr;</button>
+        </div>
+      </div>
+
+      <p class="team-detail-desc">${escHtml(role.description || "Specialist role")}</p>
+
+      <section class="team-detail-section" aria-label="Model assignment">
+        <div class="team-detail-section-head">
+          <div class="team-detail-section-title-wrap">
+            <h4>Model Tier &amp; IDE Resolution</h4>
+          </div>
+          <div class="as-toggletip-wrap">
+            <button
+              type="button"
+              class="as-toggletip-btn team-toggletip-btn"
+              data-tip-toggle="role-tier"
+              aria-expanded="${this.isTipVisible("role-tier") ? "true" : "false"}"
+              data-tip="Change this role's tier or override per-IDE models."
+              aria-label="Explain role tier"
+            >${renderIcon("help", { size: 13 })}</button>
+          </div>
+        </div>
+
+        <div class="as-guide-callout" ${this.isTipVisible("role-tier") ? "" : "hidden"}>
+          <strong>Why ${escHtml(activeTier)}?</strong> ${escHtml(rationale)}
+        </div>
+
+        ${
+          isMcp
+            ? `<div class="team-code-scroll" role="region" tabindex="0" aria-label="Role tier CLI command"><code>agent-studio models set-role ${escHtml(role.id)} --tier ${escHtml(activeTier)}</code></div>`
+            : `<div class="team-wb-model-controls">
+                <div>
+                  <span class="team-ctrl-label">Model Tier</span>
+                  <div class="team-seg-control" role="group" aria-label="Model tier for ${escHtml(role.name)}">
+                    ${(
+                      [
+                        { id: "", label: `Default (${recTier})` },
+                        { id: "fast", label: "Fast" },
+                        { id: "balanced", label: "Balanced" },
+                        { id: "reasoning", label: "Reasoning" },
+                      ] as Array<{ id: "" | ModelTier; label: string }>
+                    )
+                      .map(
+                        (opt) => `
+                          <button
+                            type="button"
+                            class="team-seg-btn"
+                            data-wb-tier="${opt.id}"
+                            data-role-id="${escHtml(role.id)}"
+                            aria-pressed="${explicitTier === opt.id ? "true" : "false"}"
+                            ${this.savingRouting ? "disabled" : ""}
+                          >${escHtml(opt.label)}</button>
+                        `
+                      )
+                      .join("")}
+                  </div>
+                </div>
+                <div>
+                  <label for="${escHtml(policySelectId)}" class="team-ctrl-label">Role Policy</label>
+                  <select
+                    id="${escHtml(policySelectId)}"
+                    class="ctx-select"
+                    data-role-policy="${escHtml(role.id)}"
+                    ${this.savingRouting ? "disabled" : ""}
+                  >
+                    <option value="" ${!rolePolicyOverride ? "selected" : ""}>Inherit (${escHtml(policySummaryLabel(wf.policy))})</option>
+                    <option value="prefer-fallback" ${rolePolicyOverride === "prefer-fallback" ? "selected" : ""}>Prefer Fallback</option>
+                    <option value="defer-to-host" ${rolePolicyOverride === "defer-to-host" ? "selected" : ""}>Defer to Host</option>
+                    <option value="pinned" ${rolePolicyOverride === "pinned" ? "selected" : ""}>Pinned</option>
+                  </select>
+                </div>
+              </div>`
+        }
+
+        <div class="clean-table-wrap" role="region" tabindex="0" aria-label="Resolved host models for ${escHtml(role.name)}">
+          <table class="clean-table">
+            <thead>
+              <tr>
+                <th scope="col">IDE Target</th>
+                <th scope="col">Resolved Model</th>
+                <th scope="col">Host Behavior</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${visibleIdes
+                .map((ide) => {
+                  const res = this.resolvePreviewForRoleIde(role, ide, team);
+                  const cell = this.formatResolvedModelCell(
+                    ide,
+                    res,
+                    wf.respectBuiltInOrchestrators
+                  );
+                  return `
+                    <tr>
+                      <th scope="row">
+                        <span class="team-ide-badge is-${escHtml(ide)}">${escHtml(getIdeMeta(ide).label)}</span>
+                      </th>
+                      <td class="team-resolved-model-cell ${cell.omitted ? "is-omitted" : ""}">${escHtml(cell.modelText)}</td>
+                      <td class="muted">${escHtml(cell.cue)}</td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="team-detail-section" aria-label="Capabilities and handoffs">
+        <div class="team-kv-grid">
+          <span class="team-kv-label">Capabilities</span>
+          <div class="team-tag-wrap">
+            ${
+              role.capabilities.length > 0
+                ? role.capabilities.map((c) => `<span class="as-tag">${escHtml(c)}</span>`).join("")
+                : `<span class="muted">Default capabilities</span>`
+            }
+          </div>
+          <span class="team-kv-label">Handoffs</span>
+          <div class="team-tag-wrap">
+            ${
+              role.handoffs.length > 0
+                ? role.handoffs
+                    .map(
+                      (h) =>
+                        `<button type="button" class="team-handoff-btn" data-jump-role="${escHtml(h)}">&rarr; ${escHtml(h)}</button>`
+                    )
+                    .join("")
+                : `<span class="muted">Terminal / standalone role</span>`
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="team-detail-section" aria-label="Canonical prompt preview">
+        <div class="team-detail-section-head">
+          <h4>Canonical Prompt Preview</h4>
+          <button
+            type="button"
+            class="as-btn as-btn--ghost as-btn--sm"
+            data-copy-role-prompt="${escHtml(role.id)}"
+          >${renderIcon("copy", { size: 13 })} <span>Copy Prompt</span></button>
+        </div>
+        <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="Prompt content">
+          <pre class="team-prompt-pre"><code>${escHtml(role.preview || "(empty prompt)")}</code></pre>
+        </div>
+      </section>
+    `;
+  }
+
+  private renderExplorerTab(
+    _team: TeamDetailsResponse,
+    scopedDefs: TeamDefinitionEntry[],
+    scopedSkills: TeamSkillEntry[],
+    defClassifications: Map<TeamDefinitionEntry, DefinitionClassification>,
+    projectCustomCount: number,
+    globalCount: number
+  ): {
+    html: string;
+    filteredDefs: TeamDefinitionEntry[];
+    filteredSkills: TeamSkillEntry[];
+  } {
+    const lockedIde = this.embedScope.lockedIde;
+    const visibleIdeFilters = lockedIde
+      ? IDE_SOURCE_FILTERS.filter((f) => f.id === "canonical" || f.id === lockedIde)
+      : IDE_SOURCE_FILTERS;
+
+    const chips: Array<{ id: SourceFilter; label: string }> =
+      this.catalogTab === "definitions"
+        ? [
+            { id: "all", label: `All (${scopedDefs.length})` },
+            { id: "project-custom", label: `Project / Custom (${projectCustomCount})` },
+            ...(globalCount > 0
+              ? [{ id: "global" as SourceFilter, label: `Global (${globalCount})` }]
+              : []),
+            ...visibleIdeFilters.map((f) => ({ id: f.id as SourceFilter, label: f.label })),
+          ]
+        : [
+            { id: "all", label: `All (${scopedSkills.length})` },
+            { id: "core", label: "Core Skills" },
+            { id: "workspace", label: "Workspace Skills" },
+            ...visibleIdeFilters.map((f) => ({ id: f.id as SourceFilter, label: f.label })),
+          ];
+
+    if (!chips.some((c) => c.id === this.sourceFilter)) {
+      this.sourceFilter = "all";
+    }
+
+    const q = this.explorerSearch.trim().toLowerCase();
+
+    const filteredDefs = scopedDefs.filter((d) => {
+      const info = defClassifications.get(d);
+      if (this.sourceFilter === "project-custom" && !info?.isProjectCustom) return false;
+      else if (this.sourceFilter === "global" && info?.scope !== "global") return false;
+      else if (
+        this.sourceFilter !== "all" &&
+        this.sourceFilter !== "project-custom" &&
+        this.sourceFilter !== "global" &&
+        d.source_ide !== this.sourceFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return `${d.id} ${d.name} ${d.description} ${d.source_path}`.toLowerCase().includes(q);
+    });
+
+    const filteredSkills = scopedSkills.filter((s) => {
+      const origin = classifySkillOrigin(s);
+      if (this.sourceFilter === "core" && origin !== "core") return false;
+      else if (this.sourceFilter === "workspace" && origin !== "workspace") return false;
+      else if (
+        this.sourceFilter !== "all" &&
+        this.sourceFilter !== "core" &&
+        this.sourceFilter !== "workspace" &&
+        s.source_ide !== this.sourceFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return `${s.id} ${s.name} ${s.description} ${s.source_path}`.toLowerCase().includes(q);
+    });
+
+    const activeDef =
+      filteredDefs.find((d) => getDefinitionKey(d) === this.selectedDefKey) ||
+      filteredDefs[0] ||
+      null;
+    if (activeDef) this.selectedDefKey = getDefinitionKey(activeDef);
+
+    const activeSkill =
+      filteredSkills.find((s) => getSkillKey(s) === this.selectedSkillKey) ||
+      filteredSkills[0] ||
+      null;
+    if (activeSkill) this.selectedSkillKey = getSkillKey(activeSkill);
+
+    const emptyDefMsg =
+      this.sourceFilter === "project-custom"
+        ? "No project-specific custom (non-roster) agents found in .agents/agents/, .claude/agents/, or .github/agents/."
+        : this.sourceFilter === "global"
+          ? "No global agent definitions found in ~/.gemini/, ~/.claude/agents/, or ~/.copilot/."
+          : "No definitions match your filter.";
+
+    const html = `
+      <div class="team-summary-strip">
+        <div class="team-seg-control" role="group" aria-label="Explorer mode">
+          <button
+            type="button"
+            class="team-seg-btn"
+            data-catalog-tab="definitions"
+            aria-pressed="${this.catalogTab === "definitions" ? "true" : "false"}"
+          >Agent Definitions (${scopedDefs.length})</button>
+          <button
+            type="button"
+            class="team-seg-btn"
+            data-catalog-tab="skills"
+            aria-pressed="${this.catalogTab === "skills" ? "true" : "false"}"
+          >Skills Browser (${scopedSkills.length})</button>
+        </div>
+        <span class="muted">Inspect compiled IDE frontmatter, tool allowlists, or skill triggers</span>
+      </div>
+
+      <div class="team-guide-banner-wrap" ${this.isTipVisible("explorer") ? "" : "hidden"}>
+        <div class="as-guide-callout" ${this.isTipVisible("explorer") ? "" : "hidden"}>
+          <strong>Compiled Definitions &amp; Skills:</strong> Browse canonical <code>.agent-team/</code> prompts alongside compiled IDE adapters and <code>SKILL.md</code> triggers.
+        </div>
+      </div>
+
+      <div class="team-md-workspace">
+        <div class="team-md-master">
+          <div class="team-md-master-controls">
+            <div class="team-search-box">
+              ${renderIcon("search", { size: 14 })}
+              <input
+                type="search"
+                class="team-search-input"
+                id="explorerSearchInput"
+                placeholder="Filter ${this.catalogTab === "definitions" ? "agents or paths…" : "skills or triggers…"}"
+                value="${escHtml(this.explorerSearch)}"
+                aria-label="Filter prompts and skills"
+              />
+              ${
+                this.explorerSearch
+                  ? `<button type="button" class="team-search-clear" data-explorer-search-clear aria-label="Clear filter">${renderIcon("close", { size: 13 })}</button>`
+                  : ""
+              }
+            </div>
+            <div class="team-filter-strip" role="group" aria-label="Filter by source IDE or scope">
+              ${chips
+                .map(
+                  (c) => `
+                    <button
+                      type="button"
+                      class="team-f-chip"
+                      data-source-filter="${escHtml(c.id)}"
+                      aria-pressed="${this.sourceFilter === c.id ? "true" : "false"}"
+                    >${escHtml(c.label)}</button>
+                  `
+                )
+                .join("")}
+            </div>
+          </div>
+
+          <div
+            class="team-md-list-scroll"
+            role="listbox"
+            aria-label="${this.catalogTab === "definitions" ? "Agent definitions" : "Skills"}"
+          >
+            ${
+              this.catalogTab === "definitions"
+                ? filteredDefs.length === 0
+                  ? `<div class="team-detail-section">
+                      <p class="team-detail-desc">${escHtml(emptyDefMsg)}</p>
+                      <button type="button" class="as-btn as-btn--sm" data-reset-explorer-filters>Reset Filters</button>
+                    </div>`
+                  : filteredDefs
+                      .map((d, idx) => {
+                        const info = defClassifications.get(d);
+                        const sel = Boolean(activeDef && getDefinitionKey(activeDef) === getDefinitionKey(d));
+                        const scopeTag = info?.isProjectCustom
+                          ? "Custom"
+                          : info?.scope === "global"
+                            ? "Global"
+                            : "Roster";
+                        return `
+                          <button
+                            type="button"
+                            class="team-list-row"
+                            data-def-idx="${idx}"
+                            aria-pressed="${sel ? "true" : "false"}"
+                          >
+                            <div class="team-list-row-top">
+                              <span class="team-list-row-name">${escHtml(d.name || d.id)}</span>
+                              <span class="team-ide-badge ${sourceIdeBadgeClass(d.source_ide)}">${escHtml(sourceIdeLabel(d.source_ide, true))}</span>
+                            </div>
+                            <div class="team-list-row-sub">
+                              <span class="team-list-row-model">${escHtml(d.source_path)}</span>
+                              <span class="team-list-row-role">${escHtml(scopeTag)}</span>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join("")
+                : filteredSkills.length === 0
+                  ? `<div class="team-detail-section">
+                      <p class="team-detail-desc">No skills match your filter.</p>
+                      <button type="button" class="as-btn as-btn--sm" data-reset-explorer-filters>Reset Filters</button>
+                    </div>`
+                  : filteredSkills
+                      .map((s, idx) => {
+                        const origin = classifySkillOrigin(s);
+                        const sel = Boolean(activeSkill && getSkillKey(activeSkill) === getSkillKey(s));
+                        return `
+                          <button
+                            type="button"
+                            class="team-list-row"
+                            data-skill-idx="${idx}"
+                            aria-pressed="${sel ? "true" : "false"}"
+                          >
+                            <div class="team-list-row-top">
+                              <span class="team-list-row-name">${escHtml(s.name || s.id)}</span>
+                              <span class="as-tag ${origin === "workspace" ? "as-tag--accent" : "as-tag--wait"}">${origin === "core" ? "Core" : "Workspace"}</span>
+                            </div>
+                            <div class="team-list-row-sub">
+                              <span class="team-list-row-model">${escHtml(s.source_path)}</span>
+                              <span class="team-list-row-role">${escHtml(sourceIdeLabel(s.source_ide, true))}</span>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join("")
+            }
+          </div>
+        </div>
+
+        <div class="team-md-detail" aria-live="polite">
+          ${
+            this.catalogTab === "definitions"
+              ? this.renderDefDetailPane(activeDef, defClassifications)
+              : this.renderSkillDetailPane(activeSkill)
+          }
+        </div>
+      </div>
+    `;
+
+    return { html, filteredDefs, filteredSkills };
+  }
+
+  private renderDefDetailPane(
+    def: TeamDefinitionEntry | null,
+    defClassifications: Map<TeamDefinitionEntry, DefinitionClassification>
+  ): string {
+    if (!def) {
+      return `<div class="team-detail-section"><p class="team-detail-desc">Select an agent definition on the left.</p></div>`;
+    }
+    const info = defClassifications.get(def);
+    const tools = def.tools ?? [];
+    const caps = def.capabilities ?? [];
+    const handoffs = def.handoffs ?? [];
+
+    return `
+      <div class="team-detail-card-head">
+        <div class="team-detail-title-col">
+          <div class="team-detail-title-row">
+            <h3>${escHtml(def.name || def.id)}</h3>
+            <span class="team-ide-badge ${sourceIdeBadgeClass(def.source_ide)}">${escHtml(sourceIdeLabel(def.source_ide))}</span>
+            ${
+              info?.isProjectCustom
+                ? `<span class="as-tag as-tag--accent">Project Custom</span>`
+                : info?.scope === "global"
+                  ? `<span class="as-tag as-tag--work">Global</span>`
+                  : `<span class="as-tag">Team Roster</span>`
+            }
+          </div>
+          <div class="team-detail-meta-line">
+            <code>${escHtml(def.source_path)}</code>
+            <button
+              type="button"
+              class="as-btn as-btn--ghost as-btn--sm"
+              data-copy-inline="${escHtml(def.source_path)}"
+              data-copy-lbl="Copy Path"
+            >${renderIcon("copy", { size: 13 })} <span>Copy Path</span></button>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="as-btn as-btn--sm"
+          data-copy-inline="${escHtml(def.preview || "")}"
+          data-copy-lbl="Copy Prompt"
+        >${renderIcon("copy", { size: 13 })} <span>Copy Prompt</span></button>
+      </div>
+
+      ${def.description ? `<p class="team-detail-desc">${escHtml(def.description)}</p>` : ""}
+
+      <section class="team-detail-section">
+        <div class="team-kv-grid">
+          <span class="team-kv-label">Model Setting</span>
+          <code class="mono">${escHtml(def.model || "inherited")}</code>
+          <span class="team-kv-label">Board Role</span>
+          <span>${escHtml(def.boardRole || def.roleType || "specialist")} &middot; ~${def.est_tokens} prompt tokens</span>
+          <span class="team-kv-label">Tool Allowlist</span>
+          <div class="team-tag-wrap">
+            ${
+              tools.length > 0
+                ? tools.map((t) => `<span class="as-tag">${escHtml(t)}</span>`).join("")
+                : caps.length > 0
+                  ? caps.map((c) => `<span class="as-tag">${escHtml(c)}</span>`).join("")
+                  : `<span class="muted">Inherited / default tools</span>`
+            }
+          </div>
+          ${
+            handoffs.length > 0
+              ? `<span class="team-kv-label">Handoffs</span>
+                 <div class="team-tag-wrap">
+                   ${handoffs
+                     .map(
+                       (h) =>
+                         `<button type="button" class="team-handoff-btn" data-jump-role="${escHtml(h)}">&rarr; ${escHtml(h)}</button>`
+                     )
+                     .join("")}
+                 </div>`
+              : ""
+          }
+        </div>
+      </section>
+
+      <section class="team-detail-section">
+        <div class="team-detail-section-head">
+          <h4>Compiled Prompt &amp; Frontmatter</h4>
+        </div>
+        <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="Compiled definition preview">
+          <pre class="team-prompt-pre"><code>${escHtml(def.preview || "(empty definition)")}</code></pre>
+        </div>
+      </section>
+    `;
+  }
+
+  private renderSkillDetailPane(skill: TeamSkillEntry | null): string {
+    if (!skill) {
+      return `<div class="team-detail-section"><p class="team-detail-desc">Select a skill on the left.</p></div>`;
+    }
+    const origin = classifySkillOrigin(skill);
+    const triggers = extractSkillTriggers(skill);
+
+    return `
+      <div class="team-detail-card-head">
+        <div class="team-detail-title-col">
+          <div class="team-detail-title-row">
+            <h3>${escHtml(skill.name || skill.id)}</h3>
+            <span class="as-tag ${origin === "workspace" ? "as-tag--accent" : "as-tag--wait"}">${origin === "core" ? "Core Skill" : "Workspace Skill"}</span>
+            <span class="team-ide-badge ${sourceIdeBadgeClass(skill.source_ide)}">${escHtml(sourceIdeLabel(skill.source_ide))}</span>
+          </div>
+          <div class="team-detail-meta-line">
+            <code>${escHtml(skill.source_path)}</code>
+            <button
+              type="button"
+              class="as-btn as-btn--ghost as-btn--sm"
+              data-copy-inline="${escHtml(skill.source_path)}"
+              data-copy-lbl="Copy Path"
+            >${renderIcon("copy", { size: 13 })} <span>Copy Path</span></button>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="as-btn as-btn--sm"
+          data-copy-inline="${escHtml(skill.preview || "")}"
+          data-copy-lbl="Copy SKILL.md"
+        >${renderIcon("copy", { size: 13 })} <span>Copy SKILL.md</span></button>
+      </div>
+
+      ${skill.description ? `<p class="team-detail-desc">${escHtml(skill.description)}</p>` : ""}
+
+      <section class="team-detail-section">
+        <div class="team-detail-section-head">
+          <h4>When This Skill Activates</h4>
+        </div>
+        <div class="team-detail-desc">${escHtml(triggers)}</div>
+      </section>
+
+      <section class="team-detail-section">
+        <div class="team-detail-section-head">
+          <h4>SKILL.md Preview (~${skill.est_tokens} tokens)</h4>
+        </div>
+        <div class="team-prompt-pre-wrap" role="region" tabindex="0" aria-label="Skill instructions preview">
+          <pre class="team-prompt-pre"><code>${escHtml(skill.preview || "(empty skill)")}</code></pre>
+        </div>
+      </section>
+    `;
+  }
+
+  private renderRoutingTab(team: TeamDetailsResponse): string {
+    const wf = this.getEffectiveWorkflowRouting(team);
+    const isMcp = Boolean(this.embedScope.mcpAppMode);
+    const lockedIde = this.embedScope.lockedIde;
+    const layers = this.modelIndex?.layers;
+    const summary = team.modelIndexSummary;
+
+    const hasWorkspace = Boolean(layers?.workspaceExists ?? summary?.hasWorkspaceOverlay);
+    const hasGlobal = Boolean(layers?.globalExists ?? summary?.hasGlobalOverlay);
+    const globalDiffers = Boolean(
+      layers?.globalDiffersFromWorkspace ?? summary?.globalDiffersFromWorkspace
+    );
+
+    const sourceBadgeText = hasWorkspace
+      ? "Workspace Overlay"
+      : hasGlobal
+        ? "Global Overlay"
+        : "Built-in Defaults";
+    const sourceTagClass = hasWorkspace ? "as-tag--live" : hasGlobal ? "as-tag--accent" : "";
+
+    const policyDesc = getPolicyDescription(wf.policy, lockedIde);
+    const respectLabel = getRespectOrchestratorLabel(lockedIde);
+    const priorityLabel = formatSelectionPriority(
+      wf.selectionPriority ?? this.modelIndex?.effective.selectionPriority
+    );
+    const humanQuestionsMode = team.workflow?.humanQuestions ?? "studio-mcp";
+    const cliPolicyCmd = `agent-studio models set-policy ${wf.policy} --respect-host ${wf.respectBuiltInOrchestrators ? "true" : "false"} --sync`;
+    const cliQuestionsCmd = `agent-studio models set-questions ${humanQuestionsMode === "studio-mcp" ? "native-ide" : "studio-mcp"} --sync`;
+
+    const enf = team.workflow.enforcement;
+    const checkpoints = Object.entries(team.workflow.checkpoints ?? {});
+
+    return `
+      <div class="team-settings-scroll">
+        <section
+          class="team-detail-section"
+          aria-labelledby="modelRoutingHeading"
+          aria-busy="${this.savingRouting ? "true" : "false"}"
+        >
+          <div class="team-detail-section-head">
+            <div class="team-detail-section-title-wrap">
+              <h3 id="modelRoutingHeading">Model Routing &amp; Host Compatibility</h3>
+              <span class="as-tag ${sourceTagClass}">${escHtml(sourceBadgeText)}</span>
+              <span class="as-tag" title="Deterministic candidate ranking order">${escHtml(priorityLabel)}</span>
+              <div class="as-toggletip-wrap">
+                <button
+                  type="button"
+                  class="as-toggletip-btn team-toggletip-btn"
+                  data-tip-toggle="mr-policy"
+                  aria-expanded="${this.isTipVisible("mr-policy") ? "true" : "false"}"
+                  data-tip="Controls how roles pick models across IDEs."
+                  aria-label="Explain routing policy"
+                >${renderIcon("help", { size: 13 })}</button>
+              </div>
+            </div>
+            <div class="team-detail-actions">
+              ${
+                globalDiffers && !isMcp
+                  ? `<button type="button" class="as-btn as-btn--sm" data-mr-adopt ${this.savingRouting ? "disabled" : ""}>Adopt Global Catalog</button>`
+                  : ""
+              }
+              <button type="button" class="as-btn as-btn--primary as-btn--sm" data-mr-open-index>
+                ${isMcp ? "Inspect Model Index" : "Inspect / Edit Model Index"}
+              </button>
+            </div>
+          </div>
+
+          <div class="as-guide-callout" ${this.isTipVisible("mr-policy") ? "" : "hidden"}>
+            <strong>Choosing a policy:</strong> <b>Prefer Fallback</b> keeps reasoning roles sharp while still honoring IDE pickers; <b>Defer to Host</b> hands model selection to your live session; <b>Pinned</b> enforces exact IDs.
+          </div>
+
+          ${
+            isMcp
+              ? `<div class="team-detail-section is-sunken">
+                  <div class="team-tag-wrap">
+                    <span class="as-tag as-tag--wait">Policy: ${escHtml(wf.policy)}</span>
+                    <span class="as-tag ${wf.respectBuiltInOrchestrators ? "as-tag--live" : ""}">${escHtml(respectLabel)}</span>
+                    <span class="as-tag ${humanQuestionsMode === "studio-mcp" ? "as-tag--live" : ""}">Questions: ${humanQuestionsMode === "studio-mcp" ? "Studio Direct (ask_human)" : "Native IDE"}</span>
+                  </div>
+                  <div class="mi-cli-row">
+                    <div class="team-code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Set model routing policy CLI command"><code>${escHtml(cliPolicyCmd)}</code></div>
+                    <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-copy-inline="${escHtml(cliPolicyCmd)}" data-copy-lbl="Copy CLI">${renderIcon("copy", { size: 13 })} <span>Copy CLI</span></button>
+                  </div>
+                  <div class="mi-cli-row">
+                    <div class="team-code-scroll cp-cmd-scroll" role="region" tabindex="0" aria-label="Set human questions mode CLI command"><code>${escHtml(cliQuestionsCmd)}</code></div>
+                    <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-copy-inline="${escHtml(cliQuestionsCmd)}" data-copy-lbl="Copy CLI">${renderIcon("copy", { size: 13 })} <span>Copy CLI</span></button>
+                  </div>
+                </div>`
+              : `<div class="team-settings-grid-2">
+                  <div>
+                    <label for="mrPolicySelect" class="team-ctrl-label">Default Routing Policy</label>
+                    <select id="mrPolicySelect" class="ctx-select mr-select" data-mr-policy ${this.savingRouting ? "disabled" : ""}>
+                      <option value="prefer-fallback" ${wf.policy === "prefer-fallback" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("prefer-fallback", lockedIde))}</option>
+                      <option value="defer-to-host" ${wf.policy === "defer-to-host" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("defer-to-host", lockedIde))}</option>
+                      <option value="pinned" ${wf.policy === "pinned" ? "selected" : ""}>${escHtml(getPolicyOptionLabel("pinned", lockedIde))}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <span class="team-ctrl-label">Human Questions Mode</span>
+                    <div class="team-seg-control is-full" role="group" aria-label="Human Questions Mode">
+                      <button
+                        type="button"
+                        class="team-seg-btn"
+                        data-action="set-human-questions"
+                        data-mode="studio-mcp"
+                        aria-pressed="${humanQuestionsMode === "studio-mcp" ? "true" : "false"}"
+                        ${this.savingRouting ? "disabled" : ""}
+                      >Studio Direct (ask_human)</button>
+                      <button
+                        type="button"
+                        class="team-seg-btn"
+                        data-action="set-human-questions"
+                        data-mode="native-ide"
+                        aria-pressed="${humanQuestionsMode === "native-ide" ? "true" : "false"}"
+                        ${this.savingRouting ? "disabled" : ""}
+                      >Native IDE</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="team-check-row">
+                  <label class="team-check-label">
+                    <input type="checkbox" data-mr-respect-host ${wf.respectBuiltInOrchestrators ? "checked" : ""} ${this.savingRouting ? "disabled" : ""} />
+                    <span>${escHtml(respectLabel)}</span>
+                  </label>
+                  <label class="team-check-label">
+                    <input type="checkbox" data-mr-sync-toggle ${this.syncOnSave ? "checked" : ""} ${this.savingRouting ? "disabled" : ""} />
+                    <span>Sync IDE adapters on save</span>
+                  </label>
+                </div>`
+          }
+
+          <p class="team-policy-desc">${escHtml(policyDesc)}</p>
+        </section>
+
+        <div class="team-settings-grid-2">
+          <section class="team-detail-section" aria-label="Workflow stages and guardrails">
+            <div class="team-detail-section-head">
+              <h4>Workflow Stages &amp; Guardrails</h4>
+              <span class="muted mono">${escHtml(team.workflow.boardPath || "pipeline/board.json")}</span>
+            </div>
+            <div class="team-stage-pipeline" aria-label="Workflow lifecycle stages">
+              ${team.workflow.stages
+                .map(
+                  (st, idx) => `
+                    ${idx > 0 ? `<span class="muted" aria-hidden="true">${renderIcon("chevronRight", { size: 13 })}</span>` : ""}
+                    <span class="team-stage-node ${st === "test" || st === "done" ? "is-gate" : ""}">${escHtml(st)}</span>
+                  `
+                )
+                .join("")}
+            </div>
+            <ul class="team-rule-list">
+              <li>
+                <span class="team-rule-icon ${enf.orchestratorReadOnly ? "is-ok" : "is-muted"}">${renderIcon(enf.orchestratorReadOnly ? "check" : "info", { size: 14 })}</span>
+                <span>Orchestrator stays read-only (dispatches specialists)</span>
+              </li>
+              <li>
+                <span class="team-rule-icon ${enf.qaGateRequired ? "is-ok" : "is-muted"}">${renderIcon(enf.qaGateRequired ? "check" : "info", { size: 14 })}</span>
+                <span>QA gate testrun required before <code>test &rarr; done</code></span>
+              </li>
+              <li>
+                <span class="team-rule-icon ${enf.blockDirectBoardEdits ? "is-ok" : "is-muted"}">${renderIcon(enf.blockDirectBoardEdits ? "check" : "info", { size: 14 })}</span>
+                <span>Direct edits to <code>${escHtml(team.workflow.boardPath || "pipeline/board.json")}</code> blocked</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="team-detail-section" aria-label="Context Smart-Zone thresholds">
+            <div class="team-detail-section-head">
+              <h4>Context Smart-Zone Thresholds</h4>
+              <div class="as-toggletip-wrap">
+                <button
+                  type="button"
+                  class="as-toggletip-btn team-toggletip-btn"
+                  data-tip-toggle="sz-help"
+                  aria-expanded="${this.isTipVisible("sz-help") ? "true" : "false"}"
+                  data-tip="Optimal window thresholds before context drift."
+                  aria-label="Explain context thresholds"
+                >${renderIcon("help", { size: 13 })}</button>
+              </div>
+            </div>
+            <div class="team-sz-bar" aria-label="45% smart zone, 55% handoff, 70% compact">
+              <div class="team-sz-seg-smart"></div>
+              <div class="team-sz-seg-handoff"></div>
+              <div class="team-sz-seg-drift"></div>
+              <div class="team-sz-seg-compact"></div>
+            </div>
+            <ul class="team-rule-list">
+              <li><span class="as-tag as-tag--live">&le; 45%</span> <span><strong>Smart Zone:</strong> Peak reasoning &amp; accuracy band</span></li>
+              <li><span class="as-tag as-tag--work">55%</span> <span><strong>Handoff Advisory:</strong> Pause scans &amp; hand off cleanly</span></li>
+              <li><span class="as-tag as-tag--err">70%+</span> <span><strong>Compact Threshold:</strong> Summarize history before drift</span></li>
+            </ul>
+            <div class="as-guide-callout" ${this.isTipVisible("sz-help") ? "" : "hidden"}>
+              Keeping specialists below 45% context utilization avoids stale recall and wasted retries.
+            </div>
+          </section>
+        </div>
+
+        <section class="team-detail-section" aria-label="Verification checkpoints">
+          <div class="team-detail-section-head">
+            <h4>Verification Checkpoints</h4>
+            <span class="muted">Required commands before closing sprint items</span>
+          </div>
+          ${
+            checkpoints.length === 0
+              ? `<p class="team-detail-desc muted">No verification checkpoints defined in <code>.agent-team/team.yaml</code>.</p>`
+              : `<div class="team-settings-grid-2">
+                  ${checkpoints
+                    .map(([cpId, cp]) => {
+                      const passText =
+                        cp.pass && cp.pass.length > 0
+                          ? cp.pass.join(" ")
+                          : "Exit code 0 with zero errors.";
+                      return `
+                        <article class="team-detail-section is-sunken">
+                          <div class="team-detail-section-head">
+                            <div class="team-detail-section-title-wrap">
+                              <span class="as-tag as-tag--wait">${escHtml(cpId)}</span>
+                              <strong>${escHtml(cp.title)}</strong>
+                            </div>
+                            ${
+                              cp.command
+                                ? `<button
+                                    type="button"
+                                    class="as-btn as-btn--ghost as-btn--sm"
+                                    data-copy-cp="${escHtml(cpId)}"
+                                  >${renderIcon("copy", { size: 13 })} <span>Copy</span></button>`
+                                : ""
+                            }
+                          </div>
+                          ${
+                            cp.command
+                              ? `<div class="team-code-scroll" role="region" tabindex="0" aria-label="${escHtml(cpId)} command"><code>${escHtml(cp.command)}</code></div>`
+                              : ""
+                          }
+                          <div class="muted">${escHtml(passText)}</div>
+                        </article>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+          }
         </section>
       </div>
     `;
-
-    this.bindInteractions(team, filteredSkills, filteredDefs);
-    const teamViewEl = this.root.querySelector<HTMLElement>(".team-view");
-    if (teamViewEl && prevScrollTop > 0) teamViewEl.scrollTop = prevScrollTop;
-    if (restoreFocusSelector) {
-      this.root.querySelector<HTMLElement>(restoreFocusSelector)?.focus();
-    }
   }
 
-  private renderSkillsGrid(skills: TeamSkillEntry[]): string {
-    if (skills.length === 0) {
-      return `<div class="empty-state">No skills match the selected IDE filter.</div>`;
-    }
-    return `
-      <div class="team-defs-grid">
-        ${skills
-          .map((s, idx) => {
-            const m = sourceBadgeMeta(s.source_ide);
-            return `
-              <button type="button" class="def-tile" data-skill-idx="${idx}">
-                <div class="def-tile-top">
-                  <strong>${escHtml(s.name || s.id)}</strong>
-                  <span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>
-                </div>
-                <p class="def-tile-desc">${escHtml(trunc(s.description || s.source_path, 120))}</p>
-                <div class="def-tile-foot">
-                  <code>${escHtml(trunc(s.source_path, 42))}</code>
-                  <span class="token-est">~${s.est_tokens}t</span>
-                </div>
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
-    `;
-  }
+  private bindWorkbenchEvents(
+    container: HTMLElement,
+    team: TeamDetailsResponse,
+    role: TeamRosterEntry,
+    inSheet = false
+  ): void {
+    const lockedIde = this.embedScope.lockedIde;
+    const rosterIds = new Set(team.roster.map((r) => r.id));
 
-  private renderDefinitionsGrid(
-    defs: TeamDefinitionEntry[],
-    classifications: Map<TeamDefinitionEntry, DefinitionClassification>,
-    activeFilter: SourceFilter
-  ): string {
-    if (defs.length === 0) {
-      const msg =
-        activeFilter === "project-custom"
-          ? "No project-specific custom (non-roster) agents found in .agents/agents/, .claude/agents/, or .github/agents/."
-          : activeFilter === "global"
-            ? "No global agent definitions found in ~/.gemini/, ~/.claude/agents/, or ~/.copilot/ ($COPILOT_HOME)."
-            : "No agent definitions match the selected filter.";
-      return `<div class="empty-state">${escHtml(msg)}</div>`;
-    }
-    return `
-      <div class="team-defs-grid">
-        ${defs
-          .map((d, idx) => {
-            const m = sourceBadgeMeta(d.source_ide);
-            const info = classifications.get(d);
-            const tools = (d.tools ?? d.capabilities ?? []).slice(0, 5);
-            const extraTools = Math.max(0, (d.tools ?? d.capabilities ?? []).length - tools.length);
-            return `
-              <button type="button" class="def-tile ${info?.isProjectCustom ? "is-project-custom" : ""}" data-def-idx="${idx}">
-                <div class="def-tile-top">
-                  <div class="def-tile-name">
-                    <strong>${escHtml(d.name || d.id)}</strong>
-                    <code>${escHtml(d.id)}</code>
-                  </div>
-                  <div class="def-tile-badges">
-                    ${info ? renderDefinitionScopeBadges(info) : ""}
-                    <span class="ide-chip" style="color:${m.color};border-color:${m.border};background:${m.bg}">${escHtml(m.label)}</span>
-                  </div>
-                </div>
-                <p class="def-tile-desc">${escHtml(trunc(d.description || d.source_path, 110))}</p>
-                ${
-                  tools.length > 0
-                    ? `<div class="chip-wrap">
-                        ${tools.map((t) => `<span class="cap-chip">${escHtml(t)}</span>`).join("")}
-                        ${extraTools > 0 ? `<span class="cap-chip">+${extraTools}</span>` : ""}
-                      </div>`
-                    : ""
-                }
-                <div class="def-tile-foot">
-                  <code>${escHtml(trunc(d.source_path, 42))}</code>
-                  <span class="token-est">~${d.est_tokens}t</span>
-                </div>
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
-    `;
+    container.querySelectorAll<HTMLButtonElement>("[data-tip-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.tipToggle;
+        if (!key) return;
+        if (this.expandedTips.has(key)) this.expandedTips.delete(key);
+        else this.expandedTips.add(key);
+        this.render();
+        if (inSheet && this.dialog.open) {
+          this.openRosterCoverSheet(role, team);
+        }
+      });
+    });
+
+    container.querySelectorAll<HTMLButtonElement>("[data-wb-tier]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const roleId = btn.dataset.roleId || role.id;
+        const val = btn.dataset.wbTier ? (btn.dataset.wbTier as ModelTier) : null;
+        void this.mutateRouting(
+          { role: { id: roleId, modelTier: val } },
+          val
+            ? `Set ${roleId} modelTier to "${val}".`
+            : `Reset ${roleId} modelTier to Model Index default.`,
+          inSheet ? undefined : `[data-wb-tier="${btn.dataset.wbTier}"]`
+        ).then(() => {
+          if (inSheet && this.dialog.open) {
+            const updated = this.data?.roster.find((r) => r.id === roleId);
+            if (updated && this.data) this.openRosterCoverSheet(updated, this.data);
+          }
+        });
+      });
+    });
+
+    container.querySelectorAll<HTMLSelectElement>("[data-role-policy]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const roleId = sel.dataset.rolePolicy || role.id;
+        const val = sel.value ? (sel.value as ModelRoutingPolicy) : null;
+        void this.mutateRouting(
+          { role: { id: roleId, modelPolicy: val } },
+          val
+            ? `Set ${roleId} modelPolicy to "${val}".`
+            : `Inherited ${roleId} policy from workflow default.`,
+          inSheet ? undefined : `[data-role-policy="${roleId}"]`
+        ).then(() => {
+          if (inSheet && this.dialog.open) {
+            const updated = this.data?.roster.find((r) => r.id === roleId);
+            if (updated && this.data) this.openRosterCoverSheet(updated, this.data);
+          }
+        });
+      });
+    });
+
+    container.querySelector<HTMLButtonElement>("[data-roster-override]")?.addEventListener("click", () => {
+      this.openRoleOverrideModal(role, team);
+    });
+
+    container.querySelector<HTMLButtonElement>("[data-open-role-prompt]")?.addEventListener("click", () => {
+      if (this.dialog.open) this.dialog.close();
+      const scopedDefs = lockedIde
+        ? team.definitions.filter((d) => d.source_ide === "canonical" || d.source_ide === lockedIde)
+        : team.definitions;
+      const matchDef =
+        scopedDefs.find((d) => d.id === role.id && d.source_ide === "canonical") ||
+        scopedDefs.find((d) => d.id === role.id || d.id.endsWith(`-${role.id}`));
+      if (matchDef && !inSheet) {
+        this.activeTab = "explorer";
+        this.catalogTab = "definitions";
+        this.sourceFilter = "all";
+        this.explorerSearch = "";
+        this.selectedDefKey = getDefinitionKey(matchDef);
+        this.render('[data-team-tab="explorer"]');
+      } else {
+        this.openPromptTextModal(
+          role.name,
+          role.source_path || role.promptFile,
+          role.preview || "(empty prompt)",
+          "Copy Prompt"
+        );
+      }
+    });
+
+    container.querySelectorAll<HTMLButtonElement>("[data-jump-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.dataset.jumpRole;
+        if (!targetId || !rosterIds.has(targetId)) return;
+        this.activeTab = "roster";
+        this.rosterFilter = "all";
+        this.rosterSearch = "";
+        this.selectedRoleId = targetId;
+        this.render(`[data-select-role="${targetId}"]`);
+        if (inSheet && this.dialog.open) {
+          const target = team.roster.find((r) => r.id === targetId);
+          if (target) this.openRosterCoverSheet(target, team);
+        }
+      });
+    });
+
+    container.querySelector<HTMLButtonElement>("[data-copy-role-prompt]")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      await this.triggerCopyButton(btn, role.preview || "", "Copy Prompt", inSheet);
+    });
   }
 
   private bindInteractions(
     team: TeamDetailsResponse,
-    filteredSkills: TeamSkillEntry[],
-    filteredDefs: TeamDefinitionEntry[]
+    scopedDefs: TeamDefinitionEntry[],
+    scopedSkills: TeamSkillEntry[],
+    filteredDefs: TeamDefinitionEntry[],
+    filteredSkills: TeamSkillEntry[]
   ): void {
     this.root
       .querySelector("[data-team-refresh]")
       ?.addEventListener("click", () => void this.load(this.currentProject));
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-copy-cp]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const cpId = btn.dataset.copyCp;
-        const cmd = cpId ? team.workflow.checkpoints[cpId]?.command : undefined;
-        if (!cmd) return;
-        const ok = await copyTextSafe(cmd);
-        btn.textContent = ok ? "Copied ✓" : "Failed";
-        btn.classList.toggle("copied", ok);
-        window.setTimeout(() => {
-          btn.textContent = "Copy";
-          btn.classList.remove("copied");
-        }, 1600);
-      });
+    this.root.querySelector("[data-team-guides-toggle]")?.addEventListener("click", () => {
+      this.showGuides = !this.showGuides;
+      this.render("[data-team-guides-toggle]");
     });
 
-    // Model Routing Policy Bar interactions
-    this.root.querySelector<HTMLSelectElement>("[data-mr-policy]")?.addEventListener("change", (ev) => {
-      const policy = (ev.target as HTMLSelectElement).value as ModelRoutingPolicy;
-      void this.mutateRouting(
-        { workflow: { policy } },
-        `Updated default routing policy to "${policy}".`,
-        "[data-mr-policy]"
-      );
+    this.root.querySelector("[data-team-dismiss-toast]")?.addEventListener("click", () => {
+      this.routingStatus = null;
+      this.render();
     });
-
-    this.root
-      .querySelector<HTMLInputElement>("[data-mr-respect-host]")
-      ?.addEventListener("change", (ev) => {
-        const checked = (ev.target as HTMLInputElement).checked;
-        const label = getRespectOrchestratorLabel(this.embedScope.lockedIde);
-        void this.mutateRouting(
-          { workflow: { respectBuiltInOrchestrators: checked } },
-          checked ? `Enabled ${label}.` : `Disabled ${label}.`,
-          "[data-mr-respect-host]"
-        );
-      });
-
-    this.root
-      .querySelectorAll<HTMLButtonElement>("[data-action='set-human-questions']")
-      .forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const mode = btn.dataset.mode as "studio-mcp" | "native-ide";
-          if (!mode) return;
-          void this.mutateRouting(
-            { workflow: { humanQuestions: mode } },
-            `Set human questions mode to "${mode === "studio-mcp" ? "Studio Direct (ask_human)" : "Native IDE"}".`,
-            `[data-action='set-human-questions'][data-mode='${mode}']`
-          );
-        });
-      });
-
-    this.root
-      .querySelector<HTMLInputElement>("[data-mr-sync-toggle]")
-      ?.addEventListener("change", (ev) => {
-        this.syncOnSave = (ev.target as HTMLInputElement).checked;
-      });
 
     this.root.querySelector("[data-mr-retry]")?.addEventListener("click", () => {
       this.routingStatus?.retryFn?.();
     });
 
-    this.root.querySelector("[data-mr-adopt]")?.addEventListener("click", () => {
-      void this.adoptGlobalCatalog(team);
-    });
-
     this.root.querySelector("[data-mr-open-index]")?.addEventListener("click", () => {
-      const view =
-        this.modelIndex ?? synthesizeModelIndexViewFromTeam(team);
+      const view = this.modelIndex ?? synthesizeModelIndexViewFromTeam(team);
       this.modelIndexDialog.open({
         view,
         projectId: this.currentProject,
@@ -2094,124 +2789,282 @@ export class TeamView {
       });
     });
 
-    this.root.querySelector<HTMLButtonElement>("[data-mr-copy-cli]")?.addEventListener("click", async (ev) => {
-      const btn = ev.currentTarget as HTMLButtonElement;
-      const cmd = btn.dataset.mrCopyCli ?? "";
-      const ok = await copyTextSafe(cmd);
-      btn.textContent = ok ? "Copied ✓" : "Failed";
-      btn.classList.toggle("copied", ok);
-      window.setTimeout(() => {
-        btn.textContent = "Copy CLI";
-        btn.classList.remove("copied");
-      }, 1500);
-    });
-
-    // Per-role tier & policy controls
-    this.root.querySelectorAll<HTMLSelectElement>("[data-role-tier]").forEach((sel) => {
-      sel.addEventListener("change", () => {
-        const roleId = sel.dataset.roleTier;
-        if (!roleId) return;
-        const val = sel.value ? (sel.value as ModelTier) : null;
-        void this.mutateRouting(
-          { role: { id: roleId, modelTier: val } },
-          val
-            ? `Set ${roleId} modelTier to "${val}".`
-            : `Reset ${roleId} modelTier to Model Index default.`,
-          `[data-role-tier="${roleId}"]`
-        );
-      });
-    });
-
-    this.root.querySelectorAll<HTMLSelectElement>("[data-role-policy]").forEach((sel) => {
-      sel.addEventListener("change", () => {
-        const roleId = sel.dataset.rolePolicy;
-        if (!roleId) return;
-        const val = sel.value ? (sel.value as ModelRoutingPolicy) : null;
-        void this.mutateRouting(
-          { role: { id: roleId, modelPolicy: val } },
-          val
-            ? `Set ${roleId} modelPolicy to "${val}".`
-            : `Inherited ${roleId} policy from workflow default.`,
-          `[data-role-policy="${roleId}"]`
-        );
-      });
-    });
-
-    const rosterById = new Map(team.roster.map((r) => [r.id, r]));
-    this.root.querySelectorAll<HTMLButtonElement>("[data-roster-id]").forEach((btn) => {
+    // Top 3 Workspace Tabs + ArrowLeft/ArrowRight/Home/End keyboard switching
+    const tabButtons = Array.from(
+      this.root.querySelectorAll<HTMLButtonElement>("[data-team-tab]")
+    );
+    tabButtons.forEach((btn, idx) => {
       btn.addEventListener("click", () => {
-        const entry = btn.dataset.rosterId ? rosterById.get(btn.dataset.rosterId) : undefined;
-        if (entry) this.openRosterDetail(entry);
+        const next = btn.dataset.teamTab as TeamWorkspaceTab | undefined;
+        if (next && next !== this.activeTab) {
+          this.activeTab = next;
+          this.render(`[data-team-tab="${next}"]`);
+          this.root
+            .querySelector<HTMLElement>(`[data-team-tab="${next}"]`)
+            ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      });
+      btn.addEventListener("keydown", (e) => {
+        let targetIdx = -1;
+        if (e.key === "ArrowRight") targetIdx = (idx + 1) % tabButtons.length;
+        else if (e.key === "ArrowLeft") targetIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === "Home") targetIdx = 0;
+        else if (e.key === "End") targetIdx = tabButtons.length - 1;
+        if (targetIdx >= 0) {
+          e.preventDefault();
+          const next = tabButtons[targetIdx]?.dataset.teamTab as TeamWorkspaceTab | undefined;
+          if (next) {
+            this.activeTab = next;
+            this.render(`[data-team-tab="${next}"]`);
+            this.root
+              .querySelector<HTMLElement>(`[data-team-tab="${next}"]`)
+              ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-roster-override]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const entry = btn.dataset.rosterOverride
-          ? rosterById.get(btn.dataset.rosterOverride)
-          : undefined;
-        if (entry) this.openRoleOverrideModal(entry, team);
+    // Global inline copy buttons (CP0/CP1, Def/Skill path & prompt, MCP CLI)
+    this.root.querySelectorAll<HTMLButtonElement>("[data-copy-cp]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cpId = btn.dataset.copyCp;
+        const cmd = cpId ? team.workflow.checkpoints[cpId]?.command : undefined;
+        if (!cmd) return;
+        await this.triggerCopyButton(btn, cmd, "Copy");
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-project-custom]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+    this.root.querySelectorAll<HTMLButtonElement>("[data-copy-inline]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const text = btn.dataset.copyInline ?? "";
+        const label = btn.dataset.copyLbl || "Copy";
+        await this.triggerCopyButton(btn, text, label);
+      });
+    });
+
+    // Tab 1: Roster interactions
+    if (this.activeTab === "roster") {
+      this.root.querySelector("[data-jump-routing]")?.addEventListener("click", () => {
+        this.activeTab = "routing";
+        this.render('[data-team-tab="routing"]');
+      });
+
+      this.root.querySelector("[data-jump-project-custom]")?.addEventListener("click", () => {
+        this.activeTab = "explorer";
         this.catalogTab = "definitions";
         this.sourceFilter = "project-custom";
         this.render('[data-source-filter="project-custom"]');
-        const catalogEl = this.root.querySelector<HTMLElement>(".team-catalog");
-        catalogEl?.scrollIntoView({ behavior: "smooth", block: "start" });
-        const activeChip = this.root.querySelector<HTMLElement>(
-          '[data-source-filter="project-custom"]'
-        );
-        activeChip?.scrollIntoView({ block: "nearest", inline: "nearest" });
       });
-    });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-catalog-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.catalogTab as CatalogTab | undefined;
-        if (tab && tab !== this.catalogTab) {
-          this.catalogTab = tab;
-          if (
-            tab === "skills" &&
-            (this.sourceFilter === "project-custom" || this.sourceFilter === "global")
-          ) {
-            this.sourceFilter = "all";
+      const rosterSearchEl = this.root.querySelector<HTMLInputElement>("#rosterSearchInput");
+      rosterSearchEl?.addEventListener("input", () => {
+        const pos = rosterSearchEl.selectionStart ?? rosterSearchEl.value.length;
+        this.rosterSearch = rosterSearchEl.value;
+        this.render();
+        const next = this.root.querySelector<HTMLInputElement>("#rosterSearchInput");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+
+      this.root.querySelector("[data-roster-search-clear]")?.addEventListener("click", () => {
+        this.rosterSearch = "";
+        this.render("#rosterSearchInput");
+      });
+
+      this.root.querySelector("[data-reset-roster-filters]")?.addEventListener("click", () => {
+        this.rosterFilter = "all";
+        this.rosterSearch = "";
+        this.render('[data-roster-filter="all"]');
+      });
+
+      this.root.querySelectorAll<HTMLButtonElement>("[data-roster-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const rf = btn.dataset.rosterFilter as RosterFilter | undefined;
+          if (rf && rf !== this.rosterFilter) {
+            this.rosterFilter = rf;
+            this.render(`[data-roster-filter="${rf}"]`);
+            this.root
+              .querySelector<HTMLElement>(`[data-roster-filter="${rf}"]`)
+              ?.scrollIntoView({ block: "nearest", inline: "nearest" });
           }
-          this.render(`[data-catalog-tab="${tab}"]`);
+        });
+      });
+
+      const rosterById = new Map(team.roster.map((r) => [r.id, r]));
+      this.root.querySelectorAll<HTMLButtonElement>("[data-select-role]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const roleId = btn.dataset.selectRole;
+          if (!roleId) return;
+          const role = rosterById.get(roleId);
+          this.selectedRoleId = roleId;
+          if (this.isCoverViewport() && role) {
+            this.render();
+            this.openRosterCoverSheet(role, team);
+          } else {
+            this.render(`[data-select-role="${roleId}"]`);
+          }
+        });
+      });
+
+      const activeRole = rosterById.get(this.selectedRoleId) ?? team.roster[0];
+      const detailPane = this.root.querySelector<HTMLElement>(".team-md-detail");
+      if (activeRole && detailPane) {
+        this.bindWorkbenchEvents(detailPane, team, activeRole, false);
+      }
+    }
+
+    // Tab 2: Prompts & Skills Explorer interactions
+    if (this.activeTab === "explorer") {
+      this.root.querySelectorAll<HTMLButtonElement>("[data-catalog-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tab = btn.dataset.catalogTab as CatalogTab | undefined;
+          if (tab && tab !== this.catalogTab) {
+            this.catalogTab = tab;
+            this.sourceFilter = "all";
+            this.render(`[data-catalog-tab="${tab}"]`);
+          }
+        });
+      });
+
+      const expSearchEl = this.root.querySelector<HTMLInputElement>("#explorerSearchInput");
+      expSearchEl?.addEventListener("input", () => {
+        const pos = expSearchEl.selectionStart ?? expSearchEl.value.length;
+        this.explorerSearch = expSearchEl.value;
+        this.render();
+        const next = this.root.querySelector<HTMLInputElement>("#explorerSearchInput");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
         }
       });
-    });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-source-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const src = btn.dataset.sourceFilter as SourceFilter | undefined;
-        if (src && src !== this.sourceFilter) {
-          this.sourceFilter = src;
-          this.render(`[data-source-filter="${src}"]`);
-          const activeChip = this.root.querySelector<HTMLElement>(
-            `[data-source-filter="${src}"]`
+      this.root.querySelector("[data-explorer-search-clear]")?.addEventListener("click", () => {
+        this.explorerSearch = "";
+        this.render("#explorerSearchInput");
+      });
+
+      this.root.querySelector("[data-reset-explorer-filters]")?.addEventListener("click", () => {
+        this.sourceFilter = "all";
+        this.explorerSearch = "";
+        this.render('[data-source-filter="all"]');
+      });
+
+      this.root.querySelectorAll<HTMLButtonElement>("[data-source-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const src = btn.dataset.sourceFilter as SourceFilter | undefined;
+          if (src && src !== this.sourceFilter) {
+            this.sourceFilter = src;
+            this.render(`[data-source-filter="${src}"]`);
+            this.root
+              .querySelector<HTMLElement>(`[data-source-filter="${src}"]`)
+              ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        });
+      });
+
+      this.root.querySelectorAll<HTMLButtonElement>("[data-def-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.defIdx);
+          const def = filteredDefs[idx] ?? scopedDefs[idx];
+          if (!def) return;
+          this.selectedDefKey = getDefinitionKey(def);
+          if (this.isCoverViewport()) {
+            this.render();
+            this.openDefinitionDetail(def);
+          } else {
+            this.render(`[data-def-idx="${idx}"]`);
+          }
+        });
+      });
+
+      this.root.querySelectorAll<HTMLButtonElement>("[data-skill-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.skillIdx);
+          const skill = filteredSkills[idx] ?? scopedSkills[idx];
+          if (!skill) return;
+          this.selectedSkillKey = getSkillKey(skill);
+          if (this.isCoverViewport()) {
+            this.render();
+            this.openSkillDetail(skill);
+          } else {
+            this.render(`[data-skill-idx="${idx}"]`);
+          }
+        });
+      });
+
+      // Handoff links inside Definition detail pane
+      const rosterIds = new Set(team.roster.map((r) => r.id));
+      this.root.querySelectorAll<HTMLButtonElement>("[data-jump-role]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetId = btn.dataset.jumpRole;
+          if (!targetId || !rosterIds.has(targetId)) return;
+          this.activeTab = "roster";
+          this.rosterFilter = "all";
+          this.rosterSearch = "";
+          this.selectedRoleId = targetId;
+          this.render(`[data-select-role="${targetId}"]`);
+        });
+      });
+    }
+
+    // Tab 3: Routing & Guardrails interactions
+    if (this.activeTab === "routing") {
+      this.root.querySelectorAll<HTMLButtonElement>("[data-tip-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.tipToggle;
+          if (!key) return;
+          if (this.expandedTips.has(key)) this.expandedTips.delete(key);
+          else this.expandedTips.add(key);
+          this.render(`[data-tip-toggle="${key}"]`);
+        });
+      });
+
+      this.root.querySelector<HTMLSelectElement>("[data-mr-policy]")?.addEventListener("change", (ev) => {
+        const policy = (ev.target as HTMLSelectElement).value as ModelRoutingPolicy;
+        void this.mutateRouting(
+          { workflow: { policy } },
+          `Updated default routing policy to "${policy}".`,
+          "[data-mr-policy]"
+        );
+      });
+
+      this.root
+        .querySelector<HTMLInputElement>("[data-mr-respect-host]")
+        ?.addEventListener("change", (ev) => {
+          const checked = (ev.target as HTMLInputElement).checked;
+          const label = getRespectOrchestratorLabel(this.embedScope.lockedIde);
+          void this.mutateRouting(
+            { workflow: { respectBuiltInOrchestrators: checked } },
+            checked ? `Enabled ${label}.` : `Disabled ${label}.`,
+            "[data-mr-respect-host]"
           );
-          activeChip?.scrollIntoView({ block: "nearest", inline: "nearest" });
-        }
-      });
-    });
+        });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-skill-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.skillIdx);
-        const skill = filteredSkills[idx];
-        if (skill) this.openSkillDetail(skill);
-      });
-    });
+      this.root
+        .querySelectorAll<HTMLButtonElement>("[data-action='set-human-questions']")
+        .forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mode = btn.dataset.mode as "studio-mcp" | "native-ide";
+            if (!mode) return;
+            void this.mutateRouting(
+              { workflow: { humanQuestions: mode } },
+              `Set human questions mode to "${mode === "studio-mcp" ? "Studio Direct (ask_human)" : "Native IDE"}".`,
+              `[data-action='set-human-questions'][data-mode='${mode}']`
+            );
+          });
+        });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-def-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.defIdx);
-        const def = filteredDefs[idx];
-        if (def) this.openDefinitionDetail(def);
+      this.root
+        .querySelector<HTMLInputElement>("[data-mr-sync-toggle]")
+        ?.addEventListener("change", (ev) => {
+          this.syncOnSave = (ev.target as HTMLInputElement).checked;
+        });
+
+      this.root.querySelector("[data-mr-adopt]")?.addEventListener("click", () => {
+        void this.adoptGlobalCatalog(team);
       });
-    });
+    }
   }
 }

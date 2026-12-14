@@ -5,6 +5,7 @@ import type {
 } from "../types.js";
 import type { ExecutionStepsState } from "../state/executionSteps.js";
 import { renderExecutionStepsCardHtml } from "./ExecutionStepsCard.js";
+import { renderIcon } from "../utils/icons.js";
 import {
   classifyEventReadable,
   cleanSummaryText,
@@ -99,10 +100,10 @@ export class PayloadInspector {
         <div class="insp-sheet-head">
           <div class="insp-title-row" id="inspectorDialogTitle" data-dlg-title>Details</div>
           <div class="insp-head-actions">
-            <button type="button" class="btn-primary btn-sm insp-respond-btn" data-dlg-respond hidden><span aria-hidden="true">?</span> View in Messages</button>
+            <button type="button" class="btn-primary btn-sm insp-respond-btn" data-dlg-respond hidden>${renderIcon("help", { size: 13 })}<span>View in Messages</span></button>
             <button type="button" class="copy-btn reader-launch-btn" data-open-reader hidden>Reader View</button>
             <button type="button" class="copy-btn" data-dlg-copy>Copy JSON</button>
-            <button type="button" class="insp-icon-btn" data-dlg-close aria-label="Close details">✕</button>
+            <button type="button" class="insp-icon-btn" data-dlg-close aria-label="Close details">${renderIcon("close", { size: 15 })}</button>
           </div>
         </div>
         <div class="insp-sheet-body" data-dlg-body></div>
@@ -223,7 +224,7 @@ export class PayloadInspector {
     const headerTitleHtml = `
       <span class="pill ${cls.cssClass}">${escHtml(cls.badge)}</span>
       <span class="insp-title">${escHtml(cls.humanTitle)}</span>
-      <span class="ide-chip" style="color:${ide.color};border-color:${ide.border};background:${ide.bg}">${escHtml(ide.label)}</span>
+      <span class="ide-chip ide-${escHtml(ide.id)}">${escHtml(ide.label)}</span>
     `;
 
     const actorDisplay = formatActorName(ev.agentId, labelMap, ev.agentLabel);
@@ -295,7 +296,7 @@ export class PayloadInspector {
     const headerTitleHtml = `
       <span class="insp-title">${escHtml(displayName)}</span>
       <span class="s-status ${st.cssClass}">${st.label}</span>
-      <span class="ide-chip" style="color:${ide.color};border-color:${ide.border};background:${ide.bg}">${escHtml(ide.label)}</span>
+      <span class="ide-chip ide-${escHtml(ide.id)}">${escHtml(ide.label)}</span>
       ${modelLabel && modelLabel !== "Unknown" ? `<span class="usage-model-pill">${escHtml(trunc(modelLabel, 26))}</span>` : ""}
     `;
 
@@ -374,7 +375,7 @@ export class PayloadInspector {
       ? `
         <div class="insp-waiting-callout">
           <div class="insp-waiting-head">
-            <span class="needs-input-pill"><span aria-hidden="true">?</span> ${agent.pendingPrompt.kind === "approval" ? "Approval Needed" : "Needs Input"}</span>
+            <span class="needs-input-pill">${renderIcon("help", { size: 12 })}<span>${agent.pendingPrompt.kind === "approval" ? "Approval Needed" : "Needs Input"}</span></span>
             <button type="button" class="btn-primary btn-sm" data-insp-respond-body>View in Messages</button>
           </div>
           <div class="insp-waiting-title">${escHtml(cleanSummaryText(agent.pendingPrompt.title))}</div>
@@ -403,6 +404,22 @@ export class PayloadInspector {
         ${agent.activeTool ? `<span><b>Active:</b> <code>${escHtml(agent.activeTool)}</code></span>` : ""}
       </div>
       <div class="insp-summary">${escHtml(cleanSummaryText(agent.summary || agent.role || "Standby"))}</div>
+      ${
+        usage && zone && usage.contextWindow > 0
+          ? `<div class="ctx-micro">
+              <div class="ctx-micro-head">
+                <span>Context Window (${usage.contextPercent.toFixed(1)}%)</span>
+                <span>${fmtTokens(usage.contextTokens || usage.totalTokens)} / ${fmtContextWindow(usage.contextWindow)}</span>
+              </div>
+              <div class="ctx-track" title="Smart Zone <=40% · Handoff 55% · Compact >70%">
+                <div class="ctx-fill is-${zone.id}" style="width:${Math.min(100, Math.max(0, usage.contextPercent)).toFixed(1)}%"></div>
+                <span class="ctx-tick" style="left:40%"></span>
+                <span class="ctx-tick" style="left:55%"></span>
+                <span class="ctx-tick" style="left:70%"></span>
+              </div>
+            </div>`
+          : ""
+      }
       ${execStepsHtml}
       ${defBlockHtml}
       ${recentHtml}
@@ -535,11 +552,11 @@ export class PayloadInspector {
       <div class="insp-head">
         <div class="insp-title-row">${headerTitleHtml}</div>
         <div class="insp-head-actions">
-          ${hasPending ? `<button type="button" class="btn-primary btn-sm insp-respond-btn" data-insp-respond><span aria-hidden="true">?</span> View in Messages</button>` : ""}
+          ${hasPending ? `<button type="button" class="btn-primary btn-sm insp-respond-btn" data-insp-respond>${renderIcon("help", { size: 13 })}<span>View in Messages</span></button>` : ""}
           ${hasEvent ? `<button type="button" class="copy-btn reader-launch-btn" data-open-reader>Reader View</button>` : ""}
           <button type="button" class="copy-btn" data-copy-payload>Copy JSON</button>
-          <button type="button" class="insp-icon-btn" data-expand-payload title="Expand full payload viewer" aria-label="Expand payload viewer">⤢</button>
-          <button type="button" class="insp-icon-btn" data-close-payload title="Collapse inspector" aria-label="Close inspector">✕</button>
+          <button type="button" class="insp-icon-btn" data-expand-payload title="Expand full payload viewer" aria-label="Expand payload viewer">${renderIcon("expand", { size: 15 })}</button>
+          <button type="button" class="insp-icon-btn" data-close-payload title="Collapse inspector" aria-label="Close inspector">${renderIcon("close", { size: 15 })}</button>
         </div>
       </div>
       <div class="insp-inline-body">${bodyHtml}</div>

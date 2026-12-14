@@ -604,6 +604,18 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
     assert.equal(inferModelTier("o3-mini"), "reasoning");
     assert.equal(inferModelTier("GPT-4o mini (copilot)"), "fast");
     assert.equal(inferModelTier("Claude Sonnet 4.5 (copilot)"), "balanced");
+    assert.equal(inferModelTier("Gemini 4 Hydrogen Tiered Xhigh"), "reasoning");
+    assert.equal(inferModelTier("gemini-4-hydrogen-tiered-xhigh"), "reasoning");
+    assert.equal(inferModelTier("xhigh"), "reasoning");
+    assert.equal(inferModelTier("Gemini 4 Neon"), "reasoning");
+    assert.equal(inferModelTier("gemini-4-neon"), "reasoning");
+    assert.equal(inferModelTier("Gemini 4 Hydrogen Tiered High"), "balanced");
+    assert.equal(inferModelTier("Gemini 4 Hydrogen"), "balanced");
+    assert.equal(inferModelTier("gemini-4-hydrogen"), "balanced");
+    assert.equal(inferModelTier("hydrogen-low"), "fast");
+    assert.equal(inferModelTier("hydrogen-fast"), "fast");
+    assert.equal(inferModelTier("Gemini 4 Hydrogen (Low)"), "fast");
+    assert.equal(inferModelTier("flash_lite"), "fast");
 
     // 1. CLI discover into global via stdinText
     await runModelsCli(

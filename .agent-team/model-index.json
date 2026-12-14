@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-25T05:03:33.461Z",
-  "updatedBy": "cli",
+  "updatedAt": "2026-12-14T03:50:12.865Z",
+  "updatedBy": "user",
   "notes": "Workspace Agent Studio model index (.agent-team/model-index.json). Agents and Web Studio may update tier bindings, role recommendations, and catalog metadata deterministically.",
   "selectionPriority": [
     "accuracy",
@@ -70,7 +70,7 @@
           "notes": "Portable fast tier enum for read-only routing and QA verification."
         },
         "balanced": {
-          "primary": "flash",
+          "primary": "gemini-4-hydrogen",
           "fallback": [
             "flash",
             "pro",
@@ -79,7 +79,7 @@
           "notes": "Portable balanced tier enum for daily implementation throughput."
         },
         "reasoning": {
-          "primary": "pro",
+          "primary": "gemini-4-neon",
           "fallback": [
             "pro",
             "flash",
@@ -233,8 +233,9 @@
           "label": "Gemini 4 Hydrogen",
           "vendor": "google",
           "family": "gemini-4",
-          "tier": "fast",
+          "tier": "balanced",
           "capabilities": [
+            "coding",
             "fast",
             "search"
           ],

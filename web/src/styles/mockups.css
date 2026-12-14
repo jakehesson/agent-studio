@@ -1,0 +1,1904 @@
+/* Cycle 5 — Mockups Studio View Styles (loaded after views.css, before responsive.css)
+   Baseline: Precision Obsidian (Dark-First) + Light Paper Dual Parity
+   Zero Navy Drift · 4px Technical Tags · 2px Accent Underlines · Resizable QuestionCard Dock */
+
+:root {
+  --canvas-dot: rgba(140, 150, 166, 0.15);
+}
+
+:root[data-theme="light"] {
+  --canvas-dot: rgba(90, 100, 117, 0.2);
+}
+
+/* ==========================================================================
+   1. 3-PANE STUDIO SHELL & RESIZERS
+   ========================================================================== */
+.mockups-view {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns:
+    minmax(200px, var(--mockups-sidebar, 248px))
+    10px
+    minmax(300px, 1fr)
+    10px
+    minmax(320px, var(--mockups-chat, 410px));
+  gap: 0;
+  padding: 10px max(12px, env(safe-area-inset-right, 0px)) 12px
+    max(12px, env(safe-area-inset-left, 0px));
+  background: var(--bg);
+}
+
+.mockups-view[data-has-stub-banner="true"] {
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 8px;
+}
+
+.mockups-view[data-gallery-collapsed="true"] {
+  grid-template-columns:
+    0px
+    0px
+    minmax(300px, 1fr)
+    10px
+    minmax(320px, var(--mockups-chat, 410px));
+}
+
+.mockups-view[data-gallery-collapsed="true"] .mockups-sidebar,
+.mockups-view[data-gallery-collapsed="true"] [data-resizer="mockups-sidebar"] {
+  display: none;
+}
+
+.mockups-view .pane-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mockups-view .pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.mockups-view .pane-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* Precision Hairline Resizer with Clean Grip Pill (Zero Label Noise) */
+.mockups-view .panel-resizer {
+  width: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.mockups-view .panel-resizer::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border-subtle);
+  pointer-events: none;
+  transition: width 140ms ease, background-color 140ms ease;
+}
+
+.mockups-view .panel-resizer-pill {
+  position: relative;
+  z-index: 1;
+  width: 4px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: background-color 140ms ease, height 140ms ease, opacity 140ms ease;
+}
+
+.mockups-view .panel-resizer:hover::before,
+.mockups-view .panel-resizer:focus-visible::before,
+.mockups-view .panel-resizer[data-dragging="true"]::before {
+  width: 2px;
+  background: var(--accent-border);
+}
+
+.mockups-view .panel-resizer:hover .panel-resizer-pill,
+.mockups-view .panel-resizer:focus-visible .panel-resizer-pill,
+.mockups-view .panel-resizer[data-dragging="true"] .panel-resizer-pill {
+  width: 4px;
+  height: 40px;
+  background: var(--accent);
+  opacity: 1;
+}
+
+/* Shared Precision Buttons & 4px Technical Tags inside Mockups */
+.mockups-view .btn-primary,
+.mockups-empty-wrap .btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.mockups-view .btn-primary:hover:not(:disabled),
+.mockups-empty-wrap .btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.mockups-view .btn-ghost,
+dialog.mockups-gallery-dialog .btn-ghost {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  min-block-size: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.mockups-view .btn-ghost:hover:not(:disabled),
+dialog.mockups-gallery-dialog .btn-ghost:hover:not(:disabled) {
+  border-color: var(--focus-ring);
+  color: var(--text-primary);
+  background: var(--surface-3);
+}
+
+.mockups-view .btn-ghost[aria-pressed="true"],
+.mockups-view .btn-ghost[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mockups-view .btn-ghost[data-copied="true"] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mockups-view .btn-ghost.is-icon {
+  padding: 4px 7px;
+}
+
+.mockups-view .btn-ghost:disabled,
+.mockups-view .btn-ghost[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mockups-view .tech-tag,
+dialog.mockups-gallery-dialog .tech-tag,
+dialog.msc-target-sheet .tech-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+.mockups-view .tech-tag.is-drafting,
+dialog.mockups-gallery-dialog .tech-tag.is-drafting {
+  color: var(--status-wait-fg);
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
+}
+
+.mockups-view .tech-tag.is-waiting,
+dialog.mockups-gallery-dialog .tech-tag.is-waiting,
+dialog.msc-target-sheet .tech-tag.is-waiting {
+  color: var(--status-work-fg);
+  background: var(--status-work-bg);
+  border-color: var(--status-work-border);
+}
+
+.mockups-view .tech-tag.is-approved,
+dialog.mockups-gallery-dialog .tech-tag.is-approved,
+dialog.msc-target-sheet .tech-tag.is-approved {
+  color: var(--status-live-fg);
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+}
+
+.mockups-view .tech-tag.is-unread,
+dialog.mockups-gallery-dialog .tech-tag.is-unread {
+  color: var(--ide-vsc-fg);
+  background: var(--ide-vsc-bg);
+  border-color: var(--ide-vsc-border);
+}
+
+.mockups-view .tech-tag.is-proj,
+dialog.mockups-gallery-dialog .tech-tag.is-proj {
+  color: var(--text-secondary);
+  background: var(--surface-1);
+  border-color: var(--border);
+  text-transform: none;
+}
+
+/* ==========================================================================
+   2. NEW-DRAFT BANNER & STATUS DOTS
+   ========================================================================== */
+.mk-stub-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-wait-border);
+  border-left: 3px solid var(--status-wait-dot);
+  background: var(--status-wait-bg);
+  color: var(--text-primary);
+  font-size: 12px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.mk-stub-banner-msg > span:last-child {
+  font-weight: 500;
+}
+
+.mk-stub-jump-btn {
+  min-block-size: 28px;
+  padding: 3px 10px;
+}
+
+.mk-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.mk-dot.is-waiting {
+  background: var(--status-work-dot);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.mk-dot.is-working {
+  background: var(--status-wait-dot);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
+  animation: mscWorkingPulse 1.5s ease-in-out infinite;
+}
+
+.mk-dot.is-unread {
+  background: var(--focus-ring);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+}
+
+.msc-tab-badge {
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.msc-tab-badge.is-urgent {
+  background: var(--status-work-bg);
+  border-color: var(--status-work-border);
+  color: var(--status-work-fg);
+}
+
+.msc-tab-working-dot {
+  background: var(--status-wait-dot);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
+}
+
+/* ==========================================================================
+   3. PANE 1: GALLERY SIDEBAR, SEARCH & STATUS FILTER CHIPS
+   ========================================================================== */
+.gallery-filter-box {
+  padding: 8px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gallery-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.gallery-search-ico {
+  position: absolute;
+  left: 8px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.gallery-search-input {
+  width: 100%;
+  min-block-size: 30px;
+  padding: 4px 10px 4px 28px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.gallery-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.gallery-search-input:focus-visible {
+  border-color: var(--focus-ring);
+}
+
+.gallery-filter-chips {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.gallery-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.g-chip {
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  border-radius: var(--radius-xs);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  min-block-size: 26px;
+}
+
+.g-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.g-chip[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  border-block-end: 2px solid var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mockup-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gallery-filter-empty {
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.mockup-item {
+  width: 100%;
+  text-align: left;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.mockup-item:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+
+.mockup-item.active,
+.mockup-item[aria-selected="true"] {
+  background: var(--surface-active);
+  border-color: var(--focus-ring);
+  border-left-color: var(--accent);
+}
+
+.mockup-item[data-has-prompt="true"]:not([aria-selected="true"]) {
+  border-left-color: var(--status-work-dot);
+}
+
+.mockup-item-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.mockup-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.mockup-item-path {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+/* ==========================================================================
+   4. PANE 2: PREVIEW CANVAS STAGE, PRESETS & FOLD CREASE GUIDE
+   ========================================================================== */
+.mockups-stage-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.msc-rev-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  min-block-size: 28px;
+  white-space: nowrap;
+}
+
+.msc-rev-pill.is-auto {
+  color: var(--status-live-fg);
+  border-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.msc-rev-pill.is-drafting {
+  color: var(--status-wait-fg);
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+}
+
+.msc-rev-pill.is-stale {
+  color: var(--status-work-fg);
+  border-color: var(--status-work-border);
+  background: var(--status-work-bg);
+}
+
+.preset-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--surface-sunken);
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.preset-btn {
+  flex: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  min-block-size: 26px;
+}
+
+.preset-btn:hover {
+  color: var(--text-primary);
+}
+
+.preset-btn.active,
+.preset-btn[aria-pressed="true"] {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  border-block-end: 2px solid var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.mockups-pin-btn.active,
+.mockups-pin-btn[aria-pressed="true"],
+.msc-toolbar-btn.active,
+.msc-toolbar-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mockups-pin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--status-wait-bg);
+  border-bottom: 1px solid var(--status-wait-border);
+  color: var(--text-primary);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.iframe-stage {
+  flex: 1;
+  min-height: 200px;
+  overflow: auto;
+  background-color: var(--surface-sunken);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage-preset-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.stage-preset-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.stage-preset-dim {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mockup-frame-shell {
+  position: relative;
+  flex: 1 0 auto;
+  width: var(--frame-w, 100%);
+  max-width: 100%;
+  min-height: 360px;
+  display: flex;
+  justify-content: center;
+  margin-inline: auto;
+}
+
+.mockup-frame-shell[hidden] {
+  display: none;
+}
+
+.canvas-fold-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  border-left: 1px dashed var(--status-wait-border);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.mockup-frame {
+  flex: 0 0 auto;
+  margin-inline: auto;
+  height: 100%;
+  min-height: 360px;
+  max-width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  transition: width 160ms ease;
+}
+
+.mockups-view[data-pin-mode="true"] .mockup-frame {
+  border-color: var(--status-wait-dot);
+  box-shadow: 0 0 0 1px var(--status-wait-border);
+}
+
+.mockup-stage-fallback {
+  margin: auto;
+  max-width: 440px;
+  width: 100%;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.mockup-stage-fallback-title {
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   5. PANE 3: SESSION CHAT, SEGMENTED VIEWER, HELP & WORKING CARD
+   ========================================================================== */
+.msc-header {
+  padding: 9px 11px;
+  gap: 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+}
+
+.msc-header-top {
+  gap: 6px;
+}
+
+.msc-address-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-strong);
+  color: var(--focus-ring);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.msc-status {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+.msc-status.is-waiting {
+  color: var(--status-wait-fg);
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+}
+
+.msc-status.is-working {
+  color: var(--status-live-fg);
+  border-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.msc-status.is-updated {
+  color: var(--status-live-fg);
+  border-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.msc-status.is-blocked,
+.msc-status.is-offline {
+  color: var(--status-err-fg);
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
+}
+
+.msc-status.is-stale {
+  color: var(--status-work-fg);
+  border-color: var(--status-work-border);
+  background: var(--status-work-bg);
+}
+
+.msc-status.is-queued {
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.msc-header-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.msc-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.msc-target-row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msc-target-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.msc-target-btn {
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  min-block-size: 28px;
+}
+
+.msc-target-btn:hover {
+  border-color: var(--focus-ring);
+}
+
+.msc-target-dot {
+  background: var(--status-live-dot);
+}
+
+.msc-view-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+
+.msc-seg-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  min-block-size: 24px;
+  white-space: nowrap;
+}
+
+.msc-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.msc-seg-btn[aria-selected="true"] {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  border-block-end: 2px solid var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.msc-target-popover {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.msc-scope-pill {
+  border-radius: var(--radius-xs);
+  color: var(--focus-ring);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+}
+
+.msc-target-option {
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.msc-target-option:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.msc-target-option.active,
+.msc-target-option[aria-pressed="true"] {
+  background: var(--surface-active);
+  border-color: var(--focus-ring);
+}
+
+/* Hidden-by-Default Workflow Help Callout */
+.msc-help-callout {
+  margin: 8px 11px 0;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-subtle);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.msc-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.msc-help-close {
+  min-block-size: 24px;
+  padding: 1px 7px;
+}
+
+.msc-help-callout ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+/* Stream + FEEDBACK.md Viewer + Docked Working/Prompt Layout */
+.msc-stream-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.msc-stream {
+  order: 1;
+  flex: 1 1 0;
+  min-height: 76px;
+  overflow-y: auto;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.msc-empty {
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.msc-empty-title {
+  color: var(--text-primary);
+}
+
+.msc-msg {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.msc-msg.is-human {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  border-right: 3px solid var(--accent);
+}
+
+.msc-msg.is-agent {
+  background: var(--surface-2);
+  border-color: var(--border);
+  border-left: 3px solid var(--focus-ring);
+}
+
+.msc-msg-author {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.msc-msg-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.msc-ctx-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.msc-ctx-tag.is-element {
+  font-family: var(--font-mono);
+  color: var(--status-wait-fg);
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+}
+
+.msc-msg-body {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+/* FEEDBACK.md Viewer */
+.feedback-viewer {
+  order: 1;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feedback-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.feedback-viewer-path {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feedback-viewer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.msc-feedback-guide-callout {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-subtle);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.feedback-log {
+  margin: 0;
+  padding: 10px;
+  max-height: none;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Working Activity Card (sits cleanly between stream and composer) */
+.msc-working-slot {
+  order: 2;
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 8px 11px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+}
+
+.msc-working-card {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  padding: 9px 10px;
+}
+
+.msc-working-card.is-active {
+  border-color: var(--status-wait-border);
+  border-left: 3px solid var(--status-wait-dot);
+  background: var(--status-wait-bg);
+}
+
+.msc-working-card.is-completed {
+  border-color: var(--status-live-border);
+  border-left: 3px solid var(--status-live-dot);
+  background: var(--status-live-bg);
+}
+
+.msc-working-card.is-warning {
+  border-color: var(--status-work-border);
+  border-left: 3px solid var(--status-work-dot);
+  background: var(--status-work-bg);
+}
+
+.msc-working-card.is-warning[data-phase="blocked"] {
+  border-color: var(--status-err-border);
+  border-left: 3px solid var(--status-err-dot);
+  background: var(--status-err-bg);
+}
+
+.msc-working-agent {
+  color: var(--text-primary);
+}
+
+.msc-working-agent-id {
+  color: var(--text-muted);
+}
+
+.msc-working-pulse {
+  background: var(--status-wait-dot);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
+}
+
+.msc-working-check {
+  background: var(--status-live-bg);
+  color: var(--status-live-fg);
+  border: 1px solid var(--status-live-border);
+}
+
+.msc-working-warn-dot {
+  background: var(--status-work-bg);
+  color: var(--status-work-fg);
+  border: 1px solid var(--status-work-border);
+}
+
+.msc-working-card.is-warning[data-phase="blocked"] .msc-working-warn-dot {
+  background: var(--status-err-bg);
+  color: var(--status-err-fg);
+  border-color: var(--status-err-border);
+}
+
+.msc-working-elapsed {
+  color: var(--status-wait-fg);
+}
+
+.msc-working-headline {
+  color: var(--text-primary);
+}
+
+.msc-working-detail {
+  color: var(--text-secondary);
+}
+
+.msc-working-steps summary {
+  color: var(--text-secondary);
+}
+
+.msc-working-steps summary::before {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid currentColor;
+  transition: transform 120ms ease;
+}
+
+.msc-working-steps[open] summary::before {
+  content: "";
+  transform: rotate(90deg);
+}
+
+.msc-working-step {
+  color: var(--text-primary);
+}
+
+.msc-working-step.is-error {
+  color: var(--status-err-fg);
+}
+
+.msc-working-step-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.msc-working-step.is-running .msc-working-step-ico {
+  color: var(--status-wait-fg);
+}
+
+.msc-working-step-tool {
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.msc-working-phase-badge {
+  border-radius: var(--radius-xs);
+}
+
+.msc-working-phase-badge.is-warning {
+  color: var(--status-err-fg);
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
+  border-radius: var(--radius-xs);
+}
+
+/* ==========================================================================
+   6. DOCKED RESIZABLE & TABBED QUESTIONCARD (.msc-shell .sms-prompt-dock)
+   Scoped strictly under .msc-shell so zero styles leak into Live Studio!
+   ========================================================================== */
+.msc-shell .sms-prompt-dock {
+  order: 3;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: var(--prompt-dock-h, 240px);
+  max-height: 84%;
+  background: var(--surface-1);
+  border-top: 1px solid var(--status-wait-border);
+  container: question-card / inline-size;
+}
+
+.msc-shell .sms-prompt-dock.is-collapsed {
+  height: auto !important;
+}
+
+.msc-shell .sms-prompt-dock.is-collapsed .msc-prompts-slot {
+  display: none;
+}
+
+.msc-shell .prompt-resizer {
+  position: relative;
+  height: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.msc-shell .prompt-resizer-pill {
+  width: 38px;
+  height: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+  opacity: 0.72;
+  transition: background-color 140ms ease, width 140ms ease, opacity 140ms ease;
+}
+
+.msc-shell .prompt-resizer:hover .prompt-resizer-pill,
+.msc-shell .prompt-resizer:focus-visible .prompt-resizer-pill,
+.msc-shell .prompt-resizer[data-dragging="true"] .prompt-resizer-pill {
+  background: var(--accent);
+  width: 56px;
+  opacity: 1;
+}
+
+.msc-shell .qc-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+  flex-shrink: 0;
+}
+
+.msc-shell .sms-prompt-dock.is-collapsed .qc-dock-head {
+  border-bottom: none;
+}
+
+.msc-shell .qc-dock-toggle {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.msc-shell .qc-dock-agent {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msc-shell .qc-dock-max-btn {
+  min-block-size: 24px;
+  padding: 2px 7px;
+}
+
+/* Style QuestionCard cleanly inside the docked wrapper without touching QuestionCard.ts */
+.msc-shell .sms-prompt-dock .msc-prompts-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 0;
+}
+
+.msc-shell .sms-prompt-dock .msc-inline-prompt-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.msc-shell .sms-prompt-dock .qc-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  box-shadow: none;
+}
+
+.msc-shell .sms-prompt-dock .qc-title,
+.msc-shell .sms-prompt-dock .qc-summary {
+  flex-shrink: 0;
+  padding: 6px 10px 2px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.msc-shell .sms-prompt-dock .qc-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-top: 0;
+}
+
+.msc-shell .sms-prompt-dock .qc-step-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  flex-shrink: 0;
+}
+
+.msc-shell .sms-prompt-dock .qc-step-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.msc-shell .sms-prompt-dock .qc-step-pill {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  min-block-size: 26px;
+}
+
+.msc-shell .sms-prompt-dock .qc-step-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.msc-shell .sms-prompt-dock .qc-step-pill.is-active,
+.msc-shell .sms-prompt-dock .qc-step-pill[aria-selected="true"] {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.msc-shell .sms-prompt-dock .qc-step-pill.is-answered .qc-step-check {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.msc-shell .sms-prompt-dock .qc-progress-txt {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  padding-left: 6px;
+}
+
+.msc-shell .sms-prompt-dock .qc-fieldset {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  border: none;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.msc-shell .sms-prompt-dock .qc-legend {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.45;
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.msc-shell .sms-prompt-dock .qc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.msc-shell .sms-prompt-dock .qc-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.msc-shell .sms-prompt-dock .qc-option.is-checked,
+.msc-shell .sms-prompt-dock .qc-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.msc-shell .sms-prompt-dock .qc-option-desc {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.msc-shell .sms-prompt-dock .qc-rec-pill {
+  font-size: 11px;
+  border-radius: var(--radius-xs);
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
+}
+
+.msc-shell .sms-prompt-dock .qc-textarea {
+  width: 100%;
+  min-height: 50px;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.msc-shell .sms-prompt-dock .qc-nav-row,
+.msc-shell .sms-prompt-dock .qc-actions {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+}
+
+.msc-shell .sms-prompt-dock .qc-nav-row + .qc-actions {
+  border-top: none;
+  padding-top: 0;
+}
+
+.msc-shell .sms-prompt-dock .qc-cancel-confirm,
+.msc-shell .sms-prompt-dock .qc-status {
+  flex-shrink: 0;
+  margin: 0 10px 6px;
+}
+
+.msc-shell .sms-prompt-dock .qc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.msc-shell .sms-prompt-dock .qc-primary-btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.msc-shell .sms-prompt-dock .qc-primary-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* ==========================================================================
+   7. COMPOSER, PINNED ELEMENT CHIPS & @MENTION AUTOCOMPLETE
+   ========================================================================== */
+.msc-composer {
+  position: relative;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  padding: 9px 11px;
+  background: var(--surface-sunken);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.msc-composer-error {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-err-border);
+  background: var(--status-err-bg);
+  color: var(--status-err-fg);
+}
+
+.msc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--status-wait-border);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.msc-chip-remove {
+  border-radius: var(--radius-xs);
+}
+
+.msc-chip-remove:hover {
+  background: var(--surface-3);
+}
+
+.msc-mention-menu {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.msc-mention-option {
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  color: var(--text-primary);
+}
+
+.msc-mention-option.is-active,
+.msc-mention-option:hover {
+  background: var(--surface-active);
+  border-color: var(--focus-ring);
+}
+
+.msc-textarea,
+.msc-input-wrap::after,
+.msc-input-wrap > .msc-textarea {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+
+.msc-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.msc-send-btn {
+  min-block-size: 30px;
+  padding: 4px 12px;
+}
+
+.kbd-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   8. EMPTY GALLERY STATE & MODALS
+   ========================================================================== */
+.mockups-empty-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.mockups-empty-card {
+  max-width: 480px;
+  width: 100%;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.empty-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+}
+
+.empty-icon-box.is-err {
+  color: var(--status-err-fg);
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
+}
+
+.mockups-empty-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mockups-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.empty-cmd-box {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow-x: auto;
+}
+
+dialog.mockups-gallery-dialog,
+dialog.msc-target-sheet {
+  border-color: var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+dialog.mockups-gallery-dialog::backdrop,
+dialog.msc-target-sheet::backdrop {
+  background: rgba(6, 7, 9, 0.72);
+}
+
+/* ==========================================================================
+   9. CONTAINER QUERIES, THREE-TIER RESPONSIVENESS, A11Y & POINTER: COARSE
+   ========================================================================== */
+@container mockups-stage (inline-size < 560px) {
+  .preset-lbl-full {
+    display: none;
+  }
+  .preset-lbl-short {
+    display: inline;
+  }
+  .stage-action-label {
+    display: none;
+  }
+}
+
+@container mockups-chat (inline-size < 460px) {
+  .msc-composer-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .msc-composer-submit {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@container question-card (inline-size < 370px) {
+  .msc-shell .sms-prompt-dock .qc-primary-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 1020px) and (min-width: 640px) {
+  .mockups-sidebar,
+  .mockups-view .panel-resizer {
+    display: none;
+  }
+  .mockups-gallery-trigger {
+    display: inline-flex;
+  }
+  .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  .mockups-sidebar,
+  .mockups-view .panel-resizer {
+    display: none;
+  }
+  .mockups-gallery-trigger {
+    display: inline-flex;
+  }
+  .mockups-view,
+  .mockups-view[data-gallery-collapsed="true"] {
+    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .mockups-cover-tabs {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 3px;
+  }
+  .mockups-cover-tabs .cover-subtab-btn {
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  .mockups-cover-tabs .cover-subtab-btn[aria-selected="true"] {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+    border-block-end: 2px solid var(--accent);
+    color: var(--text-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mockups-view .panel-resizer::before,
+  .mockups-view .panel-resizer-pill,
+  .msc-shell .prompt-resizer-pill,
+  .mockup-frame,
+  .msc-working-steps summary::before {
+    transition: none;
+  }
+  .mk-dot.is-working,
+  .msc-status.is-working .msc-status-dot,
+  .msc-tab-working-dot,
+  .msc-rev-pill.is-drafting .msc-rev-dot,
+  .msc-working-pulse {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .mockups-view .pane-card,
+  .mk-stub-banner,
+  .mockup-item,
+  .preset-bar,
+  .msc-msg,
+  .msc-composer,
+  .msc-chip,
+  .msc-address-pill,
+  .msc-target-btn,
+  .msc-target-popover,
+  .msc-target-option,
+  .msc-mention-menu,
+  .msc-status,
+  .msc-rev-pill,
+  .msc-working-card,
+  .msc-help-callout,
+  .msc-feedback-guide-callout,
+  .msc-shell .sms-prompt-dock,
+  .msc-shell .sms-prompt-dock .qc-option,
+  .msc-shell .sms-prompt-dock .qc-textarea,
+  .msc-shell .sms-prompt-dock .qc-step-pill,
+  .mockups-empty-card,
+  .g-chip,
+  .msc-seg-btn,
+  .mockups-view .tech-tag,
+  .mockups-view .btn-ghost,
+  .mockups-view .btn-primary,
+  dialog.mockups-gallery-dialog,
+  dialog.msc-target-sheet {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .msc-shell .prompt-resizer-pill,
+  .mockups-view .panel-resizer-pill {
+    background: ButtonBorder;
+    opacity: 1;
+  }
+
+  .msc-shell .prompt-resizer:hover .prompt-resizer-pill,
+  .msc-shell .prompt-resizer:focus-visible .prompt-resizer-pill,
+  .msc-shell .prompt-resizer[data-dragging="true"] .prompt-resizer-pill,
+  .mockups-view .panel-resizer:hover .panel-resizer-pill,
+  .mockups-view .panel-resizer:focus-visible .panel-resizer-pill,
+  .mockups-view .panel-resizer[data-dragging="true"] .panel-resizer-pill {
+    background: Highlight;
+  }
+
+  .g-chip[aria-pressed="true"],
+  .msc-seg-btn[aria-selected="true"],
+  .msc-shell .sms-prompt-dock .qc-step-pill[aria-selected="true"],
+  .mockups-cover-tabs .cover-subtab-btn[aria-selected="true"],
+  .mockup-item[aria-selected="true"],
+  .preset-btn[aria-pressed="true"],
+  .mockups-view [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .g-chip,
+  .msc-seg-btn,
+  .msc-help-btn,
+  .msc-shell .qc-dock-toggle,
+  .msc-shell .qc-dock-max-btn,
+  .msc-shell .sms-prompt-dock .qc-step-pill,
+  .mockups-view .btn-ghost,
+  .mockups-view .btn-primary,
+  .mk-stub-jump-btn,
+  .msc-help-close,
+  .msc-send-btn,
+  .gallery-search-input {
+    min-block-size: var(--target-touch);
+  }
+  .msc-shell .prompt-resizer {
+    height: 22px;
+  }
+  .mockups-view .panel-resizer::after {
+    content: "";
+    position: absolute;
+    inset: 0 -14px;
+  }
+}

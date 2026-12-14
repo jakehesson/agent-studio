@@ -9,6 +9,7 @@ import {
 } from "../state/topologyGrouping.js";
 import { copyTextSafe, escHtml } from "../utils.js";
 import { postToHostParent } from "../utils/hostBridge.js";
+import { renderIcon } from "../utils/icons.js";
 import { renderMarkdown } from "../utils/markdown.js";
 
 function formatDraftClock(sec: number): string {
@@ -506,13 +507,13 @@ export class BehindResponseDrawer {
     return `
       <div class="thought-card">
         <div class="thought-card-head">
-          <span>✦ Self-Thought ${totalThoughts > 1 ? `#${idx + 1}` : ""} · Private Reasoning</span>
+          <span class="thought-card-label">${renderIcon("info", { size: 13 })}<span>Self-Thought ${totalThoughts > 1 ? `#${idx + 1}` : ""} · Private Reasoning</span></span>
           <span>${escHtml(step.timeLabel)}${step.durationLabel ? ` · ${escHtml(step.durationLabel)}` : ""}</span>
         </div>
         <div class="thought-card-body reader-md">${rendered.html}</div>
         ${
           isTruncated
-            ? `<button type="button" class="show-more-btn" data-behind-expand-thought="${escHtml(step.event.id)}" ${isLoading ? "disabled" : ""}>${isLoading ? "Loading full thought…" : "Load full thought ▾"}</button>`
+            ? `<button type="button" class="show-more-btn" data-behind-expand-thought="${escHtml(step.event.id)}" ${isLoading ? "disabled" : ""}>${isLoading ? "Loading full thought…" : `<span>Load full thought</span>${renderIcon("chevron", { size: 13 })}`}</button>`
             : ""
         }
       </div>
@@ -524,12 +525,12 @@ export class BehindResponseDrawer {
     const isOpen = this.toolDetailsOpen.get(fullKey) ?? false;
     const statusPill =
       step.status === "error"
-        ? `<span class="tool-err-pill">✕ Error</span>`
+        ? `<span class="tool-err-pill">${renderIcon("close", { size: 11 })} Error</span>`
         : step.status === "denied"
-          ? `<span class="tool-err-pill">⊘ Denied</span>`
+          ? `<span class="tool-err-pill">${renderIcon("alert", { size: 11 })} Denied</span>`
           : step.status === "running"
-            ? `<span class="tool-run-pill">… Running</span>`
-            : `<span class="tool-ok-pill">✓ OK</span>`;
+            ? `<span class="tool-run-pill">Running…</span>`
+            : `<span class="tool-ok-pill">${renderIcon("check", { size: 11 })} OK</span>`;
 
     const hasIo = Boolean(step.inputPreview || step.outputPreview);
     return `
@@ -624,7 +625,7 @@ export class BehindResponseDrawer {
         ? this.renderStepList(`draft:${draft.agentId}`, draft.behindSteps)
         : `<div class="thought-card">
             <div class="thought-card-head">
-              <span>● In-Flight Activity</span>
+              <span class="thought-card-label"><span class="kicker-dot" aria-hidden="true"></span> In-Flight Activity</span>
               <span>live</span>
             </div>
             <div class="thought-card-body reader-md">${escHtml(draft.activeLine)}</div>
@@ -634,7 +635,7 @@ export class BehindResponseDrawer {
       <div class="inspector-head">
         <div class="inspector-head-top">
           <div class="inspector-head-title-wrap">
-            <div class="inspector-kicker is-live" data-drawer-draft-kicker>● Live Working Draft</div>
+            <div class="inspector-kicker is-live" data-drawer-draft-kicker><span class="kicker-dot" aria-hidden="true"></span> Live Working Draft</div>
             <h2 class="inspector-title">
               <span>${escHtml(draft.agentLabel)}</span>
               <span class="bubble-role">${escHtml(draft.roleBadge)}</span>
@@ -646,7 +647,7 @@ export class BehindResponseDrawer {
             class="btn-ghost-sm"
             data-behind-close
             aria-label="Close live working draft drawer"
-          >✕ Close</button>
+          >${renderIcon("close", { size: 13 })}<span>Close</span></button>
         </div>
         <div class="inspector-nav-row">
           <span class="inspector-route-label">${draft.toolCount} tool ${draft.toolCount === 1 ? "call" : "calls"} · recent actions</span>
@@ -709,7 +710,7 @@ export class BehindResponseDrawer {
       <div class="inspector-head">
         <div class="inspector-head-top">
           <div class="inspector-head-title-wrap">
-            <div class="inspector-kicker">✦ Behind This Response</div>
+            <div class="inspector-kicker">${renderIcon("info", { size: 13 })}<span>Behind This Response</span></div>
             <h2 class="inspector-title">
               <span>${escHtml(entry.fromLabel)}</span>
               <span class="bubble-role">${escHtml(entry.roleBadge)}</span>
@@ -721,7 +722,7 @@ export class BehindResponseDrawer {
             class="btn-ghost-sm"
             data-behind-close
             aria-label="Close behind this response drawer"
-          >✕ Close</button>
+          >${renderIcon("close", { size: 13 })}<span>Close</span></button>
         </div>
         <div class="inspector-nav-row">
           <span class="inspector-route-label">${escHtml(entry.routeLabel)}</span>

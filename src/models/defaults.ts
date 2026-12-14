@@ -130,9 +130,10 @@ export function inferModelTier(
 ): ModelTier {
   const combined = `${id} ${family ?? ""}`.toLowerCase();
 
-  // Reasoning signals (checked before "mini" so o3-mini/o4-mini stay reasoning)
+  // Reasoning signals (checked before "mini" / "hydrogen" so o3-mini/o4-mini and xhigh stay reasoning)
   if (
     /\b(opus|thinking|reason|reasoner|argon|neon|pro)\b/.test(combined) ||
+    /(?:^|[^a-z0-9])xhigh(?:$|[^a-z0-9])/.test(combined) ||
     /\bo[134](?:[-_ ]|$)/.test(combined) ||
     /gpt[-_ ]?5\.4/.test(combined)
   ) {
@@ -140,8 +141,12 @@ export function inferModelTier(
   }
 
   // Fast / lightweight signals
+  const isFastHydrogen =
+    /(?:^|[^a-z0-9])hydrogen(?:$|[^a-z0-9])/.test(combined) &&
+    /(?:^|[^a-z0-9])(?:low|lite|fast)(?:$|[^a-z0-9])/.test(combined);
   if (
-    /\b(haiku|flash[-_ ]?lite|flash|mini|nano|lite|instant|small|hydrogen|fast)\b/.test(
+    isFastHydrogen ||
+    /\b(haiku|flash[-_ ]?lite|flash|mini|nano|lite|instant|small|fast)\b/.test(
       combined,
     ) ||
     /4o[-_ ]?mini|gpt[-_ ]?4\.1[-_ ]?mini|gpt[-_ ]?5[-_ ]?mini/.test(combined)
@@ -151,7 +156,7 @@ export function inferModelTier(
 
   // Balanced signals
   if (
-    /\b(sonnet|carbon|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?5|codex|mai)\b/.test(
+    /\b(sonnet|carbon|hydrogen|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?5|codex|mai)\b/.test(
       combined,
     ) ||
     /^mai[-_]/.test(combined)

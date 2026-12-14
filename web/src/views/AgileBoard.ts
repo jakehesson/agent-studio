@@ -5,6 +5,7 @@ import {
 } from "../components/WorkspaceOnboardingCard.js";
 import type {
   BoardApiResponse,
+  BoardData,
   BoardItem,
   BoardState,
   EmbedScope,
@@ -13,24 +14,37 @@ import type {
   WorkspaceSetupStatus,
 } from "../types.js";
 import { escHtml, fmtContextWindow, fmtTokens, trunc } from "../utils.js";
+import { renderIcon } from "../utils/icons.js";
 import { attachPanelResizer, type PanelResizerHandle } from "../utils/panelResizer.js";
 
-const KANBAN_COLUMNS: Array<{ state: BoardState; label: string; accent: string }> = [
-  { state: "ready", label: "Ready", accent: "#64748b" },
-  { state: "design", label: "Design", accent: "#a855f7" },
-  { state: "dev", label: "In Dev", accent: "#38bdf8" },
-  { state: "test", label: "In QA / Test", accent: "#f59e0b" },
-  { state: "blocked", label: "Blocked", accent: "#f43f5e" },
-  { state: "done", label: "Done", accent: "#10b981" },
+const KANBAN_COLUMNS: Array<{ state: BoardState; label: string; dot: string }> = [
+  { state: "backlog", label: "Backlog", dot: "var(--status-idle-dot)" },
+  { state: "ready", label: "Ready", dot: "var(--status-idle-dot)" },
+  { state: "design", label: "Design", dot: "var(--status-think-dot)" },
+  { state: "dev", label: "In Dev", dot: "var(--board-dev-dot)" },
+  { state: "test", label: "In QA / Test", dot: "var(--status-work-dot)" },
+  { state: "blocked", label: "Blocked", dot: "var(--status-err-dot)" },
+  { state: "done", label: "Done", dot: "var(--status-live-dot)" },
 ];
 
 const SEVERITY_ORDER: Record<string, number> = { S1: 0, S2: 1, S3: 2, S4: 3 };
 const DONE_COMPACT_LIMIT = 8;
 
+const SVG_SHIELD_CLEAR =
+  '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M7.6 10.2l1.6 1.6 3.3-3.4"/></svg>';
+const SVG_SHIELD_WARN =
+  '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M10 7.2v3.3M10 13.3h.01"/></svg>';
+const SVG_CHEVRON_LEFT =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5.5L7.5 10l5 4.5"/></svg>';
+const SVG_DEP_ARROW =
+  '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v7.5a2 2 0 0 0 2 2h8"/><path d="M12 10.5l3 3-3 3"/></svg>';
+
 type QuickFilter = "all" | "bugs" | "handoffs" | "qa_blocked" | "blocked";
 type CoverSubTab = "board" | "bugs" | "qa";
 type SideTab = "inspector" | "bugs" | "qa";
 type LaneMode = "focus" | "scroll";
+type ViewMode = "kanban" | "list";
+type TriggerKind = "bug-row" | "k-card" | "issue-row-btn";
 
 export interface AgileBoardCallbacks {
   onJumpToLiveStudio: (projectId: string) => void;
@@ -53,24 +67,35 @@ export class AgileBoardView {
   private searchQuery = "";
   private quickFilter: QuickFilter = "all";
   private roleFilter = "all";
+  private typeFilter = "all";
   private showDone = true;
+  private showBacklog = false;
   private doneExpanded = false;
+  private backlogCollapsed = false;
+  private viewMode: ViewMode = "kanban";
   private focusedLane: BoardState = "ready";
   private laneMode: LaneMode = "focus";
   private coverSub: CoverSubTab = "board";
   private sideTab: SideTab = "inspector";
+  private showBoardGuide = false;
+  private openTips = new Set<string>();
   private selectedItemId: string | null = null;
+  private selectedRunId: string | null = null;
 
   private data: BoardApiResponse | null = null;
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private loading = false;
   private errorMsg: string | null = null;
+  private loadSeq = 0;
+  private lastPayloadKey = "";
+  private pendingRender = false;
   private boardResizer: PanelResizerHandle | null = null;
 
   private sheetDialog: HTMLDialogElement | null = null;
   private lastTriggerItemId: string | null = null;
-  private lastTriggerKind: "bug-row" | "k-card" = "k-card";
+  private lastTriggerKind: TriggerKind = "k-card";
   private onDocKeyDown: (e: KeyboardEvent) => void;
+  private onRootFocusOut: () => void;
 
   constructor(root: HTMLElement, cb: AgileBoardCallbacks) {
     this.root = root;
@@ -92,11 +117,52 @@ export class AgileBoardView {
     };
     document.addEventListener("keydown", this.onDocKeyDown);
 
+    this.onRootFocusOut = () => {
+      if (!this.pendingRender) return;
+      queueMicrotask(() => {
+        if (this.pendingRender && !this.isFormControlFocused()) {
+          this.pendingRender = false;
+          this.render();
+        }
+      });
+    };
+    this.root.addEventListener?.("focusout", this.onRootFocusOut);
+
     this.render();
   }
 
+  private isFormControlFocused(): boolean {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement as { tagName?: string } | null;
+    if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
+      return false;
+    }
+    const tag = typeof active.tagName === "string" ? active.tagName.toUpperCase() : "";
+    return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+  }
+
+  private syncRefreshButtons(loading: boolean): void {
+    this.root.querySelectorAll<HTMLButtonElement>("[data-board-refresh]").forEach((btn) => {
+      btn.disabled = loading;
+      const label = btn.querySelector("span");
+      if (label) {
+        label.textContent = loading ? "Refreshing…" : "Refresh";
+      }
+    });
+  }
+
   public setEmbedScope(scope: EmbedScope): void {
+    const unchanged =
+      this.embedScope.embedMode === scope.embedMode &&
+      this.embedScope.lockedIde === scope.lockedIde &&
+      this.embedScope.lockedWorkspace === scope.lockedWorkspace &&
+      Boolean(this.embedScope.mcpAppMode) === Boolean(scope.mcpAppMode);
+    if (unchanged) return;
     this.embedScope = { ...scope };
+    if (this.isFormControlFocused()) {
+      this.pendingRender = true;
+      return;
+    }
     this.render();
   }
 
@@ -104,11 +170,13 @@ export class AgileBoardView {
     this.boardResizer?.destroy();
     this.boardResizer = null;
     document.removeEventListener("keydown", this.onDocKeyDown);
+    this.root.removeEventListener?.("focusout", this.onRootFocusOut);
     this.sheetDialog?.remove();
     this.sheetDialog = null;
   }
 
   public async load(projectId: string, workspace?: string): Promise<void> {
+    const seq = ++this.loadSeq;
     const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
     const scopeChanged =
       projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
@@ -117,30 +185,41 @@ export class AgileBoardView {
     if (scopeChanged) {
       this.sprintFilter = null;
       this.selectedItemId = null;
+      this.selectedRunId = null;
       this.doneExpanded = false;
+      this.lastPayloadKey = "";
     }
 
     const effectiveWorkspace =
       this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    const isBackgroundReload = !scopeChanged && this.data !== null;
     this.loading = true;
     this.errorMsg = null;
-    this.render();
+    if (isBackgroundReload) {
+      this.syncRefreshButtons(true);
+    } else {
+      this.render();
+    }
     try {
       const res = await fetchBoard({
         project: projectId,
         workspace: effectiveWorkspace,
         showDone: true,
       });
+      if (seq !== this.loadSeq) return;
       this.data = res;
       if (res.workspaceStatus) {
         this.workspaceStatus = res.workspaceStatus;
       } else if (!res.board) {
         try {
-          this.workspaceStatus = await fetchWorkspaceStatus({
+          const wsStatus = await fetchWorkspaceStatus({
             project: projectId,
             workspace: effectiveWorkspace,
           });
+          if (seq !== this.loadSeq) return;
+          this.workspaceStatus = wsStatus;
         } catch {
+          if (seq !== this.loadSeq) return;
           this.workspaceStatus = null;
         }
       } else {
@@ -153,17 +232,42 @@ export class AgileBoardView {
         this.cb.onProjectsDiscovered(res.projects);
       }
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       try {
-        this.workspaceStatus = await fetchWorkspaceStatus({
+        const wsStatus = await fetchWorkspaceStatus({
           project: projectId,
           workspace: effectiveWorkspace,
         });
+        if (seq !== this.loadSeq) return;
+        this.workspaceStatus = wsStatus;
       } catch {
+        if (seq !== this.loadSeq) return;
         this.workspaceStatus = null;
       }
     } finally {
+      if (seq !== this.loadSeq) return;
       this.loading = false;
+      let nextKey = "";
+      try {
+        nextKey = JSON.stringify({
+          data: this.data,
+          ws: this.workspaceStatus,
+          err: this.errorMsg,
+        });
+      } catch {
+        nextKey = `${Date.now()}`;
+      }
+      if (isBackgroundReload && nextKey === this.lastPayloadKey) {
+        this.syncRefreshButtons(false);
+        return;
+      }
+      this.lastPayloadKey = nextKey;
+      if (this.isFormControlFocused()) {
+        this.syncRefreshButtons(false);
+        this.pendingRender = true;
+        return;
+      }
       this.render();
     }
   }
@@ -201,25 +305,28 @@ export class AgileBoardView {
 
   private findFocusableItemTrigger(
     itemId: string,
-    preferredKind?: "bug-row" | "k-card"
+    preferredKind?: TriggerKind
   ): HTMLElement | null {
     const escId = this.cssEscape(itemId);
-    const primary =
+    const kindOrder: TriggerKind[] =
       preferredKind === "bug-row"
-        ? `.bug-row[data-item-id="${escId}"]`
-        : `.k-card[data-item-id="${escId}"]`;
-    const secondary =
-      preferredKind === "bug-row"
-        ? `.k-card[data-item-id="${escId}"]`
-        : `.bug-row[data-item-id="${escId}"]`;
+        ? ["bug-row", "k-card", "issue-row-btn"]
+        : preferredKind === "issue-row-btn"
+          ? ["issue-row-btn", "k-card", "bug-row"]
+          : ["k-card", "issue-row-btn", "bug-row"];
 
-    for (const sel of [primary, secondary]) {
+    const selectors = kindOrder.map((k) => `.${k}[data-item-id="${escId}"]`);
+    for (const sel of selectors) {
       const visible = Array.from(this.root.querySelectorAll<HTMLElement>(sel)).find(
         (el) => el.offsetParent !== null
       );
       if (visible) return visible;
     }
-    return this.root.querySelector<HTMLElement>(primary) ?? this.root.querySelector<HTMLElement>(secondary);
+    for (const sel of selectors) {
+      const el = this.root.querySelector<HTMLElement>(sel);
+      if (el) return el;
+    }
+    return null;
   }
 
   private revealItemForFocus(item: BoardItem): void {
@@ -227,6 +334,13 @@ export class AgileBoardView {
     if (item.state === "done") {
       this.showDone = true;
       this.doneExpanded = true;
+    }
+    if (item.state === "backlog") {
+      this.showBacklog = true;
+      this.backlogCollapsed = false;
+    }
+    if (this.isFoldOpenViewport()) {
+      this.sideTab = "inspector";
     }
   }
 
@@ -242,7 +356,10 @@ export class AgileBoardView {
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
         <h2 id="sheetItemHeading">Item Details</h2>
-        <button type="button" class="btn-secondary btn-sm" data-sheet-close aria-label="Close item inspector">✕ Close</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-close aria-label="Close item inspector">
+          ${renderIcon("close", { size: 14 })}
+          <span>Close</span>
+        </button>
       </div>
       <div class="sheet-body" data-sheet-body></div>
     `;
@@ -297,6 +414,8 @@ export class AgileBoardView {
     scopedItems: BoardItem[],
     allItems: BoardItem[],
     qaBlockedSet: Set<string>,
+    board: BoardData,
+    testruns: TestrunRecord[],
     restoreFocusSelector?: string
   ): void {
     const dlg = this.ensureSheetDialog();
@@ -306,7 +425,15 @@ export class AgileBoardView {
     if (heading) {
       heading.textContent = `${item.id} · ${item.type.toUpperCase()}`;
     }
-    body.innerHTML = this.renderItemDetail(item, scopedItems, allItems, qaBlockedSet, true);
+    body.innerHTML = this.renderItemDetail(
+      item,
+      scopedItems,
+      allItems,
+      qaBlockedSet,
+      board,
+      testruns,
+      true
+    );
 
     body.querySelectorAll<HTMLButtonElement>("[data-nav-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -323,6 +450,8 @@ export class AgileBoardView {
           scopedItems,
           allItems,
           qaBlockedSet,
+          board,
+          testruns,
           `[data-nav-dir="${dir}"]:not([disabled])`
         );
         this.render();
@@ -343,7 +472,28 @@ export class AgileBoardView {
           scopedItems,
           allItems,
           qaBlockedSet,
+          board,
+          testruns,
           "[data-sheet-close]"
+        );
+        this.render();
+      });
+    });
+
+    body.querySelectorAll<HTMLButtonElement>("[data-tip-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.tipKey;
+        if (!key) return;
+        if (this.openTips.has(key)) this.openTips.delete(key);
+        else this.openTips.add(key);
+        this.openSheetForItem(
+          item,
+          scopedItems,
+          allItems,
+          qaBlockedSet,
+          board,
+          testruns,
+          `[data-tip-key="${this.cssEscape(key)}"]`
         );
         this.render();
       });
@@ -379,10 +529,7 @@ export class AgileBoardView {
     });
   }
 
-  private getAvailableSprints(
-    board: NonNullable<BoardApiResponse["board"]>,
-    items: BoardItem[]
-  ): string[] {
+  private getAvailableSprints(board: BoardData, items: BoardItem[]): string[] {
     const ordered: string[] = [];
     const seen = new Set<string>();
     const add = (id: string | null | undefined) => {
@@ -400,7 +547,7 @@ export class AgileBoardView {
   }
 
   private getSprintScopedItems(
-    board: NonNullable<BoardApiResponse["board"]>,
+    board: BoardData,
     items: BoardItem[],
     effectiveSprint: string
   ): BoardItem[] {
@@ -419,7 +566,9 @@ export class AgileBoardView {
     const q = this.searchQuery.trim().toLowerCase();
     return sprintItems.filter((it) => {
       if (!this.showDone && it.state === "done" && !q) return false;
+      if (!this.showBacklog && it.state === "backlog" && !q) return false;
       if (this.roleFilter !== "all" && it.role !== this.roleFilter) return false;
+      if (this.typeFilter !== "all" && it.type !== this.typeFilter) return false;
       if (this.quickFilter === "bugs" && it.type !== "bug") return false;
       if (this.quickFilter === "handoffs" && !it.handoff) return false;
       if (this.quickFilter === "blocked" && it.state !== "blocked") return false;
@@ -430,7 +579,8 @@ export class AgileBoardView {
         return false;
       }
       if (q) {
-        const hay = `${it.id} ${it.title} ${it.role} ${it.owner ?? ""} ${(it.deps ?? []).join(" ")}`.toLowerCase();
+        const ownerToken = it.owner ? `${it.owner} @${it.owner}` : "";
+        const hay = `${it.id} ${it.title} ${it.role} ${it.type} ${ownerToken} ${(it.deps ?? []).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -448,13 +598,13 @@ export class AgileBoardView {
   }
 
   private render(restoreFocusSelector?: string): void {
+    this.pendingRender = false;
     this.boardResizer?.destroy();
     this.boardResizer = null;
 
     const prevScrollTop = this.root.querySelector<HTMLElement>(".board-view")?.scrollTop ?? 0;
     const prevKanbanLeft = this.root.querySelector<HTMLElement>(".kanban-scroll")?.scrollLeft ?? 0;
 
-    // Capture search selection or fallback active element if re-rendering mid-interaction (e.g. async load)
     let searchSelection: { start: number | null; end: number | null } | null = null;
     const activeEl = document.activeElement;
     if (activeEl instanceof HTMLInputElement && activeEl.id === "boardSearchInput") {
@@ -483,10 +633,11 @@ export class AgileBoardView {
       this.root.innerHTML = `
         <div class="view-empty-wrap">
           <div class="view-empty-card">
+            <span class="as-tag">${renderIcon("alert", { size: 12 })} Board Unavailable</span>
             <h2>Agile Board Unavailable</h2>
             <p>${escHtml(this.errorMsg)}</p>
-            <p class="muted">Run <code>npx agent-studio init</code> in your repository to initialize <code>pipeline/board.json</code>, or select another project.</p>
-            <button type="button" class="btn-primary" data-board-retry>Retry</button>
+            <p class="muted">Run <code>npx agent-studio init</code> in your repository to initialize <code>pipeline/board.json</code>.</p>
+            <button type="button" class="btn-primary" data-board-retry>${renderIcon("refresh", { size: 14 })} Retry</button>
           </div>
         </div>
       `;
@@ -500,9 +651,10 @@ export class AgileBoardView {
       this.root.innerHTML = `
         <div class="view-empty-wrap">
           <div class="view-empty-card">
+            <span class="as-tag">${renderIcon("board", { size: 12 })} No Active Board</span>
             <h2>No Agile Board Initialized</h2>
-            <p class="muted">No <code>pipeline/board.json</code> was found for this project yet. Initialize one with <code>npx agent-studio init</code> to track sprints, bugs, and QA checkpoints.</p>
-            <button type="button" class="btn-primary" data-board-retry>Refresh</button>
+            <p class="muted">No <code>pipeline/board.json</code> was found for this workspace yet. Initialize one with <code>npx agent-studio init</code> to track sprints, bug severity triage, and QA-gated checkpoints.</p>
+            <button type="button" class="btn-primary" data-board-retry>${renderIcon("refresh", { size: 14 })} Refresh</button>
           </div>
         </div>
       `;
@@ -528,6 +680,7 @@ export class AgileBoardView {
     const qaRequired = this.data?.qaGate?.required !== false;
 
     const counts: Record<string, number> = {
+      backlog: 0,
       ready: 0,
       design: 0,
       dev: 0,
@@ -554,6 +707,13 @@ export class AgileBoardView {
         return sa - sb;
       });
 
+    const sevCounts = { S1: 0, S2: 0, S3: 0 };
+    for (const b of openBugs) {
+      if (b.severity === "S1" || b.severity === "S2" || b.severity === "S3") {
+        sevCounts[b.severity] += 1;
+      }
+    }
+
     const sprintBugCount = sprintItems.filter((it) => it.type === "bug").length;
     const handoffItems = sprintItems.filter((it) => Boolean(it.handoff));
     const pendingHandoffCount = sprintItems.filter(
@@ -566,15 +726,23 @@ export class AgileBoardView {
       (it) => it.state === "test" && qaBlockedSet.has(it.id)
     ).length;
     const doneTotal = counts.done ?? 0;
+    const backlogTotal = counts.backlog ?? 0;
 
-    const visibleCols = KANBAN_COLUMNS.filter(
-      (col) =>
-        col.state !== "blocked" ||
-        blockedCount > 0 ||
-        this.quickFilter === "blocked"
-    );
+    const qTrim = this.searchQuery.trim();
+    const visibleCols = KANBAN_COLUMNS.filter((col) => {
+      if (col.state === "backlog" && !this.showBacklog && !qTrim) return false;
+      if (col.state === "done" && !this.showDone && !qTrim) return false;
+      if (
+        col.state === "blocked" &&
+        blockedCount === 0 &&
+        this.quickFilter !== "blocked"
+      ) {
+        return false;
+      }
+      return true;
+    });
     if (!visibleCols.some((c) => c.state === this.focusedLane)) {
-      this.focusedLane = visibleCols[0]?.state ?? "ready";
+      this.focusedLane = visibleCols.find((c) => c.state === "ready")?.state ?? visibleCols[0]?.state ?? "ready";
     }
 
     const rawTotalPts = this.sumPoints(sprintItems);
@@ -595,6 +763,7 @@ export class AgileBoardView {
 
     const testruns = (board.testruns ?? []).slice().reverse();
     const checkpoints = this.collectCheckpoints(board.suites, testruns);
+    const latestBuild = testruns[0]?.build;
     const projectId = this.data?.project || board.project || this.currentProject;
 
     const selectedItem =
@@ -606,7 +775,9 @@ export class AgileBoardView {
       this.searchQuery.trim() ||
         this.quickFilter !== "all" ||
         this.roleFilter !== "all" ||
-        !this.showDone
+        this.typeFilter !== "all" ||
+        !this.showDone ||
+        this.showBacklog
     );
 
     const kpiHandoffCount =
@@ -617,6 +788,13 @@ export class AgileBoardView {
       const status = board.sprints?.[id]?.status;
       return status ? `Sprint ${id} (${status})` : `Sprint ${id}`;
     };
+
+    const qaGateLabel =
+      qaBlockedCount > 0
+        ? `${qaBlockedCount} Blocked in Test`
+        : qaRequired
+          ? "Clear"
+          : "Optional";
 
     this.root.innerHTML = `
       <div class="board-view" data-cover-sub="${escHtml(this.coverSub)}">
@@ -632,17 +810,12 @@ export class AgileBoardView {
                 <h2>${escHtml(board.milestone?.name || projectId || "Agile Sprint Board")}</h2>
                 <button
                   type="button"
-                  class="qa-gate-pill ${qaBlockedCount > 0 ? "has-blocked" : ""}"
+                  class="qa-gate-btn ${qaBlockedCount > 0 ? "has-blocked" : ""}"
                   data-quick-filter="qa_blocked"
                   aria-pressed="${this.quickFilter === "qa_blocked" ? "true" : "false"}"
                 >
-                  🛡 QA Gate: ${
-                    qaBlockedCount > 0
-                      ? `${qaBlockedCount} blocked in Test`
-                      : qaRequired
-                        ? "Clear"
-                        : "Optional"
-                  }
+                  ${qaBlockedCount > 0 ? SVG_SHIELD_WARN : SVG_SHIELD_CLEAR}
+                  <span>QA Gate: ${escHtml(qaGateLabel)}</span>
                 </button>
               </div>
               <p class="board-goal">
@@ -656,6 +829,7 @@ export class AgileBoardView {
                     .join("")}
                   <option value="all" ${effectiveSprint === "all" ? "selected" : ""}>All Sprints</option>
                 </select>
+                ${latestBuild ? `<span class="board-build-tag">build ${escHtml(latestBuild)}</span>` : ""}
                 <span>${escHtml(
                   sprintMeta?.goal ||
                     (effectiveSprint === "all"
@@ -667,22 +841,58 @@ export class AgileBoardView {
             <div class="board-head-actions">
               <button
                 type="button"
+                class="as-guide-toggle"
+                id="toggleBoardGuideBtn"
+                aria-pressed="${this.showBoardGuide ? "true" : "false"}"
+                title="Show or hide all coaching notes across board cards"
+              >${renderIcon("help", { size: 14 })}<span>Guide Notes</span></button>
+              <button
+                type="button"
                 class="btn-secondary"
                 data-board-refresh
                 ${this.loading ? "disabled" : ""}
-              >${this.loading ? "Refreshing…" : "↻ Refresh"}</button>
-              <button type="button" class="btn-primary" data-jump-studio>● Live Studio</button>
+              >${renderIcon("refresh", { size: 14 })}<span>${this.loading ? "Refreshing…" : "Refresh"}</span></button>
+              <button type="button" class="btn-primary" data-jump-studio>${renderIcon("studio", { size: 14 })}<span>Live Studio</span></button>
+            </div>
+          </div>
+
+          <div
+            class="board-coach-panel as-guide-callout"
+            role="region"
+            aria-label="How to use the Agile Board"
+            ${this.showBoardGuide ? "" : "hidden"}
+          >
+            <div class="board-coach-grid">
+              <div class="board-coach-cell">
+                <strong>1. Spot bottlenecks early</strong>
+                Use <em>QA Gate</em> &amp; <em>Open Bugs</em> KPIs to filter items held in Test or S1/S2 blockers before starting new stories.
+              </div>
+              <div class="board-coach-cell">
+                <strong>2. Resume context handoffs</strong>
+                Cards marked <em>Handoff</em> or <em>Split</em> carry exact continuation briefs, modified files, and verified checks in the Inspector.
+              </div>
+              <div class="board-coach-cell">
+                <strong>3. Enforce QA-gated Done</strong>
+                Select any item to verify its <em>CP0 / CP1 / CP2</em> checkpoint status and acceptance criteria before transitioning to Done.
+              </div>
             </div>
           </div>
 
           <div class="sprint-progress-wrap">
             <div class="sprint-progress-meta">
-              <span>Sprint Velocity: <strong>${
+              <span>Sprint Velocity: <strong class="mono">${
                 rawTotalPts > 0
                   ? `${donePts} / ${rawTotalPts} pts (${donePct}%)`
                   : `${doneTotal} / ${sprintItems.length} items (${donePct}%)`
               }</strong></span>
-              <span class="mono">${doneTotal} done · ${sprintItems.length - doneTotal} active</span>
+              <div class="sprint-seg-legend" aria-hidden="true">
+                <span><i class="dot-swatch" style="background:var(--status-live-dot)"></i>Done ${donePts} pts</span>
+                <span><i class="dot-swatch" style="background:var(--status-work-dot)"></i>Test ${ptsByState("test")} pts</span>
+                <span><i class="dot-swatch" style="background:var(--board-dev-dot)"></i>Dev ${ptsByState("dev")} pts</span>
+                <span><i class="dot-swatch" style="background:var(--status-think-dot)"></i>Design ${ptsByState("design")} pts</span>
+                <span><i class="dot-swatch" style="background:var(--status-err-dot)"></i>Blocked ${ptsByState("blocked")} pts</span>
+              </div>
+              <span class="mono">${doneTotal} done · ${sprintItems.length - doneTotal} open</span>
             </div>
             <div
               class="sprint-progress-track"
@@ -693,7 +903,7 @@ export class AgileBoardView {
               <span class="sp-seg sp-seg-test" style="width:${(ptsByState("test") / totalPtsDenom) * 100}%"></span>
               <span class="sp-seg sp-seg-dev" style="width:${(ptsByState("dev") / totalPtsDenom) * 100}%"></span>
               <span class="sp-seg sp-seg-design" style="width:${(ptsByState("design") / totalPtsDenom) * 100}%"></span>
-              <span class="sp-seg sp-seg-ready" style="width:${(ptsByState("ready") / totalPtsDenom) * 100}%"></span>
+              <span class="sp-seg sp-seg-ready" style="width:${((ptsByState("ready") + ptsByState("backlog")) / totalPtsDenom) * 100}%"></span>
               <span class="sp-seg sp-seg-blocked" style="width:${(ptsByState("blocked") / totalPtsDenom) * 100}%"></span>
             </div>
           </div>
@@ -712,7 +922,7 @@ export class AgileBoardView {
               >
                 <span class="kpi-lbl">In Progress</span>
                 <span class="kpi-val-row">
-                  <b>${inProgItems.length}</b>
+                  <b class="kpi-dev">${inProgItems.length}</b>
                   <span class="kpi-pts">${this.sumPoints(inProgItems)} pts</span>
                 </span>
               </button>
@@ -749,12 +959,7 @@ export class AgileBoardView {
                 <span class="kpi-lbl">Open Bugs</span>
                 <span class="kpi-val-row">
                   <b class="${openBugs.length > 0 ? "kpi-err" : "kpi-ok"}">${openBugs.length}</b>
-                  <span class="kpi-pts">${escHtml(
-                    openBugs
-                      .slice(0, 3)
-                      .map((b) => b.severity || "BUG")
-                      .join(", ") || "0"
-                  )}</span>
+                  <span class="kpi-pts">${sevCounts.S1} S1 · ${sevCounts.S2} S2 · ${sevCounts.S3} S3</span>
                 </span>
               </button>
               ${
@@ -765,10 +970,10 @@ export class AgileBoardView {
                       data-quick-filter="handoffs"
                       aria-pressed="${this.quickFilter === "handoffs" ? "true" : "false"}"
                     >
-                      <span class="kpi-lbl">Pending Handoff</span>
+                      <span class="kpi-lbl">Handoff / Split</span>
                       <span class="kpi-val-row">
                         <b class="kpi-warn">${kpiHandoffCount}</b>
-                        <span class="kpi-pts">${pendingHandoffCount > 0 ? "ready" : "briefs"}</span>
+                        <span class="kpi-pts">${pendingHandoffCount > 0 ? "pending action" : "briefs"}</span>
                       </span>
                     </button>`
                   : ""
@@ -779,7 +984,7 @@ export class AgileBoardView {
           <div class="board-toolbar" role="search" aria-label="Filter board items">
             <div class="board-search-wrap">
               <label class="visually-hidden" for="boardSearchInput">Search items by ID, title, owner, or dependency</label>
-              <span class="board-search-ico" aria-hidden="true">⌕</span>
+              <span class="board-search-ico" aria-hidden="true">${renderIcon("search", { size: 14 })}</span>
               <input
                 id="boardSearchInput"
                 type="search"
@@ -789,7 +994,7 @@ export class AgileBoardView {
               />
               ${
                 this.searchQuery
-                  ? `<button type="button" class="board-search-clear" id="boardSearchClear" aria-label="Clear search">✕</button>`
+                  ? `<button type="button" class="board-search-clear" id="boardSearchClear" aria-label="Clear search">${renderIcon("close", { size: 13 })}</button>`
                   : ""
               }
             </div>
@@ -832,24 +1037,41 @@ export class AgileBoardView {
               <button
                 type="button"
                 class="board-filter-chip"
+                id="toggleBacklogBtn"
+                aria-pressed="${this.showBacklog ? "true" : "false"}"
+              >Backlog (${backlogTotal})</button>
+              <button
+                type="button"
+                class="board-filter-chip"
                 id="toggleDoneBtn"
                 aria-pressed="${this.showDone ? "true" : "false"}"
-              >${this.showDone ? `Done: Shown (${doneTotal})` : `Done: Hidden (${doneTotal})`}</button>
+              >Done (${doneTotal})</button>
             </div>
 
-            <label class="visually-hidden" for="boardRoleSelect">Filter by role</label>
-            <select id="boardRoleSelect" class="board-role-select">
-              <option value="all" ${this.roleFilter === "all" ? "selected" : ""}>All Roles</option>
-              ${roles
-                .map(
-                  (r) =>
-                    `<option value="${escHtml(r)}" ${this.roleFilter === r ? "selected" : ""}>Role: ${escHtml(r)}</option>`
-                )
-                .join("")}
-            </select>
+            <div class="board-selects-wrap">
+              <label class="visually-hidden" for="boardTypeSelect">Filter by type</label>
+              <select id="boardTypeSelect" class="board-role-select">
+                <option value="all" ${this.typeFilter === "all" ? "selected" : ""}>All Types</option>
+                <option value="story" ${this.typeFilter === "story" ? "selected" : ""}>Story</option>
+                <option value="task" ${this.typeFilter === "task" ? "selected" : ""}>Task</option>
+                <option value="bug" ${this.typeFilter === "bug" ? "selected" : ""}>Bug</option>
+                <option value="spike" ${this.typeFilter === "spike" ? "selected" : ""}>Spike</option>
+              </select>
 
-            <div class="board-toolbar-meta" aria-live="polite">
-              <span>${filtered.length} / ${sprintItems.length}</span>
+              <label class="visually-hidden" for="boardRoleSelect">Filter by role</label>
+              <select id="boardRoleSelect" class="board-role-select">
+                <option value="all" ${this.roleFilter === "all" ? "selected" : ""}>All Roles</option>
+                ${roles
+                  .map(
+                    (r) =>
+                      `<option value="${escHtml(r)}" ${this.roleFilter === r ? "selected" : ""}>${escHtml(r)}</option>`
+                  )
+                  .join("")}
+              </select>
+            </div>
+
+            <div class="board-toolbar-meta" role="status" aria-live="polite">
+              <span class="mono">${filtered.length} of ${sprintItems.length} items</span>
               ${
                 hasActiveFilter
                   ? `<button type="button" class="btn-secondary btn-sm" id="clearFiltersBtn">Reset</button>`
@@ -866,6 +1088,7 @@ export class AgileBoardView {
             class="cover-subtab-btn"
             data-cover-sub="board"
             aria-selected="${this.coverSub === "board" ? "true" : "false"}"
+            tabindex="${this.coverSub === "board" ? "0" : "-1"}"
           >Board (${filtered.length})</button>
           <button
             type="button"
@@ -873,6 +1096,7 @@ export class AgileBoardView {
             class="cover-subtab-btn"
             data-cover-sub="bugs"
             aria-selected="${this.coverSub === "bugs" ? "true" : "false"}"
+            tabindex="${this.coverSub === "bugs" ? "0" : "-1"}"
           >Bugs (${openBugs.length})</button>
           <button
             type="button"
@@ -880,6 +1104,7 @@ export class AgileBoardView {
             class="cover-subtab-btn"
             data-cover-sub="qa"
             aria-selected="${this.coverSub === "qa" ? "true" : "false"}"
+            tabindex="${this.coverSub === "qa" ? "0" : "-1"}"
           >QA Runs (${testruns.length})</button>
         </div>
 
@@ -897,7 +1122,7 @@ export class AgileBoardView {
                         data-jump-col="${col.state}"
                         aria-pressed="${this.focusedLane === col.state ? "true" : "false"}"
                       >
-                        <i class="sw" style="background:${col.accent}" aria-hidden="true"></i>
+                        <i class="dot-swatch" style="background:${col.dot}" aria-hidden="true"></i>
                         <span>${escHtml(col.label)}</span>
                         <span class="mono">(${cnt})</span>
                       </button>
@@ -905,90 +1130,129 @@ export class AgileBoardView {
                   })
                   .join("")}
               </div>
-              <div class="lane-mode-toggle" role="group" aria-label="Left pane column layout">
-                <button
-                  type="button"
-                  class="lane-mode-btn"
-                  data-lane-mode="focus"
-                  aria-pressed="${this.laneMode === "focus" ? "true" : "false"}"
-                >Focus Lane</button>
-                <button
-                  type="button"
-                  class="lane-mode-btn"
-                  data-lane-mode="scroll"
-                  aria-pressed="${this.laneMode === "scroll" ? "true" : "false"}"
-                >All Cols</button>
+              <div class="lane-controls-right">
+                <div class="seg-switch lane-mode-toggle" role="group" aria-label="Fold lane layout">
+                  <button
+                    type="button"
+                    class="seg-switch-btn"
+                    data-lane-mode="focus"
+                    aria-pressed="${this.laneMode === "focus" ? "true" : "false"}"
+                  >Focus Lane</button>
+                  <button
+                    type="button"
+                    class="seg-switch-btn"
+                    data-lane-mode="scroll"
+                    aria-pressed="${this.laneMode === "scroll" ? "true" : "false"}"
+                  >All Cols</button>
+                </div>
+                <div class="seg-switch" role="group" aria-label="Board view layout">
+                  <button
+                    type="button"
+                    class="seg-switch-btn"
+                    data-view-mode="kanban"
+                    aria-pressed="${this.viewMode === "kanban" ? "true" : "false"}"
+                  >${renderIcon("board", { size: 13 })}<span>Kanban</span></button>
+                  <button
+                    type="button"
+                    class="seg-switch-btn"
+                    data-view-mode="list"
+                    aria-pressed="${this.viewMode === "list" ? "true" : "false"}"
+                  >${renderIcon("feed", { size: 13 })}<span>List</span></button>
+                </div>
               </div>
             </div>
 
-            <div
-              class="kanban-scroll"
-              role="region"
-              tabindex="0"
-              aria-label="${visibleCols.length}-column sprint Kanban board"
-            >
-              <div class="kanban-grid" style="--kanban-cols:${visibleCols.length}">
-                ${visibleCols
-                  .map((col) => {
-                    const colItems = filtered.filter((it) => it.state === col.state);
-                    const colPts = this.sumPoints(colItems);
-                    const capDone =
-                      col.state === "done" &&
-                      !this.doneExpanded &&
-                      !this.searchQuery.trim() &&
-                      colItems.length > DONE_COMPACT_LIMIT;
-                    const visibleItems = capDone
-                      ? colItems.slice(0, DONE_COMPACT_LIMIT)
-                      : colItems;
-                    const hiddenCount = colItems.length - visibleItems.length;
-                    return `
-                      <section
-                        class="kanban-col ${col.state === "blocked" ? "is-blocked-col" : ""} ${this.focusedLane === col.state ? "is-focused-col" : ""}"
-                        data-kanban-col="${col.state}"
-                        aria-label="${escHtml(col.label)} column"
-                      >
-                        <header class="kanban-col-head">
-                          <h3 class="kanban-col-title">
-                            <i class="sw" style="background:${col.accent}" aria-hidden="true"></i>
-                            ${escHtml(col.label)}
-                          </h3>
-                          <div class="kanban-col-badges">
-                            ${colPts > 0 ? `<span class="kanban-col-pts">${colPts}p</span>` : ""}
-                            <span class="kanban-col-cnt">${colItems.length}</span>
-                          </div>
-                        </header>
-                        <div class="kanban-col-body">
-                          ${
-                            colItems.length === 0
-                              ? `<div class="kanban-empty">
-                                  <span>${hasActiveFilter ? "No matching items" : "No items"}</span>
-                                  ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>` : ""}
-                                 </div>`
-                              : `${visibleItems
-                                  .map((it) =>
-                                    this.renderKanbanCard(
-                                      it,
-                                      it.id === this.selectedItemId,
-                                      qaBlockedSet
-                                    )
-                                  )
-                                  .join("")}
-                                 ${
-                                   hiddenCount > 0
-                                     ? `<button type="button" class="done-expand-btn" id="expandDoneBtn">Show ${hiddenCount} earlier done items</button>`
-                                     : ""
-                                 }`
-                          }
-                        </div>
-                      </section>
-                    `;
-                  })
-                  .join("")}
-              </div>
-            </div>
+            ${
+              this.viewMode === "list"
+                ? this.renderListView(filtered, qaBlockedSet, hasActiveFilter)
+                : `<div
+                    class="kanban-scroll"
+                    role="region"
+                    tabindex="0"
+                    aria-label="${visibleCols.length}-column sprint Kanban board"
+                  >
+                    <div class="kanban-grid" style="--kanban-cols:${visibleCols.length}">
+                      ${visibleCols
+                        .map((col) => {
+                          const colItems = filtered.filter((it) => it.state === col.state);
+                          const colPts = this.sumPoints(colItems);
+                          const capDone =
+                            col.state === "done" &&
+                            !this.doneExpanded &&
+                            !qTrim &&
+                            colItems.length > DONE_COMPACT_LIMIT;
+                          const visibleItems = capDone
+                            ? colItems.slice(0, DONE_COMPACT_LIMIT)
+                            : colItems;
+                          const hiddenCount = colItems.length - visibleItems.length;
+                          const isBacklogCollapsed =
+                            col.state === "backlog" && this.backlogCollapsed;
+                          return `
+                            <section
+                              class="kanban-col ${col.state === "blocked" ? "is-blocked-col" : ""} ${this.focusedLane === col.state ? "is-focused-col" : ""}"
+                              data-kanban-col="${col.state}"
+                              aria-label="${escHtml(col.label)} column"
+                            >
+                              <header class="kanban-col-head">
+                                <h3 class="kanban-col-title">
+                                  <i class="dot-swatch" style="background:${col.dot}" aria-hidden="true"></i>
+                                  ${escHtml(col.label)}
+                                </h3>
+                                <div class="kanban-col-badges">
+                                  ${colPts > 0 ? `<span class="kanban-col-pts">${colPts} pts</span>` : ""}
+                                  <span class="kanban-col-cnt">${colItems.length}</span>
+                                  ${
+                                    col.state === "backlog"
+                                      ? `<button
+                                          type="button"
+                                          class="btn-secondary btn-sm backlog-collapse-btn"
+                                          id="collapseBacklogBtn"
+                                          aria-expanded="${!isBacklogCollapsed ? "true" : "false"}"
+                                          aria-label="${isBacklogCollapsed ? "Expand Backlog column" : "Collapse Backlog column"}"
+                                          title="Collapse or expand Backlog"
+                                        >${renderIcon("chevron", { size: 13 })}</button>`
+                                      : ""
+                                  }
+                                </div>
+                              </header>
+                              ${
+                                isBacklogCollapsed
+                                  ? `<div class="kanban-empty"><span>Backlog collapsed (${colItems.length} items)</span></div>`
+                                  : `<div class="kanban-col-body">
+                                      ${
+                                        colItems.length === 0
+                                          ? `<div class="kanban-empty">
+                                              <span>${hasActiveFilter ? "No matching items" : "No items"}</span>
+                                              ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>` : ""}
+                                             </div>`
+                                          : `${visibleItems
+                                              .map((it) =>
+                                                this.renderKanbanCard(
+                                                  it,
+                                                  it.id === this.selectedItemId,
+                                                  qaBlockedSet
+                                                )
+                                              )
+                                              .join("")}
+                                             ${
+                                               hiddenCount > 0
+                                                 ? `<button type="button" class="done-expand-btn" id="expandDoneBtn">Show ${hiddenCount} earlier done items</button>`
+                                                 : ""
+                                             }`
+                                      }
+                                    </div>`
+                              }
+                            </section>
+                          `;
+                        })
+                        .join("")}
+                    </div>
+                  </div>`
+            }
           </div>
 
           <div class="panel-resizer" data-resizer="board-split"><span class="panel-resizer-pill" aria-hidden="true"></span></div>
+          <div class="hinge-gutter" aria-hidden="true"></div>
 
           <aside
             class="board-side-col"
@@ -1002,6 +1266,7 @@ export class AgileBoardView {
                 class="side-sub-btn"
                 data-side-tab="inspector"
                 aria-selected="${this.sideTab === "inspector" ? "true" : "false"}"
+                tabindex="${this.sideTab === "inspector" ? "0" : "-1"}"
               >Inspector</button>
               <button
                 type="button"
@@ -1009,6 +1274,7 @@ export class AgileBoardView {
                 class="side-sub-btn"
                 data-side-tab="bugs"
                 aria-selected="${this.sideTab === "bugs" ? "true" : "false"}"
+                tabindex="${this.sideTab === "bugs" ? "0" : "-1"}"
               >Bugs (${openBugs.length})</button>
               <button
                 type="button"
@@ -1016,16 +1282,25 @@ export class AgileBoardView {
                 class="side-sub-btn"
                 data-side-tab="qa"
                 aria-selected="${this.sideTab === "qa" ? "true" : "false"}"
+                tabindex="${this.sideTab === "qa" ? "0" : "-1"}"
               >QA (${testruns.length})</button>
             </div>
 
             <div class="side-pane-section" data-side-panel="inspector">
               ${
                 selectedItem
-                  ? this.renderItemDetail(selectedItem, sprintItems, items, qaBlockedSet, false)
+                  ? this.renderItemDetail(
+                      selectedItem,
+                      sprintItems,
+                      items,
+                      qaBlockedSet,
+                      board,
+                      testruns,
+                      false
+                    )
                   : `<section class="card board-panel">
                       <div class="card-head"><h2 class="card-title">Item Inspector</h2></div>
-                      <div class="board-panel-body muted">Click any Kanban card or bug to view acceptance criteria, dependencies, QA gate status, and handoff brief.</div>
+                      <div class="board-panel-body board-inspector-empty">Select any Kanban card, list row, or bug to inspect acceptance criteria, dependencies, QA gate checkpoints, and context handoff brief.</div>
                      </section>`
               }
             </div>
@@ -1033,12 +1308,12 @@ export class AgileBoardView {
             <section class="card board-panel side-pane-section" data-side-panel="bugs">
               <div class="card-head">
                 <h2 class="card-title">Open Bugs (${openBugs.length})</h2>
-                <span class="muted">Sorted by severity</span>
+                <span class="bug-sev-summary">${sevCounts.S1} S1 · ${sevCounts.S2} S2 · ${sevCounts.S3} S3</span>
               </div>
               <div class="board-panel-body">
                 ${
                   openBugs.length === 0
-                    ? `<div class="issue-row ok">✓ Zero open bugs on board</div>`
+                    ? `<div class="issue-row ok">${renderIcon("check", { size: 13 })}<span>Zero open bugs on board</span></div>`
                     : openBugs
                         .map(
                           (b) => `
@@ -1051,7 +1326,7 @@ export class AgileBoardView {
                               <span class="sev-badge sev-${escHtml((b.severity || "S4").toLowerCase())}">${escHtml(b.severity || "BUG")}</span>
                               <span class="bug-id">${escHtml(b.id)}</span>
                               <span class="bug-title">${escHtml(trunc(b.title, 62))}</span>
-                              <span class="pill tool">${escHtml(b.state)}</span>
+                              <span class="state-tag state-${escHtml(b.state)}">${escHtml(b.state)}</span>
                             </button>
                           `
                         )
@@ -1062,8 +1337,20 @@ export class AgileBoardView {
 
             <section class="card board-panel side-pane-section" data-side-panel="qa">
               <div class="card-head">
-                <h2 class="card-title">Testrun Checkpoint Matrix</h2>
-                <span class="muted">${testruns.length} runs</span>
+                <h2 class="card-title" id="cpMatrixTitle">Testrun Checkpoint Matrix</h2>
+                <div class="qa-head-meta">
+                  <span class="mono muted">${testruns.length} runs</span>
+                  <span class="as-toggletip-wrap">
+                    <button
+                      type="button"
+                      class="as-toggletip-btn tip-toggle-btn"
+                      data-tip-key="qa"
+                      aria-expanded="${this.showBoardGuide || this.openTips.has("qa") ? "true" : "false"}"
+                      aria-label="Toggle QA gate checkpoint guide"
+                      title="CP0 = Typecheck & Unit · CP1 = Web Build · CP2 = Full E2E"
+                    >${renderIcon("help", { size: 13 })}</button>
+                  </span>
+                </div>
               </div>
               <div class="board-panel-body">
                 ${this.renderTestrunMatrix(testruns, checkpoints)}
@@ -1087,7 +1374,7 @@ export class AgileBoardView {
       });
     }
 
-    this.bindBoardEvents(projectId, sprintItems, items, qaBlockedSet);
+    this.bindBoardEvents(projectId, sprintItems, items, qaBlockedSet, board, testruns);
 
     const boardViewEl = this.root.querySelector<HTMLElement>(".board-view");
     if (boardViewEl && prevScrollTop > 0) boardViewEl.scrollTop = prevScrollTop;
@@ -1145,8 +1432,25 @@ export class AgileBoardView {
     projectId: string,
     sprintItems: BoardItem[],
     allItems: BoardItem[],
-    qaBlockedSet: Set<string>
+    qaBlockedSet: Set<string>,
+    board: BoardData,
+    testruns: TestrunRecord[]
   ): void {
+    this.root.querySelector("#toggleBoardGuideBtn")?.addEventListener("click", () => {
+      this.showBoardGuide = !this.showBoardGuide;
+      this.render("#toggleBoardGuideBtn");
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-tip-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.tipKey;
+        if (!key) return;
+        if (this.openTips.has(key)) this.openTips.delete(key);
+        else this.openTips.add(key);
+        this.render(`button[data-tip-key="${this.cssEscape(key)}"]`);
+      });
+    });
+
     this.root.querySelector("[data-board-refresh]")?.addEventListener("click", () => {
       void this.load(this.currentProject);
     });
@@ -1177,6 +1481,14 @@ export class AgileBoardView {
     });
 
     this.root
+      .querySelector<HTMLSelectElement>("#boardTypeSelect")
+      ?.addEventListener("change", (e) => {
+        const sel = e.currentTarget as HTMLSelectElement;
+        this.typeFilter = sel.value;
+        this.render("#boardTypeSelect");
+      });
+
+    this.root
       .querySelector<HTMLSelectElement>("#boardRoleSelect")
       ?.addEventListener("change", (e) => {
         const sel = e.currentTarget as HTMLSelectElement;
@@ -1189,6 +1501,17 @@ export class AgileBoardView {
       this.render("#toggleDoneBtn");
     });
 
+    this.root.querySelector("#toggleBacklogBtn")?.addEventListener("click", () => {
+      this.showBacklog = !this.showBacklog;
+      if (this.showBacklog) this.focusedLane = "backlog";
+      this.render("#toggleBacklogBtn");
+    });
+
+    this.root.querySelector("#collapseBacklogBtn")?.addEventListener("click", () => {
+      this.backlogCollapsed = !this.backlogCollapsed;
+      this.render("#collapseBacklogBtn");
+    });
+
     this.root.querySelector("#expandDoneBtn")?.addEventListener("click", () => {
       this.doneExpanded = true;
       this.render();
@@ -1198,7 +1521,9 @@ export class AgileBoardView {
       this.searchQuery = "";
       this.quickFilter = "all";
       this.roleFilter = "all";
+      this.typeFilter = "all";
       this.showDone = true;
+      this.showBacklog = false;
       this.render("#boardSearchInput");
     };
     this.root.querySelector("#clearFiltersBtn")?.addEventListener("click", resetFilters);
@@ -1206,44 +1531,46 @@ export class AgileBoardView {
       btn.addEventListener("click", resetFilters);
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-quick-filter]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-quick-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const next = btn.dataset.quickFilter as QuickFilter | undefined;
         if (!next) return;
-        const wasQaPill = btn.classList.contains("qa-gate-pill");
+        const wasQaBtn = btn.classList.contains("qa-gate-btn");
         this.quickFilter = this.quickFilter === next && next !== "all" ? "all" : next;
-        const selector = wasQaPill
-          ? `.qa-gate-pill[data-quick-filter="${next}"]`
+        const selector = wasQaBtn
+          ? `.qa-gate-btn[data-quick-filter="${next}"]`
           : `.board-filter-chip[data-quick-filter="${next}"]`;
-        this.render(this.root.querySelector(selector) ? selector : `[data-quick-filter="${next}"]`);
+        this.render(this.root.querySelector(selector) ? selector : `button[data-quick-filter="${next}"]`);
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-lane]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-lane]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const lane = btn.dataset.jumpLane as BoardState | undefined;
         if (!lane) return;
         this.focusedLane = lane;
-        this.render(`[data-jump-lane="${lane}"]`);
+        if (lane === "done") this.showDone = true;
+        if (lane === "backlog") this.showBacklog = true;
+        this.render(`button[data-jump-lane="${lane}"]`);
         this.root
           .querySelector<HTMLElement>(`[data-kanban-col="${lane}"]`)
           ?.scrollIntoView({ behavior: this.scrollBehavior(), block: "nearest", inline: "start" });
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-col]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-col]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const st = btn.dataset.jumpCol as BoardState | undefined;
         if (!st) return;
         this.focusedLane = st;
-        this.render(`[data-jump-col="${st}"]`);
+        this.render(`button[data-jump-col="${st}"]`);
         this.root
           .querySelector<HTMLElement>(`[data-kanban-col="${st}"]`)
           ?.scrollIntoView({ behavior: this.scrollBehavior(), block: "nearest", inline: "start" });
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-lane-mode]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-lane-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mode = btn.dataset.laneMode as LaneMode | undefined;
         if (!mode) return;
@@ -1252,31 +1579,57 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-cover-sub]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-view-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const sub = btn.dataset.coverSub as CoverSubTab | undefined;
-        if (!sub) return;
-        this.coverSub = sub;
-        this.render(`button[data-cover-sub="${sub}"]`);
+        const mode = btn.dataset.viewMode as ViewMode | undefined;
+        if (!mode) return;
+        this.viewMode = mode;
+        this.render(`button[data-view-mode="${mode}"]`);
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-side-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.sideTab as SideTab | undefined;
-        if (!tab) return;
-        this.sideTab = tab;
-        this.render(`button[data-side-tab="${tab}"]`);
+    const wireTablist = (selector: string, onSelect: (tab: HTMLButtonElement) => void) => {
+      const tabs = Array.from(this.root.querySelectorAll<HTMLButtonElement>(selector));
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener("click", () => onSelect(tab));
+        tab.addEventListener("keydown", (e) => {
+          let nextIdx = -1;
+          if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          const nextTab = nextIdx >= 0 ? tabs[nextIdx] : undefined;
+          if (nextTab) {
+            e.preventDefault();
+            onSelect(nextTab);
+          }
+        });
       });
+    };
+
+    wireTablist("button.cover-subtab-btn[data-cover-sub]", (tab) => {
+      const sub = tab.dataset.coverSub as CoverSubTab | undefined;
+      if (!sub) return;
+      this.coverSub = sub;
+      this.render(`button.cover-subtab-btn[data-cover-sub="${sub}"]`);
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-item-id]").forEach((btn) => {
+    wireTablist("button.side-sub-btn[data-side-tab]", (tab) => {
+      const st = tab.dataset.sideTab as SideTab | undefined;
+      if (!st) return;
+      this.sideTab = st;
+      this.render(`button.side-sub-btn[data-side-tab="${st}"]`);
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-item-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.itemId ?? null;
         if (!id) return;
-        const triggerKind: "bug-row" | "k-card" = btn.classList.contains("bug-row")
+        const triggerKind: TriggerKind = btn.classList.contains("bug-row")
           ? "bug-row"
-          : "k-card";
+          : btn.classList.contains("issue-row-btn")
+            ? "issue-row-btn"
+            : "k-card";
         this.lastTriggerKind = triggerKind;
         const focusSel = `.${triggerKind}[data-item-id="${this.cssEscape(id)}"]`;
         if (this.isCoverViewport()) {
@@ -1285,7 +1638,14 @@ export class AgileBoardView {
           this.render(focusSel);
           const item = allItems.find((i) => i.id === id);
           if (item) {
-            this.openSheetForItem(item, sprintItems, allItems, qaBlockedSet);
+            this.openSheetForItem(
+              item,
+              sprintItems,
+              allItems,
+              qaBlockedSet,
+              board,
+              testruns
+            );
           }
           return;
         }
@@ -1297,7 +1657,7 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-nav-item]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-nav-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextId = btn.dataset.navItem;
         if (!nextId) return;
@@ -1311,7 +1671,7 @@ export class AgileBoardView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jump-item]").forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>("button[data-jump-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextId = btn.dataset.jumpItem;
         if (!nextId) return;
@@ -1319,8 +1679,22 @@ export class AgileBoardView {
         if (!target) return;
         this.selectedItemId = nextId;
         this.revealItemForFocus(target);
-        this.lastTriggerKind = "k-card";
-        this.render(`.k-card[data-item-id="${this.cssEscape(nextId)}"]`);
+        this.lastTriggerKind = this.viewMode === "list" ? "issue-row-btn" : "k-card";
+        if (this.isCoverViewport()) {
+          this.lastTriggerItemId = nextId;
+          this.coverSub = "board";
+          this.render();
+          this.openSheetForItem(
+            target,
+            sprintItems,
+            allItems,
+            qaBlockedSet,
+            board,
+            testruns
+          );
+          return;
+        }
+        this.render(`.${this.lastTriggerKind}[data-item-id="${this.cssEscape(nextId)}"]`);
       });
     });
 
@@ -1330,6 +1704,18 @@ export class AgileBoardView {
       this.render(
         prev ? `.${this.lastTriggerKind}[data-item-id="${this.cssEscape(prev)}"]` : undefined
       );
+    });
+
+    this.root.querySelectorAll<HTMLElement>("tr[data-run-id], button[data-run-id]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        if (el.tagName === "TR" && (e.target as HTMLElement)?.closest("button[data-run-id]")) {
+          return;
+        }
+        const runId = el.dataset.runId;
+        if (!runId) return;
+        this.selectedRunId = runId;
+        this.render(`.cp-run-btn[data-run-id="${this.cssEscape(runId)}"]`);
+      });
     });
   }
 
@@ -1343,9 +1729,9 @@ export class AgileBoardView {
     const hStatus = item.handoff?.status;
     const handoffBadgeHtml =
       hStatus === "pending_handoff"
-        ? `<span class="handoff-badge handoff-pending">HANDOFF</span>`
+        ? `<span class="handoff-badge handoff-pending">Handoff</span>`
         : hStatus === "pending_split"
-          ? `<span class="handoff-badge handoff-split">SPLIT</span>`
+          ? `<span class="handoff-badge handoff-split">Split</span>`
           : "";
     const qaBlocked = item.state === "test" && qaBlockedSet.has(item.id);
     const qaClear = item.state === "test" && !qaBlocked;
@@ -1362,28 +1748,107 @@ export class AgileBoardView {
           <span class="k-type-tag">${escHtml(item.type)}</span>
           ${item.severity ? `<span class="sev-badge sev-${escHtml(item.severity.toLowerCase())}">${escHtml(item.severity)}</span>` : ""}
           ${handoffBadgeHtml}
-          ${qaBlocked ? `<span class="qa-chip blocked">QA: BLOCKED</span>` : ""}
-          ${qaClear ? `<span class="qa-chip clear">QA: READY</span>` : ""}
-          ${typeof item.points === "number" && Number.isFinite(item.points) ? `<span class="k-pts">${item.points} pt</span>` : ""}
+          ${qaBlocked ? `<span class="qa-chip blocked">QA: Blocked</span>` : ""}
+          ${qaClear ? `<span class="qa-chip clear">QA: Ready</span>` : ""}
+          ${typeof item.points === "number" && Number.isFinite(item.points) ? `<span class="k-pts">${item.points} pts</span>` : ""}
         </div>
         <div class="k-title">${escHtml(item.title)}</div>
         <div class="k-meta">
           <span class="k-role">${escHtml(item.role)}</span>
           ${item.owner ? `<span class="k-owner">@${escHtml(item.owner)}</span>` : ""}
           ${acCount > 0 ? `<span class="k-ac-chip">${acCount} AC</span>` : ""}
-          ${item.split_from ? `<span class="dep-tag split-origin-tag">↳ split from ${escHtml(item.split_from)}</span>` : ""}
-          ${deps.map((d) => `<span class="dep-tag">↳ ${escHtml(d)}</span>`).join("")}
+          ${item.split_from ? `<span class="dep-tag split-origin-tag">${SVG_DEP_ARROW} split ${escHtml(item.split_from)}</span>` : ""}
+          ${deps.map((d) => `<span class="dep-tag">${SVG_DEP_ARROW} ${escHtml(d)}</span>`).join("")}
         </div>
       </button>
     `;
   }
 
+  private renderListView(
+    filtered: BoardItem[],
+    qaBlockedSet: Set<string>,
+    hasActiveFilter: boolean
+  ): string {
+    if (filtered.length === 0) {
+      return `
+        <div class="card kanban-empty">
+          <span>${hasActiveFilter ? "No board items match your active filters." : "No board items in this sprint."}</span>
+          ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>` : ""}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="issue-list-card">
+        <div class="table-scroll" role="region" tabindex="0" aria-label="Filtered issues list">
+          <table class="issue-list-table">
+            <caption class="visually-hidden">Sprint board items</caption>
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Title</th>
+                <th scope="col">Stage</th>
+                <th scope="col">Flags</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Pts</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered
+                .map((it) => {
+                  const selected = it.id === this.selectedItemId;
+                  const qaBlocked = it.state === "test" && qaBlockedSet.has(it.id);
+                  const qaClear = it.state === "test" && !qaBlocked;
+                  const hStatus = it.handoff?.status;
+                  return `
+                    <tr data-selected="${selected ? "true" : "false"}">
+                      <th scope="row">
+                        <button
+                          type="button"
+                          class="issue-row-btn mono"
+                          data-item-id="${escHtml(it.id)}"
+                          aria-pressed="${selected ? "true" : "false"}"
+                        >
+                          <span class="k-id">${escHtml(it.id)}</span>
+                          <span class="k-type-tag">${escHtml(it.type)}</span>
+                        </button>
+                      </th>
+                      <td>
+                        <button type="button" class="issue-row-btn" data-item-id="${escHtml(it.id)}">
+                          <span>${escHtml(it.title)}</span>
+                        </button>
+                      </td>
+                      <td><span class="state-tag state-${escHtml(it.state)}">${escHtml(it.state)}</span></td>
+                      <td>
+                        <div class="issue-flags-cell">
+                          ${it.severity ? `<span class="sev-badge sev-${escHtml(it.severity.toLowerCase())}">${escHtml(it.severity)}</span>` : ""}
+                          ${hStatus === "pending_handoff" ? `<span class="handoff-badge handoff-pending">Handoff</span>` : ""}
+                          ${hStatus === "pending_split" ? `<span class="handoff-badge handoff-split">Split</span>` : ""}
+                          ${qaBlocked ? `<span class="qa-chip blocked">QA: Blocked</span>` : ""}
+                          ${qaClear ? `<span class="qa-chip clear">QA: Ready</span>` : ""}
+                        </div>
+                      </td>
+                      <td class="mono issue-owner-cell">${escHtml(it.owner ? `@${it.owner}` : it.role)}</td>
+                      <td class="mono issue-pts-cell">${typeof it.points === "number" && Number.isFinite(it.points) ? `${it.points}p` : "—"}</td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   private renderItemDetail(
     item: BoardItem,
-    scopedItems: BoardItem[] = [],
-    allItems: BoardItem[] = [],
-    qaBlockedSet: Set<string> = new Set(),
-    inSheet = false
+    scopedItems: BoardItem[],
+    allItems: BoardItem[],
+    qaBlockedSet: Set<string>,
+    board: BoardData,
+    testruns: TestrunRecord[],
+    inSheet: boolean
   ): string {
     const ac = item.ac ?? [];
     const deps = item.deps ?? [];
@@ -1398,43 +1863,56 @@ export class AgileBoardView {
     const nextItem = idx >= 0 && idx < navList.length - 1 ? navList[idx + 1] : null;
     const qaBlocked = item.state === "test" && qaBlockedSet.has(item.id);
 
+    const suiteName = item.suite || "default";
+    const suiteCps =
+      item.required_checkpoints && item.required_checkpoints.length > 0
+        ? item.required_checkpoints
+        : board.suites?.[suiteName] ?? ["CP0", "CP1", "CP2"];
+    const linkedRun =
+      testruns.find((r) => (r.items ?? []).includes(item.id)) ??
+      testruns.find((r) => r.suite === suiteName) ??
+      testruns[0];
+
     return `
       <section class="${inSheet ? "item-sheet-section" : "card board-panel"}" aria-label="Selected item details">
         ${
           inSheet
             ? ""
             : `<div class="card-head">
-                <h2 class="card-title">${escHtml(item.id)} · ${escHtml(item.type.toUpperCase())}</h2>
+                <h2 class="card-title"><span class="mono">${escHtml(item.id)}</span> · ${escHtml(item.type.toUpperCase())}</h2>
                 <div class="inspector-head-actions">
                   <button
                     type="button"
-                    class="btn-secondary btn-sm"
+                    class="btn-secondary btn-sm btn-icon"
                     data-nav-dir="prev"
                     data-nav-item="${escHtml(prevItem?.id ?? "")}"
                     ${prevItem ? "" : "disabled"}
                     aria-label="Previous item"
-                  >←</button>
+                    title="Previous item"
+                  >${SVG_CHEVRON_LEFT}</button>
                   <button
                     type="button"
-                    class="btn-secondary btn-sm"
+                    class="btn-secondary btn-sm btn-icon"
                     data-nav-dir="next"
                     data-nav-item="${escHtml(nextItem?.id ?? "")}"
                     ${nextItem ? "" : "disabled"}
                     aria-label="Next item"
-                  >→</button>
+                    title="Next item"
+                  >${renderIcon("chevronRight", { size: 14 })}</button>
                   <button
                     type="button"
-                    class="btn-secondary btn-sm"
+                    class="btn-secondary btn-sm btn-icon"
                     data-close-inspector
                     aria-label="Close inspector"
-                  >✕</button>
+                    title="Close inspector"
+                  >${renderIcon("close", { size: 14 })}</button>
                 </div>
               </div>`
         }
         <div class="${inSheet ? "item-sheet-body" : "board-panel-body item-detail-body"}">
           <div class="item-detail-badges">
-            <span class="pill dispatch">${escHtml(item.state)}</span>
-            ${typeof item.points === "number" && Number.isFinite(item.points) ? `<span class="pill info">${item.points} pts</span>` : ""}
+            <span class="state-tag state-${escHtml(item.state)}">${escHtml(item.state)}</span>
+            ${typeof item.points === "number" && Number.isFinite(item.points) ? `<span class="tech-tag mono">${item.points} pts</span>` : ""}
             ${item.severity ? `<span class="sev-badge sev-${escHtml(item.severity.toLowerCase())}">${escHtml(item.severity)}</span>` : ""}
             ${
               item.state === "test"
@@ -1445,9 +1923,9 @@ export class AgileBoardView {
           <div class="item-detail-title">${escHtml(item.title)}</div>
           <div class="item-detail-meta">
             <span>Role: <b>${escHtml(item.role)}</b></span>
-            ${item.owner ? `<span>Owner: <b>${escHtml(item.owner)}</b></span>` : ""}
-            ${item.sprint ? `<span>Sprint: <b>${escHtml(item.sprint)}</b></span>` : ""}
-            ${item.suite ? `<span>Suite: <b>${escHtml(item.suite)}</b></span>` : ""}
+            <span>Owner: <b>${escHtml(item.owner ? `@${item.owner}` : "Unassigned")}</b></span>
+            <span>Sprint: <b class="mono">${escHtml(item.sprint || "—")}</b></span>
+            <span>Suite: <b class="mono">${escHtml(suiteName)}</b></span>
           </div>
           ${
             splitFrom || deps.length > 0
@@ -1455,31 +1933,67 @@ export class AgileBoardView {
                   ${
                     splitFrom
                       ? hasParentItem
-                        ? `<button type="button" class="dep-tag split-parent-btn dep-link-btn" data-jump-item="${escHtml(splitFrom)}">Split from ${escHtml(splitFrom)} ↗</button>`
+                        ? `<button type="button" class="dep-tag split-parent-btn dep-link-btn" data-jump-item="${escHtml(splitFrom)}">Split from ${escHtml(splitFrom)} ${renderIcon("external", { size: 12 })}</button>`
                         : `<span class="dep-tag split-origin-tag">Split from ${escHtml(splitFrom)}</span>`
                       : ""
                   }
                   ${deps
                     .map((d) =>
                       allItems.some((i) => i.id === d)
-                        ? `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(d)}">Depends on ${escHtml(d)} ↗</button>`
+                        ? `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(d)}">Depends on ${escHtml(d)} ${renderIcon("external", { size: 12 })}</button>`
                         : `<span class="dep-tag">Depends on ${escHtml(d)}</span>`
                     )
                     .join("")}
                 </div>`
               : ""
           }
+          <div class="insp-cp-bar" aria-label="Required verification checkpoints">
+            <span class="item-sub-hdr">Checkpoints${linkedRun ? ` (${escHtml(linkedRun.id)})` : ""}:</span>
+            ${suiteCps
+              .map((cp) => {
+                const val = linkedRun?.results?.[cp] ?? "pending";
+                const lower = val.toLowerCase();
+                const cls = lower.startsWith("pass")
+                  ? "passed"
+                  : lower.startsWith("fail")
+                    ? "failed"
+                    : "running";
+                return `<span class="cp-badge cp-${cls}">${escHtml(cp)}: ${escHtml(val.toUpperCase())}</span>`;
+              })
+              .join("")}
+          </div>
           ${handoffHtml}
           ${
             ac.length > 0
               ? `<div class="item-sub-hdr">Acceptance Criteria (${ac.length})</div>
-                 <ul class="item-list">${ac.map((a) => `<li>${escHtml(a)}</li>`).join("")}</ul>`
+                 <ul class="ac-checklist">
+                   ${ac
+                     .map(
+                       (a) => `
+                         <li class="ac-item">
+                           ${
+                             item.state === "done"
+                               ? renderIcon("check", { size: 13 })
+                               : `<span class="dot-swatch ac-pending-dot" aria-hidden="true"></span>`
+                           }
+                           <span>${escHtml(a)}</span>
+                         </li>
+                       `
+                     )
+                     .join("")}
+                 </ul>`
               : ""
           }
           ${
             notes.length > 0
-              ? `<div class="item-sub-hdr">Notes (${notes.length})</div>
-                 <ul class="item-list">${notes.slice(-5).map((n) => `<li>${escHtml(n)}</li>`).join("")}</ul>`
+              ? `<div class="item-sub-hdr">Notes Timeline (${notes.length})</div>
+                 <ul class="notes-timeline">
+                   ${notes
+                     .slice(-5)
+                     .reverse()
+                     .map((n) => `<li class="note-entry">${escHtml(n)}</li>`)
+                     .join("")}
+                 </ul>`
               : ""
           }
           ${
@@ -1491,14 +2005,14 @@ export class AgileBoardView {
                     data-nav-dir="prev"
                     data-nav-item="${escHtml(prevItem?.id ?? "")}"
                     ${prevItem ? "" : "disabled"}
-                  >← Previous</button>
+                  >${SVG_CHEVRON_LEFT}<span>Previous</span></button>
                   <button
                     type="button"
                     class="btn-secondary"
                     data-nav-dir="next"
                     data-nav-item="${escHtml(nextItem?.id ?? "")}"
                     ${nextItem ? "" : "disabled"}
-                  >Next →</button>
+                  ><span>Next</span>${renderIcon("chevronRight", { size: 14 })}</button>
                 </div>`
               : ""
           }
@@ -1550,6 +2064,7 @@ export class AgileBoardView {
     const verifiedChecks = handoff.verified_checks ?? [];
     const remainingWork = handoff.remaining_work ?? [];
     const splitProposals = handoff.split_proposals ?? [];
+    const showHandoffTip = this.showBoardGuide || this.openTips.has("handoff");
 
     return `
       <details class="handoff-details" open aria-label="Context Handoff and Split Brief">
@@ -1557,15 +2072,15 @@ export class AgileBoardView {
           <span class="handoff-brief-title">Context Handoff / Split Brief${ctxParts.length > 0 ? ` · ${escHtml(ctxParts[0])}` : ""}</span>
           <span class="handoff-brief-badges">
             <span class="handoff-badge ${statusCls}">${escHtml(statusLabel)}</span>
-            <span class="pill tool">${escHtml(kindLabel)}</span>
+            <span class="tech-tag">${escHtml(kindLabel)}</span>
           </span>
         </summary>
 
         <div class="handoff-details-body">
           <div class="handoff-brief-meta">
             <span>Actor: <b>${escHtml(handoff.actor)}</b></span>
-            ${ctxParts.length > 0 ? `<span>Context: <b>${escHtml(ctxParts.join(" · "))}</b></span>` : ""}
-            ${handoff.created_at ? `<span>At: <code>${escHtml(handoff.created_at)}</code></span>` : ""}
+            ${ctxParts.length > 0 ? `<span>Context: <b class="mono">${escHtml(ctxParts.join(" · "))}</b></span>` : ""}
+            ${handoff.created_at ? `<span>At: <code class="mono">${escHtml(handoff.created_at)}</code></span>` : ""}
           </div>
 
           ${
@@ -1633,6 +2148,23 @@ export class AgileBoardView {
               : ""
           }
 
+          <div class="handoff-guide-row">
+            <span class="item-sub-hdr">Handoff Guidance</span>
+            <span class="as-toggletip-wrap">
+              <button
+                type="button"
+                class="as-toggletip-btn tip-toggle-btn"
+                data-tip-key="handoff"
+                aria-expanded="${showHandoffTip ? "true" : "false"}"
+                aria-label="Toggle handoff guidance"
+                title="How to act on Context Handoff or Split Briefs"
+              >${renderIcon("help", { size: 13 })}</button>
+            </span>
+          </div>
+          <div class="panel-takeaway as-guide-callout" ${showHandoffTip ? "" : "hidden"}>
+            <strong>How to act on this brief:</strong> Dispatch a fresh-context specialist using the Continuation Brief above (or approve Split Proposals via MCP <code>board split</code>) to prevent context drift past 55–70%.
+          </div>
+
           ${
             splitProposals.length > 0
               ? `<div class="item-sub-hdr">Split Proposals (${splitProposals.length})</div>
@@ -1643,12 +2175,12 @@ export class AgileBoardView {
                          <article class="split-proposal-card">
                            <div class="split-proposal-head">
                              <strong>${idx + 1}. ${escHtml(sp.title)}</strong>
-                             <span class="k-role">${escHtml(sp.role)}</span>
+                             <span class="tech-tag">${escHtml(sp.role)}</span>
                            </div>
                            ${sp.rationale ? `<p class="split-proposal-rationale">${escHtml(sp.rationale)}</p>` : ""}
                            ${
                              sp.deps && sp.deps.length > 0
-                               ? `<div class="dep-row">${sp.deps.map((d) => `<span class="dep-tag">↳ ${escHtml(d)}</span>`).join("")}</div>`
+                               ? `<div class="dep-row">${sp.deps.map((d) => `<span class="dep-tag">${SVG_DEP_ARROW} ${escHtml(d)}</span>`).join("")}</div>`
                                : ""
                            }
                            ${
@@ -1685,12 +2217,29 @@ export class AgileBoardView {
   }
 
   private renderTestrunMatrix(runs: TestrunRecord[], checkpoints: string[]): string {
+    const showQaTip = this.showBoardGuide || this.openTips.has("qa");
+    const tipHtml = `
+      <div class="panel-takeaway as-guide-callout" ${showQaTip ? "" : "hidden"}>
+        <strong>What this shows:</strong> Server QA Gate checks whether required checkpoints passed before allowing <code>test → done</code>. <strong>CP0</strong> = Typecheck &amp; Unit Suite · <strong>CP1</strong> = Web Build · <strong>CP2</strong> = Full E2E. Click any run row to trace linked items.
+      </div>
+    `;
     if (runs.length === 0) {
-      return `<div class="empty-state">No testruns recorded yet.</div>`;
+      return `${tipHtml}<div class="empty-state">No testruns recorded yet.</div>`;
     }
+
     const recent = runs.slice(0, 8);
+    const selectedRun = recent.find((r) => r.id === this.selectedRunId) ?? recent[0];
+    const passedCount = runs.filter((r) => r.status === "passed").length;
+    const failedCount = runs.filter((r) => r.status === "failed").length;
+
     return `
-      <div class="table-scroll" role="region" tabindex="0" aria-label="Testrun checkpoint matrix">
+      ${tipHtml}
+      <div class="qa-summary-row">
+        <span class="cp-badge cp-passed">${passedCount} Passed</span>
+        <span class="cp-badge cp-failed">${failedCount} Failed</span>
+        <span class="tech-tag mono">Latest: ${escHtml(runs[0]?.id ?? "none")}</span>
+      </div>
+      <div class="table-scroll" role="region" tabindex="0" aria-labelledby="cpMatrixTitle">
         <table class="cp-table">
           <caption class="visually-hidden">Recent verification checkpoint runs</caption>
           <thead>
@@ -1703,31 +2252,72 @@ export class AgileBoardView {
           </thead>
           <tbody>
             ${recent
-              .map(
-                (r) => `
-                  <tr>
-                    <th scope="row"><code>${escHtml(r.id)}</code></th>
-                    <td>${escHtml(r.suite)}</td>
+              .map((r) => {
+                const isSelected = Boolean(selectedRun && selectedRun.id === r.id);
+                return `
+                  <tr data-run-id="${escHtml(r.id)}" data-run-selected="${isSelected ? "true" : "false"}">
+                    <th scope="row">
+                      <button
+                        type="button"
+                        class="cp-run-btn"
+                        data-run-id="${escHtml(r.id)}"
+                        aria-pressed="${isSelected ? "true" : "false"}"
+                      >${escHtml(r.id)}</button>
+                    </th>
+                    <td class="mono">${escHtml(r.suite)}</td>
                     <td><span class="cp-badge cp-${escHtml(r.status)}">${escHtml(r.status.toUpperCase())}</span></td>
                     ${checkpoints
                       .map((cp) => {
                         const val = r.results?.[cp];
                         if (!val) return `<td class="cp-empty">—</td>`;
-                        const cls = val.toLowerCase().startsWith("pass")
+                        const lower = val.toLowerCase();
+                        const cls = lower.startsWith("pass")
                           ? "passed"
-                          : val.toLowerCase().startsWith("fail")
+                          : lower.startsWith("fail")
                             ? "failed"
                             : "running";
                         return `<td><span class="cp-badge cp-${cls}">${escHtml(val.toUpperCase())}</span></td>`;
                       })
                       .join("")}
                   </tr>
-                `
-              )
+                `;
+              })
               .join("")}
           </tbody>
         </table>
       </div>
+      ${
+        selectedRun
+          ? `<div class="testrun-detail-box" aria-live="polite">
+              <div class="testrun-detail-head">
+                <strong class="mono">${escHtml(selectedRun.id)} · build ${escHtml(selectedRun.build)}</strong>
+                <span class="cp-badge cp-${escHtml(selectedRun.status)}">${escHtml(selectedRun.status.toUpperCase())}</span>
+              </div>
+              <span class="testrun-detail-meta">
+                Suite: <code class="mono">${escHtml(selectedRun.suite)}</code>${selectedRun.actor ? ` · Actor: <code class="mono">@${escHtml(selectedRun.actor)}</code>` : ""}${selectedRun.started ? ` · Started: <code class="mono">${escHtml(selectedRun.started)}</code>` : ""}
+              </span>
+              ${
+                (selectedRun.items ?? []).length > 0 || (selectedRun.bugs ?? []).length > 0
+                  ? `<div class="testrun-linked-row">
+                      <span class="muted">Linked:</span>
+                      ${(selectedRun.items ?? [])
+                        .map(
+                          (id) =>
+                            `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(id)}">${escHtml(id)} ${renderIcon("external", { size: 12 })}</button>`
+                        )
+                        .join("")}
+                      ${(selectedRun.bugs ?? [])
+                        .map(
+                          (b) =>
+                            `<button type="button" class="sev-badge sev-s1 dep-link-btn" data-jump-item="${escHtml(b)}">${escHtml(b)} ${renderIcon("external", { size: 12 })}</button>`
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
     `;
   }
 }

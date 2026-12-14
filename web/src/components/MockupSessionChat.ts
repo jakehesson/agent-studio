@@ -24,6 +24,42 @@ import { QuestionCard } from "./QuestionCard.js";
 
 export type ViewportPreset = "cover" | "open" | "desktop";
 
+type MscIconName =
+  | "copy"
+  | "check"
+  | "chevron"
+  | "help"
+  | "inspect"
+  | "close"
+  | "send"
+  | "alert"
+  | "warning"
+  | "terminal"
+  | "dot"
+  | "expand"
+  | "collapse";
+
+const MSC_ICON_PATHS: Record<MscIconName, string> = {
+  copy: '<rect x="7" y="7" width="9" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/>',
+  check: '<path d="M4.5 10.4l3.5 3.5 7.5-7.8"/>',
+  chevron: '<path d="M5.5 7.5L10 12l4.5-4.5"/>',
+  help: '<circle cx="10" cy="10" r="7"/><path d="M7.9 7.8a2.2 2.2 0 0 1 4.2.9c0 1.4-2.1 1.7-2.1 3"/><path d="M10 14.3h.01"/>',
+  inspect: '<circle cx="10" cy="10" r="5.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/>',
+  close: '<path d="M5 5l10 10M15 5L5 15"/>',
+  send: '<path d="M3.5 10l13-6-3.2 13-3-4.8L3.5 10Z"/><path d="M10.3 12.2L16.5 4"/>',
+  alert: '<circle cx="10" cy="10" r="7"/><path d="M10 6.5v4.3M10 13.5h.01"/>',
+  warning: '<path d="M10 3.2L17 15.8a1 1 0 0 1-.88 1.48H3.88A1 1 0 0 1 3 15.8L10 3.2Z"/><path d="M10 8v3.6M10 14.1h.01"/>',
+  terminal: '<path d="M4.5 6.5l3.5 3.5-3.5 3.5"/><path d="M10.5 13.5h5"/>',
+  dot: '<circle cx="10" cy="10" r="3" fill="currentColor" stroke="none"/>',
+  expand: '<path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/>',
+  collapse: '<path d="M16.5 7.5H12V3M3.5 12.5H8V17M12 7.5l4.5-4.5M8 12.5L3.5 17"/>',
+};
+
+function mscIcon(name: MscIconName, size = 14, className = ""): string {
+  const cls = className ? ` class="${escHtml(className)}"` : "";
+  return `<svg${cls} viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MSC_ICON_PATHS[name]}</svg>`;
+}
+
 const PRESET_CHIP_LABELS: Record<ViewportPreset, string> = {
   cover: "390px Cover",
   open: "780px Unfolded",
@@ -705,6 +741,17 @@ export class MockupSessionChat {
   private elapsedTimer: number | null = null;
   private fetchSeq = 0;
 
+  private chatView: "stream" | "feedback" = "stream";
+  private helpGuideOpen = false;
+  private feedbackHelpOpen = false;
+  private promptDockCollapsed = false;
+  private promptDockMaximized = false;
+  private promptDockHeight = 240;
+  private dockDragging = false;
+  private dockDragStartY = 0;
+  private dockDragStartH = 240;
+  private dockWindowListenersBound = false;
+
   // Cached DOM refs inside .msc-shell
   private addressEl!: HTMLElement;
   private copyBtn!: HTMLButtonElement;
@@ -716,13 +763,26 @@ export class MockupSessionChat {
   private targetPopoverEl!: HTMLElement;
   private targetSheetEl!: HTMLDialogElement;
   private targetSheetListEl!: HTMLElement;
+  private helpBtnEl!: HTMLButtonElement;
+  private helpCalloutEl!: HTMLElement;
+  private streamWrapEl!: HTMLElement;
   private streamEl!: HTMLElement;
   private emptyEl!: HTMLElement;
+  private feedbackViewerEl!: HTMLElement;
+  private feedbackPathEl!: HTMLElement;
+  private feedbackHelpBtnEl!: HTMLButtonElement;
+  private feedbackHelpCalloutEl!: HTMLElement;
+  private rawPreEl!: HTMLElement;
+  private promptDockEl!: HTMLElement;
+  private promptResizerEl!: HTMLElement;
+  private dockCollapseBtnEl!: HTMLButtonElement;
+  private dockTitleEl!: HTMLElement;
+  private dockCountTagEl!: HTMLElement;
+  private dockMaximizeBtnEl!: HTMLButtonElement;
+  private dockMaxLabelEl!: HTMLElement;
   private promptsSlotEl!: HTMLElement;
   private messagesListEl!: HTMLElement;
   private workingSlotEl!: HTMLElement;
-  private rawDetailsEl!: HTMLDetailsElement;
-  private rawPreEl!: HTMLElement;
   private formEl!: HTMLFormElement;
   private errorEl!: HTMLElement;
   private chipsRowEl!: HTMLElement;
@@ -747,7 +807,22 @@ export class MockupSessionChat {
       this.copyFlashTimer = null;
     }
     this.stopElapsedTimer();
+    this.unbindDockWindowListeners();
     this.disposeQuestionCards();
+  }
+
+  private unbindDockWindowListeners(): void {
+    if (
+      this.dockWindowListenersBound &&
+      typeof window !== "undefined" &&
+      typeof window.removeEventListener === "function"
+    ) {
+      window.removeEventListener("pointermove", this.onDockPointerMove);
+      window.removeEventListener("pointerup", this.onDockPointerEnd);
+      window.removeEventListener("pointercancel", this.onDockPointerEnd);
+      window.removeEventListener("resize", this.onDockWindowResize);
+      this.dockWindowListenersBound = false;
+    }
   }
 
   private stopElapsedTimer(): void {
@@ -772,9 +847,10 @@ export class MockupSessionChat {
           <div class="msc-header-top">
             <div class="msc-address-group">
               <span class="msc-address-pill" data-msc-address>#mockup/preview</span>
-              <button type="button" class="btn-secondary btn-sm msc-copy-btn"
+              <button type="button" class="btn-ghost msc-copy-btn"
                 data-msc-copy-link aria-label="Copy addressable mockup session link">
-                Copy Link
+                ${mscIcon("copy", 13)}
+                <span data-msc-copy-label>Copy Link</span>
               </button>
             </div>
             <span class="msc-status is-queued" data-msc-status>
@@ -785,34 +861,100 @@ export class MockupSessionChat {
             </span>
           </div>
 
-          <div class="msc-target-row">
-            <span class="msc-target-label">To:</span>
-            <button type="button" class="msc-target-btn" data-msc-target-trigger
-              aria-expanded="false" aria-controls="msc-target-popover">
-              <span class="msc-target-dot" aria-hidden="true"></span>
-              <span class="msc-target-name" data-msc-target-label>FEEDBACK.md only</span>
-              <span aria-hidden="true">▾</span>
-            </button>
-            <div id="msc-target-popover" popover="auto" class="msc-target-popover"
-              aria-label="Select mockup feedback target"></div>
+          <div class="msc-header-row2">
+            <div class="msc-target-row">
+              <span class="msc-target-label">To:</span>
+              <button type="button" class="msc-target-btn" data-msc-target-trigger
+                aria-expanded="false" aria-controls="msc-target-popover">
+                <span class="msc-target-dot" aria-hidden="true"></span>
+                <span class="msc-target-name" data-msc-target-label>FEEDBACK.md only</span>
+                ${mscIcon("chevron", 13)}
+              </button>
+              <div id="msc-target-popover" popover="auto" class="msc-target-popover"
+                aria-label="Select mockup feedback target"></div>
+            </div>
+
+            <div class="msc-header-tools">
+              <div class="msc-view-seg" role="tablist" aria-label="Chat view mode">
+                <button type="button" role="tab" class="msc-seg-btn" data-msc-chat-view="stream"
+                  aria-selected="true" tabindex="0">Stream</button>
+                <button type="button" role="tab" class="msc-seg-btn" data-msc-chat-view="feedback"
+                  aria-selected="false" tabindex="-1">FEEDBACK.md</button>
+              </div>
+              <button type="button" class="btn-ghost is-icon msc-help-btn" data-msc-help-toggle
+                aria-expanded="false" aria-controls="msc-help-callout"
+                aria-label="How Mockups Studio works" title="How Mockups Studio helps you">
+                ${mscIcon("help", 14)}
+              </button>
+            </div>
           </div>
         </header>
 
-        <div class="msc-stream" role="log" aria-live="polite"
-          aria-label="Mockup feedback conversation" data-msc-stream>
-          <div class="msc-empty" data-msc-empty>
-            <p class="msc-empty-title">Start iterating on this mockup</p>
-            <p class="muted">Pin an element from the preview or attach a viewport tag, then message an agent or queue notes in <code>FEEDBACK.md</code>.</p>
+        <div class="msc-help-callout" id="msc-help-callout" data-msc-help-callout hidden>
+          <div class="msc-help-head">
+            <strong>How Mockups Studio helps your workflow</strong>
+            <button type="button" class="btn-ghost msc-help-close" data-msc-help-close>Hide</button>
+          </div>
+          <ul>
+            <li><strong>Inspect &amp; Pin:</strong> Click <strong>Inspect</strong> then tap any card or button on the canvas to attach its CSS selector and bounds to your note.</li>
+            <li><strong>Live Agent vs Queue:</strong> Message an active <code>@agent</code> for instant edits, or queue notes in <code>FEEDBACK.md</code> for the next turn.</li>
+            <li><strong>Verify Fold 7 &amp; Desktop:</strong> Test <strong>390px Cover</strong>, <strong>780px Open</strong>, and <strong>100% Desktop</strong> presets before approving.</li>
+          </ul>
+        </div>
+
+        <div class="msc-stream-wrap" data-msc-stream-wrap>
+          <div class="msc-stream" role="log" aria-live="polite"
+            aria-label="Mockup feedback conversation" data-msc-stream>
+            <div class="msc-empty" data-msc-empty>
+              <p class="msc-empty-title">Start iterating on this mockup</p>
+              <p class="muted">Pin an element from the preview or attach a viewport tag, then message an agent or queue notes in <code>FEEDBACK.md</code>.</p>
+            </div>
+
+            <div class="msc-messages-list" data-msc-messages></div>
           </div>
 
-          <div class="msc-messages-list" data-msc-messages></div>
-          <div class="msc-prompts-slot" data-msc-prompts-slot></div>
-          <div class="msc-working-slot" data-msc-working-slot aria-live="off"></div>
-
-          <details class="msc-raw-feedback" data-msc-raw-details hidden>
-            <summary>View raw FEEDBACK.md</summary>
+          <div class="feedback-viewer" data-msc-feedback-viewer hidden>
+            <div class="feedback-viewer-head">
+              <span class="mono feedback-viewer-path" data-msc-feedback-path>docs/mockups/preview/FEEDBACK.md</span>
+              <div class="feedback-viewer-meta">
+                <span class="tech-tag">Durable Log</span>
+                <button type="button" class="btn-ghost is-icon msc-help-btn"
+                  data-msc-feedback-help-toggle aria-expanded="false"
+                  aria-controls="msc-feedback-help-callout"
+                  aria-label="About FEEDBACK.md durable log" title="What this helps you do">
+                  ${mscIcon("help", 13)}
+                </button>
+              </div>
+            </div>
+            <div class="msc-feedback-guide-callout" id="msc-feedback-help-callout"
+              data-msc-feedback-help-callout hidden>
+              <strong>What this helps you do:</strong> Durable notes stored here stay bound to this mockup file so agents automatically pick up unread feedback on their next turn, even across offline sessions.
+            </div>
             <pre class="feedback-log" data-msc-raw-pre></pre>
-          </details>
+          </div>
+
+          <section class="sms-prompt-dock" data-msc-prompt-dock aria-label="Pending human review prompt" hidden>
+            <div class="prompt-resizer" id="promptResizer" data-msc-prompt-resizer
+              role="separator" aria-orientation="horizontal" tabindex="0"
+              aria-label="Resize pending prompt dock">
+              <span class="prompt-resizer-pill" aria-hidden="true"></span>
+            </div>
+
+            <div class="qc-dock-head">
+              <button type="button" class="qc-dock-toggle" data-msc-dock-collapse aria-expanded="true">
+                <span class="mk-dot is-waiting" aria-hidden="true"></span>
+                <span class="qc-dock-agent" data-msc-dock-title>Waiting on you</span>
+                <span class="tech-tag is-waiting" data-msc-dock-count>1 question</span>
+              </button>
+              <button type="button" class="btn-ghost qc-dock-max-btn" data-msc-dock-maximize aria-pressed="false">
+                <span data-msc-dock-max-label>Expand</span>
+              </button>
+            </div>
+
+            <div class="msc-prompts-slot" data-msc-prompts-slot></div>
+          </section>
+
+          <div class="msc-working-slot" data-msc-working-slot aria-live="off" hidden></div>
         </div>
 
         <form class="msc-composer" data-msc-composer novalidate>
@@ -838,21 +980,23 @@ export class MockupSessionChat {
 
           <div class="msc-composer-bar">
             <div class="msc-composer-tools">
-              <button type="button" class="btn-secondary btn-sm msc-toolbar-btn"
+              <button type="button" class="btn-ghost msc-toolbar-btn"
                 data-msc-attach-viewport aria-pressed="true"
                 title="Toggle viewport preset tag on sent message">
                 [100% Desktop]
               </button>
-              <button type="button" class="btn-secondary btn-sm msc-toolbar-btn"
+              <button type="button" class="btn-ghost msc-toolbar-btn"
                 data-msc-pin-toggle aria-pressed="false"
                 title="Click element in preview to pin">
-                ⌖ Pin Element
+                ${mscIcon("inspect", 13)}
+                <span>Pin Element</span>
               </button>
             </div>
             <div class="msc-composer-submit">
               <span class="kbd-hint">Enter send · Shift+Enter newline · @ mention</span>
               <button type="submit" class="btn-primary msc-send-btn" data-msc-submit>
-                Send
+                ${mscIcon("send", 13)}
+                <span>Send</span>
               </button>
             </div>
           </div>
@@ -865,7 +1009,7 @@ export class MockupSessionChat {
             <div class="sheet-head">
               <h1 id="msc-target-sheet-title" class="msc-sheet-h1">Send Feedback To</h1>
               <button type="button" class="sheet-close" data-msc-sheet-close autofocus
-                aria-label="Close target selector">✕</button>
+                aria-label="Close target selector">${mscIcon("close", 15)}</button>
             </div>
             <div class="sheet-body msc-target-sheet-list" data-msc-target-sheet-list></div>
           </div>
@@ -883,13 +1027,26 @@ export class MockupSessionChat {
     this.targetPopoverEl = this.host.querySelector("#msc-target-popover")!;
     this.targetSheetEl = this.host.querySelector("[data-msc-target-sheet]")!;
     this.targetSheetListEl = this.host.querySelector("[data-msc-target-sheet-list]")!;
+    this.helpBtnEl = this.host.querySelector("[data-msc-help-toggle]")!;
+    this.helpCalloutEl = this.host.querySelector("[data-msc-help-callout]")!;
+    this.streamWrapEl = this.host.querySelector("[data-msc-stream-wrap]")!;
     this.streamEl = this.host.querySelector("[data-msc-stream]")!;
     this.emptyEl = this.host.querySelector("[data-msc-empty]")!;
+    this.feedbackViewerEl = this.host.querySelector("[data-msc-feedback-viewer]")!;
+    this.feedbackPathEl = this.host.querySelector("[data-msc-feedback-path]")!;
+    this.feedbackHelpBtnEl = this.host.querySelector("[data-msc-feedback-help-toggle]")!;
+    this.feedbackHelpCalloutEl = this.host.querySelector("[data-msc-feedback-help-callout]")!;
+    this.rawPreEl = this.host.querySelector("[data-msc-raw-pre]")!;
+    this.promptDockEl = this.host.querySelector("[data-msc-prompt-dock]")!;
+    this.promptResizerEl = this.host.querySelector("[data-msc-prompt-resizer]")!;
+    this.dockCollapseBtnEl = this.host.querySelector("[data-msc-dock-collapse]")!;
+    this.dockTitleEl = this.host.querySelector("[data-msc-dock-title]")!;
+    this.dockCountTagEl = this.host.querySelector("[data-msc-dock-count]")!;
+    this.dockMaximizeBtnEl = this.host.querySelector("[data-msc-dock-maximize]")!;
+    this.dockMaxLabelEl = this.host.querySelector("[data-msc-dock-max-label]")!;
     this.promptsSlotEl = this.host.querySelector("[data-msc-prompts-slot]")!;
     this.messagesListEl = this.host.querySelector("[data-msc-messages]")!;
     this.workingSlotEl = this.host.querySelector("[data-msc-working-slot]")!;
-    this.rawDetailsEl = this.host.querySelector("[data-msc-raw-details]")!;
-    this.rawPreEl = this.host.querySelector("[data-msc-raw-pre]")!;
     this.formEl = this.host.querySelector("[data-msc-composer]")!;
     this.errorEl = this.host.querySelector("[data-msc-error]")!;
     this.chipsRowEl = this.host.querySelector("[data-msc-chips]")!;
@@ -939,12 +1096,13 @@ export class MockupSessionChat {
         };
         let pressedOutside = false;
         this.targetSheetEl.addEventListener("pointerdown", (e) => {
-          pressedOutside = outside(e, this.targetSheetEl);
+          pressedOutside = e.target === this.targetSheetEl && outside(e, this.targetSheetEl);
         });
         this.targetSheetEl.addEventListener("pointerup", (e) => {
-          if (pressedOutside && outside(e, this.targetSheetEl)) {
+          if (pressedOutside && e.target === this.targetSheetEl && outside(e, this.targetSheetEl)) {
             this.targetSheetEl.close();
           }
+          pressedOutside = false;
         });
       }
     }
@@ -1068,6 +1226,202 @@ export class MockupSessionChat {
       e.preventDefault();
       void this.handleSubmitComposer();
     });
+
+    // Stream | FEEDBACK.md segmented view tabs
+    const viewTabBtns = Array.from(
+      this.host.querySelectorAll<HTMLButtonElement>("[data-msc-chat-view]")
+    );
+    viewTabBtns.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const nextView = btn.dataset.mscChatView as "stream" | "feedback" | undefined;
+        if (!nextView || nextView === this.chatView) return;
+        this.setChatView(nextView);
+      });
+      btn.addEventListener("keydown", (e) => {
+        if (viewTabBtns.length <= 1) return;
+        let nextIdx: number | null = null;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % viewTabBtns.length;
+        else if (e.key === "ArrowLeft")
+          nextIdx = (idx - 1 + viewTabBtns.length) % viewTabBtns.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = viewTabBtns.length - 1;
+        if (nextIdx === null) return;
+        e.preventDefault();
+        const nextBtn = viewTabBtns[nextIdx]!;
+        const nextView = nextBtn.dataset.mscChatView as "stream" | "feedback" | undefined;
+        if (nextView) this.setChatView(nextView);
+        nextBtn.focus();
+      });
+    });
+
+    // Hidden-by-default workflow help callout
+    this.helpBtnEl?.addEventListener("click", () => {
+      this.helpGuideOpen = !this.helpGuideOpen;
+      if (this.helpCalloutEl) this.helpCalloutEl.hidden = !this.helpGuideOpen;
+      this.helpBtnEl.setAttribute("aria-expanded", this.helpGuideOpen ? "true" : "false");
+    });
+
+    this.host.querySelector("[data-msc-help-close]")?.addEventListener("click", () => {
+      this.helpGuideOpen = false;
+      if (this.helpCalloutEl) this.helpCalloutEl.hidden = true;
+      this.helpBtnEl?.setAttribute("aria-expanded", "false");
+      this.helpBtnEl?.focus();
+    });
+
+    // Hidden-by-default FEEDBACK.md "What this helps you do" callout
+    this.feedbackHelpBtnEl?.addEventListener("click", () => {
+      this.feedbackHelpOpen = !this.feedbackHelpOpen;
+      if (this.feedbackHelpCalloutEl) {
+        this.feedbackHelpCalloutEl.hidden = !this.feedbackHelpOpen;
+      }
+      this.feedbackHelpBtnEl.setAttribute(
+        "aria-expanded",
+        this.feedbackHelpOpen ? "true" : "false"
+      );
+    });
+
+    // Docked QuestionCard collapse / maximize / vertical resizer
+    this.dockCollapseBtnEl?.addEventListener("click", () => {
+      this.promptDockCollapsed = !this.promptDockCollapsed;
+      if (this.promptDockCollapsed) {
+        this.promptDockMaximized = false;
+      }
+      this.syncPromptDockLayout();
+    });
+
+    this.dockMaximizeBtnEl?.addEventListener("click", () => {
+      this.promptDockCollapsed = false;
+      this.promptDockMaximized = !this.promptDockMaximized;
+      this.syncPromptDockLayout();
+    });
+
+    this.promptResizerEl?.addEventListener("pointerdown", (e: PointerEvent) => {
+      e.preventDefault();
+      this.dockDragging = true;
+      this.promptDockCollapsed = false;
+      this.promptDockMaximized = false;
+      this.dockDragStartY = e.clientY;
+      this.dockDragStartH =
+        this.promptDockEl?.getBoundingClientRect?.().height || this.promptDockHeight;
+      this.promptResizerEl.setAttribute("data-dragging", "true");
+      try {
+        this.promptResizerEl.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore in synthetic test environments
+      }
+    });
+
+    this.promptResizerEl?.addEventListener("dblclick", () => {
+      this.promptDockCollapsed = false;
+      this.promptDockMaximized = !this.promptDockMaximized;
+      this.syncPromptDockLayout();
+    });
+
+    this.promptResizerEl?.addEventListener("keydown", (e: KeyboardEvent) => {
+      const { minH, maxH } = this.getPromptDockBounds();
+      const step = e.shiftKey ? 56 : 20;
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this.promptDockCollapsed = false;
+        this.promptDockMaximized = false;
+        this.promptDockHeight = Math.min(maxH, this.promptDockHeight + step);
+        this.syncPromptDockLayout();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this.promptDockCollapsed = false;
+        this.promptDockMaximized = false;
+        this.promptDockHeight = Math.max(minH, this.promptDockHeight - step);
+        this.syncPromptDockLayout();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        this.promptDockCollapsed = false;
+        this.promptDockMaximized = true;
+        this.syncPromptDockLayout();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        this.promptDockCollapsed = false;
+        this.promptDockMaximized = false;
+        this.promptDockHeight = 240;
+        this.syncPromptDockLayout();
+      }
+    });
+
+    if (
+      !this.dockWindowListenersBound &&
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
+      this.dockWindowListenersBound = true;
+      window.addEventListener("pointermove", this.onDockPointerMove);
+      window.addEventListener("pointerup", this.onDockPointerEnd);
+      window.addEventListener("pointercancel", this.onDockPointerEnd);
+      window.addEventListener("resize", this.onDockWindowResize);
+    }
+  }
+
+  private onDockPointerMove = (e: PointerEvent): void => {
+    if (!this.dockDragging) return;
+    const dy = this.dockDragStartY - e.clientY;
+    const { minH, maxH } = this.getPromptDockBounds();
+    this.promptDockHeight = Math.max(minH, Math.min(maxH, Math.round(this.dockDragStartH + dy)));
+    this.syncPromptDockLayout();
+  };
+
+  private onDockPointerEnd = (): void => {
+    if (!this.dockDragging) return;
+    this.dockDragging = false;
+    this.promptResizerEl?.removeAttribute("data-dragging");
+  };
+
+  private onDockWindowResize = (): void => {
+    this.syncPromptDockLayout();
+  };
+
+  private setChatView(view: "stream" | "feedback"): void {
+    this.chatView = view;
+    this.host.querySelectorAll<HTMLButtonElement>("[data-msc-chat-view]").forEach((btn) => {
+      const sel = btn.dataset.mscChatView === view;
+      btn.setAttribute("aria-selected", sel ? "true" : "false");
+      btn.tabIndex = sel ? 0 : -1;
+    });
+    if (this.streamEl) this.streamEl.hidden = view !== "stream";
+    if (this.feedbackViewerEl) this.feedbackViewerEl.hidden = view !== "feedback";
+    if (view === "stream" && this.workingSlotEl) {
+      this.workingSlotEl.hidden = !this.hasVisibleWorkingCard();
+    } else if (this.workingSlotEl) {
+      this.workingSlotEl.hidden = true;
+    }
+  }
+
+  private getPromptDockBounds(): { minH: number; maxH: number } {
+    const wrapRect = this.streamWrapEl?.getBoundingClientRect?.();
+    const wrapH = wrapRect && wrapRect.height > 0 ? wrapRect.height : 420;
+    return { minH: 132, maxH: Math.max(220, Math.round(wrapH * 0.84)) };
+  }
+
+  private syncPromptDockLayout(): void {
+    const dock = this.promptDockEl;
+    const resizer = this.promptResizerEl;
+    if (!dock || dock.hidden) return;
+    dock.classList?.toggle("is-collapsed", this.promptDockCollapsed);
+    this.dockCollapseBtnEl?.setAttribute(
+      "aria-expanded",
+      this.promptDockCollapsed ? "false" : "true"
+    );
+
+    const { minH, maxH } = this.getPromptDockBounds();
+    const h = this.promptDockMaximized
+      ? maxH
+      : Math.max(minH, Math.min(maxH, this.promptDockHeight));
+    dock.style?.setProperty?.("--prompt-dock-h", `${h}px`);
+    resizer?.setAttribute("aria-valuemin", String(minH));
+    resizer?.setAttribute("aria-valuemax", String(maxH));
+    resizer?.setAttribute("aria-valuenow", String(h));
+    const isExpandedMax = this.promptDockMaximized && !this.promptDockCollapsed;
+    this.dockMaximizeBtnEl?.setAttribute("aria-pressed", isExpandedMax ? "true" : "false");
+    if (this.dockMaxLabelEl) {
+      this.dockMaxLabelEl.textContent = isExpandedMax ? "Restore" : "Expand";
+    }
   }
 
   public setScopeAndContext(ctx: {
@@ -1113,10 +1467,12 @@ export class MockupSessionChat {
     if (this.copyFlashTimer !== null) {
       window.clearTimeout(this.copyFlashTimer);
     }
-    this.copyBtn.textContent = "Copied ✓";
+    this.copyBtn.setAttribute("data-copied", "true");
+    this.copyBtn.innerHTML = `${mscIcon("check", 13)}<span data-msc-copy-label>Copied</span>`;
     this.copyFlashTimer = window.setTimeout(() => {
       this.copyFlashTimer = null;
-      this.copyBtn.textContent = "Copy Link";
+      this.copyBtn.removeAttribute("data-copied");
+      this.copyBtn.innerHTML = `${mscIcon("copy", 13)}<span data-msc-copy-label>Copy Link</span>`;
     }, 2200);
   }
 
@@ -1271,6 +1627,8 @@ export class MockupSessionChat {
       this.lastTargetsRenderKey = "";
       this.lastWorkingRenderKey = "";
       this.workingStepsOpen = null;
+      this.promptDockCollapsed = false;
+      this.promptDockMaximized = false;
       this.savedScrollState = this.isPaneVisible
         ? null
         : { scrollTop: 0, wasNearBottom: true };
@@ -1711,16 +2069,16 @@ export class MockupSessionChat {
   private renderWorkingStepHtml(step: MockupActivityStep): string {
     const icon =
       step.kind === "thought"
-        ? "💭"
+        ? mscIcon("dot", 12)
         : step.kind === "asset"
-          ? "◈"
+          ? mscIcon("inspect", 12)
           : step.kind === "status"
-            ? "•"
+            ? mscIcon("dot", 12)
             : step.status === "error"
-              ? "!"
+              ? mscIcon("alert", 12)
               : step.status === "running"
-                ? "⋯"
-                : "✓";
+                ? mscIcon("terminal", 12)
+                : mscIcon("check", 12);
     const statusCls = step.status ? `is-${step.status}` : "";
     const toolTag = step.toolName
       ? `<code class="msc-working-step-tool">${escHtml(step.toolName)}</code>`
@@ -1808,11 +2166,11 @@ export class MockupSessionChat {
         <article class="msc-working-card is-completed" data-phase="${escHtml(effective.phase)}">
           <div class="msc-working-head">
             <div class="msc-working-agent">
-              <span class="msc-working-check" aria-hidden="true">✓</span>
+              <span class="msc-working-check" aria-hidden="true">${mscIcon("check", 12)}</span>
               <strong>${escHtml(cleanTitle)}</strong>
               <span class="msc-working-agent-id">${escHtml(agentTag)}</span>
             </div>
-            <button type="button" class="btn-secondary btn-sm msc-working-dismiss"
+            <button type="button" class="btn-ghost msc-working-dismiss"
               data-msc-dismiss-completion>
               Dismiss
             </button>
@@ -1831,10 +2189,10 @@ export class MockupSessionChat {
         <article class="msc-working-card is-warning" data-phase="${escHtml(effective.phase)}">
           <div class="msc-working-head">
             <div class="msc-working-agent">
-              <span class="msc-working-warn-dot" aria-hidden="true">!</span>
+              <span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>
               <strong>${escHtml(agentTag)}</strong>
               ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
-              <span class="msc-working-phase-badge is-warning">${escHtml(this.formatWorkingPhaseBadge(effective.phase))}</span>
+              <span class="msc-working-phase-badge tech-tag ${effective.phase === "blocked" ? "is-warning" : "is-waiting"}">${escHtml(this.formatWorkingPhaseBadge(effective.phase))}</span>
             </div>
           </div>
           <p class="msc-working-headline">${escHtml(effective.headline || (effective.phase === "blocked" ? "Agent needs attention" : "No recent activity"))}</p>
@@ -1852,11 +2210,11 @@ export class MockupSessionChat {
         ? "msc-working-card is-warning is-offline"
         : "msc-working-card is-active";
       const dotHtml = isOffline
-        ? `<span class="msc-working-warn-dot" aria-hidden="true">!</span>`
+        ? `<span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>`
         : `<span class="msc-working-pulse" aria-hidden="true"></span>`;
       const badgeCls = isOffline
-        ? "msc-working-phase-badge is-warning"
-        : "msc-working-phase-badge";
+        ? "msc-working-phase-badge tech-tag is-warning"
+        : "msc-working-phase-badge tech-tag is-drafting";
       const badgeLabel = isOffline
         ? "Paused (offline)"
         : this.formatWorkingPhaseBadge(effective.phase);
@@ -1895,7 +2253,7 @@ export class MockupSessionChat {
       }
     }
 
-    this.workingSlotEl.hidden = false;
+    this.workingSlotEl.hidden = this.chatView !== "stream";
     this.workingSlotEl.innerHTML = cardHtml;
 
     const detailsEl = this.workingSlotEl.querySelector<HTMLDetailsElement>(".msc-working-steps");
@@ -1992,7 +2350,7 @@ export class MockupSessionChat {
               <strong>@${escHtml(t.agentId)}</strong>
               <span class="muted">${escHtml(subline)}</span>
             </span>
-            <span class="pill ${t.sessionId ? "peer" : ""}">${escHtml(badge)}</span>
+            <span class="tech-tag ${t.sessionId ? "is-approved" : ""}">${escHtml(badge)}</span>
           </button>
         `;
       }),
@@ -2008,7 +2366,7 @@ export class MockupSessionChat {
             <strong>FEEDBACK.md only</strong>
             <span class="muted">Save local critique note</span>
           </span>
-          <span class="pill human">queue</span>
+          <span class="tech-tag is-waiting">queue</span>
         </button>
       `,
     ].join("");
@@ -2101,7 +2459,7 @@ export class MockupSessionChat {
         prompt,
         sessionId: prompt.sessionId || this.selectedSessionId || undefined,
         compact: true,
-        showHeader: true,
+        showHeader: false,
         getCapabilities: () => this.opts.getReplyCapabilities(),
         onReply: async (req) => this.handleQuestionCardReply(prompt, req),
         onCancel: async (promptId, reason) => {
@@ -2118,6 +2476,38 @@ export class MockupSessionChat {
       });
       this.promptsSlotEl.appendChild(wrap);
       this.inlineCards.set(prompt.id, { wrap, card });
+    }
+
+    if (this.promptDockEl) {
+      if (prompts.length === 0) {
+        this.promptDockEl.hidden = true;
+      } else {
+        this.promptDockEl.hidden = false;
+        const lead = prompts[0]!;
+        const qCount =
+          lead.questions && lead.questions.length > 0
+            ? lead.questions.length
+            : lead.options && lead.options.length > 0
+              ? 1
+              : 1;
+        const agentTag = lead.agentId ? `@${lead.agentId}` : lead.agentLabel || "agent";
+        if (this.dockTitleEl) {
+          this.dockTitleEl.textContent = `Waiting on you · ${agentTag}`;
+        }
+        if (this.dockCountTagEl) {
+          this.dockCountTagEl.textContent =
+            lead.kind === "approval"
+              ? "Approval"
+              : qCount === 1
+                ? "1 question"
+                : `${qCount} questions`;
+        }
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => this.syncPromptDockLayout());
+        } else {
+          this.syncPromptDockLayout();
+        }
+      }
     }
   }
 
@@ -2352,18 +2742,18 @@ export class MockupSessionChat {
     let badgeHtml = "";
     if (m.role === "human") {
       if (m.delivery === "answered_prompt") {
-        badgeHtml = `<span class="pill ok msc-delivery-badge">Answered prompt</span>`;
+        badgeHtml = `<span class="tech-tag is-approved msc-delivery-badge">Answered prompt</span>`;
       } else if (this.hostDeliveredIds.has(m.id)) {
         const tgt = m.targetAgentId ? `@${m.targetAgentId}` : "agent";
-        badgeHtml = `<span class="pill peer msc-delivery-badge">Sent to ${escHtml(tgt)}</span>`;
+        badgeHtml = `<span class="tech-tag is-approved msc-delivery-badge">Sent to ${escHtml(tgt)}</span>`;
       } else if (m.delivery === "queued") {
         const unreadNote = m.unreadByAgent ? "Queued in FEEDBACK.md" : "Read by agent";
-        badgeHtml = `<span class="pill ${m.unreadByAgent ? "human" : "ok"} msc-delivery-badge">${escHtml(unreadNote)}</span>`;
+        badgeHtml = `<span class="tech-tag ${m.unreadByAgent ? "is-waiting" : "is-approved"} msc-delivery-badge">${escHtml(unreadNote)}</span>`;
       } else if (m.kind === "feedback_note" || m.delivery === "logged") {
-        badgeHtml = `<span class="pill human msc-delivery-badge">Queued in FEEDBACK.md</span>`;
+        badgeHtml = `<span class="tech-tag is-waiting msc-delivery-badge">Queued in FEEDBACK.md</span>`;
       }
     } else if (m.kind === "prompt") {
-      badgeHtml = `<span class="pill dispatch msc-delivery-badge">Prompt</span>`;
+      badgeHtml = `<span class="tech-tag is-unread msc-delivery-badge">Prompt</span>`;
     }
 
     const ctxTags: string[] = [];
@@ -2395,19 +2785,19 @@ export class MockupSessionChat {
   }
 
   private renderRawFeedback(): void {
-    const raw = (this.activeMockup?.feedback ?? "").trim();
-    if (!raw) {
-      this.rawDetailsEl.hidden = true;
-      if (this.lastRawFeedback !== "") {
-        this.rawPreEl.textContent = "";
-        this.lastRawFeedback = "";
-      }
-      return;
+    const active = this.activeMockup;
+    const rel = active?.relPath || active?.fileName || "mockup.html";
+    const fbRel = rel.includes("/")
+      ? `${rel.slice(0, rel.lastIndexOf("/"))}/FEEDBACK.md`
+      : `docs/mockups/${active?.slug || "preview"}/FEEDBACK.md`;
+    if (this.feedbackPathEl) {
+      this.feedbackPathEl.textContent = fbRel;
     }
-    this.rawDetailsEl.hidden = false;
-    if (raw !== this.lastRawFeedback) {
-      this.lastRawFeedback = raw;
-      this.rawPreEl.textContent = raw;
+    const raw = (active?.feedback ?? "").trim();
+    const display = raw || "(No FEEDBACK.md entries logged yet for this mockup.)";
+    if (display !== this.lastRawFeedback) {
+      this.lastRawFeedback = display;
+      this.rawPreEl.textContent = display;
     }
   }
 
@@ -2422,11 +2812,14 @@ export class MockupSessionChat {
       .map((c) => {
         const sel = c.context.selector || c.context.tag || "element";
         const preview = c.context.textPreview ? ` "${escHtml(c.context.textPreview)}"` : "";
+        const rect = c.context.rect
+          ? ` · <span class="mono">${c.context.rect.width}×${c.context.rect.height}</span>`
+          : "";
         return `
           <span class="msc-chip is-element" data-chip-id="${escHtml(c.chipId)}">
-            <span class="msc-chip-label"><code>${escHtml(sel)}</code>${preview}</span>
+            <span class="msc-chip-label"><code>${escHtml(sel)}</code>${preview}${rect}</span>
             <button type="button" class="msc-chip-remove" data-remove-chip="${escHtml(c.chipId)}"
-              aria-label="Remove pinned element ${escHtml(sel)}">×</button>
+              aria-label="Remove pinned element ${escHtml(sel)}">${mscIcon("close", 12)}</button>
           </span>
         `;
       })
@@ -2483,7 +2876,7 @@ export class MockupSessionChat {
           >
             <strong>@${escHtml(t.agentId)}</strong>
             <span class="muted">${escHtml(t.agentLabel)}</span>
-            ${t.sessionId ? `<span class="pill peer">live</span>` : ""}
+            ${t.sessionId ? `<span class="tech-tag is-approved">live</span>` : ""}
           </button>
         `;
       })
@@ -2684,7 +3077,7 @@ export class MockupSessionChat {
     } finally {
       this.sending = false;
       this.submitBtnEl.disabled = false;
-      this.submitBtnEl.textContent = "Send";
+      this.submitBtnEl.innerHTML = `${mscIcon("send", 13)}<span>Send</span>`;
     }
   }
 }

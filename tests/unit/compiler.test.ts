@@ -50,6 +50,7 @@ import {
 import {
   renderOrchestratorPrompt,
   renderTeamSetupPrompt,
+  renderUxDesignerPrompt,
 } from "../../src/templates/prompts.js";
 import {
   parseTeamYaml,
@@ -687,10 +688,37 @@ describe("Multi-IDE Compiler (Golden Fixtures & Orchestrator Read-Only)", () => 
     assert.match(stockTokenEff.content, /Zero Redundant Calls & Error-Churn Circuit Breaker/);
     assert.match(stockTokenEff.content, /No reasoning tier on routine work/);
     assert.match(stockTokenEff.content, /Cap shell, build, test & diff output/);
+    assert.match(stockTokenEff.content, /Win32_Process/);
+    assert.match(stockTokenEff.content, /Digest Shared Specs Before Fan-Out/);
     assert.ok(
       Buffer.byteLength(stockTokenEff.content, "utf8") < 8192,
       "token-efficiency/SKILL.md should remain under 8 KB",
     );
+
+    const stockUxReview = getDefaultSkills().find((s) => s.id === "ux-review");
+    assert.ok(stockUxReview);
+    assert.match(stockUxReview.content, />= 11px/);
+    assert.match(stockUxReview.content, /aria-current="page"/);
+    assert.match(stockUxReview.content, /data-copied="true"/);
+    assert.match(stockUxReview.content, /default-src 'none'/);
+    assert.ok(
+      Buffer.byteLength(stockUxReview.content, "utf8") < 8192,
+      "ux-review/SKILL.md should remain under 8 KB",
+    );
+
+    const uxPrompt = renderUxDesignerPrompt(manifest);
+    assert.match(uxPrompt, /timeoutSeconds: 1800/);
+    assert.match(uxPrompt, /\[DESIGN SYNC\]/);
+    assert.match(uxPrompt, /default-src 'none'/);
+    assert.match(uxPrompt, /Guide Notes/);
+    assert.ok(
+      Buffer.byteLength(uxPrompt, "utf8") < 8192,
+      "ux-designer.md should remain under 8 KB",
+    );
+
+    const orchSyncPrompt = renderOrchestratorPrompt(manifest);
+    assert.match(orchSyncPrompt, /conversationId/);
+    assert.match(orchSyncPrompt, /\[DESIGN SYNC\]/);
 
     const copilotHooks = JSON.parse(
       fs.readFileSync(path.join(repo, ".github", "hooks", "agent-studio.json"), "utf8"),

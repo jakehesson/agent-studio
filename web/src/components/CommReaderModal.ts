@@ -11,6 +11,7 @@ import {
 } from "../utils.js";
 import { renderMarkdown, type MarkdownHeading } from "../utils/markdown.js";
 import { postToHostParent } from "../utils/hostBridge.js";
+import { renderIcon } from "../utils/icons.js";
 import { attachPanelResizer, type PanelResizerHandle } from "../utils/panelResizer.js";
 
 export interface ReaderSessionContext {
@@ -120,7 +121,7 @@ export class CommReaderModal {
             </div>
             <button type="button" class="copy-btn" data-reader-copy-md>Copy Markdown</button>
             <button type="button" class="copy-btn reader-fs-btn" data-reader-fullscreen aria-pressed="false">Fullscreen</button>
-            <button type="button" class="insp-icon-btn" data-reader-close aria-label="Close reader">✕</button>
+            <button type="button" class="insp-icon-btn" data-reader-close aria-label="Close reader">${renderIcon("close", { size: 15 })}</button>
           </div>
         </header>
 
@@ -422,7 +423,7 @@ export class CommReaderModal {
     this.titleEl.innerHTML = `
       <span class="pill ${cls.cssClass}">${escHtml(cls.badge)}</span>
       <span class="reader-title-text">${escHtml(cls.humanTitle)}</span>
-      <span class="ide-chip" style="color:${ide.color};border-color:${ide.border};background:${ide.bg}">${escHtml(ide.label)}</span>
+      <span class="ide-chip ide-${escHtml(ide.id)}">${escHtml(ide.label)}</span>
     `;
 
     const actorDisplay = formatActorName(ev.agentId, this.labelMap, ev.agentLabel);

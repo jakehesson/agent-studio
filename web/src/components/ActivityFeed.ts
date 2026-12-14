@@ -35,6 +35,7 @@ import {
   truncateWords,
 } from "../utils.js";
 import { renderMarkdown } from "../utils/markdown.js";
+import { renderIcon } from "../utils/icons.js";
 import { QuestionCard } from "./QuestionCard.js";
 import { UsageDashboard } from "./UsageDashboard.js";
 import {
@@ -57,6 +58,9 @@ export type FeedMode = "summary" | "detailed";
 const FEED_MODE_STORAGE_KEY = "agent-studio:feed-mode";
 const FEED_FILTER_STORAGE_KEY = "agent-studio:feed-filter";
 const SMS_RAW_TOOLS_STORAGE_KEY = "agent-studio:sms-raw-tools";
+const SMS_PROMPT_HEIGHT_STORAGE_KEY = "agent-studio:sms-prompt-h";
+const SMS_PROMPT_DEFAULT_H = 265;
+const SMS_PROMPT_MIN_H = 136;
 
 const ALL_THREAD: ThreadSelection = {
   key: "all",
@@ -173,6 +177,29 @@ function loadSavedRawTools(): boolean {
 function saveRawTools(show: boolean): void {
   try {
     window.sessionStorage.setItem(SMS_RAW_TOOLS_STORAGE_KEY, show ? "true" : "false");
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function loadSavedSmsPromptHeight(): number {
+  try {
+    const raw = window.sessionStorage.getItem(SMS_PROMPT_HEIGHT_STORAGE_KEY);
+    if (raw) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isFinite(parsed) && parsed >= SMS_PROMPT_MIN_H) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return SMS_PROMPT_DEFAULT_H;
+}
+
+function saveSmsPromptHeight(heightPx: number): void {
+  try {
+    window.sessionStorage.setItem(SMS_PROMPT_HEIGHT_STORAGE_KEY, String(Math.round(heightPx)));
   } catch {
     // Ignore storage restrictions
   }
@@ -362,8 +389,17 @@ export class ActivityFeed {
   private lastListHtml = "";
   private lastListContextKey = "";
   private smsPromptDockCollapsed = false;
+  private smsPromptMaximized = false;
+  private smsPromptHeight = loadSavedSmsPromptHeight();
+  private smsPromptResizing = false;
+  private smsPromptResizeStartY = 0;
+  private smsPromptResizeStartH = SMS_PROMPT_DEFAULT_H;
   private activeSmsPromptId: string | null = null;
   private lastSmsTabsKey = "";
+  private smsPromptResizeObserver: ResizeObserver | null = null;
+  private onPromptResizeMoveBound: ((e: PointerEvent) => void) | null = null;
+  private onPromptResizeEndBound: (() => void) | null = null;
+  private onPromptWindowResizeBound: (() => void) | null = null;
 
   private smsPillBarEl: HTMLElement;
   private rawToolsToggleBtn: HTMLButtonElement;
@@ -374,7 +410,11 @@ export class ActivityFeed {
   private smsStreamItemsEl: HTMLElement;
   private smsDraftsEl: HTMLElement;
   private smsPromptDockEl: HTMLElement;
+  private smsPromptResizerEl: HTMLElement;
   private smsPromptToggleBtn: HTMLButtonElement;
+  private smsPromptMaximizeBtn: HTMLButtonElement;
+  private smsPromptMaxIconEl: HTMLElement;
+  private smsPromptMaxLabelEl: HTMLElement;
   private smsPromptBadgeTextEl: HTMLElement;
   private smsPromptTitleEl: HTMLElement;
   private smsPromptTabsEl: HTMLElement;
@@ -439,7 +479,7 @@ export class ActivityFeed {
             aria-pressed="${this.showRawTools ? "true" : "false"}"
             title="Show or hide raw background tool steps in the Messages stream"
           >Raw tool steps: ${this.showRawTools ? "Shown" : "Hidden"}</button>
-          <button type="button" class="btn-ghost" data-clear-pill hidden>✕ Show All Messages</button>
+          <button type="button" class="btn-ghost" data-clear-pill hidden>${renderIcon("close", { size: 12 })}<span>Show All Messages</span></button>
         </div>
       </div>
       <div class="run-filter-bar" data-run-filter-bar role="group" aria-label="Filter messages by agent run" hidden></div>
@@ -454,6 +494,20 @@ export class ActivityFeed {
         <button type="button" class="jump-latest-btn" data-jump-latest hidden>↓ Jump to latest</button>
       </div>
       <section class="sms-prompt-dock" data-sms-prompt-dock aria-label="Waiting agent prompts" hidden>
+        <div
+          class="prompt-resizer"
+          data-sms-prompt-resizer
+          role="separator"
+          tabindex="0"
+          aria-orientation="horizontal"
+          aria-label="Resize Waiting on you prompt panel"
+          aria-valuemin="${SMS_PROMPT_MIN_H}"
+          aria-valuemax="560"
+          aria-valuenow="${this.smsPromptHeight}"
+          title="Resize Waiting on you panel"
+        >
+          <span class="as-resizer-pill prompt-resizer-pill" aria-hidden="true"></span>
+        </div>
         <div class="sms-prompt-dock-header">
           <button
             type="button"
@@ -461,10 +515,22 @@ export class ActivityFeed {
             data-sms-prompt-toggle
             aria-expanded="true"
           >
-            <span class="sms-prompt-pill"><span aria-hidden="true">?</span> <span data-sms-prompt-badge-text>Waiting on you</span></span>
+            <span class="sms-prompt-pill">${renderIcon("help", { size: 12 })} <span data-sms-prompt-badge-text>Waiting on you</span></span>
             <span class="sms-prompt-dock-title" data-sms-prompt-title></span>
-            <span class="sms-prompt-chevron" aria-hidden="true">▾</span>
+            <span class="sms-prompt-chevron" aria-hidden="true">${renderIcon("chevron", { size: 14 })}</span>
           </button>
+          <div class="qc-dock-tools">
+            <button
+              type="button"
+              class="btn-ghost btn-sm qc-dock-max-btn"
+              data-sms-prompt-maximize
+              aria-pressed="false"
+              title="Expand Waiting on you panel"
+            >
+              <span data-sms-prompt-max-icon aria-hidden="true">${renderIcon("expand", { size: 13 })}</span>
+              <span data-sms-prompt-max-label>Expand</span>
+            </button>
+          </div>
         </div>
         <div class="sms-prompt-tabs" data-sms-prompt-tabs role="tablist" aria-label="Waiting agent prompts" hidden></div>
         <div class="sms-inline-prompts" data-sms-inline-prompts></div>
@@ -482,7 +548,11 @@ export class ActivityFeed {
     this.smsStreamItemsEl = this.container.querySelector("[data-sms-stream-items]") as HTMLElement;
     this.smsDraftsEl = this.container.querySelector("[data-sms-drafts]") as HTMLElement;
     this.smsPromptDockEl = this.container.querySelector("[data-sms-prompt-dock]") as HTMLElement;
+    this.smsPromptResizerEl = this.container.querySelector("[data-sms-prompt-resizer]") as HTMLElement;
     this.smsPromptToggleBtn = this.container.querySelector("[data-sms-prompt-toggle]") as HTMLButtonElement;
+    this.smsPromptMaximizeBtn = this.container.querySelector("[data-sms-prompt-maximize]") as HTMLButtonElement;
+    this.smsPromptMaxIconEl = this.container.querySelector("[data-sms-prompt-max-icon]") as HTMLElement;
+    this.smsPromptMaxLabelEl = this.container.querySelector("[data-sms-prompt-max-label]") as HTMLElement;
     this.smsPromptBadgeTextEl = this.container.querySelector("[data-sms-prompt-badge-text]") as HTMLElement;
     this.smsPromptTitleEl = this.container.querySelector("[data-sms-prompt-title]") as HTMLElement;
     this.smsPromptTabsEl = this.container.querySelector("[data-sms-prompt-tabs]") as HTMLElement;
@@ -688,9 +758,112 @@ export class ActivityFeed {
 
     this.smsPromptToggleBtn.addEventListener("click", () => {
       this.smsPromptDockCollapsed = !this.smsPromptDockCollapsed;
+      if (this.smsPromptDockCollapsed) {
+        this.smsPromptMaximized = false;
+      }
       const hasMulti = this.smsPromptTabsEl.childElementCount > 1;
       this.syncSmsPromptDockVisibility(hasMulti);
     });
+
+    this.smsPromptMaximizeBtn.addEventListener("click", () => {
+      this.smsPromptDockCollapsed = false;
+      this.smsPromptMaximized = !this.smsPromptMaximized;
+      const hasMulti = this.smsPromptTabsEl.childElementCount > 1;
+      this.syncSmsPromptDockVisibility(hasMulti);
+    });
+
+    this.smsPromptResizerEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      this.smsPromptResizing = true;
+      this.smsPromptDockCollapsed = false;
+      this.smsPromptMaximized = false;
+      this.smsPromptResizeStartY = e.clientY;
+      this.smsPromptResizeStartH =
+        this.smsPromptDockEl.getBoundingClientRect().height || this.smsPromptHeight;
+      this.smsPromptResizerEl.setAttribute("data-dragging", "true");
+      try {
+        this.smsPromptResizerEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable in synthetic tests
+      }
+      this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+    });
+
+    this.onPromptResizeMoveBound = (e: PointerEvent) => {
+      if (!this.smsPromptResizing) return;
+      const dy = this.smsPromptResizeStartY - e.clientY;
+      const { minH, maxH } = this.getPromptDockBounds();
+      this.smsPromptHeight = Math.max(
+        minH,
+        Math.min(maxH, Math.round(this.smsPromptResizeStartH + dy))
+      );
+      this.syncSmsPromptDockLayout();
+    };
+    window.addEventListener("pointermove", this.onPromptResizeMoveBound);
+
+    this.onPromptResizeEndBound = () => {
+      if (!this.smsPromptResizing) return;
+      this.smsPromptResizing = false;
+      this.smsPromptResizerEl.removeAttribute("data-dragging");
+      saveSmsPromptHeight(this.smsPromptHeight);
+    };
+    window.addEventListener("pointerup", this.onPromptResizeEndBound);
+    window.addEventListener("pointercancel", this.onPromptResizeEndBound);
+
+    this.smsPromptResizerEl.addEventListener("dblclick", () => {
+      this.smsPromptDockCollapsed = false;
+      this.smsPromptMaximized = !this.smsPromptMaximized;
+      this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+    });
+
+    this.smsPromptResizerEl.addEventListener("keydown", (e) => {
+      const { minH, maxH } = this.getPromptDockBounds();
+      const step = e.shiftKey ? 64 : 24;
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this.smsPromptDockCollapsed = false;
+        this.smsPromptMaximized = false;
+        this.smsPromptHeight = Math.min(maxH, this.smsPromptHeight + step);
+        saveSmsPromptHeight(this.smsPromptHeight);
+        this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this.smsPromptDockCollapsed = false;
+        this.smsPromptMaximized = false;
+        this.smsPromptHeight = Math.max(minH, this.smsPromptHeight - step);
+        saveSmsPromptHeight(this.smsPromptHeight);
+        this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        this.smsPromptDockCollapsed = false;
+        this.smsPromptMaximized = true;
+        this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        this.smsPromptDockCollapsed = false;
+        this.smsPromptMaximized = false;
+        this.smsPromptHeight = SMS_PROMPT_DEFAULT_H;
+        saveSmsPromptHeight(this.smsPromptHeight);
+        this.syncSmsPromptDockVisibility(this.smsPromptTabsEl.childElementCount > 1);
+      }
+    });
+
+    this.onPromptWindowResizeBound = () => {
+      if (!this.smsPromptDockEl.hidden) {
+        this.syncSmsPromptDockLayout();
+      }
+    };
+    window.addEventListener("resize", this.onPromptWindowResizeBound);
+
+    if ("ResizeObserver" in window) {
+      this.smsPromptResizeObserver = new ResizeObserver(() => {
+        if (!this.smsPromptDockEl.hidden) {
+          this.syncSmsPromptDockLayout();
+        }
+      });
+      this.smsPromptResizeObserver.observe(this.container);
+    }
 
     this.smsPromptTabsEl.addEventListener("click", (e) => {
       const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-sms-prompt-tab]");
@@ -970,7 +1143,7 @@ export class ActivityFeed {
         card.setAttribute("aria-expanded", isInsp ? "true" : "false");
         const cta = card.querySelector(".draft-inspect-cta");
         if (cta) {
-          cta.textContent = isInsp ? "▾ Inspecting live trace" : "▸ Inspect recent actions";
+          cta.innerHTML = `${renderIcon(isInsp ? "chevron" : "chevronRight", { size: 12 })}<span>${isInsp ? "Inspecting live trace" : "Inspect recent actions"}</span>`;
         }
       });
   }
@@ -1244,6 +1417,21 @@ export class ActivityFeed {
   }
 
   public dispose(): void {
+    if (this.onPromptResizeMoveBound) {
+      window.removeEventListener("pointermove", this.onPromptResizeMoveBound);
+      this.onPromptResizeMoveBound = null;
+    }
+    if (this.onPromptResizeEndBound) {
+      window.removeEventListener("pointerup", this.onPromptResizeEndBound);
+      window.removeEventListener("pointercancel", this.onPromptResizeEndBound);
+      this.onPromptResizeEndBound = null;
+    }
+    if (this.onPromptWindowResizeBound) {
+      window.removeEventListener("resize", this.onPromptWindowResizeBound);
+      this.onPromptWindowResizeBound = null;
+    }
+    this.smsPromptResizeObserver?.disconnect();
+    this.smsPromptResizeObserver = null;
     if (this.draftTickIntervalId !== null) {
       window.clearInterval(this.draftTickIntervalId);
       this.draftTickIntervalId = null;
@@ -1643,7 +1831,7 @@ export class ActivityFeed {
           <div class="pending-card ${p.kind === "approval" ? "approval" : ""} ${p.likelyApproval ? "likely-approval" : ""}">
             <div class="pending-head">
               <div class="pending-head-left">
-                <span class="pending-badge"><span aria-hidden="true">${p.kind === "approval" ? "!" : "?"}</span> ${badgeText}</span>
+                <span class="pending-badge">${renderIcon(p.kind === "approval" ? "alert" : "help", { size: 12 })} <span>${badgeText}</span></span>
                 <span class="pending-agent">${escHtml(actorName)}</span>
               </div>
               <div class="pending-actions">
@@ -1927,7 +2115,7 @@ export class ActivityFeed {
                   const chipKey = `${entry.groupKey}|${g.extId}`;
                   const isChipOpen = this.expandedBursts.has(chipKey);
                   const catHasErr = g.events.some(isErrorEvent);
-                  return `<button type="button" class="tool-badge tool-badge-btn ${catHasErr ? "has-error" : ""} ${isChipOpen ? "is-expanded" : ""}" data-burst-chip-toggle="${escHtml(chipKey)}" aria-expanded="${isChipOpen ? "true" : "false"}">${escHtml(g.label)} · ${g.count} <span aria-hidden="true">${isChipOpen ? "▾" : "▸"}</span></button>`;
+                  return `<button type="button" class="tool-badge tool-badge-btn ${catHasErr ? "has-error" : ""} ${isChipOpen ? "is-expanded" : ""}" data-burst-chip-toggle="${escHtml(chipKey)}" aria-expanded="${isChipOpen ? "true" : "false"}">${escHtml(g.label)} · ${g.count} ${renderIcon(isChipOpen ? "chevron" : "chevronRight", { size: 11 })}</button>`;
                 })
                 .join("")}
             </div>
@@ -1985,8 +2173,8 @@ export class ActivityFeed {
             ${optionItems
               .map((opt) => {
                 const chosen = isOptionChosenByAnswer(opt.label, m.chosenAnswerText);
-                return `<div class="q-option-pill ${chosen ? "is-chosen" : ""}">
-                  <span class="q-check" aria-hidden="true">${chosen ? "✓" : ""}</span>
+                  return `<div class="q-option-pill ${chosen ? "is-chosen" : ""}">
+                  <span class="q-check" aria-hidden="true">${chosen ? renderIcon("check", { size: 11 }) : ""}</span>
                   <span>${escHtml(opt.label)}</span>
                   ${chosen ? `<span class="q-chosen-tag">Selected by user</span>` : ""}
                 </div>`;
@@ -2005,7 +2193,7 @@ export class ActivityFeed {
             aria-expanded="${isInspected ? "true" : "false"}"
           >
             <span class="behind-summary">
-              <span class="behind-spark" aria-hidden="true">✦</span>
+              <span class="behind-spark" aria-hidden="true">${renderIcon("info", { size: 12 })}</span>
               <span>Behind this response</span>
               ${behindSummaryText ? `<span class="behind-meta-chip">· ${escHtml(behindSummaryText)}</span>` : ""}
             </span>
@@ -2043,7 +2231,7 @@ export class ActivityFeed {
                   class="show-more-btn"
                   data-toggle-body="${escHtml(m.event.id)}"
                   aria-expanded="${isExpanded ? "true" : "false"}"
-                >${isFetchingBody ? "Loading full message…" : isExpanded ? "Show less ▴" : "Show more ▾"}</button>`
+                >${isFetchingBody ? "Loading full message…" : isExpanded ? `<span>Show less</span>${renderIcon("chevronUp", { size: 12 })}` : `<span>Show more</span>${renderIcon("chevron", { size: 12 })}`}</button>`
               : ""
           }
         </div>
@@ -2057,7 +2245,7 @@ export class ActivityFeed {
                     const chipKey = `${m.event.id}|${g.extId}`;
                     const isChipOpen = this.expandedBubbleTools.has(chipKey);
                     const catHasErr = g.events.some(isErrorEvent);
-                    return `<button type="button" class="tool-badge tool-badge-btn ${catHasErr ? "has-error" : ""} ${isChipOpen ? "is-expanded" : ""}" data-bubble-tools-toggle="${escHtml(chipKey)}" aria-expanded="${isChipOpen ? "true" : "false"}">${escHtml(g.label)} · ${g.count} <span aria-hidden="true">${isChipOpen ? "▾" : "▸"}</span></button>`;
+                    return `<button type="button" class="tool-badge tool-badge-btn ${catHasErr ? "has-error" : ""} ${isChipOpen ? "is-expanded" : ""}" data-bubble-tools-toggle="${escHtml(chipKey)}" aria-expanded="${isChipOpen ? "true" : "false"}">${escHtml(g.label)} · ${g.count} ${renderIcon(isChipOpen ? "chevron" : "chevronRight", { size: 11 })}</button>`;
                   })
                   .join("")}</div>
               </div>`
@@ -2507,7 +2695,7 @@ export class ActivityFeed {
       ${stepLineHtml}
       <span class="draft-active-line">${escHtml(d.activeLine)}</span>
       <span class="draft-foot-row">
-        <span class="draft-inspect-cta">${isInspected ? "▾ Inspecting live trace" : "▸ Inspect recent actions"}</span>
+        <span class="draft-inspect-cta">${renderIcon(isInspected ? "chevron" : "chevronRight", { size: 12 })}<span>${isInspected ? "Inspecting live trace" : "Inspect recent actions"}</span></span>
         <span class="draft-live-hint">Live draft</span>
       </span>
     `;
@@ -2835,14 +3023,14 @@ export class ActivityFeed {
                     <div class="ev-top">
                       <span class="ev-route">${escHtml(route)}</span>
                       <span class="ev-badges">
-                        <span class="ide-mini" style="color:${ide.color}">${escHtml(ide.short)}</span>
+                        <span class="ide-mini ide-${escHtml(ide.id)}">${escHtml(ide.short)}</span>
                         <span class="pill ${row.cssClass}">${escHtml(row.badge)}</span>
                         <span class="ev-time">${escHtml(fmtClock(ev.ts || ev.epoch))}</span>
                       </span>
                     </div>
                     <div class="ev-title-row">
                       <span class="ev-title">${escHtml(row.summaryText)}</span>
-                      <span class="ev-chevron" aria-hidden="true">›</span>
+                      <span class="ev-chevron" aria-hidden="true">${renderIcon("chevronRight", { size: 14 })}</span>
                     </div>
                     ${row.protoTag ? `<div class="ev-proto-tag">${escHtml(row.protoTag)}</div>` : ""}
                   </button>
@@ -2924,15 +3112,60 @@ export class ActivityFeed {
     return true;
   }
 
+  private getPromptDockBounds(): { minH: number; maxH: number } {
+    const bodyRect = this.smsBodyWrapEl.getBoundingClientRect();
+    const dockRect = this.smsPromptDockEl.getBoundingClientRect();
+    const combinedH =
+      bodyRect.height > 0 || dockRect.height > 0
+        ? bodyRect.height + dockRect.height
+        : (this.container.getBoundingClientRect().height || 560) * 0.8;
+    const availH = combinedH > 0 ? combinedH : 480;
+    const minH = SMS_PROMPT_MIN_H;
+    const maxH = Math.max(240, Math.round(availH * 0.86));
+    return { minH, maxH };
+  }
+
+  private syncSmsPromptDockLayout(): void {
+    this.smsPromptDockEl.classList.toggle("is-collapsed", this.smsPromptDockCollapsed);
+    this.smsPromptDockEl.classList.toggle("is-maximized", this.smsPromptMaximized && !this.smsPromptDockCollapsed);
+
+    const { minH, maxH } = this.getPromptDockBounds();
+    const targetH = this.smsPromptMaximized
+      ? maxH
+      : Math.max(minH, Math.min(maxH, this.smsPromptHeight));
+    this.smsPromptDockEl.style.setProperty("--prompt-dock-h", `${targetH}px`);
+
+    this.smsPromptResizerEl.setAttribute("aria-valuemin", String(minH));
+    this.smsPromptResizerEl.setAttribute("aria-valuemax", String(maxH));
+    this.smsPromptResizerEl.setAttribute("aria-valuenow", String(targetH));
+    this.smsPromptResizerEl.setAttribute(
+      "aria-valuetext",
+      this.smsPromptDockCollapsed ? "Collapsed" : `${targetH} pixels`
+    );
+
+    const isMax = this.smsPromptMaximized && !this.smsPromptDockCollapsed;
+    this.smsPromptMaximizeBtn.setAttribute("aria-pressed", isMax ? "true" : "false");
+    this.smsPromptMaximizeBtn.title = isMax
+      ? "Restore Waiting on you panel size"
+      : "Expand Waiting on you panel";
+    this.smsPromptMaxIconEl.innerHTML = renderIcon(isMax ? "collapse" : "expand", { size: 13 });
+    this.smsPromptMaxLabelEl.textContent = isMax ? "Restore" : "Expand";
+  }
+
   private syncSmsPromptDockVisibility(hasMultiple: boolean): void {
     this.smsPromptToggleBtn.setAttribute(
       "aria-expanded",
       this.smsPromptDockCollapsed ? "false" : "true"
     );
     const chev = this.smsPromptToggleBtn.querySelector(".sms-prompt-chevron");
-    if (chev) chev.textContent = this.smsPromptDockCollapsed ? "▸" : "▾";
+    if (chev) {
+      chev.innerHTML = renderIcon(this.smsPromptDockCollapsed ? "chevronRight" : "chevron", {
+        size: 14,
+      });
+    }
     this.smsPromptTabsEl.hidden = this.smsPromptDockCollapsed || !hasMultiple;
     this.smsInlinePromptsEl.hidden = this.smsPromptDockCollapsed;
+    this.syncSmsPromptDockLayout();
   }
 
   private reconcileInlineSmsPrompts(thread: ThreadSelection): void {
@@ -3080,7 +3313,7 @@ export class ActivityFeed {
       const actions = document.createElement("div");
       actions.className = "usage-agent-actions";
       actions.innerHTML = `
-        <button type="button" class="needs-input-badge" data-usage-open-messages="${escHtml(aid)}" aria-label="Needs input — view in messages for ${escHtml(formatActorName(aid, this.labelMap, agent?.label))}"><span aria-hidden="true">?</span> Needs Input</button>
+        <button type="button" class="needs-input-badge" data-usage-open-messages="${escHtml(aid)}" aria-label="Needs input — view in messages for ${escHtml(formatActorName(aid, this.labelMap, agent?.label))}">${renderIcon("help", { size: 12 })} <span>Needs Input</span></button>
       `;
       shell.appendChild(actions);
       if (hadFocus) {

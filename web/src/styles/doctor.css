@@ -1,0 +1,1427 @@
+/* Cycle 6 — Doctor & Guides View Styles (loaded after views.css, before responsive.css) */
+/* Baseline: MASTER.md (Precision Obsidian Dark-First + Light Paper Dual Theme Parity) */
+
+.doctor-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 28px
+    max(16px, env(safe-area-inset-left, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg);
+  color: var(--text-primary);
+}
+
+.doctor-view .card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.doctor-view .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.doctor-view .card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.doctor-view .board-panel-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.doctor-view code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.doctor-view .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* De-pilled 4px technical tags inside Doctor & child components (IdeUsageGuides, Onboarding, Uninstall) */
+.doctor-view .pill,
+.doctor-view .cp-badge,
+.uninstall-dialog .ud-kind-badge,
+.uninstall-dialog .ud-pill,
+.uninstall-dialog .ud-mod-badge {
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+}
+
+.doctor-view .cp-badge.cp-passed,
+.doctor-view .pill.ok {
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
+}
+
+.doctor-view .cp-badge.cp-running,
+.doctor-view .pill.human {
+  background: var(--status-work-bg);
+  border-color: var(--status-work-border);
+  color: var(--status-work-fg);
+}
+
+.doctor-view .cp-badge.cp-failed,
+.doctor-view .pill.blocker {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+.doctor-view .cp-badge.cp-neutral,
+.doctor-view .pill.tool {
+  background: var(--status-idle-bg);
+  border-color: var(--status-idle-border);
+  color: var(--status-idle-fg);
+}
+
+.doctor-view .pill.dispatch {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.doctor-view .pill.board {
+  background: var(--status-think-bg);
+  border-color: var(--status-think-border);
+  color: var(--status-think-fg);
+}
+
+.doctor-view .pill.peer {
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
+  color: var(--status-wait-fg);
+}
+
+/* IDE Identity Tags (--ide-{agy,claude,vsc}-* tokens) */
+.tag-ide {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.tag-ide.agy {
+  color: var(--ide-agy-fg);
+  background: var(--ide-agy-bg);
+  border-color: var(--ide-agy-border);
+}
+
+.tag-ide.claude {
+  color: var(--ide-claude-fg);
+  background: var(--ide-claude-bg);
+  border-color: var(--ide-claude-border);
+}
+
+.tag-ide.vsc {
+  color: var(--ide-vsc-fg);
+  background: var(--ide-vsc-bg);
+  border-color: var(--ide-vsc-border);
+}
+
+/* Section ? Help Toggletip Button + Tooltip + Hidden-by-Default Guide Notes */
+.doctor-view .as-guide-toggle[aria-pressed="true"] {
+  border-block-end: 2px solid var(--accent);
+}
+
+.help-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-block-size: 28px;
+  min-inline-size: 28px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-toggle-btn:hover,
+.help-toggle-btn[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+}
+
+.help-toggle-btn[aria-expanded="true"] {
+  border-block-end: 2px solid var(--accent);
+}
+
+@media (hover: hover) {
+  .help-toggle-btn[data-tip]:hover::after,
+  .help-toggle-btn[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    width: max-content;
+    max-width: min(260px, calc(100vw - 48px));
+    padding: 6px 9px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    box-shadow: var(--shadow-popover);
+    z-index: 60;
+    pointer-events: none;
+  }
+
+  .doctor-hero .help-toggle-btn[data-tip]:hover::after,
+  .doctor-hero .help-toggle-btn[data-tip]:focus-visible::after {
+    top: calc(100% + 6px);
+    bottom: auto;
+  }
+
+  .doctor-hero-title-row .help-toggle-btn[data-tip]:hover::after,
+  .doctor-hero-title-row .help-toggle-btn[data-tip]:focus-visible::after,
+  .mi-health-title-group .help-toggle-btn[data-tip]:hover::after,
+  .mi-health-title-group .help-toggle-btn[data-tip]:focus-visible::after {
+    left: 0;
+    right: auto;
+  }
+}
+
+.doctor-view .guidance-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.doctor-view .guidance-strip[hidden] {
+  display: none;
+}
+
+.doctor-view .guidance-strip svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.doctor-view .guidance-strip strong {
+  color: var(--text-primary);
+}
+
+/* Copy Buttons (Never disabled while showing Copied state) */
+.doctor-view .guide-copy-btn,
+.doc-export-dialog .guide-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-block-size: 28px;
+  min-inline-size: 28px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.doctor-view .guide-copy-btn:hover,
+.doc-export-dialog .guide-copy-btn:hover {
+  background: var(--surface-3);
+  color: var(--text-primary);
+  border-color: var(--focus-ring);
+}
+
+.doctor-view .guide-copy-btn.copied,
+.doctor-view .guide-copy-btn[data-copied="true"],
+.doc-export-dialog .guide-copy-btn.copied,
+.doc-export-dialog .guide-copy-btn[data-copied="true"] {
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
+}
+
+.doctor-view .guide-copy-btn[data-failed="true"],
+.doc-export-dialog .guide-copy-btn[data-failed="true"] {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+/* =====================================================================
+   SECTION A: WORKSPACE HEALTH BANNER (HERO + KPI STRIP + TEST PROBE)
+   ===================================================================== */
+.doctor-hero {
+  container-type: inline-size;
+  container-name: doctor-hero;
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+.doctor-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.doctor-hero-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.doctor-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.doctor-hero-top h2 {
+  margin: 0;
+  font-size: clamp(1.08rem, 0.98rem + 0.4vw, 1.28rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.doctor-hero-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.doctor-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.doctor-hero-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Live SSE Test Probe Banner */
+.doctor-view .test-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.doctor-view .test-banner.status-sending,
+.doctor-view .test-banner.status-awaiting_sse {
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-border);
+  color: var(--status-wait-fg);
+}
+
+.doctor-view .test-banner.status-confirmed {
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
+}
+
+.doctor-view .test-banner.status-error {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+.test-banner-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.test-banner-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  opacity: 0.9;
+}
+
+/* KPI Strip with @container 4 -> 2x2 responsiveness */
+.doctor-view .kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container doctor-hero (max-width: 560px) {
+  .doctor-view .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.doctor-view .kpi-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.doctor-view .kpi-card > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.doctor-view .kpi-card > b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.doctor-view .kpi-card > b.kpi-ok {
+  color: var(--accent-text);
+}
+
+.doctor-view .kpi-card > b.kpi-warn {
+  color: var(--status-work-fg);
+}
+
+.doctor-view .kpi-card > b.kpi-err {
+  color: var(--status-err-fg);
+}
+
+/* =====================================================================
+   SECTION B: IDE ADAPTER HEALTH MATRIX
+   ===================================================================== */
+.doctor-view .ide-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.doctor-view .ide-cards-grid.is-single-ide {
+  grid-template-columns: 1fr;
+}
+
+.doctor-view .ide-health-card {
+  container-type: inline-size;
+}
+
+.doctor-view .ide-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.doctor-view .ide-card-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.doctor-view .ide-card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.doctor-view .ide-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.doctor-view .ide-stat-row:last-of-type {
+  border-bottom: none;
+}
+
+.doctor-view .ide-stat-row b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.ide-stat-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ide-stat-val.is-ok {
+  color: var(--status-live-fg);
+}
+
+.ide-stat-val.is-warn {
+  color: var(--status-work-fg);
+}
+
+.ide-stat-val.is-err {
+  color: var(--status-err-fg);
+}
+
+.ide-path-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.ide-path-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.doctor-view .ide-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.doctor-view .ide-guide-jump {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+}
+
+.doctor-view .ide-guide-jump:hover {
+  border-color: var(--focus-ring);
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+/* =====================================================================
+   SECTION C & D: ISSUE ROWS, ADVISORIES, MODEL INDEX & CHECK LEDGER
+   ===================================================================== */
+.doctor-view .issue-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.doctor-view .issue-row.ok,
+.doctor-view .issue-row.is-ok {
+  border-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.doctor-view .issue-row.warn,
+.doctor-view .issue-row.is-warn {
+  border-color: var(--status-work-border);
+  background: var(--status-work-bg);
+}
+
+.doctor-view .issue-row.error,
+.doctor-view .issue-row.is-err {
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
+}
+
+.doctor-view .issue-row.info {
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+}
+
+.issue-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.issue-row-main > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.doctor-view .issue-row.ok .issue-row-main > svg,
+.doctor-view .issue-row.is-ok .issue-row-main > svg {
+  color: var(--status-live-fg);
+}
+
+.doctor-view .issue-row.warn .issue-row-main > svg,
+.doctor-view .issue-row.is-warn .issue-row-main > svg {
+  color: var(--status-work-fg);
+}
+
+.doctor-view .issue-row.error .issue-row-main > svg,
+.doctor-view .issue-row.is-err .issue-row-main > svg {
+  color: var(--status-err-fg);
+}
+
+.issue-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.issue-fix-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.issue-fix-row code {
+  overflow-wrap: anywhere;
+}
+
+.doctor-view .doctor-bottom-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.check-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.check-filter-btn {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  min-block-size: 28px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.check-filter-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-2);
+}
+
+.check-filter-btn[aria-pressed="true"] {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  border-block-end: 2px solid var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Model Index Health Layers (Neutral Carbon & Light Paper) */
+.doctor-view .mi-health-layers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.doctor-view .mi-health-layer {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.doctor-view .mi-health-layer code {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* =====================================================================
+   SECTION E: GIT IGNORE & SOLO-USE ISOLATION CARD
+   ===================================================================== */
+.doctor-view .gitignore-card {
+  container-type: inline-size;
+  container-name: gitignore-card;
+}
+
+.doctor-view .gi-target-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.doctor-view .gi-target-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-xs);
+  padding: 4px 10px;
+  min-block-size: 28px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.doctor-view .gi-target-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.doctor-view .gi-target-btn[aria-checked="true"] {
+  background: var(--surface-3);
+  border-color: var(--accent-border);
+  border-block-end: 2px solid var(--accent);
+  color: var(--accent-text);
+}
+
+.doctor-view .gi-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container gitignore-card (max-width: 560px) {
+  .doctor-view .gi-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.doctor-view .gi-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.doctor-view .gi-preset-bar,
+.doctor-view .gi-entry-row {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.doctor-view .gi-entry-row.is-selected {
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+
+.doctor-view .gi-checkbox {
+  accent-color: var(--accent);
+}
+
+.doctor-view .gi-optional-details,
+.doctor-view .gi-preview-details {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 11px;
+}
+
+.doctor-view .gi-optional-details > summary::before,
+.doctor-view .gi-preview-details > summary::before {
+  color: var(--accent-text);
+}
+
+.doctor-view .gi-preview-box,
+.doctor-view .gi-code-box {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 8px 10px;
+  overflow-x: auto;
+}
+
+.gi-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.doctor-view .gi-tracked-banner {
+  background: var(--status-work-bg);
+  border: 1px solid var(--status-work-border);
+  color: var(--text-primary);
+}
+
+.doctor-view .gi-tracked-head strong,
+.doctor-view .gi-tracked-list code {
+  color: var(--status-work-fg);
+}
+
+.doctor-view .gi-mcp-note {
+  background: var(--status-wait-bg);
+  border: 1px solid var(--status-wait-border);
+  color: var(--text-primary);
+}
+
+.doctor-view .gi-mcp-note-head strong {
+  color: var(--status-wait-fg);
+}
+
+.doctor-view .gi-notice-ok {
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--status-live-fg);
+}
+
+.doctor-view .gi-notice-warn {
+  background: var(--status-work-bg);
+  border-color: var(--status-work-border);
+  color: var(--status-work-fg);
+}
+
+.doctor-view .gi-notice-error {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+/* =====================================================================
+   SECTION F: TEAM RE-EVALUATION & UPGRADE AUDIT
+   ===================================================================== */
+.doctor-view .reeval-step {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.doctor-view .reeval-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.doctor-view .reeval-code-box {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 8px 10px;
+}
+
+.doctor-view .reeval-prompt-pre {
+  color: var(--text-secondary);
+}
+
+.doctor-view .reeval-details {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.doctor-view .reeval-details > summary::before {
+  color: var(--accent-text);
+}
+
+.doctor-view .reeval-copy-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent-text);
+}
+
+/* =====================================================================
+   SECTION G: PER-IDE USAGE GUIDES & CODE BLOCKS (Token Parity)
+   ===================================================================== */
+.doctor-view .guides-shell {
+  padding: 14px 16px;
+  gap: 14px;
+}
+
+.doctor-view .guide-tabs {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+}
+
+.doctor-view .guide-tab {
+  color: var(--text-muted);
+  border-radius: var(--radius-xs);
+}
+
+.doctor-view .guide-tab:hover {
+  color: var(--text-primary);
+  background: var(--surface-2);
+}
+
+.doctor-view .guide-tab[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.doctor-view .guide-tab[aria-selected="true"]::after {
+  border-block-end: 2px solid var(--accent);
+}
+
+.doctor-view .guide-banner {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+}
+
+.doctor-view .guide-tagline {
+  color: var(--text-secondary);
+}
+
+.doctor-view .guide-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.doctor-view .code-block-wrap,
+.doc-export-dialog .code-block-wrap {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.doctor-view .code-block-bar,
+.doc-export-dialog .code-block-bar {
+  background: var(--surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 5px 9px;
+}
+
+.doctor-view .code-block-lbl,
+.doc-export-dialog .code-block-lbl {
+  color: var(--text-muted);
+}
+
+.doctor-view .guide-pre,
+.doc-export-dialog .guide-pre {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.doctor-view .guide-steps-list {
+  color: var(--text-secondary);
+}
+
+.doctor-view .prompt-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+
+.doctor-view .prompt-body {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.doctor-view .table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+}
+
+.doctor-view .guide-table th {
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.doctor-view .guide-table td code {
+  color: var(--accent-text);
+}
+
+.doctor-view .sprint-num {
+  border-radius: var(--radius-xs);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+}
+
+.doctor-view .override-meta code {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--status-work-fg);
+}
+
+/* =====================================================================
+   SECTION H: ONBOARDING & UNINSTALL DIALOG TOKEN PARITY
+   ===================================================================== */
+.doctor-view .woc-cli-box,
+.doctor-view .woc-artifact-item,
+.doctor-view .woc-error-pre {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+}
+
+.doctor-view .woc-cli-scroll,
+.doctor-view .woc-path,
+.doctor-view .woc-artifact-item code {
+  color: var(--accent-text);
+}
+
+.doctor-view .woc-ide-toggle {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.doctor-view .woc-ide-toggle.is-selected {
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+  color: var(--text-primary);
+}
+
+.doctor-view .woc-guardrail-note {
+  background: var(--status-live-bg);
+  border-color: var(--status-live-border);
+  color: var(--text-primary);
+}
+
+.doctor-view .woc-error-detail {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+.doctor-view .workspace-onboarding-banner {
+  background: var(--surface-2);
+  border: 1px solid var(--accent-border);
+}
+
+.doctor-view .btn-danger-outline {
+  background: var(--surface-2);
+  border-color: var(--status-err-border);
+  color: var(--status-err-fg);
+}
+
+.doctor-view .btn-danger-outline:hover:not(:disabled) {
+  background: var(--status-err-bg);
+  border-color: var(--status-err-dot);
+  color: var(--status-err-fg);
+}
+
+dialog.uninstall-dialog {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+dialog.uninstall-dialog::backdrop,
+dialog.doc-export-dialog::backdrop {
+  background: rgba(6, 7, 9, 0.74);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.uninstall-dialog .ud-toggle-card,
+.uninstall-dialog .ud-section {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.uninstall-dialog .ud-item {
+  background: var(--surface-1);
+  border-color: var(--border-subtle);
+}
+
+/* =====================================================================
+   EXPORT REPORT MODAL (<dialog closedby="any">)
+   ===================================================================== */
+dialog.doc-export-dialog {
+  display: none;
+  margin: auto;
+  padding: 0;
+  width: min(720px, 94vw);
+  max-width: 94vw;
+  max-height: 88dvh;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sheet);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+
+dialog.doc-export-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.doc-export-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.doc-export-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  min-height: 0;
+}
+
+.doc-export-handle {
+  display: none;
+  width: 38px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  margin: 8px auto 0;
+  flex-shrink: 0;
+}
+
+.doc-export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  flex-shrink: 0;
+}
+
+.doc-export-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.doc-export-head h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.doc-export-body {
+  padding: 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.doc-export-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.doc-export-scroll {
+  max-height: 48dvh;
+  overflow: auto;
+}
+
+.doc-export-foot {
+  padding: 11px 14px max(12px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.doc-export-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
+/* =====================================================================
+   THREE-TIER FOLD 7 ERGONOMICS & ACCESSIBILITY
+   ===================================================================== */
+@media (min-width: 640px) and (max-width: 1020px) {
+  .doctor-view {
+    padding: 10px 12px 24px;
+  }
+  .doctor-view .ide-cards-grid:not(.is-single-ide),
+  .doctor-view .doctor-bottom-grid,
+  .doctor-view .guide-two-col,
+  .doctor-view .gi-workspace,
+  .doctor-view .mi-health-layers,
+  .doctor-view .reeval-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  .doctor-view .ide-cards-grid:not(.is-single-ide),
+  .doctor-view .doctor-bottom-grid,
+  .doctor-view .guide-two-col,
+  .doctor-view .gi-workspace,
+  .doctor-view .mi-health-layers,
+  .doctor-view .reeval-steps {
+    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+  }
+}
+
+@media (max-width: 639px) {
+  .doctor-view {
+    padding: 10px max(10px, env(safe-area-inset-right, 0px)) 24px
+      max(10px, env(safe-area-inset-left, 0px));
+    gap: 10px;
+  }
+  .doctor-hero-actions {
+    width: 100%;
+  }
+  .doctor-hero-actions > button {
+    flex: 1 1 auto;
+  }
+  .doctor-view .kpi-strip,
+  .doctor-view .gi-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .doctor-view .ide-cards-grid,
+  .doctor-view .doctor-bottom-grid,
+  .doctor-view .guide-two-col,
+  .doctor-view .gi-workspace,
+  .doctor-view .mi-health-layers,
+  .doctor-view .reeval-steps {
+    grid-template-columns: 1fr;
+  }
+  dialog.doc-export-dialog {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100vw;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    border-bottom: none;
+  }
+  .doc-export-handle {
+    display: block;
+  }
+  .doc-export-actions {
+    width: 100%;
+  }
+  .doc-export-actions > button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doctor-view *,
+  .doctor-view *::before,
+  .doctor-view *::after,
+  dialog.doc-export-dialog * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .doctor-view .card,
+  .doctor-view .kpi-card,
+  .doctor-view .issue-row,
+  .doctor-view .guide-card,
+  .doctor-view .reeval-step,
+  .doctor-view .mi-health-layer,
+  .doctor-view .gi-entry-row,
+  .doctor-view .ide-path-box,
+  .doctor-view .test-banner,
+  .doctor-view .guidance-strip,
+  .doctor-view .check-filter-group,
+  .doctor-view .check-filter-btn,
+  .doctor-view .help-toggle-btn,
+  .doctor-view .tag-ide,
+  .doctor-view .guide-copy-btn,
+  dialog.doc-export-dialog {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .doctor-view .check-filter-btn[aria-pressed="true"],
+  .doctor-view .gi-target-btn[aria-checked="true"],
+  .doctor-view .guide-tab[aria-selected="true"],
+  .doctor-view .as-guide-toggle[aria-pressed="true"],
+  .doctor-view .help-toggle-btn[aria-expanded="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    border-color: Highlight;
+  }
+
+  .doctor-view button:focus-visible,
+  .doctor-view summary:focus-visible,
+  .doctor-view [tabindex="0"]:focus-visible,
+  dialog.doc-export-dialog button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Cascade Invariant: Keep @media (pointer: coarse) touch targets last */
+@media (pointer: coarse) {
+  .doctor-view .check-filter-btn,
+  .doctor-view .help-toggle-btn,
+  .doctor-view .as-guide-toggle,
+  .doctor-view .guide-copy-btn,
+  .doctor-view .ide-guide-jump,
+  .doctor-view .gi-target-btn,
+  .doctor-view .guide-tab,
+  .doc-export-dialog button {
+    min-block-size: var(--target-touch);
+    min-inline-size: var(--target-touch);
+  }
+  .doctor-view .gi-checkbox {
+    inline-size: 22px;
+    block-size: 22px;
+  }
+}

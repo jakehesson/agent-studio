@@ -8,6 +8,13 @@ import type {
   RegisteredProject,
 } from "../types.js";
 import { escHtml, fmtAge, getIdeMeta, getStatusStyle, trunc } from "../utils.js";
+import { renderBrandGlyph, renderIcon, type IconName } from "../utils/icons.js";
+import {
+  getTheme,
+  onThemeChange,
+  toggleTheme,
+  type StudioTheme,
+} from "../utils/theme.js";
 
 export interface ContextBarState {
   projects: RegisteredProject[];
@@ -54,6 +61,15 @@ const PRIMARY_TABS: Array<{ id: PrimaryView; label: string }> = [
   { id: "doctor", label: "Doctor" },
 ];
 
+const PRIMARY_TAB_ICONS: Record<PrimaryView, IconName> = {
+  studio: "studio",
+  usage: "usage",
+  team: "team",
+  board: "board",
+  mockups: "mockups",
+  doctor: "doctor",
+};
+
 export class ContextBar {
   private root: HTMLElement;
   private cb: ContextBarCallbacks;
@@ -65,7 +81,11 @@ export class ContextBar {
   private lastScopeChipHtml = "";
   private lastPopListHtml = "";
   private lastSheetListHtml = "";
+  private lastProjSelectHtml = "";
+  private lastSheetProjHtml = "";
+  private lastThemeBtnKey = "";
   private seenPromptIds = new Set<string>();
+  private unsubscribeTheme: (() => void) | null = null;
 
   constructor(root: HTMLElement, initial: ContextBarState, cb: ContextBarCallbacks) {
     this.root = root;
@@ -84,11 +104,16 @@ export class ContextBar {
     document.addEventListener("click", this.onDocClick);
 
     this.mount();
+    this.unsubscribeTheme = onThemeChange((theme) => {
+      this.syncThemeButton(theme);
+    });
     this.update(initial);
   }
 
   public dispose(): void {
     document.removeEventListener("click", this.onDocClick);
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = null;
     this.sheetDialog?.remove();
     this.sheetDialog = null;
   }
@@ -101,10 +126,9 @@ export class ContextBar {
     this.root.innerHTML = `
       <div class="ctx-top-row">
         <div class="ctx-brand">
-          <span class="brand-mark" aria-hidden="true">AS</span>
+          <span class="brand-mark" aria-hidden="true">${renderBrandGlyph(18)}</span>
           <div class="brand-copy">
             <h1>Agent Studio</h1>
-            <span class="brand-sub">IDE-Agnostic Multi-Agent Monitor &amp; Board</span>
           </div>
         </div>
 
@@ -115,7 +139,7 @@ export class ContextBar {
                 type="button"
                 class="primary-tab"
                 data-view="${t.id}"
-              >${escHtml(t.label)}</button>
+              >${renderIcon(PRIMARY_TAB_ICONS[t.id], { size: 15 })}<span>${escHtml(t.label)}</span></button>
             `
           ).join("")}
         </nav>
@@ -128,10 +152,20 @@ export class ContextBar {
             hidden
             aria-label="Waiting for user input"
           >
-            <span class="waiting-q-ico" aria-hidden="true">?</span>
+            <span class="waiting-q-ico" aria-hidden="true">${renderIcon("help", { size: 12 })}</span>
             <span data-waiting-label>0 waiting</span>
           </button>
           <span class="sr-only" aria-live="polite" data-waiting-announcer></span>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            data-theme-toggle
+            aria-label="Switch to Light Paper theme"
+            title="Switch to Light Paper theme"
+          >
+            ${renderIcon("sun", { size: 14 })}
+            <span class="theme-btn-label">Light</span>
+          </button>
           <button
             type="button"
             class="feedback-trigger"
@@ -139,10 +173,7 @@ export class ContextBar {
             aria-label="Send Feedback"
             title="Send Feedback to jakehesson/agent-studio"
           >
-            <svg class="feedback-btn-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.2l-3.2 2.4v-2.4H2.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
-              <path d="M5 7h6M5 9.4h4" />
-            </svg>
+            ${renderIcon("feedback", { size: 14, className: "feedback-btn-icon" })}
             <span class="feedback-btn-label">Feedback</span>
           </button>
           <button
@@ -191,7 +222,7 @@ export class ContextBar {
             <span class="st-proj-pill" data-st-proj hidden></span>
             <span class="st-ide" data-st-ide></span>
             <span class="st-label" data-st-label>Loading sessions…</span>
-            <span class="st-caret" aria-hidden="true">▾</span>
+            ${renderIcon("chevron", { size: 14, className: "st-caret" })}
           </button>
 
           <div class="session-popover" data-session-popover role="region" aria-label="Sessions">
@@ -221,7 +252,7 @@ export class ContextBar {
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="sheetSessionTitle">Switch Session &amp; Project</h2>
-          <button type="button" class="sheet-close" data-sheet-close aria-label="Close session picker">✕</button>
+          <button type="button" class="sheet-close" data-sheet-close aria-label="Close session picker">${renderIcon("close", { size: 16 })}</button>
         </div>
         <div class="sheet-body">
           <div data-sheet-project-wrap>
@@ -303,6 +334,13 @@ export class ContextBar {
       });
     });
 
+    // Theme toggle
+    this.root.querySelector("[data-theme-toggle]")?.addEventListener("click", () => {
+      const next = toggleTheme();
+      this.syncThemeButton(next);
+    });
+    this.syncThemeButton(getTheme());
+
     // Feedback modal trigger
     this.root.querySelector("[data-feedback-open]")?.addEventListener("click", () => {
       this.cb.onOpenFeedback();
@@ -346,8 +384,22 @@ export class ContextBar {
     });
   }
 
+  private syncThemeButton(theme: StudioTheme): void {
+    if (this.lastThemeBtnKey === theme) return;
+    const btn = this.root.querySelector<HTMLButtonElement>("[data-theme-toggle]");
+    if (!btn) return;
+    this.lastThemeBtnKey = theme;
+    const nextLabel = theme === "dark" ? "Light" : "Dark";
+    const nextTitle =
+      theme === "dark" ? "Switch to Light Paper theme" : "Switch to Dark Precision theme";
+    btn.setAttribute("aria-label", nextTitle);
+    btn.title = nextTitle;
+    btn.innerHTML = `${renderIcon(theme === "dark" ? "sun" : "moon", { size: 14 })}<span class="theme-btn-label">${nextLabel}</span>`;
+  }
+
   public update(next: ContextBarState): void {
     this.state = next;
+    this.syncThemeButton(getTheme());
 
     // Update Primary View Tabs
     this.root.querySelectorAll<HTMLButtonElement>(".primary-tab").forEach((btn) => {
@@ -414,30 +466,39 @@ export class ContextBar {
       if (sheetTitle) sheetTitle.textContent = "Switch Session & Project";
     }
 
-    // Update Project Selects (header + sheet)
+    // Update Project Selects (header + sheet) — avoid DOM replacement when options match or select is active
     const projOptionsHtml = [
       `<option value="">All Projects</option>`,
       ...next.projects.map(
         (p) =>
-          `<option value="${escHtml(p.id)}" ${
-            p.id === next.selectedProject ? "selected" : ""
-          }>${escHtml(p.title || p.name || p.id)}</option>`
+          `<option value="${escHtml(p.id)}">${escHtml(p.title || p.name || p.id)}</option>`
       ),
     ].join("");
 
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
     const projSel = this.root.querySelector("#ctxProjectSelect") as HTMLSelectElement | null;
-    if (projSel && projSel.innerHTML !== projOptionsHtml) {
-      projSel.innerHTML = projOptionsHtml;
+    if (projSel && activeEl !== projSel) {
+      if (this.lastProjSelectHtml !== projOptionsHtml) {
+        projSel.innerHTML = projOptionsHtml;
+        this.lastProjSelectHtml = projOptionsHtml;
+      }
+      if (projSel.value !== next.selectedProject) {
+        projSel.value = next.selectedProject;
+      }
     }
-    if (projSel) projSel.value = next.selectedProject;
 
     const sheetProj = this.sheetDialog?.querySelector(
       "#sheetProjectSelect"
     ) as HTMLSelectElement | null;
-    if (sheetProj && sheetProj.innerHTML !== projOptionsHtml) {
-      sheetProj.innerHTML = projOptionsHtml;
+    if (sheetProj && activeEl !== sheetProj) {
+      if (this.lastSheetProjHtml !== projOptionsHtml) {
+        sheetProj.innerHTML = projOptionsHtml;
+        this.lastSheetProjHtml = projOptionsHtml;
+      }
+      if (sheetProj.value !== next.selectedProject) {
+        sheetProj.value = next.selectedProject;
+      }
     }
-    if (sheetProj) sheetProj.value = next.selectedProject;
 
     // Update IDE Filter Pills
     this.root.querySelectorAll<HTMLButtonElement>(".ide-pill").forEach((btn) => {
@@ -539,7 +600,7 @@ export class ContextBar {
         stLabel.textContent = trunc(title, 44);
       }
     } else {
-      if (stDot) stDot.style.background = "#64748b";
+      if (stDot) stDot.style.background = "var(--status-idle-dot)";
       if (stIde) stIde.hidden = true;
       if (stLabel) stLabel.textContent = "No sessions found";
     }

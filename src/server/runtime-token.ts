@@ -32,7 +32,9 @@ function isPathContainedIn(candidate: string, parent: string): boolean {
 
 function resolveRealSafe(p: string): string {
   try {
-    return fsSync.realpathSync(p);
+    return typeof fsSync.realpathSync.native === "function"
+      ? fsSync.realpathSync.native(p)
+      : fsSync.realpathSync(p);
   } catch {
     return path.resolve(p);
   }

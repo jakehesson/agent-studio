@@ -44,6 +44,8 @@ import {
   isTrustedHostParentEvent,
   postToHostParent,
 } from "./utils/hostBridge.js";
+import { renderBrandGlyph, renderIcon, type IconName } from "./utils/icons.js";
+import { initTheme } from "./utils/theme.js";
 import { AgileBoardView } from "./views/AgileBoard.js";
 import { DoctorView } from "./views/Doctor.js";
 import { LiveStudioView } from "./views/LiveStudio.js";
@@ -51,14 +53,14 @@ import { MockupsView } from "./views/Mockups.js";
 import { TeamView } from "./views/Team.js";
 import { UsageView } from "./views/Usage.js";
 
-const COVER_TABS: Array<{ id: CoverPane; label: string; icon: string }> = [
-  { id: "studio", label: "Studio", icon: "◈" },
-  { id: "feed", label: "Feed", icon: "☰" },
-  { id: "usage", label: "Usage", icon: "▤" },
-  { id: "team", label: "Team", icon: "◎" },
-  { id: "board", label: "Board", icon: "▦" },
-  { id: "mockups", label: "Mockups", icon: "◫" },
-  { id: "doctor", label: "Doctor", icon: "✚" },
+const COVER_TABS: Array<{ id: CoverPane; label: string; icon: IconName }> = [
+  { id: "studio", label: "Studio", icon: "studio" },
+  { id: "feed", label: "Feed", icon: "feed" },
+  { id: "usage", label: "Usage", icon: "usage" },
+  { id: "team", label: "Team", icon: "team" },
+  { id: "board", label: "Board", icon: "board" },
+  { id: "mockups", label: "Mockups", icon: "mockups" },
+  { id: "doctor", label: "Doctor", icon: "doctor" },
 ];
 
 export interface AgentStudioBootOptions {
@@ -166,17 +168,19 @@ export class AgentStudioApp {
     if (opts.initialWorkspace?.trim()) this.lockedWorkspace = opts.initialWorkspace.trim();
     if (opts.initialSession?.trim()) this.selectedSessionId = opts.initialSession.trim();
 
+    initTheme({ respectExistingDomTheme: this.mcpAppMode });
+
     mountEl.innerHTML = `
       <div class="app-shell" data-app-shell data-active-view="studio">
         <header class="context-bar" data-context-bar></header>
 
         <main class="view-host">
-          <div class="view-panel" data-panel="studio" role="tabpanel" aria-label="Live Studio"></div>
-          <div class="view-panel" data-panel="usage" role="tabpanel" aria-label="Usage Insights" hidden></div>
-          <div class="view-panel" data-panel="team" role="tabpanel" aria-label="Agent Team" hidden></div>
-          <div class="view-panel" data-panel="board" role="tabpanel" aria-label="Agile Board" hidden></div>
-          <div class="view-panel" data-panel="mockups" role="tabpanel" aria-label="Mockups" hidden></div>
-          <div class="view-panel" data-panel="doctor" role="tabpanel" aria-label="Doctor" hidden></div>
+          <section class="view-panel" data-panel="studio" aria-label="Live Studio"></section>
+          <section class="view-panel" data-panel="usage" aria-label="Usage Insights" hidden></section>
+          <section class="view-panel" data-panel="team" aria-label="Agent Team" hidden></section>
+          <section class="view-panel" data-panel="board" aria-label="Agile Board" hidden></section>
+          <section class="view-panel" data-panel="mockups" aria-label="Mockups" hidden></section>
+          <section class="view-panel" data-panel="doctor" aria-label="Doctor" hidden></section>
         </main>
 
         <nav class="cover-bottom-nav" data-cover-nav aria-label="Mobile navigation">
@@ -186,9 +190,9 @@ export class AgentStudioApp {
                 type="button"
                 class="cover-nav-btn ${t.id === "studio" ? "active" : ""}"
                 data-cover-target="${t.id}"
-                aria-current="${t.id === "studio" ? "page" : "false"}"
+                ${t.id === "studio" ? 'aria-current="page"' : ""}
               >
-                <span class="cover-nav-ico" aria-hidden="true">${t.icon}</span>
+                <span class="cover-nav-ico" aria-hidden="true">${renderIcon(t.icon, { size: 18 })}</span>
                 <span>${t.label}</span>
               </button>
             `
@@ -282,7 +286,8 @@ export class AgentStudioApp {
           .forEach((btn) => {
             const active = btn.dataset.coverTarget === coverTarget;
             btn.classList.toggle("active", active);
-            btn.setAttribute("aria-current", active ? "page" : "false");
+            if (active) btn.setAttribute("aria-current", "page");
+            else btn.removeAttribute("aria-current");
           });
       },
       getReplyCapabilities: () => this.getReplyCapabilities(),
@@ -430,7 +435,7 @@ export class AgentStudioApp {
     dlg.innerHTML = `
       <div class="unlock-shell">
         <div class="unlock-head">
-          <span class="brand-mark" aria-hidden="true">AS</span>
+          <span class="brand-mark" aria-hidden="true">${renderBrandGlyph(18)}</span>
           <div class="unlock-head-copy">
             <h1 id="unlockStudioTitle">Unlock Agent Studio</h1>
             <p id="unlockStudioDesc" class="unlock-sub">
@@ -835,7 +840,8 @@ export class AgentStudioApp {
     this.bottomNav.querySelectorAll<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
       const active = btn.dataset.coverTarget === this.coverPane;
       btn.classList.toggle("active", active);
-      btn.setAttribute("aria-current", active ? "page" : "false");
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
     });
 
     this.syncUrlState();

@@ -58,6 +58,10 @@ function lstatSyncSafe(targetPath: string): fs.Stats | null {
 }
 
 export function resolveRealWithMissingTail(targetPath: string): string {
+  const realFn =
+    typeof fs.realpathSync.native === "function"
+      ? fs.realpathSync.native
+      : fs.realpathSync;
   let curr = path.resolve(targetPath);
   const missingTail: string[] = [];
 
@@ -66,7 +70,7 @@ export function resolveRealWithMissingTail(targetPath: string): string {
     if (st !== null) {
       if (st.isSymbolicLink()) {
         try {
-          const real = fs.realpathSync(curr);
+          const real = realFn(curr);
           return missingTail.length > 0
             ? path.join(real, ...missingTail.reverse())
             : real;
@@ -76,7 +80,7 @@ export function resolveRealWithMissingTail(targetPath: string): string {
           );
         }
       }
-      const real = fs.realpathSync(curr);
+      const real = realFn(curr);
       return missingTail.length > 0
         ? path.join(real, ...missingTail.reverse())
         : real;

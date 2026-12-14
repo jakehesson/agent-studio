@@ -1,0 +1,4570 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Cycle 4 — Agile Board Redesign · Agent Studio</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO — CYCLE 4: AGILE BOARD REDESIGN
+         Baseline: MASTER.md (Cycle 0 Approved) — Precision Obsidian & Light Paper
+         Accent: Signal Emerald · Typography: IBM Plex Sans + JetBrains Mono stacks
+         Zero AI-Slop: No #07090f blue-cast navy, no neon gradients, no pill soup
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        /* CSP & Offline Safe Typography Stacks */
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        /* Spacing & Radii */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp (True Neutral Carbon) */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;    --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+        --status-work-fg: #FDE68A;    --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+        --status-think-fg: #E9D5FF;   --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+        --status-wait-fg: #67E8F9;    --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+        --status-err-fg: #FDA4AF;     --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.45);   --status-err-dot: #F43F5E;
+        --status-idle-fg: #9BA5B4;    --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+        --status-dev-fg: #7DD3FC;     --status-dev-bg: rgba(56, 189, 248, 0.14);   --status-dev-border: rgba(56, 189, 248, 0.38);   --status-dev-dot: #38BDF8;
+
+        /* IDE Source Identity */
+        --ide-agy-fg: #D8B4FE;    --ide-agy-bg: rgba(168, 85, 247, 0.14);    --ide-agy-border: rgba(192, 132, 252, 0.36);
+        --ide-claude-fg: #FDBA74; --ide-claude-bg: rgba(249, 115, 22, 0.14); --ide-claude-border: rgba(251, 146, 60, 0.38);
+        --ide-vsc-fg: #7DD3FC;    --ide-vsc-bg: rgba(56, 189, 248, 0.14);    --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+        --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+        --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+        --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+        --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+        --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+        --status-dev-fg: #0369A1;   --status-dev-bg: #F0F9FF;   --status-dev-border: #7DD3FC;   --status-dev-dot: #0284C7;
+
+        --ide-agy-fg: #6D28D9;    --ide-agy-bg: #F5F3FF;    --ide-agy-border: #C4B5FD;
+        --ide-claude-fg: #9A3412; --ide-claude-bg: #FFF7ED; --ide-claude-border: #FDBA74;
+        --ide-vsc-fg: #0369A1;    --ide-vsc-bg: #F0F9FF;    --ide-vsc-border: #7DD3FC;
+
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #94A3B8;
+        --scrollbar-track: #ECEFF4;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        display: flex;
+        flex-direction: column;
+        overflow-x: clip;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      button, select, input, textarea {
+        font-family: inherit;
+        font-size: 13px;
+      }
+
+      button, select, [role="button"], summary {
+        touch-action: manipulation;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* =====================================================================
+         SPECIMEN PREVIEW TOOLBAR (Cycle 4 Mockup Controls)
+         ===================================================================== */
+      .specimen-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 95;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        padding: max(7px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 7px max(14px, env(safe-area-inset-left, 0px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .specimen-id {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .specimen-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border: 1px solid var(--accent-border);
+        white-space: nowrap;
+      }
+
+      .specimen-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .specimen-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ctrl-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ctrl-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .ctrl-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         STAGE FRAME (Simulates Desktop >=1021, Fold Open 768, Fold Cover 390)
+         ===================================================================== */
+      .stage-outer {
+        flex: 1;
+        min-height: 0;
+        padding: 12px;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        background: var(--bg);
+      }
+
+      .studio-frame {
+        width: 100%;
+        max-width: 1400px;
+        height: min(calc(100dvh - 74px), 840px);
+        min-height: 540px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        transition: max-width 180ms ease;
+      }
+
+      .studio-frame[data-sim="desktop"] { max-width: 1400px; }
+      .studio-frame[data-sim="fold-open"] { max-width: 768px; height: min(calc(100dvh - 74px), 760px); }
+      .studio-frame[data-sim="fold-cover"] { max-width: 390px; height: min(calc(100dvh - 74px), 760px); }
+
+      /* =====================================================================
+         CONTEXT BAR (MASTER.md §6: Non-Studio views hide IDE pills & Session picker)
+         ===================================================================== */
+      .as-context-bar {
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex-shrink: 0;
+      }
+
+      .as-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+      }
+
+      .as-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+      }
+
+      .as-brand-mark .node-accent { fill: var(--accent); }
+
+      .as-brand-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .as-primary-nav {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+      }
+
+      .as-primary-nav::-webkit-scrollbar { display: none; }
+
+      .as-nav-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-nav-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .as-nav-tab[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-nav-tab[aria-current="page"] svg {
+        color: var(--accent-text);
+      }
+
+      .as-nav-tab[aria-current="page"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .as-status-cluster {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .as-wait-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        background: var(--status-work-bg);
+        border: 1px solid var(--status-work-border);
+        color: var(--status-work-fg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .as-sse-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--status-live-bg);
+        border: 1px solid var(--status-live-border);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .as-sse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulseLive 2.2s infinite;
+      }
+
+      @keyframes pulseLive {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+        65% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
+      }
+
+      /* Row 2: Project Scope (No Studio IDE pills / session picker on Board) */
+      .as-controls-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .as-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 220px;
+      }
+
+      .as-select:hover { border-color: var(--focus-ring); }
+
+      .as-embed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        min-block-size: 32px;
+      }
+
+      .as-ws-path {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .as-board-source-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      .tag-ide {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+
+      .tag-ide.agy { color: var(--ide-agy-fg); background: var(--ide-agy-bg); border-color: var(--ide-agy-border); }
+
+      /* =====================================================================
+         BUTTONS & TECHNICAL TAGS (Anti-Pill-Soup Contract)
+         ===================================================================== */
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--accent-hover);
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        white-space: nowrap;
+      }
+
+      .btn-primary:hover { background: var(--accent-hover); }
+
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        white-space: nowrap;
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: var(--surface-3);
+        border-color: var(--focus-ring);
+      }
+
+      .btn-secondary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-sm {
+        padding: 3px 8px;
+        font-size: 12px;
+        min-block-size: 28px;
+      }
+
+      .btn-icon {
+        padding: 4px;
+        min-inline-size: 30px;
+        min-block-size: 30px;
+      }
+
+      /* 4px Technical Tags (De-pilled per MASTER.md) */
+      .tech-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        padding: 2px 6px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+        color: var(--text-secondary);
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+
+      .dot-swatch {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        display: inline-block;
+      }
+
+      /* =====================================================================
+         AGILE BOARD VIEW PANEL
+         ===================================================================== */
+      .view-panel {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+
+      .board-view {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px max(14px, env(safe-area-inset-right, 0px)) 16px max(14px, env(safe-area-inset-left, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .board-view > * {
+        flex-shrink: 0;
+      }
+
+      .card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+      }
+
+      /* Board Header + Sprint Progress + KPI Strip + Filter Toolbar */
+      .board-header {
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .board-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .board-title-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1 1 280px;
+      }
+
+      .board-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .board-title-row h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: var(--text-primary);
+        line-height: 1.25;
+      }
+
+      .qa-gate-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        cursor: pointer;
+        min-block-size: 28px;
+        border: 1px solid var(--status-live-border);
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+        white-space: nowrap;
+      }
+
+      .qa-gate-btn.has-blocked {
+        border-color: var(--status-work-border);
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+      }
+
+      .qa-gate-btn[aria-pressed="true"] {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+      }
+
+      .board-goal {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        color: var(--text-muted);
+        font-size: 12.5px;
+      }
+
+      .board-sprint-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 9px;
+        font-size: 12px;
+        font-weight: 600;
+        min-block-size: var(--target-size);
+        cursor: pointer;
+      }
+
+      .board-sprint-select:hover { border-color: var(--focus-ring); }
+
+      .board-build-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        padding: 2px 6px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+      }
+
+      .board-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* Sprint Velocity Progress Bar */
+      .sprint-progress-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .sprint-progress-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .sprint-progress-meta strong {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .sprint-seg-legend {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .sprint-seg-legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .sprint-progress-track {
+        height: 7px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        display: flex;
+        overflow: hidden;
+        gap: 1px;
+      }
+
+      .sp-seg {
+        height: 100%;
+        transition: width 200ms ease;
+      }
+
+      .sp-seg-done { background: var(--status-live-dot); }
+      .sp-seg-test { background: var(--status-work-dot); }
+      .sp-seg-dev { background: var(--status-dev-dot); }
+      .sp-seg-design { background: var(--status-think-dot); }
+      .sp-seg-ready { background: var(--status-idle-dot); }
+      .sp-seg-blocked { background: var(--status-err-dot); }
+
+      /* Adaptive KPI Strip (@container 4/5 -> 3 -> 2x2) */
+      .kpi-container {
+        container: kpis / inline-size;
+      }
+
+      .kpi-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .kpi-strip.has-handoff-kpi {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+
+      @container kpis (inline-size < 720px) {
+        .kpi-strip.has-handoff-kpi {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+
+      @container kpis (inline-size < 460px) {
+        .kpi-strip,
+        .kpi-strip.has-handoff-kpi {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .kpi-strip.has-handoff-kpi .kpi-card-handoff {
+          grid-column: 1 / -1;
+        }
+      }
+
+      .kpi-card {
+        position: relative;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 3px;
+        text-align: left;
+        cursor: pointer;
+        color: var(--text-primary);
+        min-block-size: var(--target-size);
+        transition: border-color 140ms ease, background 140ms ease;
+      }
+
+      .kpi-card:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-3);
+      }
+
+      .kpi-card[aria-pressed="true"] {
+        border-color: var(--accent-border);
+        background: var(--surface-active);
+      }
+
+      .kpi-card[aria-pressed="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .kpi-card-handoff {
+        border-color: var(--status-work-border);
+      }
+
+      .kpi-lbl {
+        font-size: 11px;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+      }
+
+      .kpi-val-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .kpi-val-row b {
+        font-size: 17px;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-primary);
+        line-height: 1.15;
+      }
+
+      .kpi-pts {
+        font-size: 11px;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-muted);
+      }
+
+      .kpi-ok { color: var(--status-live-fg) !important; }
+      .kpi-warn { color: var(--status-work-fg) !important; }
+      .kpi-err { color: var(--status-err-fg) !important; }
+      .kpi-dev { color: var(--status-dev-fg) !important; }
+
+      /* Search & Filter Toolbar */
+      .board-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        min-width: 0;
+      }
+
+      .board-search-wrap {
+        position: relative;
+        flex: 1 1 200px;
+        min-width: 160px;
+        display: flex;
+        align-items: center;
+      }
+
+      .board-search-ico {
+        position: absolute;
+        left: 9px;
+        color: var(--text-muted);
+        pointer-events: none;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .board-search-input {
+        width: 100%;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 5px 30px 5px 28px;
+        min-block-size: var(--target-size);
+        font-size: 12.5px;
+      }
+
+      .board-search-input::placeholder { color: var(--text-muted); }
+
+      .board-search-clear {
+        position: absolute;
+        right: 4px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        min-width: 26px;
+        min-height: 26px;
+        border-radius: var(--radius-xs);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .board-search-clear:hover {
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .board-filter-chips {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        max-width: 100%;
+        padding-bottom: 1px;
+      }
+
+      .board-filter-chips::-webkit-scrollbar { display: none; }
+
+      .board-filter-chip {
+        position: relative;
+        flex: none;
+        scroll-snap-align: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        white-space: nowrap;
+      }
+
+      .board-filter-chip:hover {
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
+      }
+
+      .board-filter-chip[aria-pressed="true"] {
+        background: var(--surface-active);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .board-filter-chip[aria-pressed="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .board-selects-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .board-role-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 8px;
+        min-block-size: var(--target-size);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .board-toolbar-meta {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      /* Cover Sub-Tabs (Hidden Desktop & Fold Open, shown Fold Cover < 640px) */
+      .cover-board-subtabs {
+        display: none;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 3px;
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .cover-board-subtabs::-webkit-scrollbar { display: none; }
+
+      .cover-subtab-btn {
+        position: relative;
+        flex: 1 0 auto;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        border-radius: var(--radius-xs);
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        min-block-size: var(--target-touch);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .cover-subtab-btn[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .cover-subtab-btn[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      /* =====================================================================
+         BOARD SPLIT WORKSPACE (Kanban / List Left + Inspector / Bugs / QA Right)
+         ===================================================================== */
+      .board-split {
+        display: grid;
+        grid-template-columns: minmax(340px, var(--board-left, 0.63fr)) 10px minmax(300px, var(--board-right, 0.37fr));
+        gap: 0;
+        align-items: start;
+        min-width: 0;
+      }
+
+      .board-main-col,
+      .board-side-col {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .board-main-col {
+        container: board-main / inline-size;
+      }
+
+      .board-side-col {
+        position: sticky;
+        top: 0;
+        max-height: min(690px, calc(100dvh - 180px));
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+
+      /* Hairline Resizer & Hinge Gutter */
+      .panel-resizer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: col-resize;
+        user-select: none;
+        align-self: stretch;
+        min-height: 240px;
+      }
+
+      .panel-resizer-pill {
+        width: 3px;
+        height: 36px;
+        border-radius: var(--radius-pill);
+        background: var(--border);
+        transition: background 140ms ease, height 140ms ease;
+      }
+
+      .panel-resizer:hover .panel-resizer-pill,
+      .panel-resizer:focus-visible .panel-resizer-pill {
+        background: var(--accent);
+        height: 54px;
+      }
+
+      .hinge-gutter {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        align-self: stretch;
+      }
+
+      .hinge-gutter::before {
+        content: "";
+        width: 1px;
+        height: 100%;
+        background: repeating-linear-gradient(to bottom, var(--border-strong) 0 4px, transparent 4px 8px);
+        opacity: 0.55;
+      }
+
+      /* Lane Control Bar */
+      .board-lane-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .kanban-stage-jumps {
+        display: flex;
+        gap: 5px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        flex: 1;
+        min-width: 0;
+        padding-bottom: 1px;
+      }
+
+      .kanban-stage-jumps::-webkit-scrollbar { display: none; }
+
+      .stage-jump-btn {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        white-space: nowrap;
+      }
+
+      .stage-jump-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .stage-jump-btn[aria-pressed="true"] {
+        background: var(--surface-active);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .stage-jump-btn[aria-pressed="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .lane-controls-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .seg-switch {
+        display: inline-flex;
+        align-items: center;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+        gap: 2px;
+      }
+
+      .seg-switch-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .seg-switch-btn:hover { color: var(--text-primary); }
+
+      .seg-switch-btn[aria-pressed="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .lane-mode-toggle {
+        display: none;
+      }
+
+      /* Kanban Grid & Columns */
+      .kanban-scroll {
+        overflow-x: auto;
+        padding-bottom: 6px;
+        border-radius: var(--radius-md);
+      }
+
+      .kanban-grid {
+        display: grid;
+        grid-template-columns: repeat(var(--kanban-cols, 5), minmax(205px, 1fr));
+        gap: 10px;
+      }
+
+      .kanban-col {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        min-height: 240px;
+        min-width: 0;
+      }
+
+      .kanban-col.is-blocked-col {
+        border-color: var(--status-err-border);
+      }
+
+      .kanban-col-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 9px 10px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        border-radius: var(--radius-md) var(--radius-md) 0 0;
+      }
+
+      .kanban-col-title {
+        margin: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+        font-size: 12.5px;
+        color: var(--text-primary);
+      }
+
+      .kanban-col-badges {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .kanban-col-cnt,
+      .kanban-col-pts {
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        font-size: 11px;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-muted);
+      }
+
+      .kanban-col-pts {
+        color: var(--status-dev-fg);
+      }
+
+      .kanban-col-body {
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .kanban-empty {
+        font-size: 12px;
+        color: var(--text-muted);
+        text-align: center;
+        padding: 20px 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .done-expand-btn {
+        border: 1px dashed var(--border-strong);
+        background: var(--surface-sunken);
+        color: var(--accent-text);
+        border-radius: var(--radius-sm);
+        padding: 6px 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      .done-expand-btn:hover {
+        border-color: var(--accent);
+        background: var(--surface-2);
+      }
+
+      /* Linear-Grade Kanban Card */
+      .k-card {
+        width: 100%;
+        text-align: left;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--status-idle-dot);
+        border-radius: var(--radius-sm);
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        cursor: pointer;
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+
+      .k-card.type-bug { border-left-color: var(--status-err-dot); }
+      .k-card.type-story { border-left-color: var(--accent); }
+      .k-card.type-spike { border-left-color: var(--status-think-dot); }
+      .k-card.type-task { border-left-color: var(--status-dev-dot); }
+
+      .k-card:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-3);
+      }
+
+      .k-card[aria-pressed="true"] {
+        border-color: var(--focus-ring);
+        background: var(--surface-active);
+        box-shadow: inset 0 0 0 1px var(--focus-ring);
+      }
+
+      .k-card.has-handoff {
+        border-top-color: var(--status-work-border);
+        border-right-color: var(--status-work-border);
+        border-bottom-color: var(--status-work-border);
+      }
+
+      .k-card-top {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+
+      .k-id {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .k-type-tag {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+      }
+
+      .k-pts {
+        margin-left: auto;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+      }
+
+      .k-title {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-primary);
+        line-height: 1.42;
+      }
+
+      .k-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .k-role {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .k-owner {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--status-think-fg);
+        background: var(--status-think-bg);
+        border: 1px solid var(--status-think-border);
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+      }
+
+      .k-ac-chip {
+        font-size: 11px;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+      }
+
+      .dep-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-family: var(--font-mono);
+        color: var(--status-dev-fg);
+        background: var(--status-dev-bg);
+        border: 1px solid var(--status-dev-border);
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+      }
+
+      /* 4px Technical Status Badges (Min 11px Floor) */
+      .sev-badge,
+      .handoff-badge,
+      .qa-chip,
+      .state-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+
+      .handoff-pending { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+      .handoff-split { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+      .handoff-resumed { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+      .handoff-cleared { background: var(--status-idle-bg); border-color: var(--status-idle-border); color: var(--status-idle-fg); }
+
+      .qa-chip.blocked { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+      .qa-chip.clear { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+
+      .sev-s1 { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+      .sev-s2 { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+      .sev-s3 { background: var(--status-dev-bg); border-color: var(--status-dev-border); color: var(--status-dev-fg); }
+      .sev-s4 { background: var(--status-idle-bg); border-color: var(--status-idle-border); color: var(--status-idle-fg); }
+
+      .state-done { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+      .state-test { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+      .state-dev { background: var(--status-dev-bg); border-color: var(--status-dev-border); color: var(--status-dev-fg); }
+      .state-design { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+      .state-blocked { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+      .state-ready, .state-backlog { background: var(--status-idle-bg); border-color: var(--status-idle-border); color: var(--status-idle-fg); }
+
+      /* List View Table (Kanban | List Toggle) */
+      .issue-list-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        overflow: hidden;
+      }
+
+      .issue-list-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      .issue-list-table th,
+      .issue-list-table td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        vertical-align: middle;
+      }
+
+      .issue-list-table th {
+        background: var(--surface-sunken);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        border-bottom-color: var(--border);
+        white-space: nowrap;
+      }
+
+      .issue-row-btn {
+        width: 100%;
+        text-align: left;
+        background: transparent;
+        border: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        padding: 2px 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-block-size: 28px;
+      }
+
+      .issue-list-table tbody tr:hover {
+        background: var(--surface-2);
+      }
+
+      .issue-list-table tbody tr[data-selected="true"] {
+        background: var(--surface-active);
+      }
+
+      .issue-list-table tbody tr[data-selected="true"] td:first-child {
+        box-shadow: inset 3px 0 0 var(--focus-ring);
+      }
+
+      /* =====================================================================
+         RIGHT SIDE RAIL: INSPECTOR, OPEN BUGS, TESTRUN MATRIX
+         ===================================================================== */
+      .side-sub-tabs {
+        display: none;
+        gap: 4px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 3px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .side-sub-tabs::-webkit-scrollbar { display: none; }
+
+      .side-sub-btn {
+        position: relative;
+        flex: 1 0 auto;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        white-space: nowrap;
+      }
+
+      .side-sub-btn[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .side-sub-btn[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .board-panel {
+        overflow: hidden;
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 12px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .board-panel h2.card-title {
+        margin: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .inspector-head-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .board-panel-body {
+        padding: 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .item-detail-badges {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .item-detail-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.38;
+      }
+
+      .item-detail-meta {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+        padding: 8px 10px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .item-detail-meta b {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .dep-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .dep-link-btn {
+        cursor: pointer;
+        min-block-size: 28px;
+      }
+
+      .dep-link-btn:hover {
+        border-color: var(--focus-ring);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .item-sub-hdr {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        margin-top: 2px;
+      }
+
+      .item-list {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 12.5px;
+        color: var(--text-secondary);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .ac-checklist {
+        list-style: none;
+        padding-left: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .ac-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        font-size: 13px;
+        color: var(--text-secondary);
+        padding: 6px 9px;
+        background: var(--surface-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xs);
+      }
+
+      .ac-item svg {
+        margin-top: 2px;
+        flex-shrink: 0;
+        color: var(--accent-text);
+      }
+
+      /* Linked Checkpoints inside Inspector */
+      .insp-cp-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 7px 9px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      /* Context Handoff / Split Brief */
+      .handoff-details {
+        background: var(--surface-2);
+        border: 1px solid var(--status-work-border);
+        border-radius: var(--radius-sm);
+        padding: 9px 10px;
+        min-width: 0;
+      }
+
+      .handoff-details summary {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        font-weight: 600;
+        list-style: none;
+      }
+
+      .handoff-details summary::-webkit-details-marker { display: none; }
+
+      .handoff-details-body {
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .handoff-brief-title { color: var(--status-work-fg); }
+
+      .handoff-brief-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 12px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .handoff-brief-meta b { color: var(--text-primary); }
+
+      .handoff-summary {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.48;
+        color: var(--text-secondary);
+        overflow-wrap: anywhere;
+      }
+
+      .handoff-continuation {
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xs);
+        padding: 7px 9px;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-primary);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .handoff-issues-hdr { color: var(--status-err-fg); }
+
+      .handoff-issues-list {
+        background: var(--status-err-bg);
+        border: 1px solid var(--status-err-border);
+        border-radius: var(--radius-xs);
+        padding: 7px 10px 7px 26px;
+        color: var(--status-err-fg);
+      }
+
+      .handoff-file-list code {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+      }
+
+      .split-proposals-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .split-proposal-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xs);
+        padding: 7px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .split-proposal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--text-primary);
+      }
+
+      .split-proposal-rationale {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      /* Notes Timeline */
+      .notes-timeline {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .note-entry {
+        padding: 7px 10px;
+        border-left: 2px solid var(--border-strong);
+        background: var(--surface-sunken);
+        border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+        font-size: 13px;
+        color: var(--text-secondary);
+        line-height: 1.45;
+      }
+
+      /* Open Bugs List */
+      .bug-sev-summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .bug-row {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        text-align: left;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 7px 9px;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      .bug-row:hover {
+        border-color: var(--status-err-border);
+        background: var(--surface-3);
+      }
+
+      .bug-row[aria-pressed="true"] {
+        border-color: var(--focus-ring);
+        background: var(--surface-active);
+      }
+
+      .bug-id {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--status-err-fg);
+        flex-shrink: 0;
+      }
+
+      .bug-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      /* Checkpoint Matrix Table (Responsive Sticky Header & Row Header) */
+      .table-scroll {
+        overflow-x: auto;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+      }
+
+      .cp-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 12.5px;
+      }
+
+      .cp-table th,
+      .cp-table td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border-subtle);
+        white-space: nowrap;
+      }
+
+      .cp-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--surface-sunken);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        border-bottom-color: var(--border);
+      }
+
+      .cp-table tbody th {
+        position: sticky;
+        left: 0;
+        background: var(--surface-1);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+
+      .cp-table tbody tr {
+        cursor: pointer;
+      }
+
+      .cp-table tbody tr:hover td,
+      .cp-table tbody tr:hover th {
+        background: var(--surface-2);
+      }
+
+      .cp-table tbody tr[data-run-selected="true"] td,
+      .cp-table tbody tr[data-run-selected="true"] th {
+        background: var(--surface-active);
+      }
+
+      .cp-empty { color: var(--text-muted); }
+
+      .cp-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        border: 1px solid transparent;
+      }
+
+      .cp-passed { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+      .cp-failed { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+      .cp-running { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+
+      .testrun-detail-box {
+        padding: 8px 10px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      /* Plain-English Guidance Strip & Toggletip Coaching (Cross-Cycle Sync) */
+      .board-coach-panel {
+        padding: 9px 11px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        color: var(--text-secondary);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        line-height: 1.45;
+      }
+
+      .board-coach-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .board-coach-cell {
+        background: var(--surface-1);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xs);
+        padding: 7px 9px;
+      }
+
+      .board-coach-cell strong {
+        display: block;
+        color: var(--text-primary);
+        font-size: 12px;
+        margin-bottom: 2px;
+      }
+
+      .panel-takeaway {
+        padding: 7px 9px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-left: 2px solid var(--focus-ring);
+        border-radius: var(--radius-xs);
+        font-size: 12.5px;
+        color: var(--text-secondary);
+        line-height: 1.42;
+      }
+
+      .panel-takeaway strong {
+        color: var(--text-primary);
+      }
+
+      .tip-toggle-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 0;
+        flex-shrink: 0;
+      }
+
+      .tip-toggle-btn:hover,
+      .tip-toggle-btn[aria-expanded="true"] {
+        border-color: var(--focus-ring);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-coach-grid {
+        grid-template-columns: 1fr;
+      }
+
+      @media (max-width: 639px) {
+        .board-coach-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .issue-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--status-live-border);
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+      }
+
+      /* Empty / Uninitialized / Error View */
+      .view-empty-wrap {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+
+      .view-empty-card {
+        max-width: 480px;
+        width: 100%;
+        padding: 22px;
+        background: var(--surface-1);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .view-empty-card h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .view-empty-card p {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .view-empty-card code {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        padding: 1px 5px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xs);
+        color: var(--text-primary);
+      }
+
+      /* =====================================================================
+         BOTTOM NAV (Fold Open & Fold Cover) & NATIVE BOTTOM SHEET DIALOG
+         ===================================================================== */
+      .as-cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .as-cover-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-block-size: var(--target-touch);
+        min-width: 0;
+        padding: 4px 2px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .as-cover-btn span {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .as-cover-btn[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-cover-btn[aria-current="page"] svg { color: var(--accent-text); }
+
+      .as-cover-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--accent);
+      }
+
+      /* Native Light-Dismiss Bottom Sheet (<dialog closedby="any">) */
+      dialog.board-sheet-dialog {
+        margin: auto 0 0 0;
+        padding: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 86dvh;
+        border: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 16px 16px 0 0;
+        background: var(--surface-elevated);
+        color: var(--text-primary);
+        box-shadow: var(--shadow-popover);
+        display: none;
+        flex-direction: column;
+      }
+
+      dialog.board-sheet-dialog[open] {
+        display: flex;
+      }
+
+      dialog.board-sheet-dialog:modal {
+        overscroll-behavior: contain;
+      }
+
+      dialog.board-sheet-dialog::backdrop {
+        background: rgba(6, 7, 9, 0.74);
+        backdrop-filter: blur(2px);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+
+      .sheet-handle {
+        width: 38px;
+        height: 4px;
+        border-radius: var(--radius-pill);
+        background: var(--border-strong);
+        margin: 8px auto 2px;
+        flex-shrink: 0;
+      }
+
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 14px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .sheet-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        font-family: var(--font-mono);
+      }
+
+      .sheet-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 14px max(18px, env(safe-area-inset-bottom, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sheet-nav-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      /* =====================================================================
+         SIMULATED TIER 2 (FOLD OPEN 768px) & TIER 1 (FOLD COVER 390px)
+         Plus Real Media Queries + @media (horizontal-viewport-segments: 2)
+         ===================================================================== */
+      /* Tier 2 Simulated: Fold Open 768px */
+      .studio-frame[data-sim="fold-open"] .as-primary-nav,
+      .studio-frame[data-sim="fold-cover"] .as-primary-nav,
+      .studio-frame[data-sim="fold-open"] .panel-resizer,
+      .studio-frame[data-sim="fold-cover"] .panel-resizer {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-cover-bottom-nav,
+      .studio-frame[data-sim="fold-cover"] .as-cover-bottom-nav {
+        display: grid;
+      }
+
+      .studio-frame[data-sim="fold-open"] .board-split {
+        grid-template-columns: 1fr 16px 1fr;
+      }
+
+      .studio-frame[data-sim="fold-open"] .hinge-gutter {
+        display: flex;
+      }
+
+      .studio-frame[data-sim="fold-open"] .board-side-col {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+      }
+
+      .studio-frame[data-sim="fold-open"] .side-sub-tabs {
+        display: flex;
+      }
+
+      .studio-frame[data-sim="fold-open"] .board-side-col[data-active-side-tab="inspector"] .side-pane-section:not([data-side-panel="inspector"]),
+      .studio-frame[data-sim="fold-open"] .board-side-col[data-active-side-tab="bugs"] .side-pane-section:not([data-side-panel="bugs"]),
+      .studio-frame[data-sim="fold-open"] .board-side-col[data-active-side-tab="qa"] .side-pane-section:not([data-side-panel="qa"]) {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .lane-mode-toggle {
+        display: inline-flex;
+      }
+
+      .studio-frame[data-sim="fold-open"] .board-main-col[data-lane-mode="focus"] .kanban-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .studio-frame[data-sim="fold-open"] .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .kanban-col-body {
+        max-height: 440px;
+        overflow-y: auto;
+      }
+
+      /* Tier 1 Simulated: Fold Cover 390px */
+      .studio-frame[data-sim="fold-cover"] .as-util-label,
+      .studio-frame[data-sim="fold-cover"] .sprint-seg-legend,
+      .studio-frame[data-sim="fold-cover"] .as-ws-path {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-view {
+        padding: 10px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-header {
+        padding: 10px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .cover-board-subtabs {
+        display: flex;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-split {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .studio-frame[data-sim="fold-cover"] .hinge-gutter,
+      .studio-frame[data-sim="fold-cover"] [data-side-panel="inspector"] {
+        display: none !important;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-view[data-cover-sub="board"] .board-side-col,
+      .studio-frame[data-sim="fold-cover"] .board-view[data-cover-sub="bugs"] .board-main-col,
+      .studio-frame[data-sim="fold-cover"] .board-view[data-cover-sub="bugs"] [data-side-panel="qa"],
+      .studio-frame[data-sim="fold-cover"] .board-view[data-cover-sub="qa"] .board-main-col,
+      .studio-frame[data-sim="fold-cover"] .board-view[data-cover-sub="qa"] [data-side-panel="bugs"] {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-side-col {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-main-col[data-lane-mode="focus"] .kanban-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .lane-mode-toggle {
+        display: inline-flex;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .kpi-strip,
+      .studio-frame[data-sim="fold-cover"] .kpi-strip.has-handoff-kpi {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .studio-frame[data-sim="fold-cover"] .kpi-strip.has-handoff-kpi .kpi-card-handoff {
+        grid-column: 1 / -1;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-search-wrap,
+      .studio-frame[data-sim="fold-cover"] .board-selects-wrap {
+        width: 100%;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-role-select {
+        flex: 1;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .board-toolbar-meta {
+        margin-left: 0;
+        justify-content: space-between;
+      }
+
+      /* Real Hardware Breakpoints & Viewport Segments */
+      @media (horizontal-viewport-segments: 2) {
+        .panel-resizer { display: none !important; }
+        .board-split {
+          grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+          padding-inline: 0;
+        }
+        .board-view { padding-inline: 0; }
+        .board-header, .cover-board-subtabs { margin-inline: 12px; }
+      }
+
+      @media (max-width: 1020px) {
+        .as-primary-nav { display: none; }
+        .as-cover-bottom-nav { display: grid; }
+      }
+
+      @media (min-width: 640px) and (max-width: 1020px) {
+        .board-split {
+          grid-template-columns: 1fr 16px 1fr;
+        }
+        .hinge-gutter { display: flex; }
+        .panel-resizer { display: none; }
+        .board-side-col {
+          position: static;
+          max-height: none;
+          overflow-y: visible;
+        }
+        .side-sub-tabs { display: flex; }
+        .board-side-col[data-active-side-tab="inspector"] .side-pane-section:not([data-side-panel="inspector"]),
+        .board-side-col[data-active-side-tab="bugs"] .side-pane-section:not([data-side-panel="bugs"]),
+        .board-side-col[data-active-side-tab="qa"] .side-pane-section:not([data-side-panel="qa"]) {
+          display: none;
+        }
+        .lane-mode-toggle { display: inline-flex; }
+        .board-main-col[data-lane-mode="focus"] .kanban-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+          display: none;
+        }
+      }
+
+      @media (max-width: 639px) {
+        .stage-outer { padding: 0; }
+        .studio-frame { border: none; border-radius: 0; height: auto; min-height: calc(100dvh - 48px); }
+        .as-util-label, .sprint-seg-legend, .as-ws-path { display: none; }
+        .cover-board-subtabs { display: flex; }
+        .board-split { grid-template-columns: minmax(0, 1fr); }
+        .panel-resizer, .hinge-gutter, [data-side-panel="inspector"] { display: none !important; }
+        .board-view[data-cover-sub="board"] .board-side-col,
+        .board-view[data-cover-sub="bugs"] .board-main-col,
+        .board-view[data-cover-sub="bugs"] [data-side-panel="qa"],
+        .board-view[data-cover-sub="qa"] .board-main-col,
+        .board-view[data-cover-sub="qa"] [data-side-panel="bugs"] {
+          display: none;
+        }
+        .board-side-col { position: static; max-height: none; overflow: visible; }
+        .lane-mode-toggle { display: inline-flex; }
+        .board-main-col[data-lane-mode="focus"] .kanban-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
+          display: none;
+        }
+      }
+
+      /* Reduced Motion & Forced Colors */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .card, .board-header, .board-toolbar, .kpi-card, .kanban-col, .k-card,
+        .bug-row, .tech-tag, .sev-badge, .handoff-badge, .qa-chip, .state-tag,
+        .cp-badge, .board-filter-chip, .stage-jump-btn, .qa-gate-btn,
+        .tip-toggle-btn, .board-coach-panel, .panel-takeaway,
+        .as-context-bar, .as-cover-bottom-nav, dialog.board-sheet-dialog {
+          border: 1px solid CanvasText !important;
+          background: Canvas !important;
+          color: CanvasText !important;
+        }
+        .as-nav-tab[aria-current="page"]::after,
+        .as-cover-btn[aria-current="page"]::before,
+        .kpi-card[aria-pressed="true"]::after,
+        .board-filter-chip[aria-pressed="true"]::after,
+        .stage-jump-btn[aria-pressed="true"]::after,
+        .cover-subtab-btn[aria-selected="true"]::after,
+        .side-sub-btn[aria-selected="true"]::after {
+          border-color: Highlight !important;
+        }
+        .k-card[aria-pressed="true"],
+        .bug-row[aria-pressed="true"],
+        [aria-pressed="true"] {
+          outline: 2px solid Highlight !important;
+          outline-offset: -2px;
+        }
+        :focus-visible { outline: 2px solid Highlight !important; }
+      }
+
+      /* Cascade Invariant: Keep @media (pointer: coarse) touch targets last */
+      @media (pointer: coarse) {
+        .ctrl-btn, .as-nav-tab, .as-util-btn, .as-wait-btn, .as-sse-badge,
+        .as-select, .btn-primary, .btn-secondary, .board-sprint-select,
+        .qa-gate-btn, .kpi-card, .board-search-input, .board-filter-chip,
+        .board-role-select, .stage-jump-btn, .seg-switch-btn, .done-expand-btn,
+        .bug-row, .side-sub-btn, .cover-subtab-btn, .as-cover-btn, .dep-link-btn,
+        .tip-toggle-btn {
+          min-block-size: var(--target-touch);
+        }
+        .btn-icon, .tip-toggle-btn { min-inline-size: var(--target-touch); }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ===================================================================
+         MOCKUP CONTROL BAR (Previewer Chrome)
+         =================================================================== -->
+    <header class="specimen-topbar" aria-label="Mockup preview controls">
+      <div class="specimen-id">
+        <span class="specimen-tag">Cycle 4 · Agile Board</span>
+        <span class="specimen-title">Precision Obsidian / Light Paper · Sprint Velocity, Kanban &amp; List, Inspector, Bugs &amp; QA Gate</span>
+      </div>
+      <div class="specimen-controls">
+        <div class="ctrl-group" role="group" aria-label="Theme mode">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark Precision</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light Paper</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Runtime scope">
+          <button type="button" class="ctrl-btn" data-set-scope="standalone" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed" aria-pressed="false">Embed=1</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Viewport tier">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 768</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Board state">
+          <button type="button" class="ctrl-btn" data-set-scenario="active" aria-pressed="true">Active Sprint</button>
+          <button type="button" class="ctrl-btn" data-set-scenario="empty" aria-pressed="false">Empty / Setup</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-outer">
+      <div class="studio-frame" id="studioFrame" data-sim="desktop" data-scope="standalone">
+        <!-- ===============================================================
+             CONTEXT BAR (Board View Scoping: No Studio IDE pills / Session picker)
+             =============================================================== -->
+        <header class="as-context-bar" aria-label="Studio workspace header">
+          <div class="as-top-row">
+            <div class="as-brand">
+              <span class="as-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 5L5 14.5M10 5l5 9.5M5 14.5h10" />
+                  <circle class="node-accent" cx="10" cy="5" r="2.2" stroke="none" />
+                  <circle cx="5" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="as-brand-title">Agent Studio</span>
+            </div>
+
+            <nav class="as-primary-nav" aria-label="Primary studio views">
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                Live Studio
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                Usage
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                Team
+              </button>
+              <button type="button" class="as-nav-tab" aria-current="page">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                Agile Board
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                Mockups
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                Doctor
+              </button>
+            </nav>
+
+            <div class="as-status-cluster">
+              <button type="button" class="as-wait-btn" id="hdrWaitingBtn" aria-label="1 agent waiting for input">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                <span>1 waiting</span>
+              </button>
+              <button type="button" class="as-util-btn" id="hdrThemeBtn" title="Toggle Dark Precision / Light Paper">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 11.8A6 6 0 0 1 8.2 4.5a6 6 0 1 0 7.3 7.3z"/></svg>
+                <span class="as-util-label">Theme</span>
+              </button>
+              <button type="button" class="as-sse-badge" title="SSE telemetry stream connected">
+                <span class="as-sse-dot" aria-hidden="true"></span>
+                <span>LIVE</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Row 2: Project Scope (IDE pills & session picker hidden outside Studio) -->
+          <div class="as-controls-row" role="region" aria-label="Board workspace scope">
+            <div class="as-embed-chip" id="embedScopeChip" hidden>
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+              <span class="tag-ide agy">AGY</span>
+              <span>/ ui_ux_pro_max_redesign</span>
+            </div>
+
+            <label class="sr-only" for="ctxProjectSelect">Project</label>
+            <select id="ctxProjectSelect" class="as-select">
+              <option value="agent-studio">agent-studio (active)</option>
+              <option value="agent-visualizer">AgentVisualizer</option>
+              <option value="design-system">ui-ux-pro-max</option>
+            </select>
+
+            <span class="as-ws-path" id="wsPathLabel">/worktrees/AgentVisualizer/ui_ux_pro_max_redesign</span>
+            <span class="as-board-source-tag">pipeline/board.json · MCP Enforced</span>
+          </div>
+        </header>
+
+        <!-- ===============================================================
+             AGILE BOARD VIEW PANEL
+             =============================================================== -->
+        <section class="view-panel" aria-label="Agile Board workspace">
+          <div class="board-view" id="boardRoot" data-cover-sub="board"></div>
+
+          <!-- TIER 1 & TIER 2 BOTTOM NAV -->
+          <nav class="as-cover-bottom-nav" aria-label="Compact studio navigation">
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+              <span>Studio</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h9M4 14.5h11"/></svg>
+              <span>Feed</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+              <span>Usage</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+              <span>Team</span>
+            </button>
+            <button type="button" class="as-cover-btn" aria-current="page">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+              <span>Board</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+              <span>Mockups</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+              <span>Doctor</span>
+            </button>
+          </nav>
+        </section>
+      </div>
+    </div>
+
+    <!-- Native Bottom Sheet Dialog (<dialog closedby="any">) for Cover Inspector -->
+    <dialog class="board-sheet-dialog" id="boardSheetDialog" closedby="any" aria-labelledby="sheetItemHeading">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="sheetItemHeading">Item Details</h2>
+        <button type="button" class="btn-secondary btn-sm" id="sheetCloseBtn" aria-label="Close item inspector">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+          Close
+        </button>
+      </div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </dialog>
+
+    <script>
+      (function () {
+        "use strict";
+
+        /* ================================================================
+           SVG ICON HELPERS (Unified 20x20 1.5px stroke, zero Unicode glyphs)
+           ================================================================ */
+        const ICO = {
+          shield: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M7.6 10.2l1.6 1.6 3.3-3.4"/></svg>',
+          shieldWarn: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M10 7.2v3.3M10 13.3h.01"/></svg>',
+          refresh: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.7-4.2M16 4v4h-4"/></svg>',
+          studio: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>',
+          search: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L16.8 16.8"/></svg>',
+          close: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>',
+          prev: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5.5L7.5 10l5 4.5"/></svg>',
+          next: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5.5L12.5 10l-5 4.5"/></svg>',
+          dep: '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v7.5a2 2 0 0 0 2 2h8"/><path d="M12 10.5l3 3-3 3"/></svg>',
+          extLink: '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5.5A1.5 1.5 0 0 0 4 6.5v8A1.5 1.5 0 0 0 5.5 16h8a1.5 1.5 0 0 0 1.5-1.5V12M11 4h5v5M16 4l-7 7"/></svg>',
+          check: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-7.5"/></svg>',
+          kanban: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>',
+          list: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h9"/></svg>',
+          chevron: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>',
+          help: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.3 8a1.8 1.8 0 0 1 3.4.6c0 1.2-1.7 1.5-1.7 2.7M10 14.1h.01"/></svg>',
+        };
+
+        const COLUMNS = [
+          { state: "backlog", label: "Backlog", dot: "var(--status-idle-dot)" },
+          { state: "ready", label: "Ready", dot: "var(--status-idle-dot)" },
+          { state: "design", label: "Design", dot: "var(--status-think-dot)" },
+          { state: "dev", label: "In Dev", dot: "var(--status-dev-dot)" },
+          { state: "test", label: "In QA / Test", dot: "var(--status-work-dot)" },
+          { state: "blocked", label: "Blocked", dot: "var(--status-err-dot)" },
+          { state: "done", label: "Done", dot: "var(--status-live-dot)" },
+        ];
+
+        const SEVERITY_ORDER = { S1: 0, S2: 1, S3: 2, S4: 3 };
+        const DONE_COMPACT_LIMIT = 4;
+
+        /* ================================================================
+           MOCK BOARD DATASET (Full Schema Parity with AgileBoard.ts)
+           ================================================================ */
+        const BOARD_DATA = {
+          project: "agent-studio",
+          milestone: {
+            id: "M2",
+            name: "M2 Agent Studio — Precision UI Redesign & Multi-IDE Hardening",
+            sprints: ["S1", "S0"],
+            final_suite: "web",
+          },
+          active_sprint: "S1",
+          latest_build: "0.14.0-rc2",
+          sprints: {
+            S1: {
+              goal: "Deliver Cycles 1–6 UI/UX Pro Max redesigns, PushBus subagent stability, and QA-gated CP0/CP1 release readiness",
+              status: "active",
+            },
+            S0: {
+              goal: "Core CLI, Agile Board MCP server, hybrid IDE telemetry adapters, and VS Code extension scoping",
+              status: "closed",
+            },
+          },
+          suites: {
+            default: ["CP0", "CP1"],
+            web: ["CP0", "CP1", "CP2"],
+            extension: ["CP0", "CP1"],
+          },
+          qaGate: {
+            required: true,
+            blockedItems: ["S1-130", "BUG-11"],
+          },
+          testruns: [
+            {
+              id: "TR-014",
+              suite: "web",
+              build: "0.14.0-rc2",
+              started: "2026-12-14T02:14Z",
+              closed: "2026-12-14T02:18Z",
+              status: "failed",
+              actor: "qa-validator",
+              results: { CP0: "pass", CP1: "fail", CP2: "pending" },
+              bugs: ["BUG-13"],
+              items: ["S1-130", "BUG-11"],
+              summary: "CP0 passed (142/142 unit tests). CP1 Vite build flagged responsive gutter regression in Fold Open 768px.",
+            },
+            {
+              id: "TR-013",
+              suite: "default",
+              build: "0.14.0-rc2",
+              started: "2026-12-14T01:40Z",
+              closed: "2026-12-14T01:44Z",
+              status: "passed",
+              actor: "qa-validator",
+              results: { CP0: "pass", CP1: "pass", CP2: "pass" },
+              bugs: [],
+              items: ["S1-129"],
+              summary: "All TypeScript checks, unit tests, and Vite production bundles verified clean.",
+            },
+            {
+              id: "TR-012",
+              suite: "extension",
+              build: "0.14.0-rc1",
+              started: "2026-12-13T22:10Z",
+              closed: "2026-12-13T22:13Z",
+              status: "passed",
+              actor: "qa-validator",
+              results: { CP0: "pass", CP1: "pass" },
+              bugs: [],
+              items: ["S1-128"],
+              summary: "VSIX host scoping embed=1 verified across Antigravity and VS Code.",
+            },
+            {
+              id: "TR-011",
+              suite: "web",
+              build: "0.14.0-rc1",
+              started: "2026-12-13T19:05Z",
+              status: "running",
+              actor: "qa-validator",
+              results: { CP0: "pass", CP1: "running" },
+              bugs: [],
+              items: ["S1-131"],
+              summary: "Running Web Studio build and accessibility smoke verification.",
+            },
+          ],
+          items: [
+            {
+              id: "S1-131",
+              type: "story",
+              role: "frontend-engineer",
+              sprint: "S1",
+              state: "dev",
+              title: "Implement Master Precision Obsidian tokens, SVG icons, and Live Studio layout in web/src/",
+              points: 5,
+              owner: "frontend-engineer",
+              suite: "web",
+              deps: ["S1-130"],
+              ac: [
+                "Replace #07090f navy surfaces with neutral Carbon & Paper CSS tokens",
+                "Migrate all 7 primary nav & view icons to 20x20 1.5px inline SVGs",
+                "Preserve 1fr 1fr Fold Open split + horizontal-viewport-segments: 2 hinge gap",
+                "Pass npm --prefix web run check && npm --prefix web run build",
+              ],
+              notes: [
+                "2026-12-14T02:02Z · orchestrator: Dispatched with Cycle 0 & Cycle 1 context pool packs.",
+                "2026-12-14T02:21Z · frontend-engineer: Context crossed 58% during CSS migration; recorded fresh_context handoff brief.",
+              ],
+              handoff: {
+                status: "pending_handoff",
+                kind: "fresh_context",
+                created_at: "2026-12-14T02:21Z",
+                actor: "frontend-engineer",
+                context_percent: 58.4,
+                context_tokens: 116800,
+                context_window: 200000,
+                objective: "Finish migrating studio.css & QuestionCard.ts vertical resizer without crossing 65% context.",
+                summary: "Token ramp, inline SVG sprite module, and TopologySvg context meters migrated cleanly. QuestionCard resizable dock and responsive.css coarse-pointer tail remain.",
+                continuation_brief: "Resume in web/src/components/QuestionCard.ts: wire #promptResizer pointer/keyboard resize (136px..86% cap) with sessionStorage key agent-studio:sms-prompt-h, then run CP1.",
+                decisions: [
+                  "Keep @media (pointer: coarse) at the end of responsive.css for 44px touch targets",
+                  "Zero label text inside #promptResizer separator; use aria-valuenow only",
+                ],
+                assumptions: ["Cycle 1 pages/live-studio.md approved tokens stay frozen for S1"],
+                unresolved_issues: ["Verify Forced Colors mode keeps 2px Highlight underline on active tablist"],
+                modified_files: ["web/src/styles/theme.css", "web/src/components/TopologySvg.ts"],
+                verified_checks: ["npm --prefix web run check (pass)"],
+                remaining_work: ["Wire #promptResizer in QuestionCard.ts", "Run CP1 Vite production build"],
+              },
+            },
+            {
+              id: "S1-134",
+              type: "story",
+              role: "ux-designer",
+              sprint: "S1",
+              state: "design",
+              title: "UI/UX Pro Max Redesign Cycles 1–6 (Live Studio, Usage, Team, Agile Board, Mockups, Doctor)",
+              points: 8,
+              owner: "ux-designer",
+              suite: "web",
+              deps: ["S1-130"],
+              ac: [
+                "Lock Cycle 0 MASTER.md Precision Obsidian / Light Paper token contract",
+                "Publish interactive HTML mockups for all 6 views under docs/mockups/",
+                "Enforce Fold 7 Cover (<640px), Open (640-1020px), Desktop (>=1021px) & WCAG AA",
+                "Collect human sign-off via Mockups gallery before frontend implementation",
+              ],
+              notes: [
+                "2026-12-14T01:53Z · ux-designer: Cycle 0 Master Design System approved as-is.",
+                "2026-12-14T02:18Z · ux-designer: Cycle 1 Live Studio approved as-is with #promptResizer.",
+                "2026-12-14T02:29Z · orchestrator: Cycles 2–6 running in parallel with peer UX sync.",
+              ],
+              handoff: {
+                status: "resumed",
+                kind: "fresh_context",
+                created_at: "2026-12-14T02:19Z",
+                actor: "ux-designer",
+                context_percent: 42.1,
+                context_tokens: 84200,
+                context_window: 200000,
+                objective: "Complete Cycles 2–6 page mockups & specs while preserving Cycle 0/1 visual consistency.",
+                summary: "Master Design System and Cycle 1 Live Studio locked in context_pool. Parallel Cycle 4 Agile Board mockup in review.",
+                continuation_brief: "Publish docs/mockups/redesign-04-board/mockup.html, run ask_human review, and sync approved conventions to sibling Cycles 2/3/5/6.",
+                verified_checks: ["Contrast >= 4.5:1 verified across Dark & Light themes"],
+              },
+            },
+            {
+              id: "S1-137",
+              type: "story",
+              role: "architect",
+              sprint: "S1",
+              state: "design",
+              title: "Split Multi-IDE Adapter & Context Pool Freshness Hardening into Backend + Claude/Copilot Tracks",
+              points: 5,
+              owner: "architect",
+              suite: "default",
+              ac: [
+                "Isolate PushBus subagent re-homing contract from Context Pool SHA-256 invalidation",
+                "Assign exclusive file scopes per specialist role",
+              ],
+              notes: ["2026-12-14T01:58Z · architect: Task split proposal posted for orchestrator approval."],
+              handoff: {
+                status: "pending_split",
+                kind: "task_split",
+                created_at: "2026-12-14T01:58Z",
+                actor: "architect",
+                context_percent: 56.2,
+                objective: "Decompose multi-IDE telemetry hardening into two parallel conflict-free subtasks.",
+                summary: "Telemetry correlation and context pool pruning touch orthogonal modules; splitting cuts cycle time and prevents merge conflicts.",
+                continuation_brief: "Approve split proposals via board { op: 'split' } to spawn scoped backend & specialist items.",
+                split_proposals: [
+                  {
+                    title: "Harden Context Pool mtime+SHA256 invalidation under concurrent writes",
+                    role: "backend-engineer",
+                    rationale: "Atomic temp-file rename + lock guard inside src/context/pool.ts",
+                    deps: [],
+                    ac: ["Zero corrupt JSON reads under parallel put/pack calls"],
+                  },
+                  {
+                    title: "Verify VS Code Copilot PushBus subagent re-homing on hook burst",
+                    role: "vscode-copilot-specialist",
+                    rationale: "Read-only audit of .github/ hooks and CopilotVSCodeAdapter",
+                    deps: ["BUG-12"],
+                    ac: ["All subagent tool calls correlate cleanly in embed=1 mode"],
+                  },
+                ],
+              },
+            },
+            {
+              id: "BUG-12",
+              type: "bug",
+              severity: "S1",
+              role: "backend-engineer",
+              sprint: "S1",
+              state: "dev",
+              title: "PushBus SSE drops subagent events when parent session re-homes mid-turn",
+              points: 3,
+              owner: "backend-engineer",
+              suite: "default",
+              ac: [
+                "Preserve pending SSE sequence buffer across parent->subagent re-home transitions",
+                "Add regression test in test/pushbus-rehome.test.ts",
+              ],
+              notes: [
+                "2026-12-14T01:12Z · qa-validator: Reproduced S1 drop under rapid parallel /swarm dispatch.",
+                "2026-12-14T02:05Z · backend-engineer: Root cause isolated to stale sessionKey filter in src/server/pushBus.ts.",
+              ],
+            },
+            {
+              id: "BUG-13",
+              type: "bug",
+              severity: "S2",
+              role: "frontend-engineer",
+              sprint: "S1",
+              state: "dev",
+              title: "Fold Open hinge gutter shifts 4px when Behind Trace drawer opens",
+              points: 2,
+              owner: "frontend-engineer",
+              suite: "web",
+              ac: [
+                "Overlay Behind Trace cleanly inside left viewport-segment without mutating grid tracks",
+                "Verify zero horizontal scroll at 768px",
+              ],
+              notes: ["2026-12-14T02:18Z · qa-validator: Logged from TR-014 CP1 inspection."],
+            },
+            {
+              id: "BUG-11",
+              type: "bug",
+              severity: "S2",
+              role: "qa-validator",
+              sprint: "S1",
+              state: "test",
+              title: "Safari <dialog> backdrop tap requires pointerdown/pointerup bounds check",
+              points: 3,
+              owner: "qa-validator",
+              suite: "web",
+              ac: [
+                "Ensure pointerdown + pointerup outside bounding rect closes board sheet in Safari",
+                "Verify focus returns to originating Kanban card or Bug row",
+              ],
+              notes: ["2026-12-14T02:16Z · qa-validator: Blocked on TR-014 CP1 failure; awaiting rerun."],
+            },
+            {
+              id: "BUG-14",
+              type: "bug",
+              severity: "S3",
+              role: "frontend-engineer",
+              sprint: "S1",
+              state: "ready",
+              title: "Light Paper scrollbar thumb contrast dips slightly below 3:1 on Windows Chrome",
+              points: 1,
+              owner: null,
+              suite: "web",
+              ac: ["Darken --scrollbar-thumb in Light Paper to #94A3B8 or stronger"],
+              notes: ["2026-12-14T01:48Z · ux-designer: Flagged during Light Paper contrast sweep."],
+            },
+            {
+              id: "S1-130",
+              type: "story",
+              role: "qa-validator",
+              sprint: "S1",
+              state: "test",
+              title: "Verify Agile Board 3-tier Fold 7 ergonomics, QA Gate blocking, and WCAG AA conformance",
+              points: 8,
+              owner: "qa-validator",
+              suite: "web",
+              deps: ["S1-129"],
+              ac: [
+                "Verify <640px Bottom Sheet inspector, 640-1020px 1fr 1fr split, >=1021px workspace",
+                "Confirm test->done is blocked when latest TR-* fails CP1",
+                "Record passing CP0 + CP1 + CP2 web suite testrun",
+              ],
+              notes: [
+                "2026-12-14T02:18Z · qa-validator: QA Gate holding S1-130 in test because TR-014 CP1 failed.",
+              ],
+            },
+            {
+              id: "S1-129",
+              type: "story",
+              role: "qa-validator",
+              sprint: "S1",
+              state: "test",
+              title: "Validate Shared Worker Context Pool freshness hashing & secret scrubbing",
+              points: 5,
+              owner: "qa-validator",
+              suite: "default",
+              deps: ["S1-128"],
+              ac: [
+                "Verify stale SHA-256 invalidation triggers on source file edits",
+                "Confirm secret scanner rejects API keys & bearer tokens before persist",
+              ],
+              notes: ["2026-12-14T01:44Z · qa-validator: TR-013 passed CP0/CP1/CP2 — ready for Done transition."],
+            },
+            {
+              id: "S1-133",
+              type: "task",
+              role: "claude-code-specialist",
+              sprint: "S1",
+              state: "blocked",
+              title: "Verify Claude Code PreToolUse board guard & subagent correlation replay",
+              points: 3,
+              owner: "claude-code-specialist",
+              suite: "default",
+              deps: ["BUG-12"],
+              ac: [
+                "Confirm PreToolUse denies direct pipeline/board.json edits",
+                "Verify ClaudeCodeAdapter deduplicates compact hook bursts",
+              ],
+              notes: ["2026-12-14T02:10Z · claude-code-specialist: Blocked on BUG-12 PushBus fix before replay test."],
+            },
+            {
+              id: "S1-135",
+              type: "story",
+              role: "frontend-engineer",
+              sprint: "S1",
+              state: "ready",
+              title: "Implement Redesigned Agile Board view & Linear-grade cards in web/src/views/AgileBoard.ts",
+              points: 5,
+              owner: null,
+              suite: "web",
+              split_from: "S1-134",
+              deps: ["S1-134"],
+              ac: [
+                "Apply pages/agile-board.md layout, Kanban/List toggle, and 4px technical tags",
+                "Keep Fold Open 1fr 1fr Focus Lane + Cover Bottom Sheet inspector",
+              ],
+              notes: ["2026-12-14T02:25Z · orchestrator: Queued pending Cycle 4 human mockup approval."],
+            },
+            {
+              id: "S1-136",
+              type: "task",
+              role: "backend-engineer",
+              sprint: "S1",
+              state: "ready",
+              title: "Expose type & severity breakdown counts on GET /api/board summary payload",
+              points: 2,
+              owner: null,
+              suite: "default",
+              deps: [],
+              ac: ["Include openBugsSeverityCounts { S1, S2, S3, S4 } in BoardApiResponse"],
+              notes: [],
+            },
+            {
+              id: "S1-138",
+              type: "spike",
+              role: "architect",
+              sprint: "S1",
+              state: "backlog",
+              title: "Investigate CSS anchor-positioning animated tab indicator for primary navigation",
+              points: 3,
+              owner: null,
+              suite: "web",
+              ac: ["Evaluate Baseline fallback for Firefox & Safari without layout shift"],
+              notes: [],
+            },
+            {
+              id: "S1-139",
+              type: "task",
+              role: "release-engineer",
+              sprint: "S1",
+              state: "backlog",
+              title: "Prepare v0.14.0 lockstep SemVer release & VSIX packaging workflow",
+              points: 2,
+              owner: null,
+              suite: "extension",
+              deps: ["S1-130", "S1-131"],
+              ac: ["Sync package.json, web/package.json, extension/package.json to 0.14.0"],
+              notes: [],
+            },
+            {
+              id: "S1-128",
+              type: "story",
+              role: "backend-engineer",
+              sprint: "S1",
+              state: "done",
+              title: "Build Shared Worker Context Pool MCP tool with SHA-256 freshness validation",
+              points: 8,
+              owner: "backend-engineer",
+              suite: "default",
+              ac: ["Support get/put/list/pack/invalidate/prune/stats operations"],
+              notes: ["2026-12-13T23:40Z · qa-validator: Closed via TR-012."],
+            },
+            {
+              id: "S1-127",
+              type: "story",
+              role: "ux-designer",
+              sprint: "S1",
+              state: "done",
+              title: "Cycle 0 & Cycle 1: Lock Master Design System & Live Studio Redesign Mockups",
+              points: 8,
+              owner: "ux-designer",
+              suite: "web",
+              ac: ["Approved as-is via Mockups review with #promptResizer & MASTER.md tokens"],
+              notes: ["2026-12-14T02:18Z · ux-designer: Both Cycles 0 and 1 approved as-is."],
+            },
+            {
+              id: "S1-126",
+              type: "task",
+              role: "backend-engineer",
+              sprint: "S1",
+              state: "done",
+              title: "Add 150s transport-safe chunked checkpoint & promptId re-attach to ask_human MCP tool",
+              points: 5,
+              owner: "backend-engineer",
+              suite: "default",
+              ac: ["Return status=pending after waitSeconds without duplicating prompt in UI"],
+              notes: ["2026-12-13T21:15Z · qa-validator: Verified in production MCP loop."],
+            },
+            {
+              id: "S1-125",
+              type: "task",
+              role: "antigravity-specialist",
+              sprint: "S1",
+              state: "done",
+              title: "Audit AntigravityAdapter full-file discovery & MCP App single-file CSP bundle",
+              points: 3,
+              owner: "antigravity-specialist",
+              suite: "default",
+              ac: ["Confirm zero external font/CDN references in app.html and mockup CSP"],
+              notes: ["2026-12-13T20:02Z · antigravity-specialist: Audit clean."],
+            },
+            {
+              id: "BUG-09",
+              type: "bug",
+              severity: "S2",
+              role: "backend-engineer",
+              sprint: "S1",
+              state: "done",
+              title: "Mockups directory scan leaked sibling mockup FEEDBACK.md notes into active thread",
+              points: 3,
+              owner: "backend-engineer",
+              suite: "default",
+              ac: ["Isolate CHAT.jsonl and FEEDBACK.md strictly inside docs/mockups/<slug>/"],
+              notes: ["2026-12-13T18:30Z · qa-validator: Fixed & verified."],
+            },
+            {
+              id: "S1-124",
+              type: "story",
+              role: "frontend-engineer",
+              sprint: "S1",
+              state: "done",
+              title: "Implement embed=1 extension scoping & hide cross-IDE switcher in VS Code/Antigravity",
+              points: 5,
+              owner: "frontend-engineer",
+              suite: "extension",
+              ac: ["Show locked .as-embed-chip and single-IDE workspace scoping"],
+              notes: ["2026-12-13T17:10Z · qa-validator: Verified in TR-012."],
+            },
+            /* Sprint S0 History Items */
+            {
+              id: "S0-04",
+              type: "story",
+              role: "backend-engineer",
+              sprint: "S0",
+              state: "done",
+              title: "Implement Agile Board MCP engine with server-enforced test->done QA gate",
+              points: 8,
+              owner: "backend-engineer",
+              suite: "default",
+              ac: ["Reject test->done without passing testrun unless audited overrideReason provided"],
+              notes: ["2026-12-10T16:00Z · qa-validator: Closed in S0."],
+            },
+            {
+              id: "S0-03",
+              type: "story",
+              role: "frontend-engineer",
+              sprint: "S0",
+              state: "done",
+              title: "Scaffold unified Web Studio shell and initial Agile Board view",
+              points: 5,
+              owner: "frontend-engineer",
+              suite: "web",
+              ac: ["Render sprint header, Kanban lanes, Open Bugs, and Testruns"],
+              notes: ["2026-12-10T14:20Z · qa-validator: Closed in S0."],
+            },
+            {
+              id: "S0-02",
+              type: "task",
+              role: "architect",
+              sprint: "S0",
+              state: "done",
+              title: "Define Multi-IDE Telemetry & Hook Bus State Machine Specification",
+              points: 5,
+              owner: "architect",
+              suite: "default",
+              ac: ["Document Antigravity, Claude Code, and VS Code Copilot correlation invariants"],
+              notes: ["2026-12-09T19:00Z · architect: Signed off."],
+            },
+          ],
+        };
+
+        /* ================================================================
+           APPLICATION STATE
+           ================================================================ */
+        const state = {
+          theme: "dark",
+          scope: "standalone",
+          sim: "desktop",
+          scenario: "active",
+          sprintFilter: "S1",
+          searchQuery: "",
+          quickFilter: "all",
+          roleFilter: "all",
+          typeFilter: "all",
+          showDone: true,
+          showBacklog: false,
+          doneExpanded: false,
+          backlogCollapsed: false,
+          viewMode: "kanban", // "kanban" | "list"
+          laneMode: "focus",  // "focus" | "scroll" (Fold Open / Cover)
+          focusedLane: "dev",
+          coverSub: "board",  // "board" | "bugs" | "qa"
+          sideTab: "inspector", // "inspector" | "bugs" | "qa"
+          showBoardGuide: false,
+          openTips: new Set(),
+          selectedItemId: "S1-131",
+          selectedRunId: "TR-014",
+          boardLeftFrac: 0.63,
+          lastTriggerId: null,
+          lastTriggerKind: "k-card",
+        };
+
+        const frameEl = document.getElementById("studioFrame");
+        const boardRoot = document.getElementById("boardRoot");
+        const sheetDialog = document.getElementById("boardSheetDialog");
+        const sheetHeading = document.getElementById("sheetItemHeading");
+        const sheetBody = document.getElementById("sheetBody");
+        const sheetCloseBtn = document.getElementById("sheetCloseBtn");
+        const embedChip = document.getElementById("embedScopeChip");
+        const projectSelect = document.getElementById("ctxProjectSelect");
+        const hdrThemeBtn = document.getElementById("hdrThemeBtn");
+
+        function escHtml(v) {
+          return String(v ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+        }
+
+        function isCoverMode() {
+          return state.sim === "fold-cover" || window.matchMedia("(max-width: 639px)").matches;
+        }
+
+        function isFoldOpenMode() {
+          return (
+            state.sim === "fold-open" ||
+            window.matchMedia("(min-width: 640px) and (max-width: 1020px)").matches
+          );
+        }
+
+        function setTheme(theme) {
+          state.theme = theme === "light" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", state.theme);
+          document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", btn.dataset.setTheme === state.theme ? "true" : "false");
+          });
+        }
+
+        function setScope(scope) {
+          state.scope = scope === "embed" ? "embed" : "standalone";
+          frameEl.setAttribute("data-scope", state.scope);
+          const isEmbed = state.scope === "embed";
+          embedChip.hidden = !isEmbed;
+          projectSelect.hidden = isEmbed;
+          document.querySelectorAll("[data-set-scope]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", btn.dataset.setScope === state.scope ? "true" : "false");
+          });
+        }
+
+        function setSim(sim) {
+          state.sim = sim;
+          frameEl.setAttribute("data-sim", sim);
+          document.querySelectorAll("[data-set-sim]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", btn.dataset.setSim === sim ? "true" : "false");
+          });
+          if (!isCoverMode() && sheetDialog.open) {
+            sheetDialog.close();
+          }
+          render();
+        }
+
+        function setScenario(sc) {
+          state.scenario = sc === "empty" ? "empty" : "active";
+          document.querySelectorAll("[data-set-scenario]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", btn.dataset.setScenario === state.scenario ? "true" : "false");
+          });
+          render();
+        }
+
+        function sumPoints(items) {
+          let total = 0;
+          for (const it of items) {
+            if (typeof it.points === "number" && Number.isFinite(it.points)) total += it.points;
+          }
+          return total;
+        }
+
+        function getSprintItems() {
+          if (state.sprintFilter === "all") return BOARD_DATA.items;
+          return BOARD_DATA.items.filter((it) => it.sprint === state.sprintFilter);
+        }
+
+        function getFilteredItems(sprintItems, qaBlockedSet) {
+          const q = state.searchQuery.trim().toLowerCase();
+          return sprintItems.filter((it) => {
+            if (!state.showDone && it.state === "done" && !q) return false;
+            if (!state.showBacklog && it.state === "backlog" && !q) return false;
+            if (state.roleFilter !== "all" && it.role !== state.roleFilter) return false;
+            if (state.typeFilter !== "all" && it.type !== state.typeFilter) return false;
+            if (state.quickFilter === "bugs" && it.type !== "bug") return false;
+            if (state.quickFilter === "handoffs" && !it.handoff) return false;
+            if (state.quickFilter === "blocked" && it.state !== "blocked") return false;
+            if (state.quickFilter === "qa_blocked" && !(it.state === "test" && qaBlockedSet.has(it.id))) {
+              return false;
+            }
+            if (q) {
+              const hay = `${it.id} ${it.title} ${it.role} ${it.type} ${it.owner || ""} ${(it.deps || []).join(" ")}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+        }
+
+        function revealItem(item) {
+          state.focusedLane = item.state;
+          if (item.state === "done") {
+            state.showDone = true;
+            state.doneExpanded = true;
+          }
+          if (item.state === "backlog") {
+            state.showBacklog = true;
+            state.backlogCollapsed = false;
+          }
+        }
+
+        /* ================================================================
+           HTML FRAGMENT RENDERERS
+           ================================================================ */
+        function renderKanbanCard(item, selected, qaBlockedSet) {
+          const deps = item.deps || [];
+          const acCount = (item.ac || []).length;
+          const hStatus = item.handoff && item.handoff.status;
+          const handoffBadge =
+            hStatus === "pending_handoff"
+              ? '<span class="handoff-badge handoff-pending">Handoff</span>'
+              : hStatus === "pending_split"
+                ? '<span class="handoff-badge handoff-split">Split</span>'
+                : "";
+          const qaBlocked = item.state === "test" && qaBlockedSet.has(item.id);
+          const qaClear = item.state === "test" && !qaBlocked;
+
+          return `
+            <button
+              type="button"
+              class="k-card type-${escHtml(item.type)} ${hStatus === "pending_handoff" || hStatus === "pending_split" ? "has-handoff" : ""}"
+              data-item-id="${escHtml(item.id)}"
+              aria-pressed="${selected ? "true" : "false"}"
+            >
+              <div class="k-card-top">
+                <span class="k-id">${escHtml(item.id)}</span>
+                <span class="k-type-tag">${escHtml(item.type)}</span>
+                ${item.severity ? `<span class="sev-badge sev-${escHtml(item.severity.toLowerCase())}">${escHtml(item.severity)}</span>` : ""}
+                ${handoffBadge}
+                ${qaBlocked ? '<span class="qa-chip blocked">QA: Blocked</span>' : ""}
+                ${qaClear ? '<span class="qa-chip clear">QA: Ready</span>' : ""}
+                ${typeof item.points === "number" ? `<span class="k-pts">${item.points} pts</span>` : ""}
+              </div>
+              <div class="k-title">${escHtml(item.title)}</div>
+              <div class="k-meta">
+                <span class="k-role">${escHtml(item.role)}</span>
+                ${item.owner ? `<span class="k-owner">@${escHtml(item.owner)}</span>` : ""}
+                ${acCount > 0 ? `<span class="k-ac-chip">${acCount} AC</span>` : ""}
+                ${item.split_from ? `<span class="dep-tag">${ICO.dep} split ${escHtml(item.split_from)}</span>` : ""}
+                ${deps.map((d) => `<span class="dep-tag">${ICO.dep} ${escHtml(d)}</span>`).join("")}
+              </div>
+            </button>
+          `;
+        }
+
+        function renderListView(filtered, qaBlockedSet) {
+          if (filtered.length === 0) {
+            return `
+              <div class="card kanban-empty" style="padding:28px;">
+                <span>No board items match your active filters.</span>
+                <button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>
+              </div>
+            `;
+          }
+          return `
+            <div class="issue-list-card">
+              <div class="table-scroll" role="region" tabindex="0" aria-label="Filtered issues list">
+                <table class="issue-list-table">
+                  <caption class="sr-only">Sprint board items</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">ID</th>
+                      <th scope="col">Title</th>
+                      <th scope="col">Stage</th>
+                      <th scope="col">Flags</th>
+                      <th scope="col">Owner</th>
+                      <th scope="col">Pts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filtered
+                      .map((it) => {
+                        const selected = it.id === state.selectedItemId;
+                        const qaBlocked = it.state === "test" && qaBlockedSet.has(it.id);
+                        const qaClear = it.state === "test" && !qaBlocked;
+                        const hStatus = it.handoff && it.handoff.status;
+                        return `
+                          <tr data-selected="${selected ? "true" : "false"}">
+                            <th scope="row">
+                              <button type="button" class="issue-row-btn mono" data-item-id="${escHtml(it.id)}" aria-pressed="${selected ? "true" : "false"}">
+                                <span class="k-id">${escHtml(it.id)}</span>
+                                <span class="k-type-tag">${escHtml(it.type)}</span>
+                              </button>
+                            </th>
+                            <td>
+                              <button type="button" class="issue-row-btn" data-item-id="${escHtml(it.id)}">
+                                <span>${escHtml(it.title)}</span>
+                              </button>
+                            </td>
+                            <td><span class="state-tag state-${escHtml(it.state)}">${escHtml(it.state)}</span></td>
+                            <td>
+                              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                                ${it.severity ? `<span class="sev-badge sev-${escHtml(it.severity.toLowerCase())}">${escHtml(it.severity)}</span>` : ""}
+                                ${hStatus === "pending_handoff" ? '<span class="handoff-badge handoff-pending">Handoff</span>' : ""}
+                                ${hStatus === "pending_split" ? '<span class="handoff-badge handoff-split">Split</span>' : ""}
+                                ${qaBlocked ? '<span class="qa-chip blocked">QA: Blocked</span>' : ""}
+                                ${qaClear ? '<span class="qa-chip clear">QA: Ready</span>' : ""}
+                              </div>
+                            </td>
+                            <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${escHtml(it.owner ? "@" + it.owner : it.role)}</td>
+                            <td class="mono" style="font-size:11.5px;">${typeof it.points === "number" ? it.points + "p" : "—"}</td>
+                          </tr>
+                        `;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }
+
+        function renderHandoffSection(handoff) {
+          const statusLabel =
+            handoff.status === "pending_handoff"
+              ? "PENDING HANDOFF"
+              : handoff.status === "pending_split"
+                ? "PENDING SPLIT"
+                : handoff.status.toUpperCase();
+          const statusCls =
+            handoff.status === "pending_split"
+              ? "handoff-split"
+              : handoff.status === "pending_handoff"
+                ? "handoff-pending"
+                : handoff.status === "resumed"
+                  ? "handoff-resumed"
+                  : "handoff-cleared";
+          const kindLabel = handoff.kind === "task_split" ? "Task Split" : "Fresh Context";
+          const ctxParts = [];
+          if (typeof handoff.context_percent === "number") ctxParts.push(`${handoff.context_percent.toFixed(1)}%`);
+          if (typeof handoff.context_tokens === "number" && typeof handoff.context_window === "number") {
+            ctxParts.push(`${Math.round(handoff.context_tokens / 1000)}k / ${Math.round(handoff.context_window / 1000)}k`);
+          }
+
+          return `
+            <details class="handoff-details" open aria-label="Context Handoff and Split Brief">
+              <summary>
+                <span class="handoff-brief-title">Context Handoff / Split Brief${ctxParts.length ? ` · ${escHtml(ctxParts[0])}` : ""}</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                  <span class="handoff-badge ${statusCls}">${escHtml(statusLabel)}</span>
+                  <span class="tech-tag">${escHtml(kindLabel)}</span>
+                </span>
+              </summary>
+              <div class="handoff-details-body">
+                <div class="handoff-brief-meta">
+                  <span>Actor: <b>${escHtml(handoff.actor)}</b></span>
+                  ${ctxParts.length ? `<span>Context: <b class="mono">${escHtml(ctxParts.join(" · "))}</b></span>` : ""}
+                  ${handoff.created_at ? `<span>At: <code class="mono">${escHtml(handoff.created_at)}</code></span>` : ""}
+                </div>
+                ${handoff.objective ? `<div class="item-sub-hdr">Objective</div><p class="handoff-summary" style="color:var(--text-primary);font-weight:500;">${escHtml(handoff.objective)}</p>` : ""}
+                <p class="handoff-summary">${escHtml(handoff.summary)}</p>
+                ${handoff.continuation_brief ? `<div class="item-sub-hdr">Continuation Brief</div><div class="handoff-continuation">${escHtml(handoff.continuation_brief)}</div>` : ""}
+                ${(handoff.decisions || []).length ? `<div class="item-sub-hdr">Decisions (${handoff.decisions.length})</div><ul class="item-list">${handoff.decisions.map((d) => `<li>${escHtml(d)}</li>`).join("")}</ul>` : ""}
+                ${(handoff.unresolved_issues || []).length ? `<div class="item-sub-hdr handoff-issues-hdr">Unresolved Issues (${handoff.unresolved_issues.length})</div><ul class="item-list handoff-issues-list">${handoff.unresolved_issues.map((u) => `<li>${escHtml(u)}</li>`).join("")}</ul>` : ""}
+                ${(handoff.modified_files || []).length ? `<div class="item-sub-hdr">Modified Files (${handoff.modified_files.length})</div><ul class="item-list handoff-file-list">${handoff.modified_files.map((f) => `<li><code>${escHtml(f)}</code></li>`).join("")}</ul>` : ""}
+                ${(handoff.verified_checks || []).length ? `<div class="item-sub-hdr">Verified Checks (${handoff.verified_checks.length})</div><ul class="item-list">${handoff.verified_checks.map((c) => `<li>${escHtml(c)}</li>`).join("")}</ul>` : ""}
+                ${(handoff.remaining_work || []).length ? `<div class="item-sub-hdr">Remaining Work (${handoff.remaining_work.length})</div><ul class="item-list">${handoff.remaining_work.map((w) => `<li>${escHtml(w)}</li>`).join("")}</ul>` : ""}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="item-sub-hdr" style="margin:0;">Handoff Guidance</span>
+                  <button type="button" class="tip-toggle-btn" data-tip-key="handoff" aria-expanded="${state.showBoardGuide || state.openTips.has("handoff") ? "true" : "false"}" aria-label="Toggle handoff guidance" title="How to act on Context Handoff or Split Briefs">${ICO.help}</button>
+                </div>
+                ${state.showBoardGuide || state.openTips.has("handoff") ? `
+                  <div class="panel-takeaway"><strong>How to act on this brief:</strong> Dispatch a fresh-context specialist using the Continuation Brief above (or approve Split Proposals via MCP <code>board split</code>) to prevent context drift past 55–70%.</div>
+                ` : ""}
+                ${(handoff.split_proposals || []).length ? `
+                  <div class="item-sub-hdr">Split Proposals (${handoff.split_proposals.length})</div>
+                  <div class="split-proposals-list">
+                    ${handoff.split_proposals.map((sp, i) => `
+                      <article class="split-proposal-card">
+                        <div class="split-proposal-head">
+                          <strong>${i + 1}. ${escHtml(sp.title)}</strong>
+                          <span class="tech-tag">${escHtml(sp.role)}</span>
+                        </div>
+                        ${sp.rationale ? `<p class="split-proposal-rationale">${escHtml(sp.rationale)}</p>` : ""}
+                      </article>
+                    `).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            </details>
+          `;
+        }
+
+        function renderItemDetail(item, scopedItems, allItems, qaBlockedSet, inSheet) {
+          const ac = item.ac || [];
+          const deps = item.deps || [];
+          const notes = item.notes || [];
+          const splitFrom = item.split_from || "";
+          const navList = scopedItems.some((i) => i.id === item.id) ? scopedItems : allItems;
+          const idx = navList.findIndex((i) => i.id === item.id);
+          const prevItem = idx > 0 ? navList[idx - 1] : null;
+          const nextItem = idx >= 0 && idx < navList.length - 1 ? navList[idx + 1] : null;
+          const qaBlocked = item.state === "test" && qaBlockedSet.has(item.id);
+          const suiteCps = BOARD_DATA.suites[item.suite || "default"] || ["CP0", "CP1"];
+          const linkedRun = BOARD_DATA.testruns.find((r) => (r.items || []).includes(item.id)) || BOARD_DATA.testruns.find((r) => r.suite === (item.suite || "default"));
+
+          return `
+            <section class="${inSheet ? "item-sheet-section" : "card board-panel"}" aria-label="Selected item details">
+              ${inSheet ? "" : `
+                <div class="card-head">
+                  <h2 class="card-title"><span class="mono">${escHtml(item.id)}</span> · ${escHtml(item.type.toUpperCase())}</h2>
+                  <div class="inspector-head-actions">
+                    <button type="button" class="btn-secondary btn-sm btn-icon" data-nav-dir="prev" data-nav-item="${escHtml(prevItem ? prevItem.id : "")}" ${prevItem ? "" : "disabled"} aria-label="Previous item" title="Previous item">${ICO.prev}</button>
+                    <button type="button" class="btn-secondary btn-sm btn-icon" data-nav-dir="next" data-nav-item="${escHtml(nextItem ? nextItem.id : "")}" ${nextItem ? "" : "disabled"} aria-label="Next item" title="Next item">${ICO.next}</button>
+                    <button type="button" class="btn-secondary btn-sm btn-icon" data-close-inspector aria-label="Close inspector" title="Close inspector">${ICO.close}</button>
+                  </div>
+                </div>
+              `}
+              <div class="${inSheet ? "sheet-body" : "board-panel-body"}" style="${inSheet ? "padding:0;" : ""}">
+                <div class="item-detail-badges">
+                  <span class="state-tag state-${escHtml(item.state)}">${escHtml(item.state)}</span>
+                  ${typeof item.points === "number" ? `<span class="tech-tag mono">${item.points} pts</span>` : ""}
+                  ${item.severity ? `<span class="sev-badge sev-${escHtml(item.severity.toLowerCase())}">${escHtml(item.severity)}</span>` : ""}
+                  ${item.state === "test" ? `<span class="qa-chip ${qaBlocked ? "blocked" : "clear"}">${qaBlocked ? "QA Gate: Blocked" : "QA Gate: Ready"}</span>` : ""}
+                </div>
+                <div class="item-detail-title">${escHtml(item.title)}</div>
+                <div class="item-detail-meta">
+                  <span>Role: <b>${escHtml(item.role)}</b></span>
+                  <span>Owner: <b>${escHtml(item.owner ? "@" + item.owner : "Unassigned")}</b></span>
+                  <span>Sprint: <b class="mono">${escHtml(item.sprint || "—")}</b></span>
+                  <span>Suite: <b class="mono">${escHtml(item.suite || "default")}</b></span>
+                </div>
+
+                ${splitFrom || deps.length > 0 ? `
+                  <div class="dep-row">
+                    ${splitFrom ? `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(splitFrom)}">Split from ${escHtml(splitFrom)} ${ICO.extLink}</button>` : ""}
+                    ${deps.map((d) => allItems.some((i) => i.id === d)
+                      ? `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(d)}">Depends on ${escHtml(d)} ${ICO.extLink}</button>`
+                      : `<span class="dep-tag">Depends on ${escHtml(d)}</span>`
+                    ).join("")}
+                  </div>
+                ` : ""}
+
+                <div class="insp-cp-bar" aria-label="Required verification checkpoints">
+                  <span class="item-sub-hdr" style="margin:0;">Checkpoints${linkedRun ? ` (${escHtml(linkedRun.id)})` : ""}:</span>
+                  ${suiteCps.map((cp) => {
+                    const val = linkedRun && linkedRun.results ? linkedRun.results[cp] : "pending";
+                    const cls = val === "pass" ? "passed" : val === "fail" ? "failed" : "running";
+                    return `<span class="cp-badge cp-${cls}">${escHtml(cp)}: ${escHtml((val || "pending").toUpperCase())}</span>`;
+                  }).join("")}
+                </div>
+
+                ${item.handoff ? renderHandoffSection(item.handoff) : ""}
+
+                ${ac.length > 0 ? `
+                  <div class="item-sub-hdr">Acceptance Criteria (${ac.length})</div>
+                  <ul class="ac-checklist">
+                    ${ac.map((a) => `
+                      <li class="ac-item">
+                        ${item.state === "done" ? ICO.check : '<span class="dot-swatch" style="margin-top:5px;background:var(--border-strong);"></span>'}
+                        <span>${escHtml(a)}</span>
+                      </li>
+                    `).join("")}
+                  </ul>
+                ` : ""}
+
+                ${notes.length > 0 ? `
+                  <div class="item-sub-hdr">Notes Timeline (${notes.length})</div>
+                  <ul class="notes-timeline">
+                    ${notes.slice().reverse().map((n) => `<li class="note-entry">${escHtml(n)}</li>`).join("")}
+                  </ul>
+                ` : ""}
+
+                ${inSheet ? `
+                  <div class="sheet-nav-row">
+                    <button type="button" class="btn-secondary" data-nav-dir="prev" data-nav-item="${escHtml(prevItem ? prevItem.id : "")}" ${prevItem ? "" : "disabled"}>${ICO.prev} Previous</button>
+                    <button type="button" class="btn-secondary" data-nav-dir="next" data-nav-item="${escHtml(nextItem ? nextItem.id : "")}" ${nextItem ? "" : "disabled"}>Next ${ICO.next}</button>
+                  </div>
+                ` : ""}
+              </div>
+            </section>
+          `;
+        }
+
+        function renderTestrunsPanel(runs, checkpoints) {
+          const selectedRun = runs.find((r) => r.id === state.selectedRunId) || runs[0];
+          const passedCount = runs.filter((r) => r.status === "passed").length;
+          const failedCount = runs.filter((r) => r.status === "failed").length;
+          const showQaTip = state.showBoardGuide || state.openTips.has("qa");
+          return `
+            ${showQaTip ? `
+              <div class="panel-takeaway">
+                <strong>What this shows:</strong> Server QA Gate checks whether required checkpoints passed before allowing <code>test → done</code>. <strong>CP0</strong> = Typecheck &amp; Unit Suite · <strong>CP1</strong> = Web Build · <strong>CP2</strong> = Full E2E. Click any run row to trace linked items.
+              </div>
+            ` : ""}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="cp-badge cp-passed">${passedCount} Passed</span>
+              <span class="cp-badge cp-failed">${failedCount} Failed</span>
+              <span class="tech-tag mono">Latest: ${escHtml(runs[0] ? runs[0].id : "none")}</span>
+            </div>
+            <div class="table-scroll" role="region" tabindex="0" aria-labelledby="cpMatrixTitle">
+              <table class="cp-table">
+                <caption class="sr-only">Recent verification checkpoint testruns</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Run</th>
+                    <th scope="col">Suite</th>
+                    <th scope="col">Status</th>
+                    ${checkpoints.map((cp) => `<th scope="col">${escHtml(cp)}</th>`).join("")}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${runs.map((r) => `
+                    <tr data-run-id="${escHtml(r.id)}" data-run-selected="${selectedRun && selectedRun.id === r.id ? "true" : "false"}">
+                      <th scope="row">${escHtml(r.id)}</th>
+                      <td class="mono">${escHtml(r.suite)}</td>
+                      <td><span class="cp-badge cp-${escHtml(r.status)}">${escHtml(r.status)}</span></td>
+                      ${checkpoints.map((cp) => {
+                        const val = r.results[cp];
+                        if (!val) return '<td class="cp-empty">—</td>';
+                        const cls = val === "pass" ? "passed" : val === "fail" ? "failed" : "running";
+                        return `<td><span class="cp-badge cp-${cls}">${escHtml(val)}</span></td>`;
+                      }).join("")}
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            ${selectedRun ? `
+              <div class="testrun-detail-box" aria-live="polite">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                  <strong class="mono">${escHtml(selectedRun.id)} · build ${escHtml(selectedRun.build)}</strong>
+                  <span class="cp-badge cp-${escHtml(selectedRun.status)}">${escHtml(selectedRun.status)}</span>
+                </div>
+                <span style="color:var(--text-secondary);">${escHtml(selectedRun.summary)}</span>
+                ${(selectedRun.items || []).length ? `
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                    <span class="muted" style="font-size:11px;color:var(--text-muted);">Linked items:</span>
+                    ${selectedRun.items.map((id) => `<button type="button" class="dep-tag dep-link-btn" data-jump-item="${escHtml(id)}">${escHtml(id)} ${ICO.extLink}</button>`).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            ` : ""}
+          `;
+        }
+
+        /* ================================================================
+           MAIN RENDER FUNCTION
+           ================================================================ */
+        function render() {
+          if (state.scenario === "empty") {
+            boardRoot.innerHTML = `
+              <div class="view-empty-wrap">
+                <div class="view-empty-card">
+                  <span class="tech-tag">No Active Board</span>
+                  <h2>No Agile Board Initialized</h2>
+                  <p>No <code>pipeline/board.json</code> was detected for this workspace yet. Run <code>npx agent-studio init</code> to create sprint tracking, bug severity triage, and QA-gated CP0/CP1 checkpoints.</p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                    <button type="button" class="btn-primary" id="emptyInitBtn">Load Active Sprint</button>
+                    <button type="button" class="btn-secondary" id="emptyDoctorBtn">Check Workspace in Doctor</button>
+                  </div>
+                </div>
+              </div>
+            `;
+            document.getElementById("emptyInitBtn")?.addEventListener("click", () => setScenario("active"));
+            document.getElementById("emptyDoctorBtn")?.addEventListener("click", () => setScenario("active"));
+            return;
+          }
+
+          const prevSearch = document.getElementById("boardSearchInput");
+          const hadSearchFocus = document.activeElement === prevSearch;
+          const selStart = prevSearch ? prevSearch.selectionStart : null;
+          const selEnd = prevSearch ? prevSearch.selectionEnd : null;
+
+          const sprintItems = getSprintItems();
+          const qaBlockedSet = new Set(BOARD_DATA.qaGate.blockedItems);
+          const filtered = getFilteredItems(sprintItems, qaBlockedSet);
+
+          const counts = { backlog: 0, ready: 0, design: 0, dev: 0, test: 0, blocked: 0, done: 0 };
+          for (const it of sprintItems) counts[it.state] = (counts[it.state] || 0) + 1;
+
+          const roles = Array.from(new Set(sprintItems.map((it) => it.role))).sort();
+          const openBugs = sprintItems
+            .filter((it) => it.type === "bug" && it.state !== "done")
+            .slice()
+            .sort((a, b) => (SEVERITY_ORDER[a.severity || "S4"] ?? 9) - (SEVERITY_ORDER[b.severity || "S4"] ?? 9));
+
+          const sevCounts = { S1: 0, S2: 0, S3: 0 };
+          for (const b of openBugs) {
+            if (b.severity && sevCounts[b.severity] !== undefined) sevCounts[b.severity] += 1;
+          }
+
+          const sprintBugCount = sprintItems.filter((it) => it.type === "bug").length;
+          const handoffItems = sprintItems.filter((it) => Boolean(it.handoff));
+          const pendingHandoffCount = sprintItems.filter(
+            (it) => it.handoff && (it.handoff.status === "pending_handoff" || it.handoff.status === "pending_split")
+          ).length;
+          const qaBlockedCount = sprintItems.filter((it) => it.state === "test" && qaBlockedSet.has(it.id)).length;
+          const blockedCount = counts.blocked || 0;
+          const doneTotal = counts.done || 0;
+          const backlogTotal = counts.backlog || 0;
+
+          const visibleCols = COLUMNS.filter((c) => {
+            if (c.state === "backlog" && !state.showBacklog && !state.searchQuery.trim()) return false;
+            if (c.state === "done" && !state.showDone && !state.searchQuery.trim()) return false;
+            if (c.state === "blocked" && blockedCount === 0 && state.quickFilter !== "blocked") return false;
+            return true;
+          });
+          if (!visibleCols.some((c) => c.state === state.focusedLane)) {
+            state.focusedLane = visibleCols[0] ? visibleCols[0].state : "ready";
+          }
+
+          const totalPts = Math.max(1, sumPoints(sprintItems));
+          const ptsOf = (st) => sumPoints(sprintItems.filter((it) => it.state === st));
+          const donePts = ptsOf("done");
+          const donePct = Math.round((donePts / totalPts) * 100);
+          const inProgItems = sprintItems.filter((it) => it.state === "design" || it.state === "dev");
+          const inTestItems = sprintItems.filter((it) => it.state === "test");
+          const kpiHandoffCount = pendingHandoffCount > 0 ? pendingHandoffCount : handoffItems.length;
+
+          const hasActiveFilter = Boolean(
+            state.searchQuery.trim() ||
+              state.quickFilter !== "all" ||
+              state.roleFilter !== "all" ||
+              state.typeFilter !== "all" ||
+              !state.showDone ||
+              state.showBacklog
+          );
+
+          const selectedItem =
+            sprintItems.find((i) => i.id === state.selectedItemId) ||
+            BOARD_DATA.items.find((i) => i.id === state.selectedItemId) ||
+            null;
+
+          const sprintMeta = state.sprintFilter !== "all" ? BOARD_DATA.sprints[state.sprintFilter] : null;
+          const checkpoints = ["CP0", "CP1", "CP2"];
+
+          boardRoot.setAttribute("data-cover-sub", state.coverSub);
+          boardRoot.innerHTML = `
+            <!-- SPRINT HEADER & KPI STRIP -->
+            <section class="board-header card" aria-label="Sprint overview and filters">
+              <div class="board-head-top">
+                <div class="board-title-wrap">
+                  <div class="board-title-row">
+                    <h1>${escHtml(BOARD_DATA.milestone.name)}</h1>
+                    <button
+                      type="button"
+                      class="qa-gate-btn ${qaBlockedCount > 0 ? "has-blocked" : ""}"
+                      data-quick-filter="qa_blocked"
+                      aria-pressed="${state.quickFilter === "qa_blocked" ? "true" : "false"}"
+                    >
+                      ${qaBlockedCount > 0 ? ICO.shieldWarn : ICO.shield}
+                      <span>QA Gate: ${qaBlockedCount > 0 ? `${qaBlockedCount} Blocked in Test` : "Clear"}</span>
+                    </button>
+                  </div>
+                  <p class="board-goal">
+                    <label class="sr-only" for="boardSprintSelect">Sprint scope</label>
+                    <select id="boardSprintSelect" class="board-sprint-select">
+                      <option value="S1" ${state.sprintFilter === "S1" ? "selected" : ""}>Sprint S1 (Active)</option>
+                      <option value="S0" ${state.sprintFilter === "S0" ? "selected" : ""}>Sprint S0 (Closed)</option>
+                      <option value="all" ${state.sprintFilter === "all" ? "selected" : ""}>All Sprints</option>
+                    </select>
+                    <span class="board-build-tag">build ${escHtml(BOARD_DATA.latest_build)}</span>
+                    <span>${escHtml(sprintMeta ? sprintMeta.goal : "Combined milestone backlog across all sprints")}</span>
+                  </p>
+                </div>
+                <div class="board-head-actions">
+                  <button type="button" class="btn-secondary" id="toggleBoardGuideBtn" aria-pressed="${state.showBoardGuide ? "true" : "false"}" title="Show or hide all coaching notes across board cards">${ICO.help} Guide Notes</button>
+                  <button type="button" class="btn-secondary" id="boardRefreshBtn">${ICO.refresh} Refresh</button>
+                  <button type="button" class="btn-primary" id="jumpLiveStudioBtn">${ICO.studio} Live Studio</button>
+                </div>
+              </div>
+
+              ${state.showBoardGuide ? `
+                <div class="board-coach-panel" role="region" aria-label="How to use the Agile Board">
+                  <div class="board-coach-grid">
+                    <div class="board-coach-cell">
+                      <strong>1. Spot bottlenecks early</strong>
+                      Use <em>QA Gate</em> &amp; <em>Open Bugs</em> KPIs to filter items held in Test or S1/S2 blockers before starting new stories.
+                    </div>
+                    <div class="board-coach-cell">
+                      <strong>2. Resume context handoffs</strong>
+                      Cards marked <em>Handoff</em> or <em>Split</em> carry exact continuation briefs, modified files, and verified checks in the Inspector.
+                    </div>
+                    <div class="board-coach-cell">
+                      <strong>3. Enforce QA-gated Done</strong>
+                      Select any item to verify its <em>CP0 / CP1 / CP2</em> checkpoint status and acceptance criteria before transitioning to Done.
+                    </div>
+                  </div>
+                </div>
+              ` : ""}
+
+              <div class="sprint-progress-wrap">
+                <div class="sprint-progress-meta">
+                  <span>Sprint Velocity: <strong class="mono">${donePts} / ${totalPts} pts (${donePct}%)</strong></span>
+                  <div class="sprint-seg-legend" aria-hidden="true">
+                    <span><i class="dot-swatch" style="background:var(--status-live-dot)"></i>Done ${donePts} pts</span>
+                    <span><i class="dot-swatch" style="background:var(--status-work-dot)"></i>Test ${ptsOf("test")} pts</span>
+                    <span><i class="dot-swatch" style="background:var(--status-dev-dot)"></i>Dev ${ptsOf("dev")} pts</span>
+                    <span><i class="dot-swatch" style="background:var(--status-think-dot)"></i>Design ${ptsOf("design")} pts</span>
+                    <span><i class="dot-swatch" style="background:var(--status-err-dot)"></i>Blocked ${ptsOf("blocked")} pts</span>
+                  </div>
+                  <span class="mono">${doneTotal} done · ${sprintItems.length - doneTotal} open</span>
+                </div>
+                <div class="sprint-progress-track" role="img" aria-label="Sprint points distribution: ${donePct}% done">
+                  <span class="sp-seg sp-seg-done" style="width:${(ptsOf("done") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-test" style="width:${(ptsOf("test") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-dev" style="width:${(ptsOf("dev") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-design" style="width:${(ptsOf("design") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-ready" style="width:${(ptsOf("ready") / totalPts) * 100}%"></span>
+                  <span class="sp-seg sp-seg-blocked" style="width:${(ptsOf("blocked") / totalPts) * 100}%"></span>
+                </div>
+              </div>
+
+              <div class="kpi-container">
+                <div class="kpi-strip ${kpiHandoffCount > 0 ? "has-handoff-kpi" : ""}" role="group" aria-label="Sprint metrics">
+                  <button type="button" class="kpi-card" data-jump-lane="dev" aria-pressed="${state.focusedLane === "dev" || state.focusedLane === "design" ? "true" : "false"}">
+                    <span class="kpi-lbl">In Progress</span>
+                    <span class="kpi-val-row">
+                      <b class="kpi-dev">${inProgItems.length}</b>
+                      <span class="kpi-pts">${sumPoints(inProgItems)} pts</span>
+                    </span>
+                  </button>
+                  <button type="button" class="kpi-card" data-jump-lane="test" aria-pressed="${state.focusedLane === "test" ? "true" : "false"}">
+                    <span class="kpi-lbl">In QA / Test</span>
+                    <span class="kpi-val-row">
+                      <b class="${qaBlockedCount > 0 ? "kpi-warn" : ""}">${inTestItems.length}</b>
+                      <span class="kpi-pts">${sumPoints(inTestItems)} pts</span>
+                    </span>
+                  </button>
+                  <button type="button" class="kpi-card" data-jump-lane="done" aria-pressed="${state.focusedLane === "done" ? "true" : "false"}">
+                    <span class="kpi-lbl">Done</span>
+                    <span class="kpi-val-row">
+                      <b class="kpi-ok">${doneTotal}</b>
+                      <span class="kpi-pts">${donePts} pts</span>
+                    </span>
+                  </button>
+                  <button type="button" class="kpi-card" data-quick-filter="bugs" aria-pressed="${state.quickFilter === "bugs" ? "true" : "false"}">
+                    <span class="kpi-lbl">Open Bugs</span>
+                    <span class="kpi-val-row">
+                      <b class="${openBugs.length > 0 ? "kpi-err" : "kpi-ok"}">${openBugs.length}</b>
+                      <span class="kpi-pts">${sevCounts.S1} S1 · ${sevCounts.S2} S2 · ${sevCounts.S3} S3</span>
+                    </span>
+                  </button>
+                  ${kpiHandoffCount > 0 ? `
+                    <button type="button" class="kpi-card kpi-card-handoff" data-quick-filter="handoffs" aria-pressed="${state.quickFilter === "handoffs" ? "true" : "false"}">
+                      <span class="kpi-lbl">Handoff / Split</span>
+                      <span class="kpi-val-row">
+                        <b class="kpi-warn">${kpiHandoffCount}</b>
+                        <span class="kpi-pts">${pendingHandoffCount > 0 ? "pending action" : "briefs"}</span>
+                      </span>
+                    </button>
+                  ` : ""}
+                </div>
+              </div>
+
+              <!-- FILTER & SEARCH TOOLBAR -->
+              <div class="board-toolbar" role="search" aria-label="Filter board items">
+                <div class="board-search-wrap">
+                  <label class="sr-only" for="boardSearchInput">Search items by ID, title, owner, or dependency</label>
+                  <span class="board-search-ico" aria-hidden="true">${ICO.search}</span>
+                  <input id="boardSearchInput" type="search" class="board-search-input" value="${escHtml(state.searchQuery)}" placeholder="Search ID, title, @owner, dep…" />
+                  ${state.searchQuery ? `<button type="button" class="board-search-clear" id="boardSearchClear" aria-label="Clear search">${ICO.close}</button>` : ""}
+                </div>
+
+                <div class="board-filter-chips" role="group" aria-label="Quick filters">
+                  <button type="button" class="board-filter-chip" data-quick-filter="all" aria-pressed="${state.quickFilter === "all" ? "true" : "false"}">All</button>
+                  <button type="button" class="board-filter-chip" data-quick-filter="bugs" aria-pressed="${state.quickFilter === "bugs" ? "true" : "false"}">Bugs (${sprintBugCount})</button>
+                  <button type="button" class="board-filter-chip" data-quick-filter="handoffs" aria-pressed="${state.quickFilter === "handoffs" ? "true" : "false"}">Handoffs (${handoffItems.length})</button>
+                  <button type="button" class="board-filter-chip" data-quick-filter="qa_blocked" aria-pressed="${state.quickFilter === "qa_blocked" ? "true" : "false"}">QA-Blocked (${qaBlockedCount})</button>
+                  ${blockedCount > 0 || state.quickFilter === "blocked" ? `<button type="button" class="board-filter-chip" data-quick-filter="blocked" aria-pressed="${state.quickFilter === "blocked" ? "true" : "false"}">Blocked (${blockedCount})</button>` : ""}
+                  <button type="button" class="board-filter-chip" id="toggleBacklogBtn" aria-pressed="${state.showBacklog ? "true" : "false"}">Backlog (${backlogTotal})</button>
+                  <button type="button" class="board-filter-chip" id="toggleDoneBtn" aria-pressed="${state.showDone ? "true" : "false"}">Done (${doneTotal})</button>
+                </div>
+
+                <div class="board-selects-wrap">
+                  <label class="sr-only" for="boardTypeSelect">Filter by type</label>
+                  <select id="boardTypeSelect" class="board-role-select">
+                    <option value="all" ${state.typeFilter === "all" ? "selected" : ""}>All Types</option>
+                    <option value="story" ${state.typeFilter === "story" ? "selected" : ""}>Story</option>
+                    <option value="task" ${state.typeFilter === "task" ? "selected" : ""}>Task</option>
+                    <option value="bug" ${state.typeFilter === "bug" ? "selected" : ""}>Bug</option>
+                    <option value="spike" ${state.typeFilter === "spike" ? "selected" : ""}>Spike</option>
+                  </select>
+                  <label class="sr-only" for="boardRoleSelect">Filter by role</label>
+                  <select id="boardRoleSelect" class="board-role-select">
+                    <option value="all" ${state.roleFilter === "all" ? "selected" : ""}>All Roles</option>
+                    ${roles.map((r) => `<option value="${escHtml(r)}" ${state.roleFilter === r ? "selected" : ""}>${escHtml(r)}</option>`).join("")}
+                  </select>
+                </div>
+
+                <div class="board-toolbar-meta" role="status" aria-live="polite">
+                  <span class="mono">${filtered.length} of ${sprintItems.length} items</span>
+                  ${hasActiveFilter ? `<button type="button" class="btn-secondary btn-sm" id="clearFiltersBtn">Reset</button>` : ""}
+                </div>
+              </div>
+            </section>
+
+            <!-- COVER SUB-TABS (<640px) -->
+            <div class="cover-board-subtabs" role="tablist" aria-label="Board sub-views">
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="board" aria-selected="${state.coverSub === "board" ? "true" : "false"}">Board (${filtered.length})</button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="bugs" aria-selected="${state.coverSub === "bugs" ? "true" : "false"}">Bugs (${openBugs.length})</button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-sub="qa" aria-selected="${state.coverSub === "qa" ? "true" : "false"}">QA Runs (${BOARD_DATA.testruns.length})</button>
+            </div>
+
+            <!-- MAIN SPLIT WORKSPACE -->
+            <div class="board-split" style="--board-left:${state.boardLeftFrac}fr;--board-right:${(1 - state.boardLeftFrac).toFixed(3)}fr;">
+              <div class="board-main-col" data-lane-mode="${escHtml(state.laneMode)}">
+                <div class="board-lane-bar">
+                  <div class="kanban-stage-jumps" role="group" aria-label="Jump to lifecycle lane">
+                    ${visibleCols.map((col) => {
+                      const cnt = filtered.filter((it) => it.state === col.state).length;
+                      return `
+                        <button type="button" class="stage-jump-btn" data-jump-col="${col.state}" aria-pressed="${state.focusedLane === col.state ? "true" : "false"}">
+                          <i class="dot-swatch" style="background:${col.dot}" aria-hidden="true"></i>
+                          <span>${escHtml(col.label)}</span>
+                          <span class="mono">(${cnt})</span>
+                        </button>
+                      `;
+                    }).join("")}
+                  </div>
+                  <div class="lane-controls-right">
+                    <div class="seg-switch lane-mode-toggle" role="group" aria-label="Fold lane layout">
+                      <button type="button" class="seg-switch-btn" data-lane-mode="focus" aria-pressed="${state.laneMode === "focus" ? "true" : "false"}">Focus Lane</button>
+                      <button type="button" class="seg-switch-btn" data-lane-mode="scroll" aria-pressed="${state.laneMode === "scroll" ? "true" : "false"}">All Cols</button>
+                    </div>
+                    <div class="seg-switch" role="group" aria-label="Board view layout">
+                      <button type="button" class="seg-switch-btn" data-view-mode="kanban" aria-pressed="${state.viewMode === "kanban" ? "true" : "false"}">${ICO.kanban} Kanban</button>
+                      <button type="button" class="seg-switch-btn" data-view-mode="list" aria-pressed="${state.viewMode === "list" ? "true" : "false"}">${ICO.list} List</button>
+                    </div>
+                  </div>
+                </div>
+
+                ${state.viewMode === "list"
+                  ? renderListView(filtered, qaBlockedSet)
+                  : `
+                    <div class="kanban-scroll" role="region" tabindex="0" aria-label="${visibleCols.length}-column sprint Kanban board">
+                      <div class="kanban-grid" style="--kanban-cols:${visibleCols.length}">
+                        ${visibleCols.map((col) => {
+                          const colItems = filtered.filter((it) => it.state === col.state);
+                          const colPts = sumPoints(colItems);
+                          const capDone = col.state === "done" && !state.doneExpanded && !state.searchQuery.trim() && colItems.length > DONE_COMPACT_LIMIT;
+                          const visibleItems = capDone ? colItems.slice(0, DONE_COMPACT_LIMIT) : colItems;
+                          const hiddenCount = colItems.length - visibleItems.length;
+                          const isBacklogCollapsed = col.state === "backlog" && state.backlogCollapsed;
+                          return `
+                            <section class="kanban-col ${col.state === "blocked" ? "is-blocked-col" : ""} ${state.focusedLane === col.state ? "is-focused-col" : ""}" data-kanban-col="${col.state}" aria-label="${escHtml(col.label)} column">
+                              <header class="kanban-col-head">
+                                <h3 class="kanban-col-title">
+                                  <i class="dot-swatch" style="background:${col.dot}" aria-hidden="true"></i>
+                                  ${escHtml(col.label)}
+                                </h3>
+                                <div class="kanban-col-badges">
+                                  ${colPts > 0 ? `<span class="kanban-col-pts">${colPts} pts</span>` : ""}
+                                  <span class="kanban-col-cnt">${colItems.length}</span>
+                                  ${col.state === "backlog" ? `<button type="button" class="btn-secondary btn-sm" style="min-block-size:24px;padding:1px 5px;" id="collapseBacklogBtn" aria-expanded="${!isBacklogCollapsed}" title="Collapse or expand Backlog">${ICO.chevron}</button>` : ""}
+                                </div>
+                              </header>
+                              ${isBacklogCollapsed ? `<div class="kanban-empty"><span>Backlog collapsed (${colItems.length} items)</span></div>` : `
+                                <div class="kanban-col-body">
+                                  ${colItems.length === 0
+                                    ? `<div class="kanban-empty">
+                                        <span>${hasActiveFilter ? "No matching items" : "No items"}</span>
+                                        ${hasActiveFilter ? '<button type="button" class="btn-secondary btn-sm" data-inline-reset>Reset filters</button>' : ""}
+                                      </div>`
+                                    : `${visibleItems.map((it) => renderKanbanCard(it, it.id === state.selectedItemId, qaBlockedSet)).join("")}
+                                       ${hiddenCount > 0 ? `<button type="button" class="done-expand-btn" id="expandDoneBtn">Show ${hiddenCount} earlier done items</button>` : ""}`
+                                  }
+                                </div>
+                              `}
+                            </section>
+                          `;
+                        }).join("")}
+                      </div>
+                    </div>
+                  `
+                }
+              </div>
+
+              <div class="panel-resizer" id="boardResizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize Kanban board and details sidebar"><span class="panel-resizer-pill" aria-hidden="true"></span></div>
+              <div class="hinge-gutter" aria-hidden="true"></div>
+
+              <aside class="board-side-col" data-active-side-tab="${escHtml(state.sideTab)}" aria-label="Item inspector, open bugs, and testrun checkpoints">
+                <div class="side-sub-tabs" role="tablist" aria-label="Details pane view">
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="inspector" aria-selected="${state.sideTab === "inspector" ? "true" : "false"}">Inspector</button>
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="bugs" aria-selected="${state.sideTab === "bugs" ? "true" : "false"}">Bugs (${openBugs.length})</button>
+                  <button type="button" role="tab" class="side-sub-btn" data-side-tab="qa" aria-selected="${state.sideTab === "qa" ? "true" : "false"}">QA (${BOARD_DATA.testruns.length})</button>
+                </div>
+
+                <div class="side-pane-section" data-side-panel="inspector">
+                  ${selectedItem
+                    ? renderItemDetail(selectedItem, sprintItems, BOARD_DATA.items, qaBlockedSet, false)
+                    : `<section class="card board-panel">
+                        <div class="card-head"><h2 class="card-title">Item Inspector</h2></div>
+                        <div class="board-panel-body" style="color:var(--text-muted);font-size:12.5px;">Select any Kanban card, list row, or bug to inspect acceptance criteria, dependencies, QA gate checkpoints, and context handoff brief.</div>
+                      </section>`
+                  }
+                </div>
+
+                <section class="card board-panel side-pane-section" data-side-panel="bugs">
+                  <div class="card-head">
+                    <h2 class="card-title">Open Bugs (${openBugs.length})</h2>
+                    <span class="bug-sev-summary">${sevCounts.S1} S1 · ${sevCounts.S2} S2 · ${sevCounts.S3} S3</span>
+                  </div>
+                  <div class="board-panel-body">
+                    ${openBugs.length === 0
+                      ? `<div class="issue-row">${ICO.check} Zero open bugs in this sprint</div>`
+                      : openBugs.map((b) => `
+                        <button type="button" class="bug-row" data-item-id="${escHtml(b.id)}" aria-pressed="${state.selectedItemId === b.id ? "true" : "false"}">
+                          <span class="sev-badge sev-${escHtml((b.severity || "S4").toLowerCase())}">${escHtml(b.severity || "BUG")}</span>
+                          <span class="bug-id">${escHtml(b.id)}</span>
+                          <span class="bug-title">${escHtml(b.title)}</span>
+                          <span class="state-tag state-${escHtml(b.state)}">${escHtml(b.state)}</span>
+                        </button>
+                      `).join("")
+                    }
+                  </div>
+                </section>
+
+                <section class="card board-panel side-pane-section" data-side-panel="qa">
+                  <div class="card-head">
+                    <h2 class="card-title" id="cpMatrixTitle">Testrun Checkpoint Matrix</h2>
+                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                      <span class="mono" style="font-size:11px;color:var(--text-muted);">${BOARD_DATA.testruns.length} runs</span>
+                      <button type="button" class="tip-toggle-btn" data-tip-key="qa" aria-expanded="${state.showBoardGuide || state.openTips.has("qa") ? "true" : "false"}" aria-label="Toggle QA gate checkpoint guide" title="CP0 = Typecheck & Unit · CP1 = Web Build · CP2 = Full E2E">${ICO.help}</button>
+                    </div>
+                  </div>
+                  <div class="board-panel-body">
+                    ${renderTestrunsPanel(BOARD_DATA.testruns, checkpoints)}
+                  </div>
+                </section>
+              </aside>
+            </div>
+          `;
+
+          bindBoardEvents(sprintItems, qaBlockedSet);
+
+          if (hadSearchFocus) {
+            const nextSearch = document.getElementById("boardSearchInput");
+            if (nextSearch) {
+              nextSearch.focus({ preventScroll: true });
+              if (selStart !== null && selEnd !== null) nextSearch.setSelectionRange(selStart, selEnd);
+            }
+          }
+        }
+
+        function openSheetForItem(item, scopedItems, qaBlockedSet) {
+          sheetHeading.textContent = `${item.id} · ${item.type.toUpperCase()}`;
+          sheetBody.innerHTML = renderItemDetail(item, scopedItems, BOARD_DATA.items, qaBlockedSet, true);
+          bindSheetEvents(scopedItems, qaBlockedSet);
+          if (!sheetDialog.open) sheetDialog.showModal();
+        }
+
+        function bindSheetEvents(scopedItems, qaBlockedSet) {
+          sheetBody.querySelectorAll("[data-nav-item]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.dataset.navItem;
+              const target = BOARD_DATA.items.find((i) => i.id === id);
+              if (!target) return;
+              state.selectedItemId = id;
+              state.lastTriggerId = id;
+              revealItem(target);
+              openSheetForItem(target, scopedItems, qaBlockedSet);
+              render();
+            });
+          });
+          sheetBody.querySelectorAll("[data-jump-item]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.dataset.jumpItem;
+              const target = BOARD_DATA.items.find((i) => i.id === id);
+              if (!target) return;
+              state.selectedItemId = id;
+              state.lastTriggerId = id;
+              revealItem(target);
+              openSheetForItem(target, scopedItems, qaBlockedSet);
+              render();
+            });
+          });
+        }
+
+        function bindBoardEvents(sprintItems, qaBlockedSet) {
+          document.getElementById("toggleBoardGuideBtn")?.addEventListener("click", () => {
+            state.showBoardGuide = !state.showBoardGuide;
+            render();
+          });
+
+          boardRoot.querySelectorAll("[data-tip-key]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const key = btn.dataset.tipKey;
+              if (!key) return;
+              if (state.openTips.has(key)) state.openTips.delete(key);
+              else state.openTips.add(key);
+              render();
+            });
+          });
+
+          document.getElementById("boardSprintSelect")?.addEventListener("change", (e) => {
+            state.sprintFilter = e.target.value;
+            state.doneExpanded = false;
+            render();
+          });
+
+          document.getElementById("boardSearchInput")?.addEventListener("input", (e) => {
+            state.searchQuery = e.target.value;
+            render();
+          });
+
+          document.getElementById("boardSearchClear")?.addEventListener("click", () => {
+            state.searchQuery = "";
+            render();
+          });
+
+          document.getElementById("boardTypeSelect")?.addEventListener("change", (e) => {
+            state.typeFilter = e.target.value;
+            render();
+          });
+
+          document.getElementById("boardRoleSelect")?.addEventListener("change", (e) => {
+            state.roleFilter = e.target.value;
+            render();
+          });
+
+          document.getElementById("toggleDoneBtn")?.addEventListener("click", () => {
+            state.showDone = !state.showDone;
+            render();
+          });
+
+          document.getElementById("toggleBacklogBtn")?.addEventListener("click", () => {
+            state.showBacklog = !state.showBacklog;
+            if (state.showBacklog) state.focusedLane = "backlog";
+            render();
+          });
+
+          document.getElementById("collapseBacklogBtn")?.addEventListener("click", () => {
+            state.backlogCollapsed = !state.backlogCollapsed;
+            render();
+          });
+
+          document.getElementById("expandDoneBtn")?.addEventListener("click", () => {
+            state.doneExpanded = true;
+            render();
+          });
+
+          const resetFilters = () => {
+            state.searchQuery = "";
+            state.quickFilter = "all";
+            state.roleFilter = "all";
+            state.typeFilter = "all";
+            state.showDone = true;
+            state.showBacklog = false;
+            render();
+          };
+          document.getElementById("clearFiltersBtn")?.addEventListener("click", resetFilters);
+          boardRoot.querySelectorAll("[data-inline-reset]").forEach((b) => b.addEventListener("click", resetFilters));
+
+          boardRoot.querySelectorAll("[data-quick-filter]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const next = btn.dataset.quickFilter;
+              state.quickFilter = state.quickFilter === next && next !== "all" ? "all" : next;
+              render();
+            });
+          });
+
+          boardRoot.querySelectorAll("[data-jump-lane], [data-jump-col]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const lane = btn.dataset.jumpLane || btn.dataset.jumpCol;
+              if (!lane) return;
+              state.focusedLane = lane;
+              if (lane === "backlog") state.showBacklog = true;
+              if (lane === "done") state.showDone = true;
+              render();
+              boardRoot.querySelector(`[data-kanban-col="${lane}"]`)?.scrollIntoView({ behavior: "auto", block: "nearest", inline: "start" });
+            });
+          });
+
+          boardRoot.querySelectorAll("[data-lane-mode]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.laneMode = btn.dataset.laneMode;
+              render();
+            });
+          });
+
+          boardRoot.querySelectorAll("[data-view-mode]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.viewMode = btn.dataset.viewMode;
+              render();
+            });
+          });
+
+          // WAI-ARIA tablist click + ArrowLeft/ArrowRight for Cover Subtabs & Fold Open Side Tabs
+          const wireTablist = (selector, onSelect) => {
+            const tabs = Array.from(boardRoot.querySelectorAll(selector));
+            tabs.forEach((tab, idx) => {
+              tab.addEventListener("click", () => onSelect(tab));
+              tab.addEventListener("keydown", (e) => {
+                let nextIdx = -1;
+                if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+                else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                else if (e.key === "Home") nextIdx = 0;
+                else if (e.key === "End") nextIdx = tabs.length - 1;
+                if (nextIdx >= 0) {
+                  e.preventDefault();
+                  onSelect(tabs[nextIdx]);
+                  boardRoot.querySelectorAll(selector)[nextIdx]?.focus();
+                }
+              });
+            });
+          };
+
+          wireTablist("[data-cover-sub]", (tab) => {
+            state.coverSub = tab.dataset.coverSub;
+            render();
+          });
+
+          wireTablist("[data-side-tab]", (tab) => {
+            state.sideTab = tab.dataset.sideTab;
+            render();
+          });
+
+          boardRoot.querySelectorAll("[data-item-id]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.dataset.itemId;
+              if (!id) return;
+              const item = BOARD_DATA.items.find((i) => i.id === id);
+              if (!item) return;
+              state.lastTriggerId = id;
+              state.lastTriggerKind = btn.classList.contains("bug-row") ? "bug-row" : "k-card";
+              if (isCoverMode()) {
+                state.selectedItemId = id;
+                render();
+                openSheetForItem(item, sprintItems, qaBlockedSet);
+                return;
+              }
+              state.selectedItemId = state.selectedItemId === id ? null : id;
+              if (isFoldOpenMode() && state.selectedItemId) state.sideTab = "inspector";
+              render();
+            });
+          });
+
+          boardRoot.querySelectorAll("[data-nav-item]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.dataset.navItem;
+              const target = BOARD_DATA.items.find((i) => i.id === id);
+              if (!target) return;
+              state.selectedItemId = id;
+              revealItem(target);
+              render();
+            });
+          });
+
+          boardRoot.querySelectorAll("[data-jump-item]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.dataset.jumpItem;
+              const target = BOARD_DATA.items.find((i) => i.id === id);
+              if (!target) return;
+              state.selectedItemId = id;
+              revealItem(target);
+              if (isFoldOpenMode()) state.sideTab = "inspector";
+              render();
+            });
+          });
+
+          boardRoot.querySelector("[data-close-inspector]")?.addEventListener("click", () => {
+            state.selectedItemId = null;
+            render();
+          });
+
+          boardRoot.querySelectorAll("[data-run-id]").forEach((row) => {
+            row.addEventListener("click", () => {
+              state.selectedRunId = row.dataset.runId;
+              render();
+            });
+          });
+
+          // Interactive desktop split resizer
+          const resizer = document.getElementById("boardResizer");
+          const split = boardRoot.querySelector(".board-split");
+          if (resizer && split) {
+            resizer.addEventListener("pointerdown", (e) => {
+              e.preventDefault();
+              resizer.setPointerCapture(e.pointerId);
+              const rect = split.getBoundingClientRect();
+              const applySplit = (frac) => {
+                state.boardLeftFrac = Number(frac.toFixed(3));
+                split.style.setProperty("--board-left", `${state.boardLeftFrac}fr`);
+                split.style.setProperty("--board-right", `${(1 - state.boardLeftFrac).toFixed(3)}fr`);
+              };
+              const onMove = (ev) => {
+                const frac = Math.min(0.75, Math.max(0.42, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+                applySplit(frac);
+              };
+              const onUp = () => {
+                resizer.removeEventListener("pointermove", onMove);
+                resizer.removeEventListener("pointerup", onUp);
+              };
+              resizer.addEventListener("pointermove", onMove);
+              resizer.addEventListener("pointerup", onUp);
+            });
+            resizer.addEventListener("keydown", (e) => {
+              const applyKeySplit = (frac) => {
+                state.boardLeftFrac = Number(frac.toFixed(3));
+                split.style.setProperty("--board-left", `${state.boardLeftFrac}fr`);
+                split.style.setProperty("--board-right", `${(1 - state.boardLeftFrac).toFixed(3)}fr`);
+              };
+              if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                applyKeySplit(Math.max(0.42, state.boardLeftFrac - 0.04));
+              } else if (e.key === "ArrowRight") {
+                e.preventDefault();
+                applyKeySplit(Math.min(0.75, state.boardLeftFrac + 0.04));
+              }
+            });
+          }
+        }
+
+        /* ================================================================
+           DIALOG LIGHT-DISMISS + SAFARI FALLBACK + PREVIEW CONTROLS
+           ================================================================ */
+        sheetCloseBtn.addEventListener("click", () => sheetDialog.close());
+        sheetDialog.addEventListener("close", () => {
+          if (state.lastTriggerId) {
+            const trigger = boardRoot.querySelector(`.${state.lastTriggerKind}[data-item-id="${state.lastTriggerId}"]`);
+            if (trigger) trigger.focus({ preventScroll: true });
+          }
+        });
+
+        if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+          let pressedOutside = false;
+          const isOutside = (e) => {
+            const r = sheetDialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          sheetDialog.addEventListener("pointerdown", (e) => {
+            pressedOutside = e.target === sheetDialog && isOutside(e);
+          });
+          sheetDialog.addEventListener("pointerup", (e) => {
+            if (pressedOutside && e.target === sheetDialog && isOutside(e)) sheetDialog.close();
+            pressedOutside = false;
+          });
+        }
+
+        document.querySelectorAll("[data-set-theme]").forEach((b) =>
+          b.addEventListener("click", () => setTheme(b.dataset.setTheme))
+        );
+        document.querySelectorAll("[data-set-scope]").forEach((b) =>
+          b.addEventListener("click", () => setScope(b.dataset.setScope))
+        );
+        document.querySelectorAll("[data-set-sim]").forEach((b) =>
+          b.addEventListener("click", () => setSim(b.dataset.setSim))
+        );
+        document.querySelectorAll("[data-set-scenario]").forEach((b) =>
+          b.addEventListener("click", () => setScenario(b.dataset.setScenario))
+        );
+        hdrThemeBtn.addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && !sheetDialog.open && state.selectedItemId && !isCoverMode()) {
+            state.selectedItemId = null;
+            render();
+          }
+        });
+
+        setTheme("dark");
+        setScope("standalone");
+        setSim("desktop");
+        render();
+      })();
+    </script>
+  </body>
+</html>

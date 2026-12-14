@@ -171,7 +171,9 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 
 function resolveRealSafe(p: string): string {
   try {
-    return fs.realpathSync(p);
+    return typeof fs.realpathSync.native === "function"
+      ? fs.realpathSync.native(p)
+      : fs.realpathSync(p);
   } catch {
     return path.resolve(p);
   }

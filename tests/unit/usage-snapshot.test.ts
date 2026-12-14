@@ -22,6 +22,7 @@ interface AgentContextStats {
 
 interface ReconstructedSnapshot {
   agents: AgentNodeSnapshot[];
+  counters?: { activeAgents: number };
 }
 
 interface WebSnapshotExports {
@@ -320,5 +321,65 @@ describe("S1-82 web/src/state/snapshot context & usage helpers", () => {
     assert.ok(rootPreservedAbsent?.usage);
     assert.equal(rootPreservedAbsent.usage.contextTokens, 40_000);
     assert.equal(rootPreservedAbsent.usage.contextPercent, 20);
+  });
+
+  it("BUG-59: buildSnapshot reverts optimistic subagent_spawn on matching error tool_end without waking DONE node", () => {
+    const t0 = 1_700_000_000;
+    const mk = (id: string, extra: Partial<NormalizedEvent>): NormalizedEvent => ({
+      id,
+      ts: new Date((extra.epoch ?? t0) * 1000).toISOString(),
+      epoch: extra.epoch ?? t0,
+      ide: "antigravity",
+      channel: "passive",
+      sessionId: "s-bug59-web",
+      agentId: "root",
+      kind: "tool_start",
+      summary: id,
+      ...extra,
+    });
+    const events: NormalizedEvent[] = [
+      mk("w1", {
+        kind: "subagent_spawn",
+        targetAgentId: "frontend-engineer",
+        toolCallId: "call-1",
+        epoch: t0,
+        summary: "Spawned FE #1",
+      }),
+      mk("w2", {
+        agentId: "frontend-engineer",
+        parentAgentId: "root",
+        kind: "subagent_done",
+        epoch: t0 + 5,
+        summary: "Phase 1 complete",
+      }),
+      mk("w3", {
+        kind: "subagent_spawn",
+        targetAgentId: "frontend-engineer",
+        toolCallId: "call-err",
+        epoch: t0 + 15,
+        summary: "Spawned BUG-58 fixer",
+      }),
+      mk("w4", {
+        kind: "tool_end",
+        toolName: "invoke_subagent",
+        toolCallId: "call-err",
+        epoch: t0 + 16,
+        summary: "Failed: Spawn BUG-58 fixer",
+        payload: { isError: true, status: "error" },
+      }),
+      mk("w5", {
+        kind: "assistant_turn_end",
+        epoch: t0 + 20,
+        summary: "Fallback handled",
+      }),
+    ];
+
+    const snap = webSnapshot.buildSnapshot(events, events.length - 1);
+    const fe = snap.agents.find((a) => a.id === "frontend-engineer");
+    assert.ok(fe);
+    assert.equal(fe.status, "DONE");
+    assert.equal(fe.summary, "Phase 1 complete");
+    assert.equal(fe.thinkingSince, undefined);
+    assert.equal(snap.counters?.activeAgents ?? 0, 0);
   });
 });
