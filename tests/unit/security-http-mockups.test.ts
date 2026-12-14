@@ -7,6 +7,8 @@ import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import {
   computeHealthProof,
+  createMockupStub,
+  discoverMockups,
   generateAuthToken,
   getRuntimeTokenPath,
   isProtectedWorkspaceRoot,
@@ -19,6 +21,7 @@ import {
   writeRuntimeServerToken,
 } from "../../src/server/index.js";
 import { createStudioServer, isLoopbackHost } from "../../src/server/http-server.js";
+import { registerProject } from "../../src/board/index.js";
 
 const tempDirs: string[] = [];
 
@@ -1096,6 +1099,393 @@ describe("Security Hardening — Runtime Tokens, HTTP Auth, Isolated Mockups & D
       assert.equal(readRuntimeServerToken(port, runtimeHome), null);
     } finally {
       await srv.close();
+    }
+  });
+
+  it("7. BUG-55: Antigravity worktree carve-out in isProtectedWorkspaceRoot, isSafeScanRoot, createMockupStub & POST /api/prompts", async () => {
+    const tmpDir = await makeTempDir("as-sec-wt-");
+    const fakeHome = path.join(tmpDir, "home");
+    const geminiRoot = path.join(fakeHome, ".gemini");
+    const configDir = path.join(geminiRoot, "config");
+    const brainDir = path.join(geminiRoot, "brain");
+    const agyDir = path.join(geminiRoot, "antigravity");
+    const agyBrainDir = path.join(agyDir, "brain");
+    const worktreesDir = path.join(agyDir, "worktrees");
+    const repoDir = path.join(worktreesDir, "AgentVisualizer");
+    const worktreeDir = path.join(repoDir, "ui_ux_pro_max_redesign");
+    const worktreeSubdir = path.join(worktreeDir, "packages", "web");
+    const sshDir = path.join(fakeHome, ".ssh");
+    const awsDir = path.join(fakeHome, ".aws");
+    const gnupgDir = path.join(fakeHome, ".gnupg");
+
+    await fs.mkdir(worktreeSubdir, { recursive: true });
+    await fs.mkdir(configDir, { recursive: true });
+    await fs.mkdir(brainDir, { recursive: true });
+    await fs.mkdir(agyBrainDir, { recursive: true });
+    await fs.mkdir(sshDir, { recursive: true });
+    await fs.mkdir(awsDir, { recursive: true });
+    await fs.mkdir(gnupgDir, { recursive: true });
+
+    const prevHome = process.env.HOME;
+    process.env.HOME = fakeHome;
+    try {
+      // Allowed: valid Antigravity worktree (>= 2 segments under worktrees/) and subdirs
+      assert.equal(isProtectedWorkspaceRoot(worktreeDir), false);
+      assert.equal(isProtectedWorkspaceRoot(worktreeSubdir), false);
+      assert.equal(
+        isProtectedWorkspaceRoot(
+          path.join(
+            os.homedir(),
+            ".gemini",
+            "antigravity",
+            "worktrees",
+            "AgentVisualizer",
+            "ui_ux_pro_max_redesign",
+          ),
+        ),
+        false,
+      );
+
+      // Windows case-insensitive drive letters & mixed separators
+      if (process.platform === "win32") {
+        const driveFlipped =
+          worktreeDir[0] === worktreeDir[0]!.toLowerCase()
+            ? worktreeDir[0]!.toUpperCase() + worktreeDir.slice(1)
+            : worktreeDir[0]!.toLowerCase() + worktreeDir.slice(1);
+        assert.equal(isProtectedWorkspaceRoot(driveFlipped.replace(/\\/g, "/")), false);
+      }
+
+      // Blocked: ~/.gemini and non-worktree / shallow paths
+      assert.equal(isProtectedWorkspaceRoot(geminiRoot), true);
+      assert.equal(isProtectedWorkspaceRoot(configDir), true);
+      assert.equal(isProtectedWorkspaceRoot(brainDir), true);
+      assert.equal(isProtectedWorkspaceRoot(agyDir), true);
+      assert.equal(isProtectedWorkspaceRoot(agyBrainDir), true);
+      assert.equal(isProtectedWorkspaceRoot(worktreesDir), true);
+      assert.equal(isProtectedWorkspaceRoot(repoDir), true);
+
+      // Blocked: sensitive subdirs directly and nested inside worktree
+      assert.equal(isProtectedWorkspaceRoot(sshDir), true);
+      assert.equal(isProtectedWorkspaceRoot(awsDir), true);
+      assert.equal(isProtectedWorkspaceRoot(gnupgDir), true);
+      assert.equal(isProtectedWorkspaceRoot(path.join(sshDir, "keys")), true);
+      assert.equal(isProtectedWorkspaceRoot(path.join(worktreeDir, ".ssh")), true);
+      assert.equal(isProtectedWorkspaceRoot(path.join(worktreeDir, "sub", ".aws")), true);
+      assert.equal(isProtectedWorkspaceRoot(path.join(worktreeDir, ".gnupg")), true);
+      assert.equal(isProtectedWorkspaceRoot(path.join(worktreeDir, ".gemini")), true);
+
+      // Blocked: path traversal (..) escaping worktree
+      assert.equal(
+        isProtectedWorkspaceRoot(path.join(worktreeDir, "..", "..", "..", "config")),
+        true,
+      );
+      assert.equal(isProtectedWorkspaceRoot(path.join(worktreeDir, "..")), true);
+      assert.equal(
+        isProtectedWorkspaceRoot(`${worktreeDir}/../../../config`),
+        true,
+      );
+
+      // Blocked: symlink inside worktree resolving to ~/.gemini/config or ~/.ssh
+      const escapeConfig = path.join(worktreeDir, "escape-config");
+      const escapeSsh = path.join(worktreeDir, "escape-ssh");
+      let symlinksReady = false;
+      try {
+        await fs.symlink(
+          configDir,
+          escapeConfig,
+          process.platform === "win32" ? "junction" : "dir",
+        );
+        await fs.symlink(
+          sshDir,
+          escapeSsh,
+          process.platform === "win32" ? "junction" : "dir",
+        );
+        symlinksReady = true;
+      } catch {
+        symlinksReady = false;
+      }
+      if (symlinksReady) {
+        assert.equal(isProtectedWorkspaceRoot(escapeConfig), true);
+        assert.equal(isProtectedWorkspaceRoot(path.join(escapeConfig, "nested")), true);
+        assert.equal(isProtectedWorkspaceRoot(escapeSsh), true);
+      }
+
+      // Initialize worktree as an Agent Studio workspace and verify gallery scan, stub creation & POST /api/prompts
+      await fs.mkdir(path.join(worktreeDir, ".agent-team"), { recursive: true });
+      await fs.writeFile(
+        path.join(worktreeDir, ".agent-team", "team.yaml"),
+        "schemaVersion: 1\nproject:\n  id: agent-visualizer\n  title: Agent Visualizer\n",
+        "utf8",
+      );
+      await fs.mkdir(path.join(worktreeDir, "docs", "mockups", "wt-demo"), {
+        recursive: true,
+      });
+      await fs.writeFile(
+        path.join(worktreeDir, "docs", "mockups", "wt-demo", "mockup.html"),
+        "<html><body>wt demo</body></html>",
+        "utf8",
+      );
+
+      // isSafeScanRoot via scanMockupEntries
+      const scannedWt = await scanMockupEntries({ workspace: worktreeDir });
+      assert.equal(scannedWt.some((m) => m.slug === "wt-demo"), true);
+      const scannedConfig = await scanMockupEntries({ workspace: configDir });
+      assert.equal(scannedConfig.length, 0);
+
+      // createMockupStub
+      const stubRes = await createMockupStub(worktreeDir, {
+        slug: "wt-stub",
+        title: "Worktree Stub",
+      });
+      assert.equal(stubRes.created, true);
+      assert.equal(stubRes.slug, "wt-stub");
+      await assert.rejects(
+        () => createMockupStub(repoDir, { slug: "bad-depth" }),
+        /Unsafe workspace root/i,
+      );
+
+      // POST /api/prompts via isAuthorizedWorkspaceRoot
+      const srv = createStudioServer({
+        ...createIsolatedServerDirs(tmpDir),
+        runtimeTokenHomeDir: path.join(tmpDir, "rt-home"),
+      });
+      const { port } = await srv.listen(0, "127.0.0.1");
+      const base = `http://127.0.0.1:${port}`;
+      const authHeaders = {
+        Authorization: `Bearer ${srv.authToken}`,
+        "Content-Type": "application/json",
+      };
+      try {
+        const okPrompt = await fetch(`${base}/api/prompts`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            title: "Worktree review",
+            questions: [{ header: "Confirm", question: "Proceed?", type: "text" }],
+            workspacePath: worktreeDir,
+          }),
+        });
+        assert.equal(okPrompt.status, 201);
+
+        for (const blockedPath of [configDir, repoDir, worktreesDir]) {
+          const blockedPrompt = await fetch(`${base}/api/prompts`, {
+            method: "POST",
+            headers: authHeaders,
+            body: JSON.stringify({
+              title: "Blocked review",
+              questions: [{ header: "Confirm", question: "Proceed?", type: "text" }],
+              workspacePath: blockedPath,
+            }),
+          });
+          assert.equal(blockedPrompt.status, 403);
+        }
+      } finally {
+        await srv.close();
+      }
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+    }
+  });
+
+  it("8. BUG-56: discoverMockups & /api/mockups preserve workspace-scoped worktree mockups when manifest project.id differs from registered project slug", async () => {
+    const tmpDir = await makeTempDir("as-sec-wt-proj-");
+    const fakeHome = path.join(tmpDir, "home");
+    const studioHome = path.join(tmpDir, "studio-home");
+    const worktreeDir = path.join(
+      fakeHome,
+      ".gemini",
+      "antigravity",
+      "worktrees",
+      "AgentVisualizer",
+      "ui_ux_pro_max_redesign",
+    );
+    await fs.mkdir(path.join(worktreeDir, ".agent-team"), { recursive: true });
+    await fs.mkdir(
+      path.join(worktreeDir, "docs", "mockups", "redesign-00-design-system"),
+      { recursive: true },
+    );
+    await fs.writeFile(
+      path.join(worktreeDir, ".agent-team", "team.yaml"),
+      [
+        "schemaVersion: 1",
+        "project:",
+        "  id: agent-studio",
+        "  title: Agent Studio",
+        "  mockupsDirs:",
+        "    - docs/mockups",
+        "roster:",
+        "  - id: orchestrator",
+        "    name: Orchestrator",
+        "    roleType: orchestrator",
+        "    boardRole: orchestrator",
+        "    promptFile: prompts/orchestrator.md",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(
+        worktreeDir,
+        "docs",
+        "mockups",
+        "redesign-00-design-system",
+        "mockup.html",
+      ),
+      "<html><body>design system</body></html>",
+      "utf8",
+    );
+
+    const mainRepoDir = path.join(tmpDir, "main-agent-studio");
+    await fs.mkdir(path.join(mainRepoDir, ".agent-team"), { recursive: true });
+    await fs.mkdir(
+      path.join(mainRepoDir, "docs", "mockups", "main-only-mockup"),
+      { recursive: true },
+    );
+    await fs.writeFile(
+      path.join(mainRepoDir, ".agent-team", "team.yaml"),
+      [
+        "schemaVersion: 1",
+        "project:",
+        "  id: agent-studio",
+        "  title: Agent Studio",
+        "  mockupsDirs:",
+        "    - docs/mockups",
+        "roster:",
+        "  - id: orchestrator",
+        "    name: Orchestrator",
+        "    roleType: orchestrator",
+        "    boardRole: orchestrator",
+        "    promptFile: prompts/orchestrator.md",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(mainRepoDir, "docs", "mockups", "main-only-mockup", "mockup.html"),
+      "<html><body>main repo</body></html>",
+      "utf8",
+    );
+
+    const prevHome = process.env.HOME;
+    const prevStudioHome = process.env.AGENT_STUDIO_HOME;
+    process.env.HOME = fakeHome;
+    process.env.AGENT_STUDIO_HOME = studioHome;
+    try {
+      registerProject({
+        id: "agent-studio",
+        title: "Agent Studio",
+        root: mainRepoDir,
+      });
+      registerProject({
+        id: "agent-studio-ui-ux-pro-max-redesign",
+        title: "Agent Studio (worktree: ui_ux_pro_max_redesign)",
+        root: worktreeDir,
+      });
+
+      // With workspace + mismatched manifest project.id ("agent-studio"), worktree mockups are preserved
+      const wsResult = await discoverMockups({
+        workspace: worktreeDir,
+        project: "agent-studio",
+      });
+      assert.equal(
+        wsResult.mockups.some((m) => m.slug === "redesign-00-design-system"),
+        true,
+      );
+      assert.equal(wsResult.selected?.slug, "redesign-00-design-system");
+
+      // Without workspace, strict project filtering remains unchanged
+      const strictMiss = await discoverMockups({ project: "other" });
+      assert.equal(strictMiss.mockups.length, 0);
+      const strictHit = await discoverMockups({
+        project: "agent-studio-ui-ux-pro-max-redesign",
+      });
+      assert.equal(
+        strictHit.mockups.some((m) => m.slug === "redesign-00-design-system"),
+        true,
+      );
+
+      // End-to-end HTTP /api/mockups, /api/prompts, and /api/mockups/chat with ?project=agent-studio&workspace=<worktree>
+      const srv = createStudioServer({
+        ...createIsolatedServerDirs(tmpDir),
+        runtimeTokenHomeDir: path.join(tmpDir, "rt-home"),
+      });
+      const { port } = await srv.listen(0, "127.0.0.1");
+      const base = `http://127.0.0.1:${port}`;
+      const authHeaders = {
+        Authorization: `Bearer ${srv.authToken}`,
+        "Content-Type": "application/json",
+      };
+      try {
+        const promptRes = await fetch(`${base}/api/prompts`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            title: "Review design system",
+            questions: [{ header: "Confirm", question: "Approve?", type: "text" }],
+            workspacePath: worktreeDir,
+            projectId: "agent-studio-ui-ux-pro-max-redesign",
+            mockupId: "redesign-00-design-system",
+          }),
+        });
+        assert.equal(promptRes.status, 201);
+
+        const mockupsRes = await fetch(
+          `${base}/api/mockups?project=agent-studio&workspace=${encodeURIComponent(worktreeDir)}`,
+          { headers: { Authorization: `Bearer ${srv.authToken}` } },
+        );
+        assert.equal(mockupsRes.status, 200);
+        const mockupsBody = (await mockupsRes.json()) as {
+          mockups: Array<{ slug: string }>;
+          selected?: { slug: string; active_prompt?: { title: string } | null } | null;
+        };
+        assert.equal(
+          mockupsBody.mockups.some((m) => m.slug === "redesign-00-design-system"),
+          true,
+        );
+        assert.equal(
+          mockupsBody.mockups.some((m) => m.slug === "main-only-mockup"),
+          false,
+        );
+        assert.equal(mockupsBody.selected?.slug, "redesign-00-design-system");
+        assert.equal(mockupsBody.selected?.active_prompt?.title, "Review design system");
+
+        const chatRes = await fetch(
+          `${base}/api/mockups/chat?id=redesign-00-design-system&project=agent-studio&workspace=${encodeURIComponent(worktreeDir)}`,
+          { headers: { Authorization: `Bearer ${srv.authToken}` } },
+        );
+        assert.equal(chatRes.status, 200);
+        const chatBody = (await chatRes.json()) as {
+          ok: boolean;
+          activePrompt?: { title: string } | null;
+        };
+        assert.equal(chatBody.ok, true);
+        assert.equal(chatBody.activePrompt?.title, "Review design system");
+
+        // POST /api/mockups/chat auto-resolves pending prompt on worktree even with project="agent-studio"
+        const postChatRes = await fetch(`${base}/api/mockups/chat`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            id: "redesign-00-design-system",
+            workspace: worktreeDir,
+            project: "agent-studio",
+            text: "Looks great, approved!",
+          }),
+        });
+        assert.equal(postChatRes.status, 201);
+        const postChatBody = (await postChatRes.json()) as {
+          ok: boolean;
+          delivery?: string;
+        };
+        assert.equal(postChatBody.ok, true);
+        assert.equal(postChatBody.delivery, "answered_prompt");
+      } finally {
+        await srv.close();
+      }
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevStudioHome === undefined) delete process.env.AGENT_STUDIO_HOME;
+      else process.env.AGENT_STUDIO_HOME = prevStudioHome;
     }
   });
 });

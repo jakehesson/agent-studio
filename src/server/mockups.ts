@@ -100,6 +100,32 @@ function resolveRealWithAncestorSync(targetPath: string): string {
   }
 }
 
+function isAllowedAntigravityWorktree(
+  candNorm: string,
+  geminiSubtreeNorm: string,
+  sensitiveSubdirSet: ReadonlySet<string>,
+): boolean {
+  const worktreesPrefix = `${geminiSubtreeNorm}/antigravity/worktrees/`;
+  if (!candNorm.startsWith(worktreesPrefix)) {
+    return false;
+  }
+  const rel = candNorm.slice(worktreesPrefix.length);
+  if (!rel) return false;
+  const segments = rel.split("/").filter(Boolean);
+  // Require at least <repo>/<worktree> (depth >= 2 under worktrees/)
+  if (segments.length < 2) return false;
+  for (const seg of segments) {
+    if (
+      seg === "." ||
+      seg === ".." ||
+      sensitiveSubdirSet.has(seg.toLowerCase())
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isProtectedWorkspaceRoot(
   root: string,
   options?: { allowTempSubdirs?: boolean },
@@ -187,10 +213,11 @@ export function isProtectedWorkspaceRoot(
     ".vscode",
     ".agent-studio",
   ];
-  const protectedHomeSubtrees: string[] = [];
+  const sensitiveSubdirSet = new Set(sensitiveSubdirs);
+  const protectedHomeSubtrees: Array<{ sub: string; path: string }> = [];
   for (const hNorm of homePaths) {
     for (const sub of sensitiveSubdirs) {
-      protectedHomeSubtrees.push(`${hNorm}/${sub}`);
+      protectedHomeSubtrees.push({ sub, path: `${hNorm}/${sub}` });
     }
   }
 
@@ -245,8 +272,17 @@ export function isProtectedWorkspaceRoot(
     if (/^\/\/[^/]+\/[^/]+$/.test(cand)) return true;
 
     if (homePaths.has(cand) || homeAncestors.has(cand)) return true;
-    for (const sub of protectedHomeSubtrees) {
-      if (cand === sub || cand.startsWith(sub + "/")) return true;
+    for (const entry of protectedHomeSubtrees) {
+      if (cand === entry.path || cand.startsWith(entry.path + "/")) {
+        // Carve out Antigravity git worktrees strictly under ~/.gemini/antigravity/worktrees/<repo>/<worktree>
+        if (
+          entry.sub === ".gemini" &&
+          isAllowedAntigravityWorktree(cand, entry.path, sensitiveSubdirSet)
+        ) {
+          continue;
+        }
+        return true;
+      }
     }
     if (tempRoots.has(cand)) return true;
 
@@ -1075,7 +1111,8 @@ export async function discoverMockups(options?: {
   );
 
   const pf = options?.project?.trim();
-  const rawFiltered =
+  const wsScoped = Boolean(options?.workspace?.trim());
+  const exactMatches =
     pf && pf.toUpperCase() !== "ALL"
       ? allItems.filter(
           (m) =>
@@ -1083,6 +1120,10 @@ export async function discoverMockups(options?: {
             m.project_name.toLowerCase() === pf.toLowerCase(),
         )
       : allItems;
+  // When workspace already scoped the scan (e.g. embed=1 in a worktree whose registered
+  // project slug differs from .agent-team/team.yaml project.id), keep workspace items if pf has no exact match.
+  const rawFiltered =
+    exactMatches.length > 0 ? exactMatches : wsScoped ? allItems : [];
   const filtered = options?.getActivity
     ? rawFiltered.map((m) => ({
         ...m,

@@ -3088,7 +3088,9 @@ export function createStudioServer(
       const prompts = aggregator.promptBridge.listPending({
         sessionId: url.searchParams.get("session")?.trim() || undefined,
         ide: url.searchParams.get("ide")?.trim() || undefined,
-        project: url.searchParams.get("project")?.trim() || undefined,
+        project: wsParam
+          ? undefined
+          : url.searchParams.get("project")?.trim() || undefined,
         workspace: wsParam,
       });
       sendPromptScoped(res, 200, { ok: true, prompts }, originCheck.origin);
@@ -5022,7 +5024,7 @@ export function createStudioServer(
       const activePrompts = aggregator.promptBridge
         .listPending({
           workspace: workspaceParam,
-          project: projectParam,
+          project: workspaceParam ? undefined : projectParam,
         })
         .filter((p) => isPromptVisibleForIde(p, ideParam));
       const result = await discoverMockups({
@@ -5115,7 +5117,7 @@ export function createStudioServer(
           .listPending({
             mockupId: entry.id,
             workspace,
-            project,
+            project: workspace ? undefined : project,
           })
           .filter((p) => isPromptVisibleForIde(p, ide));
         const activePrompt = pending[0] ?? null;
@@ -5262,7 +5264,7 @@ export function createStudioServer(
         const pendingForMockup = aggregator.promptBridge.listPendingRecords({
           mockupId: entry.id,
           workspace: data.workspace,
-          project: data.project,
+          project: data.workspace ? undefined : data.project,
         });
 
         const normPostIde = data.ide?.trim().toLowerCase();
@@ -6189,7 +6191,7 @@ export function createStudioServer(
         const pendingForMockup = aggregator.promptBridge.listPendingRecords({
           mockupId: entry.id,
           workspace,
-          project,
+          project: workspace ? undefined : project,
         });
         const cand = pendingForMockup[0];
         const firstQ = cand?.questions[0];
