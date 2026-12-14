@@ -1,0 +1,4076 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Cycle 6 — Doctor &amp; Guides Redesign · Agent Studio</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO — CYCLE 6: DOCTOR & GUIDES REDESIGN
+         Baseline: MASTER.md (Cycle 0 Approved) — Precision Obsidian & Light Paper
+         Accent: Signal Emerald · Typography: IBM Plex Sans + JetBrains Mono stacks
+         Zero AI-Slop: No blue-cast #07090f navy, no neon gradients, no pill soup
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        /* CSP & Offline Safe Typography Stacks */
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        /* Spacing & Radii */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp (True Neutral Carbon) */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;    --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+        --status-work-fg: #FDE68A;    --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+        --status-think-fg: #E9D5FF;   --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+        --status-wait-fg: #67E8F9;    --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+        --status-err-fg: #FDA4AF;     --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.45);   --status-err-dot: #F43F5E;
+        --status-idle-fg: #9BA5B4;    --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+
+        /* IDE Source Identity */
+        --ide-agy-fg: #D8B4FE;    --ide-agy-bg: rgba(168, 85, 247, 0.14);    --ide-agy-border: rgba(192, 132, 252, 0.36);
+        --ide-claude-fg: #FDBA74; --ide-claude-bg: rgba(249, 115, 22, 0.14); --ide-claude-border: rgba(251, 146, 60, 0.38);
+        --ide-vsc-fg: #7DD3FC;    --ide-vsc-bg: rgba(56, 189, 248, 0.14);    --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+        --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+        --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+        --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+        --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+        --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+
+        --ide-agy-fg: #6D28D9;    --ide-agy-bg: #F5F3FF;    --ide-agy-border: #C4B5FD;
+        --ide-claude-fg: #9A3412; --ide-claude-bg: #FFF7ED; --ide-claude-border: #FDBA74;
+        --ide-vsc-fg: #0369A1;    --ide-vsc-bg: #F0F9FF;    --ide-vsc-border: #7DD3FC;
+
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #B0B8C7;
+        --scrollbar-track: #ECEFF4;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        display: flex;
+        flex-direction: column;
+        overflow-x: clip;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      button, select, input, textarea {
+        font-family: inherit;
+        font-size: 13px;
+      }
+
+      button, select, [role="button"], summary, label {
+        touch-action: manipulation;
+      }
+
+      code, pre {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      code {
+        font-size: 12px;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* =====================================================================
+         SPECIMEN PREVIEW TOOLBAR (Mockup Review Controls)
+         ===================================================================== */
+      .specimen-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 95;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        padding: max(7px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 7px max(14px, env(safe-area-inset-left, 0px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .specimen-id {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .specimen-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border: 1px solid var(--accent-border);
+        white-space: nowrap;
+      }
+
+      .specimen-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .specimen-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ctrl-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ctrl-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .ctrl-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         STAGE FRAME (Simulates Desktop >=1021, Fold Open 768, Fold Cover 390)
+         ===================================================================== */
+      .stage-outer {
+        flex: 1;
+        min-height: 0;
+        padding: 12px;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        background: var(--bg);
+      }
+
+      .studio-frame {
+        width: 100%;
+        max-width: 1360px;
+        height: min(calc(100dvh - 74px), 840px);
+        min-height: 540px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        transition: max-width 180ms ease;
+      }
+
+      .studio-frame[data-sim="desktop"] { max-width: 1360px; }
+      .studio-frame[data-sim="fold-open"] { max-width: 768px; height: min(calc(100dvh - 74px), 760px); }
+      .studio-frame[data-sim="fold-cover"] { max-width: 390px; height: min(calc(100dvh - 74px), 780px); }
+
+      /* =====================================================================
+         CONTEXT BAR (Locked Cycle 0 Architecture — Non-Studio View Scoping)
+         ===================================================================== */
+      .as-context-bar {
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+      }
+
+      .as-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+      }
+
+      .as-brand-mark .node-accent { fill: var(--accent); }
+
+      .as-brand-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .as-primary-nav {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+      }
+
+      .as-primary-nav::-webkit-scrollbar { display: none; }
+
+      .as-nav-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-nav-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .as-nav-tab[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-nav-tab[aria-current="page"] svg {
+        color: var(--accent-text);
+      }
+
+      .as-nav-tab[aria-current="page"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .as-status-cluster {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .as-wait-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        background: var(--status-work-bg);
+        border: 1px solid var(--status-work-border);
+        color: var(--status-work-fg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-wait-btn:hover { filter: brightness(1.08); }
+
+      .as-util-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .as-sse-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--status-live-bg);
+        border: 1px solid var(--status-live-border);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .as-sse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulseLive 2.2s infinite;
+      }
+
+      @keyframes pulseLive {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+        65% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
+      }
+
+      /* Row 2: Project Switcher (Standalone) OR Embed Lock Chip (Embed=1) */
+      .as-controls-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .as-controls-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+
+      .as-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 210px;
+      }
+
+      .as-select:hover { border-color: var(--focus-ring); }
+
+      .as-embed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        min-block-size: 32px;
+      }
+
+      .as-scope-meta {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      /* =====================================================================
+         TECHNICAL TAGS & BUTTON PRIMITIVES (4px Tags — Zero Pill Soup)
+         ===================================================================== */
+      .tag-ide {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        padding: 2px 6px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        white-space: nowrap;
+        text-transform: uppercase;
+      }
+
+      .tag-ide.agy { color: var(--ide-agy-fg); background: var(--ide-agy-bg); border-color: var(--ide-agy-border); }
+      .tag-ide.claude { color: var(--ide-claude-fg); background: var(--ide-claude-bg); border-color: var(--ide-claude-border); }
+      .tag-ide.vsc { color: var(--ide-vsc-fg); background: var(--ide-vsc-bg); border-color: var(--ide-vsc-border); }
+
+      .st-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      .st-tag .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .st-tag.is-pass { color: var(--status-live-fg); background: var(--status-live-bg); border-color: var(--status-live-border); }
+      .st-tag.is-pass .dot { background: var(--status-live-dot); }
+
+      .st-tag.is-warn { color: var(--status-work-fg); background: var(--status-work-bg); border-color: var(--status-work-border); }
+      .st-tag.is-warn .dot { background: var(--status-work-dot); }
+
+      .st-tag.is-fail { color: var(--status-err-fg); background: var(--status-err-bg); border-color: var(--status-err-border); }
+      .st-tag.is-fail .dot { background: var(--status-err-dot); }
+
+      .st-tag.is-info { color: var(--status-wait-fg); background: var(--status-wait-bg); border-color: var(--status-wait-border); }
+      .st-tag.is-info .dot { background: var(--status-wait-dot); }
+
+      .st-tag.is-neutral { color: var(--status-idle-fg); background: var(--status-idle-bg); border-color: var(--status-idle-border); }
+      .st-tag.is-neutral .dot { background: var(--status-idle-dot); }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-radius: var(--radius-sm);
+        padding: 5px 11px;
+        min-block-size: var(--target-size);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        white-space: nowrap;
+        transition: background-color 120ms ease, border-color 120ms ease;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--surface-3);
+        border-color: var(--text-muted);
+      }
+
+      .btn:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+
+      .btn-danger-outline {
+        background: var(--surface-2);
+        border-color: var(--status-err-border);
+        color: var(--status-err-fg);
+      }
+
+      .btn-danger-outline:hover:not(:disabled) {
+        background: var(--status-err-bg);
+        border-color: var(--status-err-dot);
+      }
+
+      .btn-danger {
+        background: var(--status-err-dot);
+        border-color: var(--status-err-dot);
+        color: #FFFFFF;
+      }
+
+      .btn-danger:hover:not(:disabled) {
+        filter: brightness(0.92);
+      }
+
+      .btn-sm {
+        min-block-size: 28px;
+        padding: 3px 9px;
+        font-size: 12px;
+      }
+
+      /* Copy Button (Modern Web Guidance pattern + Live Feedback) */
+      .copy-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .copy-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-block-size: 28px;
+        min-inline-size: 28px;
+        padding: 3px 9px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .copy-btn:hover {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--text-muted);
+      }
+
+      .copy-btn[data-copied="true"] {
+        background: var(--status-live-bg);
+        border-color: var(--status-live-border);
+        color: var(--status-live-fg);
+      }
+
+      .copy-btn[data-failed="true"] {
+        background: var(--status-err-bg);
+        border-color: var(--status-err-border);
+        color: var(--status-err-fg);
+      }
+
+      .copy-live-region {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--accent-text);
+        min-height: 16px;
+      }
+
+      /* =====================================================================
+         DOCTOR MAIN WORKSPACE SHELL (100dvh Scrolling + Container Cards)
+         ===================================================================== */
+      .view-panel.doctor-view {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 14px 16px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-elevated);
+        border-radius: var(--radius-md) var(--radius-md) 0 0;
+      }
+
+      .card-title-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+        letter-spacing: -0.01em;
+      }
+
+      .card-body {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .muted { color: var(--text-muted); }
+
+      /* Plain-English Guidance Strips & ? Help Toggletips (Cross-Cycle Readability Sync) */
+      .guidance-strip {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 9px 12px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+      }
+
+      .guidance-strip svg {
+        flex-shrink: 0;
+        margin-top: 2px;
+        color: var(--accent-text);
+      }
+
+      .guidance-strip strong {
+        color: var(--text-primary);
+      }
+
+      .help-toggle-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-block-size: 28px;
+        min-inline-size: 28px;
+        padding: 2px 8px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .help-toggle-btn:hover,
+      .help-toggle-btn[aria-expanded="true"] {
+        border-color: var(--accent-border);
+        color: var(--accent-text);
+        background: var(--accent-subtle);
+      }
+
+      .help-toggle-btn[aria-expanded="true"] {
+        border-block-end: 2px solid var(--accent);
+      }
+
+      @media (hover: hover) {
+        .help-toggle-btn[data-tip]:hover::after,
+        .help-toggle-btn[data-tip]:focus-visible::after {
+          content: attr(data-tip);
+          position: absolute;
+          bottom: calc(100% + 6px);
+          right: 0;
+          width: max-content;
+          max-width: 260px;
+          padding: 6px 9px;
+          border-radius: var(--radius-xs);
+          background: var(--surface-elevated);
+          border: 1px solid var(--border-strong);
+          color: var(--text-primary);
+          font-size: 11.5px;
+          font-weight: 400;
+          line-height: 1.4;
+          text-align: left;
+          white-space: normal;
+          box-shadow: var(--shadow-popover);
+          z-index: 60;
+          pointer-events: none;
+        }
+      }
+
+      .guide-notes-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        min-block-size: 30px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .guide-notes-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .guide-notes-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        border-color: var(--accent-border);
+        border-block-end: 2px solid var(--accent);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+
+      .help-callout {
+        padding: 9px 11px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+      }
+
+      /* =====================================================================
+         SECTION A: WORKSPACE HEALTH BANNER (HERO + KPI STRIP + TEST PROBE)
+         ===================================================================== */
+      .doctor-hero {
+        container-type: inline-size;
+        container-name: doctor-hero;
+        padding: 14px 16px;
+        gap: 12px;
+      }
+
+      .doctor-hero-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .doctor-hero-heading {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1 1 320px;
+      }
+
+      .doctor-hero-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .doctor-hero-title-row h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.25;
+      }
+
+      .doctor-hero-desc {
+        margin: 0;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .doctor-hero-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* Live SSE Test Probe Banner */
+      .test-probe-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        font-size: 12.5px;
+      }
+
+      .test-probe-banner[data-state="confirmed"] {
+        background: var(--status-live-bg);
+        border-color: var(--status-live-border);
+        color: var(--status-live-fg);
+      }
+
+      .test-probe-banner[data-state="awaiting_sse"],
+      .test-probe-banner[data-state="sending"] {
+        background: var(--status-wait-bg);
+        border-color: var(--status-wait-border);
+        color: var(--status-wait-fg);
+      }
+
+      .test-probe-banner[data-state="error"] {
+        background: var(--status-err-bg);
+        border-color: var(--status-err-border);
+        color: var(--status-err-fg);
+      }
+
+      .test-probe-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      /* KPI Strip with @container 4 -> 2x2 responsiveness */
+      .kpi-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      @container doctor-hero (max-width: 560px) {
+        .kpi-strip {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .kpi-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .kpi-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .kpi-val {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+      }
+
+      .kpi-val.is-ok { color: var(--accent-text); }
+      .kpi-val.is-warn { color: var(--status-work-fg); }
+      .kpi-val.is-err { color: var(--status-err-fg); }
+
+      /* =====================================================================
+         SECTION B: IDE ADAPTER HEALTH MATRIX (3-col Standalone / 1-col Embed=1)
+         ===================================================================== */
+      .ide-cards-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .ide-cards-grid.is-single-ide {
+        grid-template-columns: 1fr;
+      }
+
+      .ide-card {
+        container-type: inline-size;
+      }
+
+      .ide-card-body {
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+      }
+
+      .ide-stat-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12.5px;
+        padding: 3px 0;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .ide-stat-row:last-of-type {
+        border-bottom: none;
+      }
+
+      .ide-stat-label {
+        color: var(--text-muted);
+      }
+
+      .ide-stat-val {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .ide-stat-val.is-ok { color: var(--status-live-fg); }
+      .ide-stat-val.is-warn { color: var(--status-work-fg); }
+      .ide-stat-val.is-err { color: var(--status-err-fg); }
+
+      .ide-path-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        min-width: 0;
+      }
+
+      .ide-path-text {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .ide-card-foot {
+        margin-top: auto;
+        padding-top: 8px;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        gap: 8px;
+      }
+
+      .ide-guide-jump {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      /* =====================================================================
+         SECTION C & D: LEDGER ROWS, GUARDRAILS, SYSTEM CHECKS & ADVISORIES
+         ===================================================================== */
+      .issue-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 11px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+
+      .issue-row.is-ok {
+        border-color: var(--status-live-border);
+        background: var(--status-live-bg);
+      }
+
+      .issue-row.is-warn {
+        border-color: var(--status-work-border);
+        background: var(--status-work-bg);
+      }
+
+      .issue-row.is-err {
+        border-color: var(--status-err-border);
+        background: var(--status-err-bg);
+      }
+
+      .issue-row-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .issue-row-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .issue-row-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .issue-fix-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 2px;
+      }
+
+      .doctor-bottom-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .mi-health-layers {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .mi-health-layer {
+        padding: 10px 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .mi-health-layer-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .mi-health-layer code {
+        display: block;
+        overflow-x: auto;
+        white-space: nowrap;
+      }
+
+      /* =====================================================================
+         SECTION E: GIT IGNORE & SOLO-USE ISOLATION CARD (S1-125)
+         ===================================================================== */
+      .gitignore-card {
+        container-type: inline-size;
+        container-name: gitignore-card;
+      }
+
+      .gi-target-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+      }
+
+      .gi-target-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        border-radius: var(--radius-xs);
+        padding: 4px 10px;
+        min-block-size: 28px;
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .gi-target-btn:hover { color: var(--text-primary); }
+
+      .gi-target-btn[aria-checked="true"] {
+        background: var(--surface-3);
+        border-color: var(--accent-border);
+        color: var(--accent-text);
+      }
+
+      .gi-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      @container gitignore-card (max-width: 560px) {
+        .gi-kpi-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .gi-workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        gap: 12px;
+        align-items: start;
+      }
+
+      .gi-selection-pane,
+      .gi-preview-pane {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .gi-preset-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 7px 10px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+      }
+
+      fieldset.gi-group {
+        border: 0;
+        margin: 0;
+        padding: 0;
+        min-inline-size: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .gi-group-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-primary);
+        padding: 0;
+      }
+
+      .gi-group-sub {
+        margin: 0;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .gi-entry-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .gi-entry-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        cursor: pointer;
+      }
+
+      .gi-entry-row:hover {
+        border-color: var(--border-strong);
+      }
+
+      .gi-entry-row.is-selected {
+        border-color: var(--accent-border);
+        background: var(--accent-subtle);
+      }
+
+      .gi-checkbox {
+        width: 16px;
+        height: 16px;
+        margin-top: 2px;
+        accent-color: var(--accent);
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+
+      .gi-entry-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .gi-entry-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .gi-entry-reason {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .gi-actions-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding-top: 10px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .gi-action-buttons {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* =====================================================================
+         SECTION F: TEAM RE-EVALUATION & UPGRADE AUDIT
+         ===================================================================== */
+      .reeval-steps {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .reeval-step {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .reeval-step-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .reeval-step-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .step-num {
+        width: 20px;
+        height: 20px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        border: 1px solid var(--accent-border);
+        color: var(--accent-text);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      /* =====================================================================
+         NATIVE <details> ACCORDION & CODE SCROLL REGIONS (Modern Web Guidance)
+         ===================================================================== */
+      details.as-details {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+      }
+
+      details.as-details > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 11px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      details.as-details > summary::-webkit-details-marker { display: none; }
+
+      details.as-details > summary .chev {
+        transition: transform 160ms ease;
+        flex-shrink: 0;
+        color: var(--text-muted);
+      }
+
+      details.as-details[open] > summary .chev {
+        transform: rotate(90deg);
+        color: var(--accent-text);
+      }
+
+      details.as-details > summary:hover {
+        background: var(--surface-3);
+      }
+
+      .details-body {
+        padding: 10px 12px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .code-block-wrap,
+      .table-scroll,
+      .mi-health-layer,
+      .reeval-step,
+      .gi-entry-row,
+      .issue-row {
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      .code-block-wrap {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        overflow: hidden;
+      }
+
+      .check-filter-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .check-filter-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        border-radius: var(--radius-xs);
+        padding: 3px 8px;
+        min-block-size: 26px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .check-filter-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .code-block-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 9px;
+        background: var(--surface-elevated);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .code-block-lbl {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .code-scroll {
+        overflow-x: auto;
+        padding: 9px 11px;
+      }
+
+      .code-scroll:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      pre.guide-pre {
+        margin: 0;
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: var(--text-primary);
+        white-space: pre;
+      }
+
+      pre.guide-pre.is-wrap {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* =====================================================================
+         SECTION G: PER-IDE SETUP & USAGE GUIDES (Accessible Tabs + 2-Col)
+         ===================================================================== */
+      .guides-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-elevated);
+        border-radius: var(--radius-md) var(--radius-md) 0 0;
+      }
+
+      .guides-title-wrap h2 {
+        margin: 0 0 3px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .guides-title-wrap p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .guide-tabs {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        overflow-x: auto;
+        scrollbar-width: none;
+        max-width: 100%;
+      }
+
+      .guide-tabs::-webkit-scrollbar { display: none; }
+
+      .guide-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 6px 11px;
+        border-radius: var(--radius-xs);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 32px;
+        white-space: nowrap;
+      }
+
+      .guide-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .guide-tab[aria-selected="true"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .guide-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .guide-tab-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .guide-panel-inner {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .guide-banner {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 12px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-left-width: 3px;
+        font-size: 12.5px;
+      }
+
+      .guide-two-col {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        align-items: start;
+      }
+
+      .guide-col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .guide-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .guide-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .guide-card-head h3 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .guide-steps-list {
+        margin: 0;
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 12.5px;
+        color: var(--text-secondary);
+      }
+
+      .prompt-card {
+        padding: 9px 10px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .prompt-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .prompt-body {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-secondary);
+        line-height: 1.45;
+      }
+
+      .table-scroll {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-1);
+      }
+
+      .guide-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        min-width: 460px;
+      }
+
+      .guide-table th,
+      .guide-table td {
+        padding: 7px 9px;
+        text-align: left;
+        border-bottom: 1px solid var(--border-subtle);
+        vertical-align: top;
+      }
+
+      .guide-table th {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        background: var(--surface-sunken);
+      }
+
+      .guide-table tr:last-child td { border-bottom: none; }
+
+      .sprint-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .sprint-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+      }
+
+      .sprint-step p {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      /* =====================================================================
+         SECTION H: WORKSPACE ONBOARDING CARD (Unconfigured Scenario)
+         ===================================================================== */
+      .woc-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        align-items: start;
+      }
+
+      .woc-col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .woc-ide-selector {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .woc-ide-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 11px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        cursor: pointer;
+        font-size: 12.5px;
+        font-weight: 500;
+        min-block-size: var(--target-size);
+      }
+
+      .woc-ide-toggle.is-selected {
+        border-color: var(--accent-border);
+        background: var(--accent-subtle);
+        color: var(--text-primary);
+      }
+
+      .woc-artifact-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .woc-artifact-item {
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      /* =====================================================================
+         TIER 1 & 2 BOTTOM NAV (7-item Studio/Feed + Views)
+         ===================================================================== */
+      .as-cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .as-cover-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-block-size: 44px;
+        min-width: 0;
+        padding: 4px 2px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .as-cover-btn span {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .as-cover-btn[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-cover-btn[aria-current="page"] svg { color: var(--accent-text); }
+
+      .as-cover-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--accent);
+      }
+
+      /* =====================================================================
+         NATIVE MODAL DIALOG (Uninstall Agent Studio Plan Preview)
+         ===================================================================== */
+      dialog.as-dialog {
+        background: var(--surface-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sheet);
+        padding: 0;
+        max-width: min(680px, 94vw);
+        width: 100%;
+        box-shadow: var(--shadow-popover);
+      }
+
+      dialog.as-dialog:modal {
+        overscroll-behavior: contain;
+      }
+
+      dialog.as-dialog::backdrop {
+        background: rgba(6, 7, 9, 0.72);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+
+      .dlg-shell {
+        display: flex;
+        flex-direction: column;
+        max-height: 86dvh;
+      }
+
+      .sheet-handle {
+        display: none;
+        width: 38px;
+        height: 4px;
+        border-radius: var(--radius-pill);
+        background: var(--border-strong);
+        margin: 8px auto 0;
+      }
+
+      .dlg-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+      }
+
+      .dlg-head h1 {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+      }
+
+      .dlg-body {
+        padding: 14px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .ud-toggles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .ud-toggle-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 9px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        cursor: pointer;
+        font-size: 12px;
+      }
+
+      .ud-toggle-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .ud-summary-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .ud-item-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .ud-item {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 7px 9px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-1);
+        border: 1px solid var(--border-subtle);
+        font-size: 12px;
+      }
+
+      .ud-item-top {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+
+      .dlg-foot {
+        padding: 11px 14px max(11px, env(safe-area-inset-bottom, 0px));
+        border-top: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .ud-ack-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .dlg-foot-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      /* =====================================================================
+         SIMULATED TIER 2 (FOLD OPEN 768px) & TIER 1 (FOLD COVER 390px)
+         Plus Real Hardware Media Queries (@media horizontal-viewport-segments: 2)
+         ===================================================================== */
+      .studio-frame[data-sim="fold-open"] .as-primary-nav,
+      .studio-frame[data-sim="fold-cover"] .as-primary-nav,
+      .studio-frame[data-sim="fold-open"] .kbd-hint,
+      .studio-frame[data-sim="fold-cover"] .kbd-hint {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-cover-bottom-nav,
+      .studio-frame[data-sim="fold-cover"] .as-cover-bottom-nav {
+        display: grid;
+      }
+
+      /* Tier 2: Fold Open 768px — Preserve 1fr 1fr side-by-side split + 16px hinge alignment */
+      .studio-frame[data-sim="fold-open"] .ide-cards-grid:not(.is-single-ide),
+      .studio-frame[data-sim="fold-open"] .doctor-bottom-grid,
+      .studio-frame[data-sim="fold-open"] .guide-two-col,
+      .studio-frame[data-sim="fold-open"] .gi-workspace,
+      .studio-frame[data-sim="fold-open"] .mi-health-layers,
+      .studio-frame[data-sim="fold-open"] .woc-grid,
+      .studio-frame[data-sim="fold-open"] .ud-toggles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .studio-frame[data-sim="fold-open"] .reeval-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .studio-frame[data-sim="fold-open"] .view-panel.doctor-view {
+        padding: 10px 12px 18px;
+      }
+
+      /* Tier 1: Fold Cover 390px — Single-column compact 100dvh */
+      .studio-frame[data-sim="fold-cover"] .view-panel.doctor-view {
+        padding: 10px 10px 18px;
+        gap: 10px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-theme-label,
+      .studio-frame[data-sim="fold-cover"] .as-feedback-label {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-top-row {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-controls-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-select,
+      .studio-frame[data-sim="fold-cover"] .as-embed-chip,
+      .studio-frame[data-sim="fold-cover"] .doctor-hero-actions > .btn {
+        width: 100%;
+        max-width: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .ide-cards-grid,
+      .studio-frame[data-sim="fold-cover"] .doctor-bottom-grid,
+      .studio-frame[data-sim="fold-cover"] .guide-two-col,
+      .studio-frame[data-sim="fold-cover"] .gi-workspace,
+      .studio-frame[data-sim="fold-cover"] .mi-health-layers,
+      .studio-frame[data-sim="fold-cover"] .reeval-steps,
+      .studio-frame[data-sim="fold-cover"] .woc-grid,
+      .studio-frame[data-sim="fold-cover"] .ud-toggles {
+        grid-template-columns: 1fr;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .kpi-strip,
+      .studio-frame[data-sim="fold-cover"] .gi-kpi-grid,
+      .studio-frame[data-sim="fold-cover"] .ud-summary-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      /* Real Foldable Hardware & Narrow Viewports */
+      @media (horizontal-viewport-segments: 2) {
+        .doctor-bottom-grid,
+        .guide-two-col,
+        .gi-workspace,
+        .mi-health-layers,
+        .woc-grid,
+        .ud-toggles {
+          grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+        }
+        .ide-cards-grid:not(.is-single-ide),
+        .reeval-steps {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+        }
+      }
+
+      @media (max-width: 1020px) {
+        .as-primary-nav,
+        .kbd-hint { display: none; }
+        .as-cover-bottom-nav { display: grid; }
+        .ide-cards-grid:not(.is-single-ide),
+        .reeval-steps {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 639px) {
+        .stage-outer { padding: 0; }
+        .studio-frame { border: none; border-radius: 0; height: auto; min-height: calc(100dvh - 48px); }
+        .ide-cards-grid,
+        .doctor-bottom-grid,
+        .guide-two-col,
+        .gi-workspace,
+        .mi-health-layers,
+        .reeval-steps,
+        .woc-grid,
+        .ud-toggles {
+          grid-template-columns: 1fr;
+        }
+        .kpi-strip,
+        .gi-kpi-grid,
+        .ud-summary-strip {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        dialog.as-dialog {
+          margin: auto 0 0 0;
+          max-width: 100vw;
+          border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+        }
+        .sheet-handle { display: block; }
+      }
+
+      /* Reduced Motion & Forced Colors */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .card, .kpi-card, .issue-row, .guide-card, .reeval-step,
+        .mi-health-layer, .gi-entry-row, .as-context-bar, .as-cover-bottom-nav,
+        .st-tag, .tag-ide, .btn, .copy-btn, .guide-tab, .gi-target-btn,
+        dialog.as-dialog, .code-block-wrap, .test-probe-banner {
+          border: 1px solid CanvasText !important;
+          background: Canvas !important;
+          color: CanvasText !important;
+        }
+        .as-nav-tab[aria-current="page"]::after,
+        .as-cover-btn[aria-current="page"]::before,
+        .guide-tab[aria-selected="true"]::after {
+          border-color: Highlight !important;
+        }
+        [aria-pressed="true"],
+        [aria-checked="true"] {
+          outline: 2px solid Highlight !important;
+          outline-offset: -2px;
+        }
+        :focus-visible { outline: 2px solid Highlight !important; }
+      }
+
+      /* Cascade Invariant: Keep @media (pointer: coarse) touch targets last */
+      @media (pointer: coarse) {
+        .ctrl-btn, .as-nav-tab, .as-util-btn, .as-wait-btn, .as-sse-badge,
+        .as-select, .btn, .copy-btn, .guide-tab, .gi-target-btn, .check-filter-btn,
+        .help-toggle-btn, .guide-notes-btn, .as-cover-btn, .woc-ide-toggle {
+          min-block-size: var(--target-touch);
+        }
+        .gi-checkbox {
+          width: 22px;
+          height: 22px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ===================================================================
+         MOCKUP CONTROL BAR (Previewer Chrome)
+         =================================================================== -->
+    <header class="specimen-topbar" aria-label="Mockup preview controls">
+      <div class="specimen-id">
+        <span class="specimen-tag">Cycle 6 · Doctor &amp; Guides</span>
+        <span class="specimen-title">Precision Obsidian / Light Paper · Diagnostics, Guardrails, Git Ignore &amp; IDE Playbooks</span>
+      </div>
+      <div class="specimen-controls">
+        <div class="ctrl-group" role="group" aria-label="Theme mode">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark Precision</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light Paper</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Runtime scope">
+          <button type="button" class="ctrl-btn" data-set-scope="standalone" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed" aria-pressed="false">Embed=1</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Viewport tier">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 768</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Diagnostic state">
+          <button type="button" class="ctrl-btn" data-set-scenario="healthy" aria-pressed="true">Healthy</button>
+          <button type="button" class="ctrl-btn" data-set-scenario="issues" aria-pressed="false">Issues &amp; Drift</button>
+          <button type="button" class="ctrl-btn" data-set-scenario="onboarding" aria-pressed="false">Unconfigured</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-outer">
+      <div class="studio-frame" id="studioFrame" data-sim="desktop" data-scope="standalone">
+        <!-- ===============================================================
+             CONTEXT BAR (Locked Cycle 0 Architecture)
+             =============================================================== -->
+        <header class="as-context-bar" aria-label="Studio workspace header">
+          <div class="as-top-row">
+            <div class="as-brand">
+              <span class="as-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 5L5 14.5M10 5l5 9.5M5 14.5h10" />
+                  <circle class="node-accent" cx="10" cy="5" r="2.2" stroke="none" />
+                  <circle cx="5" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="as-brand-title">Agent Studio</span>
+            </div>
+
+            <nav class="as-primary-nav" aria-label="Primary studio views">
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                Live Studio
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                Usage
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                Team
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                Agile Board
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                Mockups
+              </button>
+              <button type="button" class="as-nav-tab" aria-current="page">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                Doctor
+              </button>
+            </nav>
+
+            <div class="as-status-cluster">
+              <button type="button" class="as-wait-btn" aria-label="1 agent waiting for input">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                <span>1 waiting</span>
+              </button>
+              <button type="button" class="as-util-btn" id="hdrThemeBtn" title="Toggle Dark Precision / Light Paper">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 11.8A6 6 0 0 1 8.2 4.5a6 6 0 1 0 7.3 7.3z"/></svg>
+                <span class="as-theme-label">Theme</span>
+              </button>
+              <button type="button" class="as-util-btn" id="hdrFeedbackBtn" title="Export diagnostics or send feedback">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6A1.5 1.5 0 0 1 14.5 13H8l-3.5 3v-3A1.5 1.5 0 0 1 4 11.5v-6z"/></svg>
+                <span class="as-feedback-label">Feedback</span>
+              </button>
+              <span class="as-sse-badge" title="SSE telemetry stream active">
+                <span class="as-sse-dot" aria-hidden="true"></span>
+                <span>LIVE</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 2: Project Switcher (Standalone) / Locked Embed Chip (Embed=1); Studio IDE pills & session picker hidden on Doctor -->
+          <div class="as-controls-row" role="toolbar" aria-label="Workspace scope">
+            <div class="as-controls-left">
+              <div class="as-embed-chip" id="embedScopeChip" hidden>
+                <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+                <span class="tag-ide agy">AGY</span>
+                <span>/ AgentVisualizer · Host Scoped</span>
+              </div>
+
+              <select id="ctxProjectSelect" class="as-select" aria-label="Select project">
+                <option value="agent-studio">agent-studio</option>
+                <option value="agent-visualizer">AgentVisualizer</option>
+                <option value="design-system">ui-ux-pro-max</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="as-scope-meta" id="scopeMetaText">All 3 IDE adapters · Standalone workspace</span>
+              <button type="button" class="guide-notes-btn" id="guideNotesToggle" aria-pressed="false" title="Show or hide plain-English coaching notes across cards">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.5h.01"/></svg>
+                <span>Guide Notes</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- ===============================================================
+             DOCTOR & GUIDES VIEW PANEL (Rendered dynamically from state)
+             =============================================================== -->
+        <section class="view-panel doctor-view" id="doctorViewRoot" aria-label="Setup and telemetry doctor"></section>
+
+        <!-- Global Live Region for Clipboard & Action Announcements -->
+        <div class="sr-only" id="globalSrStatus" role="status" aria-live="polite"></div>
+
+        <!-- ===============================================================
+             TIER 1 & TIER 2 BOTTOM NAV
+             =============================================================== -->
+        <nav class="as-cover-bottom-nav" aria-label="Compact studio navigation">
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+            <span>Studio</span>
+          </button>
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h9M4 14.5h11"/></svg>
+            <span>Feed</span>
+          </button>
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+            <span>Usage</span>
+          </button>
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+            <span>Team</span>
+          </button>
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+            <span>Board</span>
+          </button>
+          <button type="button" class="as-cover-btn">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+            <span>Mockups</span>
+          </button>
+          <button type="button" class="as-cover-btn" aria-current="page">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+            <span>Doctor</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Native Modal Dialog for Uninstall Plan Preview & Confirmation -->
+    <dialog class="as-dialog" id="uninstallDialog" closedby="any" aria-labelledby="uninstallDlgTitle">
+      <div class="dlg-shell" id="uninstallDlgShell"></div>
+    </dialog>
+
+    <!-- Native Modal Dialog for Diagnostics Export & Feedback -->
+    <dialog class="as-dialog" id="feedbackDialog" closedby="any" aria-labelledby="fbDlgTitle">
+      <div class="dlg-shell" id="feedbackDlgShell"></div>
+    </dialog>
+
+    <script>
+      (function () {
+        const ICONS = {
+          pass: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-7.5"/></svg>',
+          warn: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5l7.5 13H2.5L10 3.5z"/><path d="M10 8.5v3.5M10 14.3h.01"/></svg>',
+          fail: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7.5 7.5l5 5M12.5 7.5l-5 5"/></svg>',
+          refresh: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 9.5a6.5 6.5 0 1 1-1.9-4.6"/><path d="M16.5 3.5v3.8h-3.8"/></svg>',
+          bolt: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5L4.5 11h5l-1 6.5L15.5 9h-5l.5-6.5z"/></svg>',
+          book: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5A2.5 2.5 0 0 1 6 3h3.5v13.5H6a2.5 2.5 0 0 0-2.5 1.5V4.5z"/><path d="M16.5 4.5A2.5 2.5 0 0 0 14 3h-3.5v13.5H14a2.5 2.5 0 0 1 2.5 1.5V4.5z"/></svg>',
+          copy: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7"/></svg>',
+          info: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.5h.01"/></svg>',
+          shield: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.8l5.5 2.2v4.6c0 3.7-2.3 6.3-5.5 7.4-3.2-1.1-5.5-3.7-5.5-7.4V5L10 2.8z"/></svg>',
+          chev: '<svg class="chev" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5.5l5 4.5-5 4.5"/></svg>',
+          arrowRight: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10h11M11 5.5L15.5 10 11 14.5"/></svg>',
+          trash: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M8 3.5h4M6 5.5l.8 11h6.4l.8-11"/></svg>',
+          close: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>'
+        };
+
+        const IDE_META = {
+          antigravity: { label: "Antigravity", short: "AGY", cls: "agy", accent: "#C084FC" },
+          "claude-code": { label: "Claude Code", short: "CLAUDE", cls: "claude", accent: "#FB923C" },
+          "copilot-vscode": { label: "GitHub Copilot / VS Code", short: "VSC", cls: "vsc", accent: "#38BDF8" }
+        };
+
+        const GUIDE_SPECS = {
+          antigravity: {
+            id: "antigravity",
+            name: "Antigravity",
+            tagline: "Workspace plugin agents, native invoke_subagent / send_message topology, and zero-config passive brain JSONL discovery.",
+            setupCommands: [
+              { label: "Per-project setup & compile", code: "npx agent-studio init --ides antigravity\nnpx agent-studio sync --ides antigravity && npx agent-studio doctor" },
+              { label: "One-time global setup (installs team-setup everywhere)", code: "npx agent-studio init --global" },
+              { label: "Launch unified Web Studio", code: "npx agent-studio serve --open" }
+            ],
+            activationSteps: [
+              "Run sync so .agents/plugins/<projectId>-team/ is generated inside the repository.",
+              "Reload the workspace in Antigravity so the workspace plugin and mcp_config.json are discovered.",
+              "Pick orchestrator (for sprints) or team-setup (to tailor roles/checkpoints) from the Antigravity agent selector."
+            ],
+            prompts: [
+              { badge: "team-setup", title: "Onboard or tailor this repository", prompt: "Use team-setup to inspect this repository, customize .agent-team/team.yaml with our stack's specialist roles and QA checkpoints, then run agent-studio sync and doctor." },
+              { badge: "team-setup · audit", title: "Re-evaluate & upgrade an existing team", prompt: "Use team-setup in Re-evaluation / Audit Mode for this existing workspace (skip agent-studio init). Audit our current .agent-team/ roster, external tools/modalities, domain QA checkpoints, and specialist handoff contracts." },
+              { badge: "orchestrator", title: "Start a QA-gated sprint loop", prompt: "Use orchestrator to check board status and next ready items, dispatch specialist subagents in parallel where safe, and require qa-validator to record a passing testrun before moving any item to done." }
+            ],
+            files: [
+              { concern: "Plugin Manifest", path: ".agents/plugins/<id>-team/plugin.json", note: "Registers workspace team & suggested prompts" },
+              { concern: "Role Agents", path: ".agents/plugins/<id>-team/agents/<role>.md", note: "Tool allowlists (orchestrator has no edit/write/shell)" },
+              { concern: "Skills", path: ".agents/plugins/<id>-team/skills/<skill>/SKILL.md", note: "Board workflow, architecture spec, QA validation" },
+              { concern: "Rules", path: ".agents/plugins/<id>-team/rules/AGENTS.md", note: "Guardrails, roster table, verification checkpoints" },
+              { concern: "MCP Wiring", path: ".agents/plugins/<id>-team/mcp_config.json", note: "Stdio MCP server auto-detecting project from cwd" },
+              { concern: "Global Setup", path: "~/.gemini/config/plugins/agent-studio/", note: "Installed once by --global for any repo" }
+            ],
+            sprintSteps: [
+              { num: "1", title: "Board Triage (status / next)", detail: "Orchestrator calls MCP board(op: 'status') & board(op: 'next') without touching source files." },
+              { num: "2", title: "Dynamic Subagent Dispatch", detail: "invoke_subagent spawns specialists; Live Studio renders every node, edge, and THINKING/WORKING state automatically." },
+              { num: "3", title: "QA Verification (CP0 / CP1 / CP2)", detail: "qa-validator executes checkpoints and records results via MCP testrun(op: 'start' | 'record' | 'close')." },
+              { num: "4", title: "Server-Enforced QA Gate (test -> done)", detail: "agent-studio mcp rejects moving items to done until a closed, passing testrun covers the suite." }
+            ],
+            guardrailNote: "Orchestrator frontmatter omits write_file, edit_file, and run_command. MCP board/testrun calls also append NormalizedEvent records to .agent-studio/telemetry.jsonl alongside passive brain JSONL discovery.",
+            overrideFlag: "--brain-dir <path>",
+            overrideEnv: "ANTIGRAVITY_BRAIN_DIR",
+            overrideCmd: 'ANTIGRAVITY_BRAIN_DIR="~/.gemini/antigravity/brain" agent-studio serve --brain-dir "~/.gemini/antigravity/brain"',
+            troubleshootingNote: "Watches ~/.gemini/antigravity/brain/<uuid>/.system_generated/logs/transcript.jsonl. Pass --brain-dir or set ANTIGRAVITY_BRAIN_DIR if your brain directory lives on a custom drive."
+          },
+          "claude-code": {
+            id: "claude-code",
+            name: "Claude Code",
+            tagline: "Native .claude/agents subagents, non-destructive .mcp.json + CLAUDE.md managed blocks, and sub-second PreToolUse/PostToolUse hooks.",
+            setupCommands: [
+              { label: "Per-project setup & compile", code: "npx agent-studio init --ides claude-code\nnpx agent-studio sync --ides claude-code && npx agent-studio doctor" },
+              { label: "One-time global setup (installs ~/.claude/agents/team-setup.md)", code: "npx agent-studio init --global" },
+              { label: "Verify zero config drift & launch Studio", code: "npx agent-studio sync --check && npx agent-studio serve --open" }
+            ],
+            activationSteps: [
+              "Launch Claude Code inside the repository root and approve the project .mcp.json agent-studio server.",
+              "Verify .claude/settings.json hooks are active (non-destructively merged alongside existing permissions).",
+              "Launch with `claude --agent team-setup` to customize roles, or `claude --agent orchestrator` to run sprints."
+            ],
+            prompts: [
+              { badge: "--agent team-setup", title: "Onboard or customize repository", prompt: "Use team-setup to inspect this repository, configure .agent-team/team.yaml with tailored specialist agents and test checkpoints, then run agent-studio sync and doctor." },
+              { badge: "--agent orchestrator", title: "Run sprint via subagents + QA gate", prompt: "Launch orchestrator to check the agent-studio board status, dispatch specialists using the Agent tool, and enforce qa-validator testrun verification before done." }
+            ],
+            files: [
+              { concern: "Subagents", path: ".claude/agents/<role>.md", note: "Explicit tools allowlist (orchestrator omits Edit/Write/Bash)" },
+              { concern: "Skills", path: ".claude/skills/<skill>/SKILL.md", note: "Workflow skills auto-loaded by Claude Code" },
+              { concern: "Instructions", path: "CLAUDE.md", note: "Fenced <!-- agent-studio:begin/end --> block preserves user notes" },
+              { concern: "MCP Wiring", path: ".mcp.json", note: "Key-scoped merge into mcpServers['agent-studio']" },
+              { concern: "Live Hooks", path: ".claude/settings.json", note: "PreToolUse, PostToolUse, SubagentStart/Stop, Stop -> hook-emit" },
+              { concern: "Global Setup", path: "~/.claude/agents/team-setup.md", note: "Installed once by --global for any project" }
+            ],
+            sprintSteps: [
+              { num: "1", title: "Board Check (MCP)", detail: "Orchestrator calls mcp__agent-studio__board(status/next) without edit/shell tools." },
+              { num: "2", title: "Specialist Delegation (Agent Tool)", detail: "SubagentStart/Stop hooks stream spawns live while ClaudeCodeAdapter enriches from subagents/agent-*.jsonl." },
+              { num: "3", title: "QA Checkpoints & Testrun", detail: "qa-validator runs CP0/CP1 and logs results via mcp__agent-studio__testrun." },
+              { num: "4", title: "Defense-in-Depth Gate", detail: "PreToolUse denies direct Edit/Write/Bash mutations to pipeline/board.json (exit 2)." }
+            ],
+            guardrailNote: "PreToolUse hooks inspect every tool input: raw edits to pipeline/board.json return permissionDecision: 'deny' (exit 2). Live telemetry posts with a 150ms timeout and falls back silently to .agent-studio/telemetry.jsonl.",
+            overrideFlag: "--claude-dir <path>",
+            overrideEnv: "CLAUDE_PROJECTS_DIR",
+            overrideCmd: 'CLAUDE_PROJECTS_DIR="~/.claude/projects" agent-studio serve --claude-dir "~/.claude/projects"',
+            troubleshootingNote: "Passive adapter scans ~/.claude/projects/<encoded-cwd>/<session>.jsonl and deduplicates live hook pings via tool_use_id."
+          },
+          "copilot-vscode": {
+            id: "copilot-vscode",
+            name: "GitHub Copilot / VS Code",
+            tagline: "Unified .github/agents/*.agent.md, shared .mcp.json wiring, camelCase hooks, and $COPILOT_HOME session-state + chatSessions replay.",
+            setupCommands: [
+              { label: "Per-project setup & compile", code: "npx agent-studio init --ides copilot-vscode\nnpx agent-studio sync --ides copilot-vscode && npx agent-studio doctor" },
+              { label: "Upgrade existing workspaces safely", code: "npx agent-studio upgrade --dry-run\nnpx agent-studio upgrade --global" },
+              { label: "Launch unified Web Studio", code: "npx agent-studio serve --open" }
+            ],
+            activationSteps: [
+              "Open the repository in VS Code or Copilot CLI and trust the agent-studio MCP server inside .mcp.json.",
+              "Open Copilot Chat and select Team Orchestrator or Team Setup Agent (specialists remain user-invocable: false).",
+              "Orchestrator delegates via the native agent tool while .github/hooks/agent-studio.json streams camelCase hooks."
+            ],
+            prompts: [
+              { badge: "Team Setup Agent", title: "Onboard or upgrade repository", prompt: "Inspect this workspace, tailor .agent-team/team.yaml with our specialist roster and QA checkpoints, then run agent-studio upgrade and doctor." },
+              { badge: "Team Orchestrator", title: "Run sprint with native agent delegation", prompt: "Check agent-studio board status and next ready items, plan the active sprint, and delegate via the agent tool while enforcing the test -> done QA gate." }
+            ],
+            files: [
+              { concern: "Custom Agents", path: ".github/agents/<role>.agent.md", note: "Portable tools, user-invocable, model-policy; orchestrator omits edit/execute" },
+              { concern: "Skills", path: ".github/skills/<skill>/SKILL.md", note: "Portable domain, QA, and /learn skills" },
+              { concern: "Instructions", path: ".github/copilot-instructions.md", note: "Managed block preserves existing repo instructions" },
+              { concern: "MCP Wiring", path: ".mcp.json", note: "Key-scoped merge into mcpServers['agent-studio'] (type: stdio)" },
+              { concern: "Live Hooks", path: ".github/hooks/agent-studio.json", note: "10 camelCase events (preToolUse, subagentStart/Stop) -> hook-emit" },
+              { concern: "Global Setup", path: "~/.copilot/ ($COPILOT_HOME)", note: "Installs agents/team-setup.agent.md & skills via --global" }
+            ],
+            sprintSteps: [
+              { num: "1", title: "Select Team Orchestrator", detail: "Reads the board via agent-studio/* MCP tools and selects highest-priority ready items." },
+              { num: "2", title: "Native Subagent Delegation (agent)", detail: "Dispatches Architect / Engineers; subagentStart/Stop hooks correlate runs live." },
+              { num: "3", title: "Run QA Suite & Record Testrun", detail: "QA Validator executes CP0/CP1 and logs results via agent-studio/testrun." },
+              { num: "4", title: "Hook + MCP Guardrails", detail: "preToolUse denies raw pipeline/board.json writes; MCP enforces passing testruns for done." }
+            ],
+            guardrailNote: "Compiled orchestrator.agent.md strips edit and execute tools, while .github/hooks/agent-studio.json enforces camelCase preToolUse board protection with a 150ms fail-safe fallback.",
+            overrideFlag: "--vscode-dir <path>",
+            overrideEnv: "COPILOT_HOME / VSCODE_STORAGE_DIR",
+            overrideCmd: 'COPILOT_HOME="~/.copilot" agent-studio serve --vscode-dir "%APPDATA%/Code/User/workspaceStorage"',
+            troubleshootingNote: "Discovers $COPILOT_HOME/session-state/*/events.jsonl alongside VS Code workspaceStorage chatSessions and deduplicates by sessionId."
+          }
+        };
+
+        const GI_ENTRIES = [
+          { pattern: ".agent-studio/", category: "exclusive", ide: "workspace", exists: true, inManaged: true, tracked: false, defaultOn: true, reason: "Local telemetry JSONL, testruns cache, and runtime state." },
+          { pattern: ".agents/plugins/*-team/", category: "exclusive", ide: "antigravity", exists: true, inManaged: true, tracked: false, defaultOn: true, reason: "Compiled Antigravity workspace plugin & mcp_config.json." },
+          { pattern: ".claude/agents/", category: "exclusive", ide: "claude-code", exists: true, inManaged: true, tracked: false, defaultOn: true, reason: "Generated Claude Code role agent definitions." },
+          { pattern: ".github/agents/*.agent.md", category: "exclusive", ide: "copilot-vscode", exists: true, inManaged: true, tracked: false, defaultOn: true, reason: "Generated VS Code / Copilot custom agent files." },
+          { pattern: ".mcp.json", category: "shared_mixed", ide: "shared", exists: true, inManaged: false, tracked: false, defaultOn: false, reason: "Contains user-defined MCP servers alongside agent-studio." },
+          { pattern: "CLAUDE.md", category: "shared_mixed", ide: "claude-code", exists: true, inManaged: false, tracked: false, defaultOn: false, reason: "Contains repo instructions outside the fenced agent-studio block." },
+          { pattern: "docs/mockups/", category: "optional_docs", ide: "workspace", exists: true, inManaged: false, tracked: false, defaultOn: false, reason: "Interactive HTML design prototypes & review notes." }
+        ];
+
+        const state = {
+          theme: "dark",
+          scope: "standalone",
+          sim: "desktop",
+          scenario: "healthy", // "healthy" | "issues" | "onboarding"
+          activeGuideIde: "antigravity",
+          checkFilter: "all", // "all" | "issues"
+          lastVerifiedLabel: "Verified just now",
+          guideNotesAll: false,
+          openHelp: new Set(),
+          testState: { status: "idle", message: "", latencyMs: 0 },
+          giTarget: "gitignore",
+          giSelected: new Set([".agent-studio/", ".agents/plugins/*-team/", ".claude/agents/", ".github/agents/*.agent.md"]),
+          giNotice: null,
+          onbIdes: new Set(["antigravity", "claude-code", "copilot-vscode"]),
+          udKeepBoard: false,
+          udGlobalScope: false,
+          udAck: false,
+          udResult: null
+        };
+
+        const frame = document.getElementById("studioFrame");
+        const viewRoot = document.getElementById("doctorViewRoot");
+        const embedChip = document.getElementById("embedScopeChip");
+        const projSelect = document.getElementById("ctxProjectSelect");
+        const scopeMetaText = document.getElementById("scopeMetaText");
+        const uninstallDialog = document.getElementById("uninstallDialog");
+        const uninstallDlgShell = document.getElementById("uninstallDlgShell");
+        const feedbackDialog = document.getElementById("feedbackDialog");
+        const feedbackDlgShell = document.getElementById("feedbackDlgShell");
+        const globalSrStatus = document.getElementById("globalSrStatus");
+        let lastAnnouncement = "";
+
+        function announce(msg) {
+          let next = msg;
+          if (next === lastAnnouncement) next += "\u00A0";
+          lastAnnouncement = next;
+          globalSrStatus.textContent = "";
+          window.requestAnimationFrame(() => { globalSrStatus.textContent = next; });
+        }
+
+        function escHtml(str) {
+          return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        async function copyText(text) {
+          try {
+            if (navigator.clipboard && window.isSecureContext) {
+              await navigator.clipboard.writeText(text);
+              return true;
+            }
+          } catch {}
+          try {
+            const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "");
+            ta.style.cssText = "position:fixed;inset-block-start:0;opacity:0;pointer-events:none";
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand("copy");
+            ta.remove();
+            prev?.focus({ preventScroll: true });
+            return ok;
+          } catch {
+            return false;
+          }
+        }
+
+        function getLockedIde() {
+          return state.scope === "embed" ? "antigravity" : null;
+        }
+
+        function getScenarioData(lockedIde) {
+          const isIssues = state.scenario === "issues";
+          const allIdes = [
+            {
+              ide: "antigravity",
+              detected: true,
+              adapterStatus: "pass",
+              mcpConfigured: true,
+              hooksConfigured: false,
+              sessionCount: 14,
+              telemetryPath: "~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl",
+              drift: isIssues ? [".agents/plugins/agent-studio-team/rules/AGENTS.md"] : []
+            },
+            {
+              ide: "claude-code",
+              detected: true,
+              adapterStatus: isIssues ? "warn" : "pass",
+              mcpConfigured: true,
+              hooksConfigured: !isIssues,
+              sessionCount: 6,
+              telemetryPath: "~/.claude/projects/c--agent-studio/*.jsonl",
+              drift: isIssues ? [".claude/settings.json"] : []
+            },
+            {
+              ide: "copilot-vscode",
+              detected: !isIssues,
+              adapterStatus: isIssues ? "fail" : "pass",
+              mcpConfigured: !isIssues,
+              hooksConfigured: true,
+              sessionCount: 9,
+              telemetryPath: "~/.copilot/session-state/*/events.jsonl",
+              drift: []
+            }
+          ];
+
+          const visibleIdes = lockedIde ? allIdes.filter((i) => i.ide === lockedIde) : allIdes;
+          const totalDrift = visibleIdes.reduce((sum, i) => sum + i.drift.length, 0);
+
+          const checks = [
+            { id: "team-yaml", status: "pass", label: "team.yaml Manifest", detail: "Valid schema v1 · 12 roster roles · 2 verification checkpoints (CP0, CP1)", fix: "" },
+            { id: "mcp-stdio", status: "pass", label: "MCP Server Binary", detail: "dist/cli/index.js reachable via stdio transport (projects, board, testrun, open_studio, ask_human)", fix: "" },
+            { id: "context-pool", status: "pass", label: "Shared Context Pool", detail: "pipeline/context-pool.json fresh (3 entries · SHA-256 file hashes verified)", fix: "" }
+          ];
+
+          if (isIssues) {
+            checks.push({
+              id: "drift-sync",
+              status: "warn",
+              label: "Compiled Adapter Drift",
+              detail: lockedIde
+                ? "1 Antigravity compiled rules file differs from .agent-team/team.yaml"
+                : "2 compiled files out of sync (.agents/plugins/.../AGENTS.md, .claude/settings.json)",
+              fix: "npx agent-studio sync --force"
+            });
+            if (!lockedIde) {
+              checks.push({
+                id: "vsc-mcp",
+                status: "fail",
+                label: "VS Code MCP Wiring Missing",
+                detail: ".mcp.json lacks agent-studio stdio entry for copilot-vscode host",
+                fix: "npx agent-studio sync --ides copilot-vscode"
+              });
+            }
+          } else {
+            checks.push({
+              id: "sync-hashes",
+              status: "pass",
+              label: "Adapter Compilation Hashes",
+              detail: lockedIde ? "Antigravity plugin hash matches canonical .agent-team/" : "All 3 IDE adapter hashes match canonical .agent-team/",
+              fix: ""
+            });
+          }
+
+          const advisories = isIssues
+            ? [
+                {
+                  ide: "antigravity",
+                  severity: "warn",
+                  title: "Plugin Rules Hash Outdated",
+                  path: ".agents/plugins/agent-studio-team/rules/AGENTS.md",
+                  message: "team.yaml was edited after last compile. Recompile workspace plugin rules cleanly.",
+                  fixHint: "npx agent-studio sync --ides antigravity"
+                },
+                {
+                  ide: "copilot-vscode",
+                  severity: "warn",
+                  title: "Legacy .vscode/mcp.json Detected",
+                  path: ".vscode/mcp.json",
+                  message: "Migrate legacy workspace MCP definition into unified .mcp.json while preserving existing servers.",
+                  fixHint: "npx agent-studio upgrade --dry-run"
+                }
+              ].filter((a) => !lockedIde || a.ide === lockedIde)
+            : [];
+
+          return {
+            isIssues,
+            visibleIdes,
+            totalDrift,
+            checks,
+            advisories,
+            overallBadge: isIssues ? { cls: "is-warn", label: "WARNINGS" } : { cls: "is-pass", label: "HEALTHY" }
+          };
+        }
+
+        function renderHeaderScope() {
+          const isEmbed = state.scope === "embed";
+          frame.setAttribute("data-scope", state.scope);
+          embedChip.hidden = !isEmbed;
+          projSelect.hidden = isEmbed;
+          scopeMetaText.textContent = isEmbed
+            ? "Host-scoped: Antigravity only (cross-IDE cards & tabs hidden)"
+            : "All 3 IDE adapters · Standalone workspace";
+          if (isEmbed) {
+            state.activeGuideIde = "antigravity";
+          }
+        }
+
+        function renderIdeCard(card) {
+          const meta = IDE_META[card.ide];
+          const statusCls = card.adapterStatus === "pass" ? "is-pass" : card.adapterStatus === "fail" ? "is-fail" : "is-warn";
+          const statusLabel = card.adapterStatus === "pass" ? "PASS" : card.adapterStatus === "fail" ? "FAIL" : "WARN";
+          const statusSvg = card.adapterStatus === "pass" ? ICONS.pass : card.adapterStatus === "fail" ? ICONS.fail : ICONS.warn;
+
+          return `
+            <article class="card ide-card">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <span class="tag-ide ${meta.cls}">${meta.short}</span>
+                  <h2 class="card-title">${escHtml(meta.label)}</h2>
+                </div>
+                <span class="st-tag ${card.detected ? "is-pass" : "is-warn"}">
+                  <span class="dot" aria-hidden="true"></span>
+                  ${card.detected ? "DETECTED" : "NOT FOUND"}
+                </span>
+              </div>
+              <div class="ide-card-body">
+                <div class="ide-stat-row">
+                  <span class="ide-stat-label">Adapter Health</span>
+                  <span class="st-tag ${statusCls}">${statusSvg} ${statusLabel}</span>
+                </div>
+                <div class="ide-stat-row">
+                  <span class="ide-stat-label">MCP Server Wired</span>
+                  <span class="ide-stat-val ${card.mcpConfigured ? "is-ok" : "is-err"}">
+                    ${card.mcpConfigured ? `${ICONS.pass} Configured` : `${ICONS.fail} Not wired`}
+                  </span>
+                </div>
+                <div class="ide-stat-row">
+                  <span class="ide-stat-label">Telemetry Hooks</span>
+                  <span class="ide-stat-val ${card.hooksConfigured ? "is-ok" : ""}">
+                    ${card.hooksConfigured ? `${ICONS.pass} Active` : "Passive JSONL"}
+                  </span>
+                </div>
+                <div class="ide-stat-row">
+                  <span class="ide-stat-label">Discovered Sessions</span>
+                  <span class="ide-stat-val mono">${card.sessionCount}</span>
+                </div>
+                <div class="ide-path-box" title="${escHtml(card.telemetryPath)}">
+                  <span class="ide-path-text">${escHtml(card.telemetryPath)}</span>
+                  <button type="button" class="copy-btn" data-copy-text="${escHtml(card.telemetryPath)}" aria-label="Copy ${escHtml(meta.label)} telemetry path">
+                    ${ICONS.copy}
+                  </button>
+                </div>
+                ${
+                  card.drift.length > 0
+                    ? `<div class="issue-row is-warn">
+                        <div class="issue-row-main">
+                          ${ICONS.warn}
+                          <div class="issue-row-copy">
+                            <strong>${card.drift.length} drifted file(s)</strong>
+                            <span class="muted">${escHtml(card.drift.join(", "))}</span>
+                          </div>
+                        </div>
+                        <button type="button" class="copy-btn" data-copy-text="npx agent-studio sync --ides ${card.ide}" aria-label="Copy sync command for ${escHtml(meta.label)}">
+                          ${ICONS.copy} Sync CLI
+                        </button>
+                      </div>`
+                    : `<div class="issue-row is-ok">
+                        <div class="issue-row-main">
+                          ${ICONS.pass}
+                          <span>Zero config drift</span>
+                        </div>
+                      </div>`
+                }
+                <div class="ide-card-foot">
+                  <button type="button" class="btn btn-sm ide-guide-jump" data-open-guide="${card.ide}">
+                    <span>View ${escHtml(meta.label)} Guide</span>
+                    ${ICONS.arrowRight}
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        }
+
+        function renderGitIgnoreCard(lockedIde) {
+          const visibleEntries = GI_ENTRIES.filter((e) => !lockedIde || e.ide === "workspace" || e.ide === "shared" || e.ide === lockedIde);
+          const selectedVisible = visibleEntries.filter((e) => state.giSelected.has(e.pattern));
+          const isIssues = state.scenario === "issues";
+          const trackedPaths = isIssues ? [".agent-studio/telemetry.jsonl"] : [];
+          const targetDisplay = state.giTarget === "exclude" ? ".git/info/exclude" : ".gitignore";
+          const previewPatterns = selectedVisible.map((e) => e.pattern).sort();
+          const renderedBlock = previewPatterns.length
+            ? [
+                "# >>> agent-studio artifacts (managed by doctor) >>>",
+                "# Managed by `agent-studio doctor --gitignore`",
+                ...previewPatterns,
+                "# <<< agent-studio artifacts <<<"
+              ].join("\n")
+            : "# (No patterns selected — Remove Managed Block clears existing rules)";
+
+          const groups = [
+            { id: "exclusive", title: "Agent Studio Exclusive Files", sub: "Safe to ignore — generated or used solely by Agent Studio." },
+            { id: "shared_mixed", title: "Shared Config Files (Mixed / User-Edited)", sub: "Contain user edits alongside Agent Studio — unchecked by default." }
+          ];
+          const optionalEntries = visibleEntries.filter((e) => e.category === "optional_docs");
+
+          return `
+            <section class="card gitignore-card" aria-labelledby="docGitignoreHeading">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <h2 class="card-title" id="docGitignoreHeading">Git Ignore &amp; Solo-Use Isolation</h2>
+                  <span class="st-tag ${isIssues ? "is-warn" : "is-pass"}">
+                    <span class="dot" aria-hidden="true"></span>
+                    ${isIssues ? "PARTIAL" : "ISOLATED"}
+                  </span>
+                  <button type="button" class="help-toggle-btn" data-toggle-help="gitignore" aria-expanded="${state.guideNotesAll || state.openHelp.has("gitignore")}" data-tip="Use .gitignore for shared team rules, or .git/info/exclude for solo isolation in this local clone.">?</button>
+                </div>
+                <div class="gi-target-group" role="radiogroup" aria-label="Ignore file target">
+                  <button type="button" role="radio" class="gi-target-btn" data-gi-target="gitignore" aria-checked="${state.giTarget === "gitignore"}" tabindex="${state.giTarget === "gitignore" ? 0 : -1}">.gitignore</button>
+                  <button type="button" role="radio" class="gi-target-btn" data-gi-target="exclude" aria-checked="${state.giTarget === "exclude"}" tabindex="${state.giTarget === "exclude" ? 0 : -1}">.git/info/exclude</button>
+                </div>
+              </div>
+              <div class="card-body">
+                ${(state.guideNotesAll || state.openHelp.has("gitignore")) ? `
+                  <div class="help-callout">
+                    <strong>How this helps:</strong> Keep generated Agent Studio files out of team pull requests. Choose <code>.gitignore</code> to share ignore rules with teammates, or <code>.git/info/exclude</code> to keep rules private to this clone only.
+                  </div>
+                ` : ""}
+                <div class="gi-kpi-grid">
+                  <div class="kpi-card"><span class="kpi-label">Isolation</span><span class="kpi-val ${isIssues ? "is-warn" : "is-ok"}">${isIssues ? "Partial" : "Isolated"}</span></div>
+                  <div class="kpi-card"><span class="kpi-label">Active Target</span><span class="kpi-val">${escHtml(targetDisplay)}</span></div>
+                  <div class="kpi-card"><span class="kpi-label">Selected Rules</span><span class="kpi-val">${selectedVisible.length} / ${visibleEntries.length}</span></div>
+                  <div class="kpi-card"><span class="kpi-label">Tracked in Git</span><span class="kpi-val ${trackedPaths.length ? "is-warn" : "is-ok"}">${trackedPaths.length}</span></div>
+                </div>
+                <div class="gi-workspace">
+                  <div class="gi-selection-pane">
+                    <div class="gi-preset-bar">
+                      <span style="font-size:12px;font-weight:600">Artifacts (${selectedVisible.length} selected)</span>
+                      <div style="display:flex;gap:6px">
+                        <button type="button" class="btn btn-sm" data-gi-preset="recommended">Recommended</button>
+                        <button type="button" class="btn btn-sm" data-gi-preset="clear">Clear</button>
+                      </div>
+                    </div>
+                    ${groups.map((grp) => {
+                      const items = visibleEntries.filter((e) => e.category === grp.id);
+                      if (!items.length) return "";
+                      return `
+                        <fieldset class="gi-group">
+                          <legend class="gi-group-title">${escHtml(grp.title)} <span class="muted">(${items.length})</span></legend>
+                          <p class="gi-group-sub">${escHtml(grp.sub)}</p>
+                          <div class="gi-entry-list">
+                            ${items.map((e) => {
+                              const checked = state.giSelected.has(e.pattern);
+                              const ideMeta = e.ide !== "workspace" && e.ide !== "shared" ? IDE_META[e.ide] : null;
+                              return `
+                                <label class="gi-entry-row ${checked ? "is-selected" : ""}">
+                                  <input type="checkbox" class="gi-checkbox" data-gi-pattern="${escHtml(e.pattern)}" ${checked ? "checked" : ""} />
+                                  <span class="gi-entry-main">
+                                    <span class="gi-entry-top">
+                                      <code>${escHtml(e.pattern)}</code>
+                                      ${!lockedIde && ideMeta ? `<span class="tag-ide ${ideMeta.cls}">${ideMeta.short}</span>` : ""}
+                                      ${!lockedIde && e.ide === "shared" ? `<span class="st-tag is-info">SHARED</span>` : ""}
+                                      ${e.inManaged ? `<span class="st-tag is-pass">MANAGED</span>` : ""}
+                                    </span>
+                                    <span class="gi-entry-reason">${escHtml(e.reason)}</span>
+                                  </span>
+                                </label>
+                              `;
+                            }).join("")}
+                          </div>
+                        </fieldset>
+                      `;
+                    }).join("")}
+                    ${optionalEntries.length ? `
+                      <details class="as-details">
+                        <summary>${ICONS.chev} Optional Generated Docs (${optionalEntries.length})</summary>
+                        <div class="details-body">
+                          <div class="gi-entry-list">
+                            ${optionalEntries.map((e) => {
+                              const checked = state.giSelected.has(e.pattern);
+                              return `
+                                <label class="gi-entry-row ${checked ? "is-selected" : ""}">
+                                  <input type="checkbox" class="gi-checkbox" data-gi-pattern="${escHtml(e.pattern)}" ${checked ? "checked" : ""} />
+                                  <span class="gi-entry-main">
+                                    <span class="gi-entry-top"><code>${escHtml(e.pattern)}</code></span>
+                                    <span class="gi-entry-reason">${escHtml(e.reason)}</span>
+                                  </span>
+                                </label>
+                              `;
+                            }).join("")}
+                          </div>
+                        </div>
+                      </details>
+                    ` : ""}
+                  </div>
+                  <div class="gi-preview-pane">
+                    ${trackedPaths.length ? `
+                      <div class="issue-row is-warn">
+                        <div class="issue-row-main">
+                          ${ICONS.warn}
+                          <div class="issue-row-copy">
+                            <strong>Already-Tracked Git File (${trackedPaths.length})</strong>
+                            <span><code>${escHtml(trackedPaths[0])}</code> stays indexed until untracked manually.</span>
+                            <div class="issue-fix-row">
+                              <code>git rm --cached .agent-studio/telemetry.jsonl</code>
+                              <button type="button" class="copy-btn" data-copy-text="git rm --cached .agent-studio/telemetry.jsonl" aria-label="Copy git rm remediation command">${ICONS.copy} Copy</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ` : ""}
+                    <details class="as-details" open>
+                      <summary>${ICONS.chev} Managed Block Preview (${escHtml(targetDisplay)})</summary>
+                      <div class="details-body">
+                        <div class="code-block-wrap">
+                          <div class="code-block-bar">
+                            <span class="code-block-lbl">Live preview (${previewPatterns.length} rules)</span>
+                            <button type="button" class="copy-btn" data-copy-text="${escHtml(renderedBlock)}" aria-label="Copy managed gitignore block">${ICONS.copy} Copy Block</button>
+                          </div>
+                          <div class="code-scroll" role="region" tabindex="0" aria-label="Managed gitignore block preview">
+                            <pre class="guide-pre"><code>${escHtml(renderedBlock)}</code></pre>
+                          </div>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div class="gi-actions-bar">
+                  <div role="status" aria-live="polite" class="copy-live-region" id="giStatusMsg">
+                    ${state.giNotice ? escHtml(state.giNotice) : ""}
+                  </div>
+                  <div class="gi-action-buttons">
+                    <button type="button" class="btn btn-sm" id="giRefreshBtn">${ICONS.refresh} Refresh</button>
+                    <button type="button" class="btn btn-sm btn-danger-outline" id="giRemoveBtn">Remove Managed Block</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="giApplyBtn" ${selectedVisible.length === 0 ? "disabled" : ""}>Apply to ${escHtml(targetDisplay)}</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function renderUsageGuides(lockedIde) {
+          const activeId = lockedIde || state.activeGuideIde;
+          const spec = GUIDE_SPECS[activeId];
+          const meta = IDE_META[spec.id];
+          const tabIds = ["antigravity", "claude-code", "copilot-vscode"];
+
+          return `
+            <section class="card" id="ide-usage-guides" aria-labelledby="ideGuidesHeading">
+              <div class="guides-head">
+                <div class="guides-title-wrap">
+                  <h2 id="ideGuidesHeading">${lockedIde ? `${escHtml(spec.name)} Setup &amp; Usage Guide` : "Setup &amp; Usage Guides by IDE"}</h2>
+                  <p>Author your team once in <code>.agent-team/</code>, compile natively with <code>agent-studio sync</code>, and follow the playbook ${lockedIde ? `for ${escHtml(spec.name)}` : "for your IDE"}.</p>
+                </div>
+                ${lockedIde ? "" : `
+                  <div class="guide-tabs" role="tablist" aria-label="IDE usage guides">
+                    ${tabIds.map((id) => {
+                      const g = GUIDE_SPECS[id];
+                      const m = IDE_META[id];
+                      const sel = id === activeId;
+                      return `
+                        <button type="button" role="tab" id="guide-tab-${id}" class="guide-tab" data-guide-tab="${id}" aria-selected="${sel}" tabindex="${sel ? 0 : -1}">
+                          <span class="guide-tab-dot" style="background:${m.accent}" aria-hidden="true"></span>
+                          <span>${escHtml(g.name)}</span>
+                        </button>
+                      `;
+                    }).join("")}
+                  </div>
+                `}
+              </div>
+              <div class="guide-panel-inner" ${lockedIde ? 'aria-labelledby="ideGuidesHeading"' : `role="tabpanel" aria-labelledby="guide-tab-${spec.id}"`} tabindex="0">
+                <div class="guide-banner" style="border-left-color:${meta.accent}">
+                  <span class="tag-ide ${meta.cls}">${meta.short}</span>
+                  <span>${escHtml(spec.tagline)}</span>
+                </div>
+                <div class="guide-two-col">
+                  <div class="guide-col">
+                    <article class="guide-card">
+                      <div class="guide-card-head">
+                        <h3>1. Quick Setup (Global or Per-Project)</h3>
+                        <span class="st-tag is-pass">Deterministic CLI</span>
+                      </div>
+                      ${spec.setupCommands.map((c) => `
+                        <div class="code-block-wrap">
+                          <div class="code-block-bar">
+                            <span class="code-block-lbl">${escHtml(c.label)}</span>
+                            <button type="button" class="copy-btn" data-copy-text="${escHtml(c.code)}" aria-label="Copy ${escHtml(c.label)}">${ICONS.copy} Copy</button>
+                          </div>
+                          <div class="code-scroll" role="region" tabindex="0" aria-label="${escHtml(c.label)}">
+                            <pre class="guide-pre"><code>${escHtml(c.code)}</code></pre>
+                          </div>
+                        </div>
+                      `).join("")}
+                    </article>
+
+                    <article class="guide-card">
+                      <div class="guide-card-head">
+                        <h3>2. Invoke Setup Agent &amp; Orchestrator</h3>
+                        <span class="st-tag is-info">Ready Prompts</span>
+                      </div>
+                      <ol class="guide-steps-list">
+                        ${spec.activationSteps.map((s) => `<li>${escHtml(s)}</li>`).join("")}
+                      </ol>
+                      ${spec.prompts.map((p) => `
+                        <div class="prompt-card">
+                          <div class="prompt-card-head">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                              <span class="st-tag is-neutral">${escHtml(p.badge)}</span>
+                              <strong style="font-size:12.5px">${escHtml(p.title)}</strong>
+                            </div>
+                            <button type="button" class="copy-btn" data-copy-text="${escHtml(p.prompt)}" aria-label="Copy ${escHtml(p.title)} prompt">${ICONS.copy} Copy</button>
+                          </div>
+                          <p class="prompt-body">${escHtml(p.prompt)}</p>
+                        </div>
+                      `).join("")}
+                    </article>
+                  </div>
+
+                  <div class="guide-col">
+                    <article class="guide-card">
+                      <div class="guide-card-head">
+                        <h3>3. Generated Files &amp; Wiring</h3>
+                        <span class="st-tag is-neutral">Edit .agent-team/</span>
+                      </div>
+                      <div class="table-scroll" role="region" tabindex="0" aria-label="${escHtml(spec.name)} generated files table">
+                        <table class="guide-table">
+                          <thead>
+                            <tr><th>Concern</th><th>Path</th><th>Behavior</th></tr>
+                          </thead>
+                          <tbody>
+                            ${spec.files.map((f) => `
+                              <tr>
+                                <td><strong>${escHtml(f.concern)}</strong></td>
+                                <td><code>${escHtml(f.path)}</code></td>
+                                <td class="muted">${escHtml(f.note)}</td>
+                              </tr>
+                            `).join("")}
+                          </tbody>
+                        </table>
+                      </div>
+                    </article>
+
+                    <article class="guide-card">
+                      <div class="guide-card-head">
+                        <h3>4. Day-to-Day Sprint Loop &amp; Guardrails</h3>
+                        <span class="st-tag is-pass">QA-Gated</span>
+                      </div>
+                      <div class="sprint-steps">
+                        ${spec.sprintSteps.map((st) => `
+                          <div class="sprint-step">
+                            <span class="step-num" aria-hidden="true">${escHtml(st.num)}</span>
+                            <div>
+                              <strong style="font-size:12.5px">${escHtml(st.title)}</strong>
+                              <p>${escHtml(st.detail)}</p>
+                            </div>
+                          </div>
+                        `).join("")}
+                      </div>
+                      <div class="issue-row is-ok">
+                        <div class="issue-row-main">
+                          ${ICONS.shield}
+                          <span>${escHtml(spec.guardrailNote)}</span>
+                        </div>
+                      </div>
+                    </article>
+
+                    <article class="guide-card">
+                      <div class="guide-card-head">
+                        <h3>5. Troubleshooting &amp; Path Overrides</h3>
+                        <span class="st-tag is-warn">Fallback Ready</span>
+                      </div>
+                      <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12px">
+                        <span>CLI Flag: <code>${escHtml(spec.overrideFlag)}</code></span>
+                        <span>Env Var: <code>${escHtml(spec.overrideEnv)}</code></span>
+                      </div>
+                      <div class="code-block-wrap">
+                        <div class="code-block-bar">
+                          <span class="code-block-lbl">Custom telemetry directory override</span>
+                          <button type="button" class="copy-btn" data-copy-text="${escHtml(spec.overrideCmd)}" aria-label="Copy telemetry path override command">${ICONS.copy} Copy</button>
+                        </div>
+                        <div class="code-scroll" role="region" tabindex="0" aria-label="Telemetry path override command">
+                          <pre class="guide-pre"><code>${escHtml(spec.overrideCmd)}</code></pre>
+                        </div>
+                      </div>
+                      <p class="muted" style="margin:0;font-size:12px">${escHtml(spec.troubleshootingNote)}</p>
+                    </article>
+                  </div>
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function renderOnboardingView(lockedIde) {
+          const activeIdes = lockedIde ? [lockedIde] : Array.from(state.onbIdes);
+          const ideFlag = lockedIde || activeIdes.length < 3 ? ` --ides ${activeIdes.join(",")}` : "";
+          const cliCmd = `npx agent-studio init${ideFlag}`;
+
+          return `
+            <section class="card" aria-labelledby="wocHeading">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <span class="st-tag is-warn"><span class="dot" aria-hidden="true"></span>UNCONFIGURED</span>
+                  <h1 class="card-title" id="wocHeading" style="font-size:18px">Workspace Not Set Up for Agent Studio</h1>
+                </div>
+                <span class="st-tag is-info">Setup &amp; Telemetry Doctor</span>
+              </div>
+              <div class="card-body">
+                <div class="woc-grid">
+                  <div class="woc-col">
+                    <p class="muted" style="margin:0">
+                      Initialize <code>.agent-team/</code> and native IDE adapters in this workspace to unlock the Agile Board, Agent Team routing, and telemetry diagnostics.
+                    </p>
+                    <div>
+                      <div class="kpi-label" style="margin-bottom:4px">Workspace</div>
+                      <code>C:/Users/jakeh/workspace/AgentVisualizer</code>
+                    </div>
+                    ${lockedIde ? `
+                      <div>
+                        <div class="kpi-label" style="margin-bottom:4px">Host IDE (Embed=1 Locked)</div>
+                        <span class="tag-ide agy">AGY · Antigravity</span>
+                      </div>
+                    ` : `
+                      <fieldset style="border:0;margin:0;padding:0">
+                        <legend class="kpi-label" style="margin-bottom:6px">Target IDEs to Configure</legend>
+                        <div class="woc-ide-selector">
+                          ${["antigravity", "claude-code", "copilot-vscode"].map((id) => {
+                            const m = IDE_META[id];
+                            const checked = state.onbIdes.has(id);
+                            return `
+                              <label class="woc-ide-toggle ${checked ? "is-selected" : ""}">
+                                <input type="checkbox" data-woc-ide="${id}" ${checked ? "checked" : ""} />
+                                <span>${escHtml(m.label)}</span>
+                              </label>
+                            `;
+                          }).join("")}
+                        </div>
+                      </fieldset>
+                    `}
+                    <div class="code-block-wrap">
+                      <div class="code-block-bar">
+                        <span class="code-block-lbl">CLI Equivalent</span>
+                        <button type="button" class="copy-btn" data-copy-text="${escHtml(cliCmd)}" aria-label="Copy workspace setup command">${ICONS.copy} Copy CLI</button>
+                      </div>
+                      <div class="code-scroll" role="region" tabindex="0" aria-label="Setup CLI command">
+                        <pre class="guide-pre"><code>${escHtml(cliCmd)}</code></pre>
+                      </div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <button type="button" class="btn btn-primary" id="wocSetupBtn">${ICONS.bolt} Set Up Workspace</button>
+                      <button type="button" class="btn" id="wocRecheckBtn">${ICONS.refresh} Re-check Status</button>
+                    </div>
+                  </div>
+                  <div class="woc-col">
+                    <h2 class="card-title">What Will Be Created &amp; Guardrails</h2>
+                    <ul class="woc-artifact-list">
+                      <li class="woc-artifact-item"><code>.agent-team/team.yaml</code><span class="muted" style="font-size:12px">Canonical team roster, workflow stages &amp; checkpoints</span></li>
+                      <li class="woc-artifact-item"><code>.agent-team/agents/*.md &amp; skills/*</code><span class="muted" style="font-size:12px">Role prompts and portable team skills</span></li>
+                      <li class="woc-artifact-item"><code>pipeline/board.json</code><span class="muted" style="font-size:12px">Initialized Agile Board for sprint &amp; QA gate tracking</span></li>
+                      ${activeIdes.includes("antigravity") ? `<li class="woc-artifact-item"><code>.agents/plugins/&lt;project&gt;-team/</code><span class="muted" style="font-size:12px">Antigravity plugin, MCP config, rules &amp; agent prompts</span></li>` : ""}
+                      ${activeIdes.includes("claude-code") ? `<li class="woc-artifact-item"><code>.claude/ &amp; .mcp.json</code><span class="muted" style="font-size:12px">Claude Code agents, skills, PreToolUse hooks &amp; MCP merge</span></li>` : ""}
+                      ${activeIdes.includes("copilot-vscode") ? `<li class="woc-artifact-item"><code>.github/ &amp; .mcp.json</code><span class="muted" style="font-size:12px">VS Code Copilot agents, skills, hooks &amp; MCP merge</span></li>` : ""}
+                    </ul>
+                    <div class="issue-row is-ok">
+                      <div class="issue-row-main">
+                        ${ICONS.shield}
+                        <span><strong>Safe Merge Guarantee:</strong> Existing <code>AGENTS.md</code>, custom prompts/skills, and existing <code>.mcp.json</code> / hook entries are preserved untouched.</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            ${renderUsageGuides(lockedIde)}
+          `;
+        }
+
+        function renderDoctorView() {
+          const lockedIde = getLockedIde();
+          if (state.scenario === "onboarding") {
+            viewRoot.innerHTML = renderOnboardingView(lockedIde);
+            bindDoctorInteractions();
+            return;
+          }
+
+          const d = getScenarioData(lockedIde);
+          const reevalCli = "npx agent-studio upgrade --dry-run\nnpx agent-studio upgrade\nnpx agent-studio upgrade --global";
+          const reevalVerify = "npx agent-studio sync\nnpx agent-studio doctor";
+          const auditPrompt = "Run team-setup in Re-evaluation / Audit Mode for this existing workspace (skip agent-studio init). Audit our .agent-team/ roster, external tools/MCPs, multimodal routing, domain QA checkpoints, and handoff contracts, then propose a diff via ask_human.";
+
+          const probeHtml = state.testState.status !== "idle" ? `
+            <div class="test-probe-banner" data-state="${state.testState.status}" role="status" aria-live="polite">
+              <div class="test-probe-left">
+                ${state.testState.status === "confirmed" ? ICONS.pass : state.testState.status === "error" ? ICONS.fail : ICONS.bolt}
+                <span><strong>${state.testState.status === "confirmed" ? "Verified" : "Testing"}:</strong> ${escHtml(state.testState.message)}</span>
+              </div>
+              <span class="mono" style="font-size:11.5px">${state.testState.latencyMs ? `${state.testState.latencyMs}ms round-trip` : "POST /api/doctor/test-event"}</span>
+            </div>
+          ` : "";
+
+          viewRoot.innerHTML = `
+            <section class="card doctor-hero" aria-labelledby="docHeroHeading">
+              <div class="doctor-hero-top">
+                <div class="doctor-hero-heading">
+                  <div class="doctor-hero-title-row">
+                    <h1 id="docHeroHeading">Setup &amp; Telemetry Doctor</h1>
+                    <span class="st-tag ${d.overallBadge.cls}">
+                      <span class="dot" aria-hidden="true"></span>
+                      ${d.overallBadge.label}
+                    </span>
+                    <span class="st-tag is-neutral mono">${escHtml(state.lastVerifiedLabel)}</span>
+                    <button type="button" class="help-toggle-btn" data-toggle-help="hero" aria-expanded="${state.guideNotesAll || state.openHelp.has("hero")}" data-tip="Healthy means team.yaml is VALID and 0 files drifted. Run sync if drift > 0.">?</button>
+                  </div>
+                  <p class="doctor-hero-desc">
+                    ${lockedIde
+                      ? "Live health verification for <strong>Antigravity</strong> adapter, MCP guardrails, and SSE push telemetry in this workspace."
+                      : "Live health verification across Antigravity, Claude Code, and GitHub Copilot / VS Code adapters, MCP guardrails, and SSE push telemetry."}
+                  </p>
+                </div>
+                <div class="doctor-hero-actions">
+                  <button type="button" class="btn" id="jumpGuidesBtn">${ICONS.book} ${lockedIde ? "Antigravity Guide" : "Usage Guides"}</button>
+                  <button type="button" class="btn" id="exportDiagBtn">${ICONS.copy} Export Report</button>
+                  <button type="button" class="btn" id="rerunDoctorBtn">${ICONS.refresh} Re-run Doctor</button>
+                  <button type="button" class="btn btn-danger-outline" id="openUninstallBtn">${ICONS.trash} Uninstall…</button>
+                  <button type="button" class="btn btn-primary" id="sendTestEventBtn" ${state.testState.status === "sending" ? "disabled" : ""}>
+                    ${ICONS.bolt} ${state.testState.status === "sending" ? "Sending…" : "Send Test Event"}
+                  </button>
+                </div>
+              </div>
+              ${probeHtml}
+              <div class="kpi-strip">
+                <div class="kpi-card"><span class="kpi-label">Node Runtime</span><span class="kpi-val">v22.14.0</span></div>
+                <div class="kpi-card"><span class="kpi-label">team.yaml</span><span class="kpi-val is-ok">VALID</span></div>
+                <div class="kpi-card">
+                  <span class="kpi-label">${lockedIde ? "Host IDE" : "IDEs Detected"}</span>
+                  <span class="kpi-val is-ok">${lockedIde ? "Antigravity · DETECTED" : `${d.visibleIdes.filter((i) => i.detected).length} / ${d.visibleIdes.length}`}</span>
+                </div>
+                <div class="kpi-card">
+                  <span class="kpi-label">Config Drift</span>
+                  <span class="kpi-val ${d.totalDrift === 0 ? "is-ok" : "is-warn"}">${d.totalDrift === 0 ? "0 files" : `${d.totalDrift} drifted`}</span>
+                </div>
+              </div>
+              ${(state.guideNotesAll || state.openHelp.has("hero")) ? `
+                <div class="guidance-strip">
+                  ${ICONS.info}
+                  <div>
+                    <strong>How to read this:</strong> Healthy workspaces show <code>team.yaml VALID</code> and <code>0 files</code> drifted. If drift appears after editing <code>.agent-team/</code>, run <code>npx agent-studio sync</code> so your IDE agents receive the latest roles. Click <strong>Send Test Event</strong> anytime to prove live streaming works end-to-end.
+                  </div>
+                </div>
+              ` : ""}
+            </section>
+
+            <section class="ide-cards-grid ${lockedIde ? "is-single-ide" : ""}" aria-label="Detected IDE adapters">
+              ${d.visibleIdes.map((c) => renderIdeCard(c)).join("")}
+            </section>
+
+            ${d.advisories.length ? `
+              <section class="card" aria-labelledby="docMigrationHeading">
+                <div class="card-head">
+                  <div class="card-title-group">
+                    <h2 class="card-title" id="docMigrationHeading">Migration &amp; Upgrade Advisories</h2>
+                    <span class="st-tag is-warn">${d.advisories.length} notice${d.advisories.length === 1 ? "" : "s"}</span>
+                  </div>
+                  <button type="button" class="copy-btn" data-copy-text="npx agent-studio upgrade --dry-run">${ICONS.copy} Copy Upgrade CLI</button>
+                </div>
+                <div class="card-body">
+                  ${d.advisories.map((w) => {
+                    const m = IDE_META[w.ide];
+                    return `
+                      <div class="issue-row is-warn">
+                        <div class="issue-row-main">
+                          ${ICONS.warn}
+                          <div class="issue-row-copy">
+                            <div class="issue-row-head">
+                              <strong>${escHtml(w.title)}</strong>
+                              ${!lockedIde ? `<span class="tag-ide ${m.cls}">${m.short}</span>` : ""}
+                              <code>${escHtml(w.path)}</code>
+                            </div>
+                            <span>${escHtml(w.message)}</span>
+                            <div class="issue-fix-row">
+                              <code>${escHtml(w.fixHint)}</code>
+                              <button type="button" class="copy-btn" data-copy-text="${escHtml(w.fixHint)}" aria-label="Copy fix command">${ICONS.copy} Copy</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </section>
+            ` : ""}
+
+            <section class="card" aria-labelledby="docModelIndexHeading">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <h2 class="card-title" id="docModelIndexHeading">Model Index &amp; Routing Health</h2>
+                  <span class="st-tag is-info">Policy: prefer-fallback</span>
+                  <span class="st-tag is-pass">${ICONS.pass} HEALTHY</span>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <button type="button" class="help-toggle-btn" data-toggle-help="model-index" aria-expanded="${state.guideNotesAll || state.openHelp.has("model-index")}" data-tip="prefer-fallback reserves reasoning models for design/review while keeping routine QA on fast models.">?</button>
+                  <button type="button" class="copy-btn" data-copy-text="${lockedIde ? `npx agent-studio models show --ide ${lockedIde}` : "npx agent-studio models show"}">${ICONS.copy} Copy CLI</button>
+                </div>
+              </div>
+              <div class="card-body">
+                ${(state.guideNotesAll || state.openHelp.has("model-index")) ? `
+                  <div class="help-callout">
+                    <strong>Why Model Index matters:</strong> The <code>prefer-fallback</code> policy keeps expensive reasoning models reserved for Architecture, UX, and Code Review while routing routine QA and searches to fast models. <strong>Workspace Overlay</strong> customizes this repo; <strong>Global Overlay</strong> applies your defaults everywhere.
+                  </div>
+                ` : ""}
+                <div class="mi-health-layers">
+                  <div class="mi-health-layer">
+                    <div class="mi-health-layer-top">
+                      <strong style="font-size:12.5px">Workspace Overlay</strong>
+                      <span class="st-tag is-pass">${ICONS.pass} Active</span>
+                    </div>
+                    <code>.agent-team/model-index.json</code>
+                    <span class="muted" style="font-size:11.5px">Updated: 2026-12-14T01:42:00Z</span>
+                  </div>
+                  <div class="mi-health-layer">
+                    <div class="mi-health-layer-top">
+                      <strong style="font-size:12.5px">Global Overlay</strong>
+                      <span class="st-tag is-pass">${ICONS.pass} Present</span>
+                    </div>
+                    <code>~/.agent-studio/model-index.json</code>
+                    <span class="muted" style="font-size:11.5px">Last Synced: 2026-12-14T01:40:12Z</span>
+                  </div>
+                </div>
+                <div class="issue-row is-ok">
+                  <div class="issue-row-main">
+                    ${ICONS.pass}
+                    <span>Model Index overlays and host routing policies are valid${lockedIde ? " for Antigravity" : " across all 3 IDE hosts"}.</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div class="doctor-bottom-grid">
+              <section class="card" aria-labelledby="docGuardrailsHeading">
+                <div class="card-head">
+                  <div class="card-title-group">
+                    <h2 class="card-title" id="docGuardrailsHeading">Guardrails &amp; Enforcement</h2>
+                    <span class="st-tag is-pass">Defense-in-Depth</span>
+                  </div>
+                  <button type="button" class="help-toggle-btn" data-toggle-help="guardrails" aria-expanded="${state.guideNotesAll || state.openHelp.has("guardrails")}" data-tip="Keeps orchestrator read-only and blocks moving tasks to done without a passing testrun.">?</button>
+                </div>
+                <div class="card-body">
+                  ${(state.guideNotesAll || state.openHelp.has("guardrails")) ? `
+                    <div class="help-callout">
+                      <strong>How these work together:</strong> The Orchestrator stays read-only so it never overwrites code directly, while the server-side QA Gate blocks moving any task to <code>done</code> until <code>qa-validator</code> logs a passing testrun.
+                    </div>
+                  ` : ""}
+                  <div class="issue-row is-ok">
+                    <div class="issue-row-main">
+                      ${ICONS.pass}
+                      <div><strong>Orchestrator Read-Only Tool Allowlist</strong> — Edit/write/shell tools stripped across compiled IDE configs.</div>
+                    </div>
+                  </div>
+                  <div class="issue-row is-ok">
+                    <div class="issue-row-main">
+                      ${ICONS.pass}
+                      <div><strong>Server-Side MCP QA Gate</strong> — Rejects <code>test -&gt; done</code> transitions without a closed passing testrun.</div>
+                    </div>
+                  </div>
+                  ${lockedIde === "antigravity" ? "" : `
+                    <div class="issue-row is-ok">
+                      <div class="issue-row-main">
+                        ${ICONS.pass}
+                        <div><strong>PreToolUse / preToolUse Hook Protection</strong> — Blocks direct edits to <code>pipeline/board.json</code> in Claude Code &amp; VS Code / Copilot.</div>
+                      </div>
+                    </div>
+                  `}
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="docChecksHeading">
+                <div class="card-head">
+                  <div class="card-title-group">
+                    <h2 class="card-title" id="docChecksHeading">Structured Check Ledger</h2>
+                    <span class="st-tag is-neutral">${d.checks.length} checks</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <div class="check-filter-group" role="group" aria-label="Filter check ledger">
+                      <button type="button" class="check-filter-btn" data-check-filter="all" aria-pressed="${state.checkFilter === "all"}">All</button>
+                      <button type="button" class="check-filter-btn" data-check-filter="issues" aria-pressed="${state.checkFilter === "issues"}">Issues (${d.checks.filter((c) => c.status !== "pass").length})</button>
+                    </div>
+                    <button type="button" class="copy-btn" data-copy-text="npx agent-studio doctor" aria-label="Copy npx agent-studio doctor CLI command">${ICONS.copy} doctor CLI</button>
+                  </div>
+                </div>
+                <div class="card-body">
+                  ${(() => {
+                    const filtered = state.checkFilter === "issues" ? d.checks.filter((c) => c.status !== "pass") : d.checks;
+                    if (!filtered.length) {
+                      return `<div class="issue-row is-ok"><div class="issue-row-main">${ICONS.pass}<span>No warnings or failures in this scope. Run <code>npx agent-studio sync</code> anytime to re-verify.</span></div></div>`;
+                    }
+                    return filtered.map((c) => {
+                      const cls = c.status === "pass" ? "is-ok" : c.status === "fail" ? "is-err" : "is-warn";
+                      const tagCls = c.status === "pass" ? "is-pass" : c.status === "fail" ? "is-fail" : "is-warn";
+                      const icon = c.status === "pass" ? ICONS.pass : c.status === "fail" ? ICONS.fail : ICONS.warn;
+                      return `
+                        <div class="issue-row ${cls}">
+                          <div class="issue-row-main">
+                            <span class="st-tag ${tagCls}">${icon} ${c.status.toUpperCase()}</span>
+                            <div class="issue-row-copy">
+                              <strong>${escHtml(c.label)}</strong>
+                              <span>${escHtml(c.detail)}</span>
+                              ${c.fix ? `
+                                <div class="issue-fix-row">
+                                  <code>${escHtml(c.fix)}</code>
+                                  <button type="button" class="copy-btn" data-copy-text="${escHtml(c.fix)}" aria-label="Copy remediation command for ${escHtml(c.label)}">${ICONS.copy} Copy Fix</button>
+                                </div>
+                              ` : ""}
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    }).join("");
+                  })()}
+                </div>
+              </section>
+            </div>
+
+            ${renderGitIgnoreCard(lockedIde)}
+
+            <section class="card" aria-labelledby="docReevalHeading">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <h2 class="card-title" id="docReevalHeading">Team Re-evaluation &amp; Upgrade Audit</h2>
+                  <span class="st-tag is-info">Audit Mode</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="copy-btn" data-copy-text="${escHtml(reevalCli)}">${ICONS.copy} Copy Upgrade CLI</button>
+                  <button type="button" class="copy-btn" data-copy-text="${escHtml(auditPrompt)}">${ICONS.copy} Copy Audit Prompt</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <p class="muted" style="margin:0;font-size:12.5px">
+                  Already-initialized team? <strong>Skip <code>agent-studio init</code>.</strong> Use <code>agent-studio upgrade</code> plus <code>team-setup</code> in Audit Mode to update roles, MCP bindings, and QA checkpoints without clobbering <code>pipeline/board.json</code>.
+                </p>
+                <div class="reeval-steps">
+                  <div class="reeval-step">
+                    <div class="reeval-step-head">
+                      <span class="reeval-step-title"><span class="step-num">1</span> Refresh Stock Templates</span>
+                      <button type="button" class="copy-btn" data-copy-text="${escHtml(reevalCli)}" aria-label="Copy upgrade CLI commands">${ICONS.copy} Copy</button>
+                    </div>
+                    <p class="muted" style="margin:0;font-size:12px">Fast-forward stock skills, hooks, and global <code>team-setup</code> while preserving custom <code>.agent-team/*.md</code> files.</p>
+                    <div class="code-block-wrap">
+                      <div class="code-scroll" role="region" tabindex="0" aria-label="Upgrade CLI commands">
+                        <pre class="guide-pre"><code>${escHtml(reevalCli)}</code></pre>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="reeval-step">
+                    <div class="reeval-step-head">
+                      <span class="reeval-step-title"><span class="step-num">2</span> Run team-setup (Audit)</span>
+                      <button type="button" class="copy-btn" data-copy-text="${escHtml(auditPrompt)}" aria-label="Copy team-setup audit prompt">${ICONS.copy} Copy</button>
+                    </div>
+                    <p class="muted" style="margin:0;font-size:12px">${lockedIde ? "Pick team-setup from the Antigravity agent selector and send this prompt." : "Invoke team-setup in Antigravity, Claude Code, or VS Code Copilot Chat."}</p>
+                    <div class="code-block-wrap">
+                      <div class="code-scroll" role="region" tabindex="0" aria-label="Audit prompt">
+                        <pre class="guide-pre is-wrap"><code>${escHtml(auditPrompt)}</code></pre>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="reeval-step">
+                    <div class="reeval-step-head">
+                      <span class="reeval-step-title"><span class="step-num">3</span> Recompile &amp; Verify</span>
+                      <button type="button" class="copy-btn" data-copy-text="${escHtml(reevalVerify)}" aria-label="Copy sync and doctor commands">${ICONS.copy} Copy</button>
+                    </div>
+                    <p class="muted" style="margin:0;font-size:12px">After approving the diff via <code>ask_human</code>, recompile adapters and verify zero config drift.</p>
+                    <div class="code-block-wrap">
+                      <div class="code-scroll" role="region" tabindex="0" aria-label="Sync and doctor verification commands">
+                        <pre class="guide-pre"><code>${escHtml(reevalVerify)}</code></pre>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            ${renderUsageGuides(lockedIde)}
+          `;
+
+          bindDoctorInteractions();
+        }
+
+        function renderUninstallDialog() {
+          if (state.udResult) {
+            uninstallDlgShell.innerHTML = `
+              <div class="sheet-handle" aria-hidden="true"></div>
+              <div class="dlg-head">
+                <h1 id="uninstallDlgTitle">Uninstall Complete</h1>
+                <button type="button" class="btn btn-sm" data-ud-close aria-label="Close uninstall dialog">${ICONS.close}</button>
+              </div>
+              <div class="dlg-body">
+                <div class="issue-row is-ok" role="status">
+                  <div class="issue-row-main">
+                    ${ICONS.pass}
+                    <span>All Agent Studio artifacts were removed or cleanly unmerged, and pre-existing AI files were preserved untouched.</span>
+                  </div>
+                </div>
+              </div>
+              <div class="dlg-foot">
+                <div class="dlg-foot-actions">
+                  <button type="button" class="btn btn-primary" data-ud-close autofocus>Done</button>
+                </div>
+              </div>
+            `;
+            bindUninstallDialogEvents();
+            return;
+          }
+
+          const deleteItems = [
+            { kind: "DELETE", path: ".agent-team/", reason: "Canonical team manifest, roles & skills" },
+            { kind: "DELETE", path: ".agents/plugins/agent-studio-team/", reason: "Compiled Antigravity workspace plugin" },
+            { kind: "DELETE", path: ".claude/agents/ & .claude/skills/", reason: "Compiled Claude Code subagents" },
+            { kind: "DELETE", path: ".github/agents/ & .github/hooks/agent-studio.json", reason: "Compiled VS Code Copilot agents & hooks" }
+          ];
+          if (!state.udKeepBoard) {
+            deleteItems.push({ kind: "DELETE", path: "pipeline/board.json", reason: "Agent Studio-created Agile Board" });
+          }
+          if (state.udGlobalScope) {
+            deleteItems.push({ kind: "DELETE", path: "~/.agent-studio/ & ~/.gemini/config/plugins/agent-studio/", reason: "Global Agent Studio registry & plugin" });
+          }
+
+          const unmergeItems = [
+            { kind: "UNMERGE", path: ".mcp.json", reason: "Removes mcpServers['agent-studio'] key; keeps other MCP servers intact" },
+            { kind: "UNMERGE", path: "CLAUDE.md & .github/copilot-instructions.md", reason: "Strips fenced <!-- agent-studio:begin/end --> block only" }
+          ];
+          const preserveItems = [
+            { kind: "PRESERVE", path: "AGENTS.md", reason: "Root user project documentation left untouched" }
+          ];
+          if (state.udKeepBoard) {
+            preserveItems.push({ kind: "PRESERVE", path: "pipeline/board.json", reason: "Explicitly preserved by Keep Agile Board option" });
+          }
+
+          uninstallDlgShell.innerHTML = `
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <div class="dlg-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h1 id="uninstallDlgTitle">Uninstall Agent Studio</h1>
+                <span class="st-tag is-info">agent-studio</span>
+              </div>
+              <button type="button" class="btn btn-sm" data-ud-close aria-label="Close uninstall dialog">${ICONS.close}</button>
+            </div>
+            <div class="dlg-body">
+              <p class="muted" style="margin:0;font-size:12.5px">
+                Review every workspace and configuration change below before confirming. Pre-existing AI artifacts, root <code>AGENTS.md</code>, and unrelated configs stay untouched.
+              </p>
+              <div class="ud-toggles">
+                <label class="ud-toggle-card">
+                  <input type="checkbox" id="udKeepBoardCb" ${state.udKeepBoard ? "checked" : ""} />
+                  <div class="ud-toggle-copy">
+                    <strong>Keep Agile Board (<code>pipeline/board.json</code>)</strong>
+                    <span class="muted">${state.udKeepBoard ? "Always preserve board untouched." : "Auto mode removes Studio-created board."}</span>
+                  </div>
+                </label>
+                <label class="ud-toggle-card">
+                  <input type="checkbox" id="udGlobalScopeCb" ${state.udGlobalScope ? "checked" : ""} />
+                  <div class="ud-toggle-copy">
+                    <strong>Also remove global artifacts</strong>
+                    <span class="muted">Includes <code>~/.agent-studio</code> &amp; global plugins.</span>
+                  </div>
+                </label>
+              </div>
+              <div class="ud-summary-strip" aria-label="Uninstall plan summary">
+                <div class="kpi-card"><span class="kpi-label">Will Delete</span><span class="kpi-val is-err">${deleteItems.length}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Unmerge</span><span class="kpi-val">${unmergeItems.length}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Preserve</span><span class="kpi-val is-ok">${preserveItems.length}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Review</span><span class="kpi-val">0</span></div>
+              </div>
+              <details class="as-details" open>
+                <summary>${ICONS.chev} Will Delete (${deleteItems.length})</summary>
+                <div class="details-body">
+                  <ul class="ud-item-list">
+                    ${deleteItems.map((i) => `<li class="ud-item"><div class="ud-item-top"><span class="st-tag is-fail">${i.kind}</span><code>${escHtml(i.path)}</code></div><span class="muted">${escHtml(i.reason)}</span></li>`).join("")}
+                  </ul>
+                </div>
+              </details>
+              <details class="as-details" open>
+                <summary>${ICONS.chev} Will Cleanly Unmerge / Preserve (${unmergeItems.length + preserveItems.length})</summary>
+                <div class="details-body">
+                  <ul class="ud-item-list">
+                    ${unmergeItems.map((i) => `<li class="ud-item"><div class="ud-item-top"><span class="st-tag is-warn">${i.kind}</span><code>${escHtml(i.path)}</code></div><span class="muted">${escHtml(i.reason)}</span></li>`).join("")}
+                    ${preserveItems.map((i) => `<li class="ud-item"><div class="ud-item-top"><span class="st-tag is-pass">${i.kind}</span><code>${escHtml(i.path)}</code></div><span class="muted">${escHtml(i.reason)}</span></li>`).join("")}
+                  </ul>
+                </div>
+              </details>
+            </div>
+            <div class="dlg-foot">
+              <label class="ud-ack-label">
+                <input type="checkbox" id="udAckCb" ${state.udAck ? "checked" : ""} />
+                <span>I have reviewed every file to be removed, unmerged, and preserved above</span>
+              </label>
+              <div class="dlg-foot-actions">
+                <button type="button" class="btn" data-ud-close autofocus>Cancel</button>
+                <button type="button" class="btn btn-danger" id="udConfirmBtn" ${state.udAck ? "" : "disabled"}>Confirm Uninstall</button>
+              </div>
+            </div>
+          `;
+          bindUninstallDialogEvents();
+        }
+
+        function bindUninstallDialogEvents() {
+          uninstallDlgShell.querySelectorAll("[data-ud-close]").forEach((btn) => {
+            btn.addEventListener("click", () => uninstallDialog.close());
+          });
+          uninstallDlgShell.querySelector("#udKeepBoardCb")?.addEventListener("change", (e) => {
+            state.udKeepBoard = e.target.checked;
+            renderUninstallDialog();
+          });
+          uninstallDlgShell.querySelector("#udGlobalScopeCb")?.addEventListener("change", (e) => {
+            state.udGlobalScope = e.target.checked;
+            renderUninstallDialog();
+          });
+          const ack = uninstallDlgShell.querySelector("#udAckCb");
+          const confirmBtn = uninstallDlgShell.querySelector("#udConfirmBtn");
+          ack?.addEventListener("change", () => {
+            state.udAck = ack.checked;
+            if (confirmBtn) confirmBtn.disabled = !state.udAck;
+          });
+          confirmBtn?.addEventListener("click", () => {
+            state.udResult = { ok: true };
+            renderUninstallDialog();
+            announce("Agent Studio uninstalled safely.");
+          });
+        }
+
+        function bindDoctorInteractions() {
+          // Copy buttons (Modern Web Guidance accessible feedback without disabling)
+          viewRoot.querySelectorAll("[data-copy-text]").forEach((btn) => {
+            let timer = null;
+            btn.addEventListener("click", async () => {
+              const text = btn.getAttribute("data-copy-text") || "";
+              if (!text) return;
+              if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+              if (timer) window.clearTimeout(timer);
+              const ok = await copyText(text);
+              btn.setAttribute(ok ? "data-copied" : "data-failed", "true");
+              btn.removeAttribute(ok ? "data-failed" : "data-copied");
+              btn.innerHTML = ok ? `${ICONS.pass} Copied` : `${ICONS.fail} Failed`;
+              announce(ok ? "Copied to clipboard" : "Copy failed");
+              timer = window.setTimeout(() => {
+                btn.innerHTML = btn.dataset.origHtml;
+                btn.removeAttribute("data-copied");
+                btn.removeAttribute("data-failed");
+              }, 1800);
+            });
+          });
+
+          viewRoot.querySelectorAll("[data-toggle-help]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const key = btn.getAttribute("data-toggle-help");
+              if (state.openHelp.has(key)) state.openHelp.delete(key);
+              else state.openHelp.add(key);
+              renderDoctorView();
+              viewRoot.querySelector(`[data-toggle-help="${key}"]`)?.focus({ preventScroll: true });
+            });
+          });
+
+          // Hero actions
+          viewRoot.querySelector("#jumpGuidesBtn")?.addEventListener("click", () => {
+            viewRoot.querySelector("#ide-usage-guides")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+
+          viewRoot.querySelector("#exportDiagBtn")?.addEventListener("click", () => {
+            openFeedbackDialog(true);
+          });
+
+          viewRoot.querySelector("#rerunDoctorBtn")?.addEventListener("click", () => {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, "0");
+            const mm = String(now.getMinutes()).padStart(2, "0");
+            const ss = String(now.getSeconds()).padStart(2, "0");
+            state.lastVerifiedLabel = `Verified ${hh}:${mm}:${ss}`;
+            announce("Re-ran workspace diagnostics");
+            renderDoctorView();
+          });
+
+          viewRoot.querySelectorAll("[data-check-filter]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.checkFilter = btn.getAttribute("data-check-filter");
+              renderDoctorView();
+              viewRoot.querySelector(`[data-check-filter="${state.checkFilter}"]`)?.focus({ preventScroll: true });
+            });
+          });
+
+          viewRoot.querySelector("#openUninstallBtn")?.addEventListener("click", () => {
+            state.udResult = null;
+            state.udAck = false;
+            renderUninstallDialog();
+            if (!uninstallDialog.open) uninstallDialog.showModal();
+          });
+
+          viewRoot.querySelector("#sendTestEventBtn")?.addEventListener("click", () => {
+            state.testState = { status: "sending", message: "Dispatching synthetic event via POST /api/doctor/test-event...", latencyMs: 0 };
+            renderDoctorView();
+            window.setTimeout(() => {
+              state.testState = { status: "confirmed", message: "Round-trip PushBus -> Normalizer -> SSE delivery confirmed!", latencyMs: 38 };
+              renderDoctorView();
+              announce("Test event round-trip confirmed in 38ms");
+            }, 350);
+          });
+
+          // IDE Card Jump to Guide
+          viewRoot.querySelectorAll("[data-open-guide]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const ide = btn.getAttribute("data-open-guide");
+              if (ide && !getLockedIde()) {
+                state.activeGuideIde = ide;
+                renderDoctorView();
+              }
+              viewRoot.querySelector("#ide-usage-guides")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          });
+
+          // Usage Guide Tabs + Arrow Keyboard Nav
+          const tabs = Array.from(viewRoot.querySelectorAll("[data-guide-tab]"));
+          tabs.forEach((tab, idx) => {
+            tab.addEventListener("click", () => {
+              state.activeGuideIde = tab.getAttribute("data-guide-tab");
+              renderDoctorView();
+              viewRoot.querySelector(`[data-guide-tab="${state.activeGuideIde}"]`)?.focus({ preventScroll: true });
+            });
+            tab.addEventListener("keydown", (e) => {
+              let nextIdx = -1;
+              if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+              else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+              else if (e.key === "Home") nextIdx = 0;
+              else if (e.key === "End") nextIdx = tabs.length - 1;
+              if (nextIdx >= 0) {
+                e.preventDefault();
+                state.activeGuideIde = tabs[nextIdx].getAttribute("data-guide-tab");
+                renderDoctorView();
+                viewRoot.querySelector(`[data-guide-tab="${state.activeGuideIde}"]`)?.focus({ preventScroll: true });
+              }
+            });
+          });
+
+          // GitIgnore Radiogroup + Checkboxes + Presets
+          const radios = Array.from(viewRoot.querySelectorAll("[data-gi-target]"));
+          radios.forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.giTarget = btn.getAttribute("data-gi-target");
+              state.giNotice = null;
+              renderDoctorView();
+              viewRoot.querySelector(`[data-gi-target="${state.giTarget}"]`)?.focus({ preventScroll: true });
+            });
+            btn.addEventListener("keydown", (e) => {
+              if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+              e.preventDefault();
+              state.giTarget = state.giTarget === "gitignore" ? "exclude" : "gitignore";
+              renderDoctorView();
+              viewRoot.querySelector(`[data-gi-target="${state.giTarget}"]`)?.focus({ preventScroll: true });
+            });
+          });
+
+          viewRoot.querySelectorAll("[data-gi-pattern]").forEach((cb) => {
+            cb.addEventListener("change", () => {
+              const pat = cb.getAttribute("data-gi-pattern");
+              if (cb.checked) state.giSelected.add(pat);
+              else state.giSelected.delete(pat);
+              state.giNotice = null;
+              renderDoctorView();
+              viewRoot.querySelector(`[data-gi-pattern="${CSS.escape(pat)}"]`)?.focus({ preventScroll: true });
+            });
+          });
+
+          viewRoot.querySelectorAll("[data-gi-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const preset = btn.getAttribute("data-gi-preset");
+              state.giSelected = preset === "recommended"
+                ? new Set(GI_ENTRIES.filter((e) => e.defaultOn).map((e) => e.pattern))
+                : new Set();
+              state.giNotice = null;
+              renderDoctorView();
+            });
+          });
+
+          viewRoot.querySelector("#giApplyBtn")?.addEventListener("click", () => {
+            const target = state.giTarget === "exclude" ? ".git/info/exclude" : ".gitignore";
+            state.giNotice = `Updated ${target} with ${state.giSelected.size} managed rule(s).`;
+            renderDoctorView();
+            announce(state.giNotice);
+          });
+
+          viewRoot.querySelector("#giRemoveBtn")?.addEventListener("click", () => {
+            const target = state.giTarget === "exclude" ? ".git/info/exclude" : ".gitignore";
+            state.giNotice = `Removed managed Agent Studio block from ${target}.`;
+            renderDoctorView();
+            announce(state.giNotice);
+          });
+
+          viewRoot.querySelector("#giRefreshBtn")?.addEventListener("click", () => {
+            state.giNotice = "Refreshed Git tracking status.";
+            renderDoctorView();
+          });
+
+          // Onboarding Scenario Controls
+          viewRoot.querySelectorAll("[data-woc-ide]").forEach((cb) => {
+            cb.addEventListener("change", () => {
+              const ide = cb.getAttribute("data-woc-ide");
+              if (cb.checked) state.onbIdes.add(ide);
+              else if (state.onbIdes.size > 1) state.onbIdes.delete(ide);
+              else cb.checked = true;
+              renderDoctorView();
+              viewRoot.querySelector(`[data-woc-ide="${ide}"]`)?.focus({ preventScroll: true });
+            });
+          });
+
+          viewRoot.querySelector("#wocSetupBtn")?.addEventListener("click", () => {
+            state.scenario = "healthy";
+            syncSpecimenButtons();
+            renderDoctorView();
+            announce("Workspace initialized. Showing live Doctor diagnostics.");
+          });
+
+          viewRoot.querySelector("#wocRecheckBtn")?.addEventListener("click", () => {
+            announce("Re-checked workspace setup status");
+          });
+        }
+
+        function syncSpecimenButtons() {
+          document.querySelectorAll("[data-set-theme]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-set-theme") === state.theme));
+          });
+          document.querySelectorAll("[data-set-scope]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-set-scope") === state.scope));
+          });
+          document.querySelectorAll("[data-set-sim]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-set-sim") === state.sim));
+          });
+          document.querySelectorAll("[data-set-scenario]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-set-scenario") === state.scenario));
+          });
+          document.getElementById("guideNotesToggle")?.setAttribute("aria-pressed", String(state.guideNotesAll));
+        }
+
+        document.getElementById("guideNotesToggle")?.addEventListener("click", () => {
+          state.guideNotesAll = !state.guideNotesAll;
+          if (!state.guideNotesAll) state.openHelp.clear();
+          syncSpecimenButtons();
+          renderDoctorView();
+          announce(state.guideNotesAll ? "Guide notes shown across cards" : "Guide notes hidden");
+        });
+
+        // Specimen Topbar Listeners
+        document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.theme = btn.getAttribute("data-set-theme");
+            document.documentElement.setAttribute("data-theme", state.theme);
+            syncSpecimenButtons();
+          });
+        });
+
+        document.getElementById("hdrThemeBtn")?.addEventListener("click", () => {
+          state.theme = state.theme === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", state.theme);
+          syncSpecimenButtons();
+        });
+
+        document.querySelectorAll("[data-set-scope]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.scope = btn.getAttribute("data-set-scope");
+            renderHeaderScope();
+            syncSpecimenButtons();
+            renderDoctorView();
+          });
+        });
+
+        document.querySelectorAll("[data-set-sim]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.sim = btn.getAttribute("data-set-sim");
+            frame.setAttribute("data-sim", state.sim);
+            syncSpecimenButtons();
+          });
+        });
+
+        document.querySelectorAll("[data-set-scenario]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.scenario = btn.getAttribute("data-set-scenario");
+            state.testState = { status: "idle", message: "", latencyMs: 0 };
+            state.giNotice = null;
+            syncSpecimenButtons();
+            renderDoctorView();
+          });
+        });
+
+        function buildDiagnosticSnapshot() {
+          const lockedIde = getLockedIde();
+          const d = getScenarioData(lockedIde);
+          return JSON.stringify({
+            project: state.scope === "embed" ? "agent-studio (host-scoped)" : projSelect.value,
+            scope: state.scope,
+            lockedIde,
+            scenario: state.scenario,
+            nodeVersion: "v22.14.0",
+            overallStatus: d.overallBadge.label,
+            driftFilesCount: d.totalDrift,
+            ides: d.visibleIdes.map((i) => ({ ide: i.ide, detected: i.detected, status: i.adapterStatus, mcp: i.mcpConfigured, hooks: i.hooksConfigured, sessions: i.sessionCount })),
+            checks: d.checks.map((c) => ({ id: c.id, status: c.status, label: c.label }))
+          }, null, 2);
+        }
+
+        function openFeedbackDialog(focusSnapshot) {
+          const snap = buildDiagnosticSnapshot();
+          feedbackDlgShell.innerHTML = `
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <div class="dlg-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h1 id="fbDlgTitle">${focusSnapshot ? "Diagnostics Snapshot &amp; Report" : "Diagnostics Export &amp; Feedback"}</h1>
+                <span class="st-tag is-info">Sanitized JSON</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="fbCloseTopBtn" aria-label="Close diagnostics dialog">${ICONS.close}</button>
+            </div>
+            <div class="dlg-body">
+              <p class="muted" style="margin:0;font-size:12.5px">
+                Copy the sanitized diagnostic snapshot below (zero workspace secrets) or attach notes when reporting an adapter issue.
+              </p>
+              <div class="code-block-wrap">
+                <div class="code-block-bar">
+                  <span class="code-block-lbl">agent-studio doctor --json</span>
+                  <button type="button" class="copy-btn" id="fbCopySnapBtn">${ICONS.copy} Copy Snapshot</button>
+                </div>
+                <div class="code-scroll" role="region" tabindex="0" aria-label="Diagnostic JSON snapshot" style="max-height:220px;overflow-y:auto">
+                  <pre class="guide-pre"><code>${escHtml(snap)}</code></pre>
+                </div>
+              </div>
+              <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600">
+                <span>Optional Note</span>
+                <textarea id="fbNoteInput" rows="3" placeholder="Describe unexpected adapter drift, telemetry delay, or hook behavior..." style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface-sunken);color:var(--text-primary);resize:vertical"></textarea>
+              </label>
+            </div>
+            <div class="dlg-foot">
+              <div class="dlg-foot-actions">
+                <button type="button" class="btn" id="fbCancelBtn" autofocus>Close</button>
+                <button type="button" class="btn btn-primary" id="fbSubmitBtn">${ICONS.pass} Copy &amp; Ready</button>
+              </div>
+            </div>
+          `;
+          feedbackDlgShell.querySelector("#fbCloseTopBtn")?.addEventListener("click", () => feedbackDialog.close());
+          feedbackDlgShell.querySelector("#fbCancelBtn")?.addEventListener("click", () => feedbackDialog.close());
+          const copySnap = async (btn) => {
+            const note = feedbackDlgShell.querySelector("#fbNoteInput")?.value?.trim();
+            const payload = note ? `${snap}\n\n# Note:\n${note}` : snap;
+            const ok = await copyText(payload);
+            if (btn) btn.innerHTML = ok ? `${ICONS.pass} Copied` : `${ICONS.fail} Failed`;
+            announce(ok ? "Copied diagnostic report" : "Copy failed");
+            return ok;
+          };
+          feedbackDlgShell.querySelector("#fbCopySnapBtn")?.addEventListener("click", (e) => {
+            void copySnap(e.currentTarget);
+          });
+          feedbackDlgShell.querySelector("#fbSubmitBtn")?.addEventListener("click", async (e) => {
+            await copySnap(e.currentTarget);
+            window.setTimeout(() => feedbackDialog.close(), 500);
+          });
+          if (!feedbackDialog.open) feedbackDialog.showModal();
+        }
+
+        document.getElementById("hdrFeedbackBtn")?.addEventListener("click", () => {
+          openFeedbackDialog(false);
+        });
+
+        // Safari Light-Dismiss Fallback for <dialog closedby="any">
+        [uninstallDialog, feedbackDialog].forEach((dlg) => {
+          if (!("closedBy" in HTMLDialogElement.prototype)) {
+            let pressedOutside = false;
+            const isOutside = (e) => {
+              const r = dlg.getBoundingClientRect();
+              return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            dlg.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e); });
+            dlg.addEventListener("pointerup", (e) => {
+              if (pressedOutside && isOutside(e)) dlg.close();
+              pressedOutside = false;
+            });
+          }
+          dlg.addEventListener("close", () => { dlg.returnValue = ""; });
+        });
+
+        renderHeaderScope();
+        syncSpecimenButtons();
+        renderDoctorView();
+      })();
+    </script>
+  </body>
+</html>

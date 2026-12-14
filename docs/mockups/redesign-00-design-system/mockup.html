@@ -1,0 +1,2559 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Cycle 0 — Agent Studio Master Design System &amp; App Shell</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO MASTER DESIGN SYSTEM — CYCLE 0 SPECIMEN
+         Direction: Precision Obsidian (Dark-First) + Light Paper (Dual Parity)
+         Typography: IBM Plex Sans / System Sans + JetBrains Mono / Cascadia
+         Zero AI-Slop: No #07090f navy, no violet/cyan gradients, no pill soup
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        /* Typography Stacks (CSP & Offline Safe) */
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        /* Spacing & Radii */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp (Neutral Carbon, Zero Navy) */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent (Default) */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;
+        --status-live-bg: rgba(16, 185, 129, 0.14);
+        --status-live-border: rgba(16, 185, 129, 0.42);
+        --status-live-dot: #10B981;
+
+        --status-work-fg: #FDE68A;
+        --status-work-bg: rgba(245, 158, 11, 0.14);
+        --status-work-border: rgba(245, 158, 11, 0.42);
+        --status-work-dot: #F59E0B;
+
+        --status-think-fg: #E9D5FF;
+        --status-think-bg: rgba(168, 85, 247, 0.16);
+        --status-think-border: rgba(192, 132, 252, 0.42);
+        --status-think-dot: #C084FC;
+
+        --status-wait-fg: #67E8F9;
+        --status-wait-bg: rgba(6, 182, 212, 0.14);
+        --status-wait-border: rgba(34, 211, 238, 0.42);
+        --status-wait-dot: #22D3EE;
+
+        --status-err-fg: #FDA4AF;
+        --status-err-bg: rgba(244, 63, 94, 0.16);
+        --status-err-border: rgba(251, 113, 133, 0.45);
+        --status-err-dot: #F43F5E;
+
+        --status-idle-fg: #9BA5B4;
+        --status-idle-bg: rgba(148, 163, 184, 0.12);
+        --status-idle-border: rgba(148, 163, 184, 0.28);
+        --status-idle-dot: #64748B;
+
+        /* IDE Source Identity */
+        --ide-agy-fg: #D8B4FE;
+        --ide-agy-bg: rgba(168, 85, 247, 0.14);
+        --ide-agy-border: rgba(192, 132, 252, 0.36);
+
+        --ide-claude-fg: #FDBA74;
+        --ide-claude-bg: rgba(249, 115, 22, 0.14);
+        --ide-claude-border: rgba(251, 146, 60, 0.38);
+
+        --ide-vsc-fg: #7DD3FC;
+        --ide-vsc-bg: rgba(56, 189, 248, 0.14);
+        --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+      }
+
+      /* A/B Accent Option: Blueprint Cobalt */
+      :root[data-accent="cobalt"] {
+        --accent: #2563EB;
+        --accent-hover: #1D4ED8;
+        --accent-ink: #FFFFFF;
+        --accent-text: #60A5FA;
+        --accent-subtle: rgba(37, 99, 235, 0.16);
+        --accent-border: rgba(96, 165, 250, 0.46);
+      }
+
+      /* Light Paper Parity */
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;
+        --status-live-bg: #ECFDF5;
+        --status-live-border: #6EE7B7;
+        --status-live-dot: #059669;
+
+        --status-work-fg: #92400E;
+        --status-work-bg: #FFFBEB;
+        --status-work-border: #FCD34D;
+        --status-work-dot: #D97706;
+
+        --status-think-fg: #5B21B6;
+        --status-think-bg: #F5F3FF;
+        --status-think-border: #C4B5FD;
+        --status-think-dot: #7C3AED;
+
+        --status-wait-fg: #155E75;
+        --status-wait-bg: #ECFEFF;
+        --status-wait-border: #67E8F9;
+        --status-wait-dot: #0891B2;
+
+        --status-err-fg: #9F1239;
+        --status-err-bg: #FFF1F2;
+        --status-err-border: #FDA4AF;
+        --status-err-dot: #E11D48;
+
+        --status-idle-fg: #475569;
+        --status-idle-bg: #F1F5F9;
+        --status-idle-border: #CBD5E1;
+        --status-idle-dot: #64748B;
+
+        --ide-agy-fg: #6D28D9;
+        --ide-agy-bg: #F5F3FF;
+        --ide-agy-border: #C4B5FD;
+
+        --ide-claude-fg: #9A3412;
+        --ide-claude-bg: #FFF7ED;
+        --ide-claude-border: #FDBA74;
+
+        --ide-vsc-fg: #0369A1;
+        --ide-vsc-bg: #F0F9FF;
+        --ide-vsc-border: #7DD3FC;
+
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #B0B8C7;
+        --scrollbar-track: #ECEFF4;
+      }
+
+      :root[data-theme="light"][data-accent="cobalt"] {
+        --accent: #1D4ED8;
+        --accent-hover: #1E40AF;
+        --accent-ink: #FFFFFF;
+        --accent-text: #1D4ED8;
+        --accent-subtle: #EFF6FF;
+        --accent-border: #93C5FD;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: clip;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      button, select, input {
+        font-family: inherit;
+        font-size: 13px;
+      }
+
+      button, select, [role="button"], summary {
+        touch-action: manipulation;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      /* =====================================================================
+         MOCKUP CONTROL BAR (Previewer Chrome)
+         ===================================================================== */
+      .specimen-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 90;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        padding: max(8px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .specimen-id {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .specimen-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border: 1px solid var(--accent-border);
+      }
+
+      .specimen-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .specimen-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .ctrl-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ctrl-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 4px 9px;
+        border-radius: var(--radius-xs);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 28px;
+        white-space: nowrap;
+      }
+
+      .ctrl-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         PAGE LAYOUT
+         ===================================================================== */
+      .doc-wrap {
+        max-width: 1360px;
+        margin: 0 auto;
+        padding: 20px 16px 48px;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+
+      .sec-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--border-subtle);
+        padding-bottom: 8px;
+        margin-bottom: 14px;
+      }
+
+      .sec-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--text-primary);
+      }
+
+      .sec-head-sub {
+        font-size: 12px;
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+      }
+
+      /* =====================================================================
+         SECTION 1: LIVE INTERACTIVE APP SHELL & CONTEXT BAR
+         ===================================================================== */
+      .viewport-stage {
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        overflow-x: auto;
+      }
+
+      .viewport-frame {
+        width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        transition: max-width 200ms ease;
+        position: relative;
+      }
+
+      .viewport-frame[data-sim="desktop"] { max-width: 1240px; min-height: 430px; }
+      .viewport-frame[data-sim="fold-open"] { max-width: 768px; min-height: 500px; }
+      .viewport-frame[data-sim="fold-cover"] { max-width: 390px; min-height: 560px; }
+
+      /* Redesigned ContextBar */
+      .as-context-bar {
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 32px;
+      }
+
+      .as-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        flex-shrink: 0;
+      }
+
+      .as-brand-mark {
+        width: 28px;
+        height: 28px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+        position: relative;
+      }
+
+      .as-brand-mark .node-accent {
+        fill: var(--accent);
+      }
+
+      .as-brand-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      /* Primary Navigation Tabs (Single Row, Border-Block-End for Forced Colors) */
+      .as-primary-nav {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+      }
+
+      .as-primary-nav::-webkit-scrollbar {
+        display: none;
+      }
+
+      .as-nav-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-nav-tab svg {
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+        opacity: 0.78;
+      }
+
+      .as-nav-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .as-nav-tab[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-nav-tab[aria-current="page"] svg {
+        color: var(--accent-text);
+        opacity: 1;
+      }
+
+      .as-nav-tab[aria-current="page"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      /* Right Status Cluster (De-pilled, High Salience Waiting Alert) */
+      .as-status-cluster {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .as-wait-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        background: var(--status-work-bg);
+        border: 1px solid var(--status-work-border);
+        color: var(--status-work-fg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-wait-btn:hover {
+        filter: brightness(1.08);
+      }
+
+      .as-util-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .as-sse-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--status-live-bg);
+        border: 1px solid var(--status-live-border);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .as-sse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulseLive 2.2s infinite;
+      }
+
+      @keyframes pulseLive {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+        65% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+      }
+
+      /* Row 2: View-Scoped Controls Bar */
+      .as-controls-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .as-controls-row[hidden] {
+        display: none;
+      }
+
+      .as-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 190px;
+      }
+
+      .as-select:hover {
+        border-color: var(--focus-ring);
+      }
+
+      .as-embed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        min-block-size: 32px;
+      }
+
+      .as-embed-chip[hidden] { display: none; }
+
+      .ide-badge {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+      }
+
+      .ide-badge.agy { color: var(--ide-agy-fg); background: var(--ide-agy-bg); border-color: var(--ide-agy-border); }
+      .ide-badge.claude { color: var(--ide-claude-fg); background: var(--ide-claude-bg); border-color: var(--ide-claude-border); }
+      .ide-badge.vsc { color: var(--ide-vsc-fg); background: var(--ide-vsc-bg); border-color: var(--ide-vsc-border); }
+
+      .as-seg-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .as-seg-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 9px;
+        border-radius: var(--radius-xs);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .as-seg-btn:hover { color: var(--text-primary); }
+
+      .as-seg-btn[aria-pressed="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-session-picker {
+        position: relative;
+        margin-left: auto;
+        min-width: 0;
+      }
+
+      .as-session-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 220px;
+        max-width: 360px;
+        min-block-size: 32px;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .as-session-trigger:hover {
+        border-color: var(--focus-ring);
+        background: var(--surface-3);
+      }
+
+      .as-session-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+
+      .as-popover {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        width: 420px;
+        max-width: calc(100vw - 32px);
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-popover);
+        z-index: 60;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .as-popover.open { display: flex; }
+
+      .as-pop-head {
+        padding: 10px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        gap: 6px;
+      }
+
+      .as-input {
+        flex: 1;
+        min-width: 0;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 5px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+      }
+
+      .as-input::placeholder { color: var(--text-muted); }
+
+      .as-session-list {
+        padding: 6px;
+        max-height: 250px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .as-session-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+        text-align: left;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-primary);
+        cursor: pointer;
+      }
+
+      .as-session-row:hover {
+        background: var(--surface-2);
+        border-color: var(--border);
+      }
+
+      .as-session-row[aria-selected="true"] {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+      }
+
+      .as-session-row-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+      }
+
+      /* Simulated Workspace Area inside Viewport Frame */
+      .sim-workspace {
+        flex: 1;
+        padding: 12px 14px;
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 12px;
+        min-height: 290px;
+        position: relative;
+      }
+
+      .sim-pane {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        min-width: 0;
+        container: sim-pane / inline-size;
+      }
+
+      .sim-pane-head {
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .sim-pane-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .sim-pane-body {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        flex: 1;
+      }
+
+      .sim-kbd-strip {
+        padding: 6px 14px;
+        background: var(--surface-sunken);
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .kbd {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        color: var(--text-secondary);
+      }
+
+      /* Fold 7 Open & Cover Simulated Behavior inside Viewport Frame */
+      .viewport-frame[data-sim="fold-open"] .as-primary-nav,
+      .viewport-frame[data-sim="fold-cover"] .as-primary-nav,
+      .viewport-frame[data-sim="fold-open"] .sim-kbd-strip,
+      .viewport-frame[data-sim="fold-cover"] .sim-kbd-strip {
+        display: none;
+      }
+
+      .viewport-frame[data-sim="fold-open"] .sim-workspace {
+        grid-template-columns: 1fr 16px 1fr;
+        gap: 0;
+      }
+
+      .sim-hinge-gutter {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+
+      .sim-hinge-gutter::before {
+        content: "";
+        width: 2px;
+        height: 100%;
+        border-radius: 2px;
+        background: repeating-linear-gradient(
+          to bottom,
+          var(--border-strong) 0 6px,
+          transparent 6px 12px
+        );
+        opacity: 0.7;
+      }
+
+      .viewport-frame[data-sim="fold-open"] .sim-hinge-gutter {
+        display: flex;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .sim-workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .sim-pane-secondary {
+        display: none;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .as-feedback-label,
+      .viewport-frame[data-sim="fold-cover"] .as-theme-label {
+        display: none;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .as-session-picker {
+        width: 100%;
+        margin-left: 0;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .as-session-trigger {
+        width: 100%;
+        max-width: none;
+      }
+
+      .viewport-frame[data-sim="fold-cover"] .as-select,
+      .viewport-frame[data-sim="fold-cover"] .as-seg-group {
+        width: 100%;
+        max-width: none;
+      }
+
+      /* Redesigned Cover Bottom Nav (Crisp SVG Icons replacing Unicode ◈ ☰ ▤ ◎ ▦ ◫ ✚) */
+      .as-cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1);
+        border-top: 1px solid var(--border-strong);
+      }
+
+      .viewport-frame[data-sim="fold-open"] .as-cover-bottom-nav,
+      .viewport-frame[data-sim="fold-cover"] .as-cover-bottom-nav {
+        display: grid;
+      }
+
+      .as-cover-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-block-size: 44px;
+        min-width: 0;
+        padding: 4px 2px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .as-cover-btn svg {
+        width: 17px;
+        height: 17px;
+      }
+
+      .as-cover-btn span {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .as-cover-btn[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-cover-btn[aria-current="page"] svg {
+        color: var(--accent-text);
+      }
+
+      .as-cover-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--accent);
+      }
+
+      /* Inline Waiting Prompt Preview inside Simulator */
+      .sim-waiting-drawer {
+        margin: 0 14px 12px;
+        padding: 12px;
+        background: var(--surface-2);
+        border: 1px solid var(--status-work-border);
+        border-radius: var(--radius-md);
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .sim-waiting-drawer.open { display: flex; }
+
+      /* =====================================================================
+         SECTION 2: BEFORE vs AFTER ANTI-AI-SLOP AUDIT
+         ===================================================================== */
+      .audit-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .audit-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .audit-label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .audit-before {
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        background: #07090f;
+        border: 1px solid #1e2942;
+        color: #8b9bb8;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .audit-after {
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-primary);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .old-brand-slop {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        font-weight: 800;
+        color: #fff;
+        background: linear-gradient(135deg, #a855f7 0%, #06b6d4 100%);
+        box-shadow: 0 2px 10px rgba(168, 85, 247, 0.4);
+        flex-shrink: 0;
+      }
+
+      .old-cta-slop {
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #fff;
+        background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+      }
+
+      /* =====================================================================
+         SECTION 3: COLOR & SURFACE SYSTEM + WCAG AA BADGES
+         ===================================================================== */
+      .swatch-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+        gap: 10px;
+      }
+
+      .swatch-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .swatch-preview {
+        height: 46px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        padding: 6px 10px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .swatch-meta {
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .swatch-token {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .swatch-desc {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .wcag-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 600;
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+        border: 1px solid var(--status-live-border);
+      }
+
+      /* =====================================================================
+         SECTION 4: TYPOGRAPHY & TABULAR NUMERICS
+         ===================================================================== */
+      .two-col-panel {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr;
+        gap: 14px;
+      }
+
+      .panel-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .type-row {
+        display: grid;
+        grid-template-columns: 120px 1fr auto;
+        align-items: baseline;
+        gap: 12px;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .type-row:last-child { border-bottom: none; }
+
+      .type-meta {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .tabular-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+
+      .tabular-table th {
+        text-align: left;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .tabular-table td {
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .tabular-table td.num-col,
+      .tabular-table th.num-col {
+        text-align: right;
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* =====================================================================
+         SECTION 5: CORE PRIMITIVES, KPI CONTAINER & STATES
+         ===================================================================== */
+      .primitives-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: 6px 13px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      .btn-primary:hover { background: var(--accent-hover); color: #FFFFFF; }
+      .btn-primary[aria-busy="true"] { opacity: 0.78; cursor: wait; }
+
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 6px 12px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      .btn-secondary:hover {
+        background: var(--surface-3);
+        border-color: var(--focus-ring);
+      }
+
+      .btn-ghost {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: 6px 10px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      .btn-ghost:hover {
+        background: var(--surface-2);
+        color: var(--text-primary);
+      }
+
+      .btn-danger-outline {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--status-err-bg);
+        color: var(--status-err-fg);
+        border: 1px solid var(--status-err-border);
+        border-radius: var(--radius-sm);
+        padding: 6px 12px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+      }
+
+      /* Technical Status Tags (4px radius, crisp, NOT 999px pill soup) */
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        border: 1px solid transparent;
+      }
+
+      .tag::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+
+      .tag.live { color: var(--status-live-fg); background: var(--status-live-bg); border-color: var(--status-live-border); }
+      .tag.live::before { background: var(--status-live-dot); }
+      .tag.work { color: var(--status-work-fg); background: var(--status-work-bg); border-color: var(--status-work-border); }
+      .tag.work::before { background: var(--status-work-dot); }
+      .tag.think { color: var(--status-think-fg); background: var(--status-think-bg); border-color: var(--status-think-border); }
+      .tag.think::before { background: var(--status-think-dot); }
+      .tag.wait { color: var(--status-wait-fg); background: var(--status-wait-bg); border-color: var(--status-wait-border); }
+      .tag.wait::before { background: var(--status-wait-dot); }
+      .tag.err { color: var(--status-err-fg); background: var(--status-err-bg); border-color: var(--status-err-border); }
+      .tag.err::before { background: var(--status-err-dot); }
+      .tag.idle { color: var(--status-idle-fg); background: var(--status-idle-bg); border-color: var(--status-idle-border); }
+      .tag.idle::before { background: var(--status-idle-dot); }
+
+      /* Container-Aware KPI Strip (4-col -> 2x2 under 430px) */
+      .kpi-container {
+        container: kpi-box / inline-size;
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      @container kpi-box (inline-size < 460px) {
+        .kpi-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @container sim-pane (inline-size < 430px) {
+        .kpi-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .kpi-tile {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .kpi-label {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .kpi-val {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.2;
+      }
+
+      .kpi-delta {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--accent-text);
+      }
+
+      /* Empty / Error / Loading State Cards */
+      .state-cards-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .state-box {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .state-box.is-error {
+        border-color: var(--status-err-border);
+        background: var(--surface-1);
+      }
+
+      .state-box-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .state-box-desc {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .spinner-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid var(--border-strong);
+        border-top-color: var(--accent);
+        animation: spin 0.75s linear infinite;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      /* =====================================================================
+         SECTION 6: INLINE SVG ICON SYSTEM
+         ===================================================================== */
+      .icon-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 8px;
+      }
+
+      .icon-cell {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 11px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .icon-cell:hover {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+      }
+
+      .icon-cell svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        color: var(--accent-text);
+      }
+
+      .icon-cell-name {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 500;
+      }
+
+      /* Native <dialog closedby="any"> Bottom Sheet */
+      dialog.as-bottom-sheet {
+        margin: auto 0 0 0;
+        padding: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 82dvh;
+        border: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+        background: var(--surface-elevated);
+        color: var(--text-primary);
+      }
+
+      dialog.as-bottom-sheet::backdrop {
+        background: rgba(0, 0, 0, 0.65);
+        backdrop-filter: blur(2px);
+      }
+
+      .sheet-inner {
+        padding: 10px 14px max(14px, env(safe-area-inset-bottom, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sheet-handle {
+        width: 36px;
+        height: 4px;
+        border-radius: 99px;
+        background: var(--border-strong);
+        margin: 0 auto;
+      }
+
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border-subtle);
+        padding-bottom: 8px;
+      }
+
+      .sheet-head h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         RESPONSIVE TIERS FOR THE MOCKUP ITSELF (Fold 7 Open + Cover + Desktop)
+         ===================================================================== */
+      @media (max-width: 1020px) {
+        .audit-grid,
+        .two-col-panel,
+        .primitives-grid,
+        .state-cards-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 639px) {
+        .audit-grid,
+        .two-col-panel,
+        .primitives-grid,
+        .state-cards-grid,
+        .sim-workspace {
+          grid-template-columns: 1fr;
+        }
+        .sim-pane-secondary { display: none; }
+        .as-primary-nav { display: none; }
+        .as-cover-bottom-nav { display: grid; }
+        .sim-kbd-strip { display: none; }
+        .as-session-picker { width: 100%; margin-left: 0; }
+        .as-session-trigger { width: 100%; max-width: none; }
+      }
+
+      @media (pointer: coarse) {
+        button, .ctrl-btn, .as-nav-tab, .as-util-btn, .as-seg-btn, .as-select, .as-cover-btn {
+          min-block-size: 44px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .as-sse-dot, .spinner-dot { animation: none !important; }
+        * { transition-duration: 0.01ms !important; }
+      }
+
+      @media (forced-colors: active) {
+        .as-nav-tab[aria-current="page"]::after {
+          border-block-end: 3px solid Highlight;
+        }
+        .as-cover-btn[aria-current="page"]::before {
+          border-block-start: 3px solid Highlight;
+        }
+        .panel-card, .audit-card, .swatch-card, .state-box, .sim-pane, .as-context-bar {
+          border: 1px solid CanvasText;
+        }
+        :focus-visible {
+          outline: 2px solid Highlight;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Top Specimen Control Bar -->
+    <header class="specimen-topbar">
+      <div class="specimen-id">
+        <span class="specimen-tag">CYCLE 0</span>
+        <span class="specimen-title">Agent Studio — Precision Obsidian / Light Paper Design System</span>
+      </div>
+
+      <div class="specimen-controls" role="toolbar" aria-label="Mockup preview controls">
+        <div class="ctrl-group" role="group" aria-label="Theme mode">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark Precision</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light Paper</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Accent A/B preset">
+          <button type="button" class="ctrl-btn" data-set-accent="emerald" aria-pressed="true">Signal Emerald</button>
+          <button type="button" class="ctrl-btn" data-set-accent="cobalt" aria-pressed="false">Blueprint Cobalt</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Hosting scope">
+          <button type="button" class="ctrl-btn" data-set-embed="0" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-embed="1" aria-pressed="false">Embed (?embed=1)</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Responsive tier frame">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop 1240</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 768</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="doc-wrap">
+      <!-- SECTION 1: LIVE INTERACTIVE APP SHELL -->
+      <section aria-labelledby="sec-shell">
+        <div class="sec-head">
+          <h2 id="sec-shell">1. Live Interactive App Shell &amp; ContextBar</h2>
+          <span class="sec-head-sub">View-scoped controls · Embed lock invariant · Three-tier Fold 7 &amp; Desktop</span>
+        </div>
+
+        <div class="viewport-stage">
+          <div class="viewport-frame" id="simFrame" data-sim="desktop">
+            <!-- Redesigned ContextBar -->
+            <header class="as-context-bar">
+              <div class="as-top-row">
+                <div class="as-brand">
+                  <span class="as-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M5 14L10 4l5 10" />
+                      <path d="M6.8 11.2h6.4" />
+                      <circle class="node-accent" cx="10" cy="4" r="1.9" stroke="none" />
+                    </svg>
+                  </span>
+                  <span class="as-brand-title">Agent Studio</span>
+                </div>
+
+                <nav class="as-primary-nav" aria-label="Primary studio views">
+                  <button type="button" class="as-nav-tab" data-view="studio" aria-current="page">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                    <span>Live Studio</span>
+                  </button>
+                  <button type="button" class="as-nav-tab" data-view="usage">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                    <span>Usage</span>
+                  </button>
+                  <button type="button" class="as-nav-tab" data-view="team">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                    <span>Team</span>
+                  </button>
+                  <button type="button" class="as-nav-tab" data-view="board">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                    <span>Agile Board</span>
+                  </button>
+                  <button type="button" class="as-nav-tab" data-view="mockups">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                    <span>Mockups</span>
+                  </button>
+                  <button type="button" class="as-nav-tab" data-view="doctor">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                    <span>Doctor</span>
+                  </button>
+                </nav>
+
+                <div class="as-status-cluster">
+                  <button type="button" class="as-wait-btn" id="simWaitBtn" aria-expanded="false">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M6.4 6.2a1.7 1.7 0 0 1 3.2.8c0 1-1.6 1.3-1.6 2.3"/><circle cx="8" cy="11.8" r="0.6" fill="currentColor" stroke="none"/></svg>
+                    <span>1 waiting</span>
+                  </button>
+
+                  <button type="button" class="as-util-btn" id="simThemeQuickBtn" title="Toggle Dark Precision / Light Paper">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z"/></svg>
+                    <span class="as-theme-label">Theme</span>
+                  </button>
+
+                  <button type="button" class="as-util-btn" id="simFeedbackBtn" title="Send Feedback">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.2l-3.2 2.4v-2.4H2.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/></svg>
+                    <span class="as-feedback-label">Feedback</span>
+                  </button>
+
+                  <button type="button" class="as-sse-badge" id="simSseBtn" title="SSE telemetry connected (click to simulate reconnect)">
+                    <span class="as-sse-dot" aria-hidden="true"></span>
+                    <span id="simSseText">LIVE</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Row 2: Workspace & Session Filter Bar -->
+              <div class="as-controls-row" id="simControlsRow" role="toolbar" aria-label="Workspace and session filters">
+                <div class="as-embed-chip" id="simEmbedChip" hidden title="Scoped strictly to Antigravity + agent-studio">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>
+                  <span class="ide-badge agy">AGY</span>
+                  <span aria-hidden="true">/</span>
+                  <span class="mono" style="font-size:11.5px; color:var(--text-primary)">agent-studio</span>
+                </div>
+
+                <select id="simProjectSelect" class="as-select" aria-label="Select project">
+                  <option value="">All Projects (6)</option>
+                  <option value="agent-studio" selected>agent-studio</option>
+                  <option value="pucktv">pucktv</option>
+                  <option value="homecontrol">homecontrol</option>
+                </select>
+
+                <div class="as-seg-group" id="simIdePills" role="group" aria-label="IDE source filter">
+                  <button type="button" class="as-seg-btn" data-ide="all" aria-pressed="true">All</button>
+                  <button type="button" class="as-seg-btn" data-ide="antigravity" aria-pressed="false">Antigravity</button>
+                  <button type="button" class="as-seg-btn" data-ide="claude-code" aria-pressed="false">Claude Code</button>
+                  <button type="button" class="as-seg-btn" data-ide="copilot-vscode" aria-pressed="false">VS Code</button>
+                </div>
+
+                <div class="as-session-picker">
+                  <button type="button" class="as-session-trigger" id="simSessionTrigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="as-sse-dot" id="simSessDot" style="animation:none" aria-hidden="true"></span>
+                    <span class="ide-badge agy" id="simSessIde">AGY</span>
+                    <span class="as-session-title" id="simSessTitle">Cycle 0 — Design System &amp; App Shell</span>
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg>
+                  </button>
+
+                  <!-- Desktop / Fold Open Popover -->
+                  <div class="as-popover" id="simSessionPop" role="region" aria-label="Sessions">
+                    <div class="as-pop-head">
+                      <input type="search" class="as-input" id="simPopSearch" placeholder="Filter sessions by title or ID..." aria-label="Filter sessions" />
+                      <button type="button" class="btn-secondary" id="simMultiBtn" aria-pressed="false" style="min-block-size:32px; padding:4px 10px; font-size:12px;">Multi-agent</button>
+                    </div>
+                    <div class="as-session-list" id="simPopList" role="listbox" aria-label="Discovered sessions"></div>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            <!-- Inline Waiting Human Prompt Preview -->
+            <div class="sim-waiting-drawer" id="simWaitingDrawer" role="region" aria-label="Pending human input">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <span class="tag work">WAITING · ux-designer</span>
+                <button type="button" class="btn-ghost" id="simWaitClose" style="min-block-size:26px; padding:2px 8px; font-size:11.5px;">Dismiss</button>
+              </div>
+              <div style="font-size:12.5px; color:var(--text-primary); font-weight:500;">
+                Review Precision Obsidian vs Light Paper tokens inside Cycle 0 before locking Cycles 1–6.
+              </div>
+            </div>
+
+            <!-- Simulated Active View Workspace -->
+            <div class="sim-workspace" id="simWorkspace">
+              <section class="sim-pane" aria-label="Primary workspace pane">
+                <div class="sim-pane-head">
+                  <span class="sim-pane-title" id="simLeftTitle">Agent Topology · 4 Active Nodes</span>
+                  <span class="tag live">LIVE STREAM</span>
+                </div>
+                <div class="sim-pane-body">
+                  <div class="kpi-container">
+                    <div class="kpi-grid">
+                      <div class="kpi-tile">
+                        <span class="kpi-label">Active Agents</span>
+                        <span class="kpi-val">4</span>
+                        <span class="kpi-delta">+1 subagent</span>
+                      </div>
+                      <div class="kpi-tile">
+                        <span class="kpi-label">Context Peak</span>
+                        <span class="kpi-val">41.8%</span>
+                        <span class="kpi-delta" style="color:var(--text-muted)">83.6k / 200k</span>
+                      </div>
+                      <div class="kpi-tile">
+                        <span class="kpi-label">Cache Hit</span>
+                        <span class="kpi-val">92.4%</span>
+                        <span class="kpi-delta">nominal</span>
+                      </div>
+                      <div class="kpi-tile">
+                        <span class="kpi-label">Cycle Elapsed</span>
+                        <span class="kpi-val">02:18</span>
+                        <span class="kpi-delta" style="color:var(--text-muted)">live</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border-radius:var(--radius-sm); background:var(--surface-2); border:1px solid var(--border-subtle);">
+                      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span class="tag think">THINKING</span>
+                        <span style="font-weight:600; font-size:12.5px;">orchestrator</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">12.4k tok</span>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border-radius:var(--radius-sm); background:var(--surface-2); border:1px solid var(--border-subtle);">
+                      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span class="tag work">WORKING</span>
+                        <span style="font-weight:600; font-size:12.5px;">ux-designer</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">write_file</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Simulated Physical Hinge Gutter (Fold 7 Open) -->
+              <div class="sim-hinge-gutter" aria-hidden="true" title="Foldable viewport segment crease"></div>
+
+              <section class="sim-pane sim-pane-secondary" aria-label="Secondary stream pane">
+                <div class="sim-pane-head">
+                  <span class="sim-pane-title" id="simRightTitle">Activity Feed &amp; Inspector</span>
+                  <span class="mono" style="font-size:11px; color:var(--text-muted);">auto-follow</span>
+                </div>
+                <div class="sim-pane-body">
+                  <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div style="padding:8px 10px; border-left:2px solid var(--accent); background:var(--surface-2); border-radius:0 var(--radius-sm) var(--radius-sm) 0;">
+                      <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin-bottom:2px;">
+                        <span class="mono" style="color:var(--accent-text); font-weight:600;">COMPLETED</span>
+                        <span class="mono">14:22:08</span>
+                      </div>
+                      <div style="font-size:12.5px; color:var(--text-primary);">Verified WCAG AA contrast ratios for Carbon &amp; Paper tokens.</div>
+                    </div>
+                    <div style="padding:8px 10px; border-left:2px solid var(--status-work-dot); background:var(--surface-2); border-radius:0 var(--radius-sm) var(--radius-sm) 0;">
+                      <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin-bottom:2px;">
+                        <span class="mono" style="color:var(--status-work-fg); font-weight:600;">TOOL</span>
+                        <span class="mono">14:22:19</span>
+                      </div>
+                      <div style="font-size:12.5px; color:var(--text-secondary);">Authoring <code class="mono" style="font-size:11.5px;">MASTER.md</code> &amp; Cycle 0 interactive specimen.</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="sim-kbd-strip">
+              <span>Keyboard: <kbd class="kbd">1–6</kbd> switch view · <kbd class="kbd">/</kbd> filter sessions · <kbd class="kbd">Space</kbd> live follow</span>
+              <span class="mono" id="simTierLabel">Tier 3: Desktop (&gt;= 1021px)</span>
+            </div>
+
+            <!-- Redesigned Cover / Fold Open Bottom Nav (Zero Unicode Symbols) -->
+            <nav class="as-cover-bottom-nav" aria-label="Mobile view navigation">
+              <button type="button" class="as-cover-btn" data-cover="studio" aria-current="page">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                <span>Studio</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="feed">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h9M4 14.5h11"/></svg>
+                <span>Feed</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="usage">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                <span>Usage</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="team">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                <span>Team</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="board">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                <span>Board</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="mockups">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                <span>Mockups</span>
+              </button>
+              <button type="button" class="as-cover-btn" data-cover="doctor">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                <span>Doctor</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: BEFORE vs AFTER ANTI-AI-SLOP AUDIT -->
+      <section aria-labelledby="sec-audit">
+        <div class="sec-head">
+          <h2 id="sec-audit">2. Anti-AI-Slop Upgrades (Before vs. After)</h2>
+          <span class="sec-head-sub">Targeted removal of generic gradients, pill soup &amp; Unicode glyphs</span>
+        </div>
+
+        <div class="audit-grid">
+          <article class="audit-card">
+            <span class="audit-label">Brand &amp; Surface Palette</span>
+            <div class="audit-before">
+              <span class="old-brand-slop">AS</span>
+              <span>#07090f navy + purple/cyan glow</span>
+            </div>
+            <div class="audit-after">
+              <span class="as-brand-mark" style="width:24px; height:24px;" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 14L10 4l5 10"/><path d="M6.8 11.2h6.4"/><circle cx="10" cy="4" r="1.9" fill="var(--accent)" stroke="none"/></svg>
+              </span>
+              <span>#090B0E carbon + emerald signal</span>
+            </div>
+          </article>
+
+          <article class="audit-card">
+            <span class="audit-label">Primary Action CTA</span>
+            <div class="audit-before">
+              <span class="old-cta-slop">Unlock Studio</span>
+              <span>clashing blue-indigo gradient</span>
+            </div>
+            <div class="audit-after">
+              <button type="button" class="btn-primary" style="min-block-size:26px; padding:3px 9px; font-size:11.5px;">Unlock Studio</button>
+              <span>solid high-contrast accent</span>
+            </div>
+          </article>
+
+          <article class="audit-card">
+            <span class="audit-label">Cover Bottom Nav Icons</span>
+            <div class="audit-before">
+              <span style="letter-spacing:3px; color:#e8effa;">◈ ☰ ▤ ◎ ▦ ◫ ✚</span>
+            </div>
+            <div class="audit-after" style="gap:10px; color:var(--accent-text);">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 5.5h12M4 10h9M4 14.5h11"/></svg>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 16.5h13M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13"/></svg>
+              <span style="color:var(--text-secondary);">1.5px stroke SVGs</span>
+            </div>
+          </article>
+
+          <article class="audit-card">
+            <span class="audit-label">Metadata &amp; De-Pilling</span>
+            <div class="audit-before">
+              <span style="padding:1px 7px; border-radius:99px; border:1px solid #31446b; background:#141c2e; font-size:10px;">THINKING</span>
+              <span style="padding:1px 7px; border-radius:99px; border:1px solid #818cf866; font-size:10px;">proj</span>
+            </div>
+            <div class="audit-after">
+              <span class="tag think">THINKING</span>
+              <span class="ide-badge agy">AGY</span>
+              <span>4px technical tags</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SECTION 3: COLOR & SURFACE SYSTEM -->
+      <section aria-labelledby="sec-colors">
+        <div class="sec-head">
+          <h2 id="sec-colors">3. Color &amp; Surface Ramp (WCAG AA/AAA Verified)</h2>
+          <span class="sec-head-sub">Switch Dark Precision / Light Paper in top bar to inspect live parity</span>
+        </div>
+
+        <div class="swatch-grid">
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--bg); color:var(--text-primary);">
+              <span>--bg</span><span class="wcag-badge">17.2:1+</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Canvas Background</span>
+              <span class="swatch-desc">Dark #090B0E · Light #F6F7F9</span>
+            </div>
+          </div>
+
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--surface-1); color:var(--text-primary);">
+              <span>--surface-1</span><span class="wcag-badge">16.4:1+</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Primary Card / Bar</span>
+              <span class="swatch-desc">Dark #101318 · Light #FFFFFF</span>
+            </div>
+          </div>
+
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--surface-2); color:var(--text-primary);">
+              <span>--surface-2</span><span class="wcag-badge">15.2:1+</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Interactive / Input</span>
+              <span class="swatch-desc">Dark #171B22 · Light #EFF2F6</span>
+            </div>
+          </div>
+
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--surface-sunken); color:var(--text-secondary);">
+              <span>--surface-sunken</span><span class="wcag-badge">11.4:1</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Tab Well / Code</span>
+              <span class="swatch-desc">Dark #060709 · Light #ECEFF4</span>
+            </div>
+          </div>
+
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--surface-1); color:var(--text-muted); border-bottom:2px solid var(--border-strong);">
+              <span>--border-strong</span><span class="wcag-badge">3.35:1 UI</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Control Boundary</span>
+              <span class="swatch-desc">Dark #626E82 · Light #7A8599</span>
+            </div>
+          </div>
+
+          <div class="swatch-card">
+            <div class="swatch-preview" style="background:var(--accent); color:var(--accent-ink);">
+              <span>--accent</span><span class="wcag-badge">5.48:1+</span>
+            </div>
+            <div class="swatch-meta">
+              <span class="swatch-token">Primary Signal CTA</span>
+              <span class="swatch-desc">Emerald #10B981/#047857 · Cobalt A/B</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: TYPOGRAPHY & TABULAR NUMERIC ALIGNMENT -->
+      <section aria-labelledby="sec-type">
+        <div class="sec-head">
+          <h2 id="sec-type">4. Typography Scale &amp; Tabular Telemetry Alignment</h2>
+          <span class="sec-head-sub">IBM Plex Sans UI + JetBrains Mono data · Strict tabular-nums</span>
+        </div>
+
+        <div class="two-col-panel">
+          <div class="panel-card">
+            <div class="type-row">
+              <span class="type-meta">20px / 600</span>
+              <span style="font-size:20px; font-weight:600; letter-spacing:-0.02em;">View Section Display</span>
+              <span class="type-meta">-0.02em</span>
+            </div>
+            <div class="type-row">
+              <span class="type-meta">14.5px / 600</span>
+              <span style="font-size:14.5px; font-weight:600; letter-spacing:-0.015em;">Agent Studio Workspace Bar</span>
+              <span class="type-meta">-0.015em</span>
+            </div>
+            <div class="type-row">
+              <span class="type-meta">13.5px / 400</span>
+              <span style="font-size:13.5px;">Standard feed prose &amp; inspector details with balanced wrapping.</span>
+              <span class="type-meta">1.5 lh</span>
+            </div>
+            <div class="type-row">
+              <span class="type-meta">12px / 500</span>
+              <span class="mono" style="font-size:12px;">pipeline/board.json · S1-134 · 142,890 tokens</span>
+              <span class="type-meta">mono</span>
+            </div>
+            <div class="type-row">
+              <span class="type-meta">11px / 600</span>
+              <span class="mono" style="font-size:11px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase;">MICRO CAPS LABEL · MINIMUM FLOOR</span>
+              <span class="type-meta">+0.04em</span>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <table class="tabular-table" aria-label="Tabular numeric alignment sample">
+              <thead>
+                <tr>
+                  <th>Agent Role</th>
+                  <th class="num-col">Tokens</th>
+                  <th class="num-col">Cache</th>
+                  <th class="num-col">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>orchestrator</strong></td>
+                  <td class="num-col">48,120</td>
+                  <td class="num-col">94.2%</td>
+                  <td class="num-col">$0.0412</td>
+                </tr>
+                <tr>
+                  <td><strong>ux-designer</strong></td>
+                  <td class="num-col">112,890</td>
+                  <td class="num-col">88.7%</td>
+                  <td class="num-col">$0.1084</td>
+                </tr>
+                <tr>
+                  <td><strong>qa-validator</strong></td>
+                  <td class="num-col">9,405</td>
+                  <td class="num-col">96.0%</td>
+                  <td class="num-col">$0.0061</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: CORE PRIMITIVES & STATE COMPLETENESS -->
+      <section aria-labelledby="sec-primitives">
+        <div class="sec-head">
+          <h2 id="sec-primitives">5. Core UI Primitives &amp; State Completeness</h2>
+          <span class="sec-head-sub">Keyboard-navigable controls, status tags &amp; actionable states</span>
+        </div>
+
+        <div class="primitives-grid">
+          <div class="panel-card">
+            <span class="audit-label">Interactive Actions &amp; In-Flight Guard</span>
+            <div class="btn-row">
+              <button type="button" class="btn-primary" id="demoPrimaryBtn">Save Changes</button>
+              <button type="button" class="btn-secondary">Inspect Diff</button>
+              <button type="button" class="btn-ghost">Reset</button>
+              <button type="button" class="btn-danger-outline">Cancel Prompt</button>
+            </div>
+            <span class="audit-label" style="margin-top:6px;">Semantic Status Tags (4px Technical Geometry)</span>
+            <div class="btn-row">
+              <span class="tag live">DONE / LIVE</span>
+              <span class="tag work">WORKING</span>
+              <span class="tag think">THINKING</span>
+              <span class="tag wait">WAITING</span>
+              <span class="tag err">BLOCKED</span>
+              <span class="tag idle">IDLE</span>
+            </div>
+          </div>
+
+          <div class="panel-card kpi-container">
+            <span class="audit-label">Responsive @container KPI Strip (4-col &rarr; 2&times;2)</span>
+            <div class="kpi-grid">
+              <div class="kpi-tile">
+                <span class="kpi-label">Total Calls</span>
+                <span class="kpi-val">1,284</span>
+                <span class="kpi-delta">+14%</span>
+              </div>
+              <div class="kpi-tile">
+                <span class="kpi-label">Avg Latency</span>
+                <span class="kpi-val">340ms</span>
+                <span class="kpi-delta" style="color:var(--text-muted)">p95 820ms</span>
+              </div>
+              <div class="kpi-tile">
+                <span class="kpi-label">QA Pass</span>
+                <span class="kpi-val">100%</span>
+                <span class="kpi-delta">CP0 + CP1</span>
+              </div>
+              <div class="kpi-tile">
+                <span class="kpi-label">Est. Spend</span>
+                <span class="kpi-val">$0.16</span>
+                <span class="kpi-delta" style="color:var(--text-muted)">session</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="state-cards-grid" style="margin-top:12px;">
+          <div class="state-box">
+            <div class="state-box-title">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg>
+              <span>Empty Filter State</span>
+            </div>
+            <p class="state-box-desc">No sessions match IDE "Claude Code" in workspace "agent-studio".</p>
+            <button type="button" class="btn-secondary" id="demoResetEmpty" style="min-block-size:28px; padding:4px 10px; font-size:12px;">Reset Filters</button>
+          </div>
+
+          <div class="state-box is-error">
+            <div class="state-box-title" style="color:var(--status-err-fg);">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.2l6 10.6H2L8 2.2Z"/><path d="M8 6.5v3M8 11.4h.01"/></svg>
+              <span>Telemetry Stream Offline</span>
+            </div>
+            <p class="state-box-desc">SSE heartbeat lost (HTTP 503). Local snapshot remains readable.</p>
+            <button type="button" class="btn-danger-outline" style="min-block-size:28px; padding:4px 10px; font-size:12px;">Reconnect Now</button>
+          </div>
+
+          <div class="state-box">
+            <div class="state-box-title">
+              <span class="spinner-dot" aria-hidden="true"></span>
+              <span>Streaming Snapshot</span>
+            </div>
+            <p class="state-box-desc">Hydrating subagent timeline &amp; context utilization bars…</p>
+            <span class="mono" style="font-size:11px; color:var(--accent-text);">reduced-motion aware</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6: INLINE SVG ICONOGRAPHY -->
+      <section aria-labelledby="sec-icons">
+        <div class="sec-head">
+          <h2 id="sec-icons">6. Unified Inline SVG Icon Set (1.5px Stroke · 20&times;20 Grid)</h2>
+          <span class="sec-head-sub" id="iconCopyToast">Click any icon to copy clean SVG snippet</span>
+        </div>
+
+        <div class="icon-grid" id="iconGrid"></div>
+      </section>
+    </main>
+
+    <!-- Native <dialog closedby="any"> Bottom Sheet for Cover Screen Session Switching -->
+    <dialog class="as-bottom-sheet" id="simSheet" closedby="any" aria-labelledby="simSheetTitle">
+      <div class="sheet-inner">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h3 id="simSheetTitle">Switch Session &amp; Project</h3>
+          <button type="button" class="btn-secondary" id="simSheetClose" style="min-block-size:36px; min-inline-size:36px; padding:4px 10px;">Close</button>
+        </div>
+        <select class="as-select" id="simSheetProj" style="max-width:none; width:100%;" aria-label="Sheet project">
+          <option value="">All Projects (6)</option>
+          <option value="agent-studio" selected>agent-studio</option>
+          <option value="pucktv">pucktv</option>
+        </select>
+        <div style="display:flex; gap:8px;">
+          <input type="search" class="as-input" id="simSheetSearch" placeholder="Search sessions…" aria-label="Search sessions" />
+          <button type="button" class="btn-secondary" id="simSheetMulti" aria-pressed="false">Multi</button>
+        </div>
+        <div class="as-session-list" id="simSheetList" role="listbox" aria-label="Sessions"></div>
+      </div>
+    </dialog>
+
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const simFrame = document.getElementById("simFrame");
+        const simControlsRow = document.getElementById("simControlsRow");
+        const simEmbedChip = document.getElementById("simEmbedChip");
+        const simProjSel = document.getElementById("simProjectSelect");
+        const simIdePills = document.getElementById("simIdePills");
+        const simSessionTrigger = document.getElementById("simSessionTrigger");
+        const simSessionPop = document.getElementById("simSessionPop");
+        const simPopSearch = document.getElementById("simPopSearch");
+        const simPopList = document.getElementById("simPopList");
+        const simMultiBtn = document.getElementById("simMultiBtn");
+        const simSheet = document.getElementById("simSheet");
+        const simSheetClose = document.getElementById("simSheetClose");
+        const simSheetSearch = document.getElementById("simSheetSearch");
+        const simSheetList = document.getElementById("simSheetList");
+        const simSheetMulti = document.getElementById("simSheetMulti");
+        const simSheetProj = document.getElementById("simSheetProj");
+        const simWaitBtn = document.getElementById("simWaitBtn");
+        const simWaitDrawer = document.getElementById("simWaitingDrawer");
+        const simWaitClose = document.getElementById("simWaitClose");
+        const simSseBtn = document.getElementById("simSseBtn");
+        const simSseText = document.getElementById("simSseText");
+        const simTierLabel = document.getElementById("simTierLabel");
+        const simLeftTitle = document.getElementById("simLeftTitle");
+        const simRightTitle = document.getElementById("simRightTitle");
+
+        const SESSIONS = [
+          { id: "s1", ide: "antigravity", ideShort: "AGY", ideClass: "agy", status: "WORKING", tagClass: "work", multi: true, age: "12s", title: "Cycle 0 — Design System & App Shell" },
+          { id: "s2", ide: "claude-code", ideShort: "CLAUDE", ideClass: "claude", status: "THINKING", tagClass: "think", multi: true, age: "2m", title: "Refactor SSE prompt auth bridge & tests" },
+          { id: "s3", ide: "copilot-vscode", ideShort: "VSC", ideClass: "vsc", status: "DONE", tagClass: "live", multi: false, age: "19m", title: "Extension webview CSP audit & packaging" },
+          { id: "s4", ide: "antigravity", ideShort: "AGY", ideClass: "agy", status: "IDLE", tagClass: "idle", multi: true, age: "1h", title: "Sprint S1-130 Agile Board keyboard triage" },
+        ];
+
+        const state = {
+          theme: "dark",
+          accent: "emerald",
+          embed: false,
+          sim: "desktop",
+          view: "studio",
+          ide: "all",
+          multiOnly: false,
+          search: "",
+          selectedSession: "s1",
+          sseLive: true,
+        };
+
+        function setPressedGroup(attr, activeVal) {
+          document.querySelectorAll(`[${attr}]`).forEach((btn) => {
+            btn.setAttribute("aria-pressed", btn.getAttribute(attr) === activeVal ? "true" : "false");
+          });
+        }
+
+        function setTheme(theme) {
+          state.theme = theme;
+          root.setAttribute("data-theme", theme);
+          setPressedGroup("data-set-theme", theme);
+        }
+
+        function setAccent(accent) {
+          state.accent = accent;
+          root.setAttribute("data-accent", accent);
+          setPressedGroup("data-set-accent", accent);
+        }
+
+        function setEmbed(embed) {
+          state.embed = embed;
+          setPressedGroup("data-set-embed", embed ? "1" : "0");
+          simEmbedChip.hidden = !embed;
+          simProjSel.hidden = embed;
+          simIdePills.hidden = embed || state.view !== "studio";
+          simSheetProj.hidden = embed;
+          if (embed) {
+            state.ide = "antigravity";
+          } else {
+            state.ide = "all";
+            setPressedGroup("data-ide", "all");
+          }
+          renderSessions();
+        }
+
+        function setSimTier(sim) {
+          state.sim = sim;
+          simFrame.setAttribute("data-sim", sim);
+          setPressedGroup("data-set-sim", sim);
+          simSessionPop.classList.remove("open");
+          simSessionTrigger.setAttribute("aria-expanded", "false");
+          if (sim === "desktop") simTierLabel.textContent = "Tier 3: Desktop (>= 1021px)";
+          if (sim === "fold-open") simTierLabel.textContent = "Tier 2: Fold 7 Open (640–1020px · 1fr 1fr + Hinge)";
+          if (sim === "fold-cover") simTierLabel.textContent = "Tier 1: Fold 7 Cover (< 640px · 100dvh + Bottom Sheet)";
+        }
+
+        function setView(view) {
+          const normalized = view === "feed" ? "studio" : view;
+          state.view = normalized;
+          document.querySelectorAll(".as-nav-tab").forEach((t) => {
+            if (t.dataset.view === normalized) t.setAttribute("aria-current", "page");
+            else t.removeAttribute("aria-current");
+          });
+          document.querySelectorAll(".as-cover-btn").forEach((b) => {
+            if (b.dataset.cover === view) b.setAttribute("aria-current", "page");
+            else b.removeAttribute("aria-current");
+          });
+
+          const showRow2 = normalized === "studio" || !state.embed;
+          simControlsRow.hidden = normalized !== "studio" && state.embed;
+          simIdePills.hidden = state.embed || normalized !== "studio";
+          document.querySelector(".as-session-picker").hidden = normalized !== "studio";
+
+          const titles = {
+            studio: ["Agent Topology · 4 Active Nodes", "Activity Feed & Inspector"],
+            usage: ["Usage Insights · Token & Cache Efficiency", "Model Distribution & Cost"],
+            team: ["Team Roster · 12 Agents", "Compiled IDE Adapters"],
+            board: ["Agile Board · Sprint S1", "Item Inspector & QA Gate"],
+            mockups: ["Mockups Gallery · Redesign Cycles", "Session Chat & Notes"],
+            doctor: ["Doctor · Workspace Health Check", "Installations & Endpoints"],
+          };
+          const pair = titles[normalized] || titles.studio;
+          simLeftTitle.textContent = view === "feed" ? "Activity Feed (Cover Pane)" : pair[0];
+          simRightTitle.textContent = pair[1];
+        }
+
+        function renderSessions() {
+          const q = state.search.trim().toLowerCase();
+          const list = SESSIONS.filter((s) => {
+            if (state.embed && s.ide !== "antigravity") return false;
+            if (!state.embed && state.ide !== "all" && s.ide !== state.ide) return false;
+            if (state.multiOnly && !s.multi) return false;
+            if (q && !s.title.toLowerCase().includes(q) && !s.ide.includes(q)) return false;
+            return true;
+          });
+
+          const html =
+            list.length === 0
+              ? `<div style="padding:18px; text-align:center; color:var(--text-muted); font-size:12px;">
+                   <div>No sessions match current filters.</div>
+                   <button type="button" class="btn-secondary" data-clear-sess style="margin-top:8px; min-block-size:28px; padding:4px 10px; font-size:12px;">Reset Filters</button>
+                 </div>`
+              : list
+                  .map(
+                    (s) => `
+                <button type="button" role="option" class="as-session-row" data-sid="${s.id}" aria-selected="${s.id === state.selectedSession ? "true" : "false"}">
+                  <div class="as-session-row-top">
+                    <span class="tag ${s.tagClass}" style="font-size:10px; padding:1px 5px;">${s.status}</span>
+                    <span class="ide-badge ${s.ideClass}">${s.ideShort}</span>
+                    ${s.multi ? `<span class="mono" style="font-size:10px; color:var(--text-muted);">MULTI</span>` : ""}
+                    <span class="mono" style="margin-left:auto; font-size:11px; color:var(--text-muted);">${s.age}</span>
+                  </div>
+                  <div style="font-size:12.5px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s.title}</div>
+                </button>`
+                  )
+                  .join("");
+
+          [simPopList, simSheetList].forEach((container) => {
+            container.innerHTML = html;
+            container.querySelectorAll("[data-sid]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                state.selectedSession = btn.getAttribute("data-sid");
+                const chosen = SESSIONS.find((x) => x.id === state.selectedSession);
+                if (chosen) {
+                  document.getElementById("simSessIde").textContent = chosen.ideShort;
+                  document.getElementById("simSessIde").className = `ide-badge ${chosen.ideClass}`;
+                  document.getElementById("simSessTitle").textContent = chosen.title;
+                }
+                simSessionPop.classList.remove("open");
+                simSessionTrigger.setAttribute("aria-expanded", "false");
+                if (simSheet.open) simSheet.close();
+                renderSessions();
+              });
+            });
+            container.querySelector("[data-clear-sess]")?.addEventListener("click", () => {
+              state.search = "";
+              state.multiOnly = false;
+              if (!state.embed) state.ide = "all";
+              simPopSearch.value = "";
+              simSheetSearch.value = "";
+              setPressedGroup("data-ide", state.ide);
+              simMultiBtn.setAttribute("aria-pressed", "false");
+              simSheetMulti.setAttribute("aria-pressed", "false");
+              renderSessions();
+            });
+          });
+        }
+
+        // Bindings
+        document.querySelectorAll("[data-set-theme]").forEach((b) =>
+          b.addEventListener("click", () => setTheme(b.getAttribute("data-set-theme")))
+        );
+        document.querySelectorAll("[data-set-accent]").forEach((b) =>
+          b.addEventListener("click", () => setAccent(b.getAttribute("data-set-accent")))
+        );
+        document.querySelectorAll("[data-set-embed]").forEach((b) =>
+          b.addEventListener("click", () => setEmbed(b.getAttribute("data-set-embed") === "1"))
+        );
+        document.querySelectorAll("[data-set-sim]").forEach((b) =>
+          b.addEventListener("click", () => setSimTier(b.getAttribute("data-set-sim")))
+        );
+        document.getElementById("simThemeQuickBtn").addEventListener("click", () => {
+          setTheme(state.theme === "dark" ? "light" : "dark");
+        });
+        document.querySelectorAll(".as-nav-tab").forEach((t) =>
+          t.addEventListener("click", () => setView(t.dataset.view))
+        );
+        document.querySelectorAll(".as-cover-btn").forEach((b) =>
+          b.addEventListener("click", () => setView(b.dataset.cover))
+        );
+        document.querySelectorAll("[data-ide]").forEach((b) =>
+          b.addEventListener("click", () => {
+            state.ide = b.getAttribute("data-ide");
+            setPressedGroup("data-ide", state.ide);
+            renderSessions();
+          })
+        );
+
+        simSessionTrigger.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const useSheet = state.sim === "fold-cover" || window.matchMedia("(max-width: 639px)").matches;
+          if (useSheet && typeof simSheet.showModal === "function") {
+            simSheet.showModal();
+          } else {
+            const open = !simSessionPop.classList.contains("open");
+            simSessionPop.classList.toggle("open", open);
+            simSessionTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+          }
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!simSessionPop.classList.contains("open")) return;
+          if (!e.target.closest(".as-session-picker")) {
+            simSessionPop.classList.remove("open");
+            simSessionTrigger.setAttribute("aria-expanded", "false");
+          }
+        });
+
+        simSheetClose.addEventListener("click", () => simSheet.close());
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          simSheet.addEventListener("click", (ev) => {
+            if (ev.target === simSheet) simSheet.close();
+          });
+        }
+
+        [simPopSearch, simSheetSearch].forEach((inp) =>
+          inp.addEventListener("input", () => {
+            state.search = inp.value;
+            simPopSearch.value = state.search;
+            simSheetSearch.value = state.search;
+            renderSessions();
+          })
+        );
+
+        [simMultiBtn, simSheetMulti].forEach((btn) =>
+          btn.addEventListener("click", () => {
+            state.multiOnly = !state.multiOnly;
+            simMultiBtn.setAttribute("aria-pressed", String(state.multiOnly));
+            simSheetMulti.setAttribute("aria-pressed", String(state.multiOnly));
+            renderSessions();
+          })
+        );
+
+        simWaitBtn.addEventListener("click", () => {
+          const open = !simWaitDrawer.classList.contains("open");
+          simWaitDrawer.classList.toggle("open", open);
+          simWaitBtn.setAttribute("aria-expanded", String(open));
+        });
+        simWaitClose.addEventListener("click", () => {
+          simWaitDrawer.classList.remove("open");
+          simWaitBtn.setAttribute("aria-expanded", "false");
+        });
+
+        simSseBtn.addEventListener("click", () => {
+          state.sseLive = !state.sseLive;
+          simSseText.textContent = state.sseLive ? "LIVE" : "RECONNECTING";
+          simSseBtn.style.background = state.sseLive ? "var(--status-live-bg)" : "var(--status-work-bg)";
+          simSseBtn.style.borderColor = state.sseLive ? "var(--status-live-border)" : "var(--status-work-border)";
+          simSseBtn.style.color = state.sseLive ? "var(--status-live-fg)" : "var(--status-work-fg)";
+          simSseBtn.querySelector(".as-sse-dot").style.background = state.sseLive ? "var(--status-live-dot)" : "var(--status-work-dot)";
+        });
+
+        // In-flight CTA demonstration (UI UX Pro Max: disable ONLY while in-flight)
+        const demoBtn = document.getElementById("demoPrimaryBtn");
+        demoBtn.addEventListener("click", () => {
+          demoBtn.setAttribute("aria-busy", "true");
+          demoBtn.disabled = true;
+          demoBtn.textContent = "Saving…";
+          setTimeout(() => {
+            demoBtn.removeAttribute("aria-busy");
+            demoBtn.disabled = false;
+            demoBtn.textContent = "Saved ✓";
+            setTimeout(() => { demoBtn.textContent = "Save Changes"; }, 1200);
+          }, 800);
+        });
+
+        // Unified Inline SVG Icon Catalog
+        const ICONS = [
+          { name: "studio", paths: '<circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/>' },
+          { name: "feed", paths: '<path d="M4 5.5h12M4 10h9M4 14.5h11"/>' },
+          { name: "usage", paths: '<path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/>' },
+          { name: "team", paths: '<circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/>' },
+          { name: "board", paths: '<rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/>' },
+          { name: "mockups", paths: '<rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/>' },
+          { name: "doctor", paths: '<path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/>' },
+          { name: "search", paths: '<circle cx="8.8" cy="8.8" r="4.8"/><path d="M12.4 12.4L16.2 16.2"/>' },
+          { name: "lock-embed", paths: '<rect x="4.5" y="8.8" width="11" height="7.7" rx="1.5"/><path d="M7 8.8V6.5a3 3 0 0 1 6 0v2.3"/>' },
+          { name: "waiting", paths: '<circle cx="10" cy="10" r="7"/><path d="M8 7.8a2 2 0 0 1 3.8.9c0 1.2-1.8 1.5-1.8 2.8"/><circle cx="10" cy="14" r="0.8" fill="currentColor" stroke="none"/>' },
+          { name: "feedback", paths: '<path d="M3.5 4.5h13a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H7.6l-3.8 2.8V14H3.5a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1Z"/>' },
+          { name: "theme", paths: '<path d="M15.8 11.8A6.5 6.5 0 0 1 8.2 4.2a6.5 6.5 0 1 0 7.6 7.6Z"/>' },
+        ];
+
+        const iconGrid = document.getElementById("iconGrid");
+        const iconToast = document.getElementById("iconCopyToast");
+        iconGrid.innerHTML = ICONS.map(
+          (ic) => `
+          <button type="button" class="icon-cell" data-icon-name="${ic.name}">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic.paths}</svg>
+            <span class="icon-cell-name">${ic.name}</span>
+          </button>`
+        ).join("");
+
+        iconGrid.querySelectorAll("[data-icon-name]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-icon-name");
+            const item = ICONS.find((x) => x.name === name);
+            if (!item) return;
+            const svgMarkup = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.paths}</svg>`;
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(svgMarkup).catch(() => {});
+            }
+            iconToast.textContent = `Copied "${name}" SVG markup`;
+            setTimeout(() => { iconToast.textContent = "Click any icon to copy clean SVG snippet"; }, 1800);
+          });
+        });
+
+        renderSessions();
+      })();
+    </script>
+  </body>
+</html>

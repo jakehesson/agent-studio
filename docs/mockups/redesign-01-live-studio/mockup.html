@@ -1,0 +1,4733 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Cycle 1 — Live Studio Redesign · Agent Studio</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO — CYCLE 1: LIVE STUDIO REDESIGN
+         Baseline: MASTER.md (Cycle 0 Approved) — Precision Obsidian & Light Paper
+         Accent: Signal Emerald · Typography: IBM Plex Sans + JetBrains Mono stacks
+         Zero AI-Slop: No blue-cast #07090f navy, no neon gradients, no pill soup
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        /* CSP & Offline Safe Typography Stacks */
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        /* Spacing & Radii */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp (True Neutral Carbon) */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;    --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+        --status-work-fg: #FDE68A;    --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+        --status-think-fg: #E9D5FF;   --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+        --status-wait-fg: #67E8F9;    --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+        --status-err-fg: #FDA4AF;     --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.45);   --status-err-dot: #F43F5E;
+        --status-idle-fg: #9BA5B4;    --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+
+        /* Context Zone Threshold Tokens (Smart <=40% | Handoff 55% | Drift 40-70% | Compact >70%) */
+        --zone-smart: #10B981;
+        --zone-drift: #F59E0B;
+        --zone-compact: #F43F5E;
+        --zone-tick: rgba(237, 241, 247, 0.42);
+
+        /* IDE Source Identity */
+        --ide-agy-fg: #D8B4FE;    --ide-agy-bg: rgba(168, 85, 247, 0.14);    --ide-agy-border: rgba(192, 132, 252, 0.36);
+        --ide-claude-fg: #FDBA74; --ide-claude-bg: rgba(249, 115, 22, 0.14); --ide-claude-border: rgba(251, 146, 60, 0.38);
+        --ide-vsc-fg: #7DD3FC;    --ide-vsc-bg: rgba(56, 189, 248, 0.14);    --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+        --canvas-dot: rgba(140, 150, 166, 0.16);
+        --edge-muted: #3A4556;
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+        --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+        --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+        --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+        --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+        --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+
+        --zone-smart: #059669;
+        --zone-drift: #D97706;
+        --zone-compact: #E11D48;
+        --zone-tick: rgba(15, 20, 28, 0.36);
+
+        --ide-agy-fg: #6D28D9;    --ide-agy-bg: #F5F3FF;    --ide-agy-border: #C4B5FD;
+        --ide-claude-fg: #9A3412; --ide-claude-bg: #FFF7ED; --ide-claude-border: #FDBA74;
+        --ide-vsc-fg: #0369A1;    --ide-vsc-bg: #F0F9FF;    --ide-vsc-border: #7DD3FC;
+
+        --canvas-dot: rgba(90, 100, 117, 0.22);
+        --edge-muted: #94A3B8;
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #B0B8C7;
+        --scrollbar-track: #ECEFF4;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        display: flex;
+        flex-direction: column;
+        overflow-x: clip;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      button, select, input, textarea {
+        font-family: inherit;
+        font-size: 13px;
+      }
+
+      button, select, [role="button"], summary {
+        touch-action: manipulation;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* =====================================================================
+         SPECIMEN PREVIEW TOOLBAR (Cycle 1 Mockup Controls)
+         ===================================================================== */
+      .specimen-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 95;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        padding: max(7px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 7px max(14px, env(safe-area-inset-left, 0px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .specimen-id {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .specimen-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border: 1px solid var(--accent-border);
+        white-space: nowrap;
+      }
+
+      .specimen-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .specimen-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ctrl-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ctrl-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .ctrl-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         STAGE FRAME (Simulates Desktop >=1021, Fold Open 768, Fold Cover 390)
+         ===================================================================== */
+      .stage-outer {
+        flex: 1;
+        min-height: 0;
+        padding: 12px;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        background: var(--bg);
+      }
+
+      .studio-frame {
+        width: 100%;
+        max-width: 1360px;
+        height: min(calc(100dvh - 74px), 800px);
+        min-height: 540px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        transition: max-width 180ms ease;
+      }
+
+      .studio-frame[data-sim="desktop"] { max-width: 1360px; }
+      .studio-frame[data-sim="fold-open"] { max-width: 768px; height: min(calc(100dvh - 74px), 740px); }
+      .studio-frame[data-sim="fold-cover"] { max-width: 390px; height: min(calc(100dvh - 74px), 760px); }
+
+      /* =====================================================================
+         CONTEXT BAR (Locked Cycle 0 Architecture)
+         ===================================================================== */
+      .as-context-bar {
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+      }
+
+      .as-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+      }
+
+      .as-brand-mark .node-accent { fill: var(--accent); }
+
+      .as-brand-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .as-primary-nav {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+      }
+
+      .as-primary-nav::-webkit-scrollbar { display: none; }
+
+      .as-nav-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-nav-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .as-nav-tab[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-nav-tab[aria-current="page"] svg {
+        color: var(--accent-text);
+      }
+
+      .as-nav-tab[aria-current="page"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .as-status-cluster {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .as-wait-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        background: var(--status-work-bg);
+        border: 1px solid var(--status-work-border);
+        color: var(--status-work-fg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-wait-btn:hover { filter: brightness(1.08); }
+
+      .as-util-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .as-sse-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--status-live-bg);
+        border: 1px solid var(--status-live-border);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .as-sse-badge.is-offline {
+        background: var(--status-err-bg);
+        border-color: var(--status-err-border);
+        color: var(--status-err-fg);
+      }
+
+      .as-sse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulseLive 2.2s infinite;
+      }
+
+      .as-sse-badge.is-offline .as-sse-dot {
+        background: var(--status-err-dot);
+        animation: none;
+      }
+
+      @keyframes pulseLive {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+        65% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
+      }
+
+      /* Row 2: Workspace, IDE Filter & Session Picker */
+      .as-controls-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .as-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 190px;
+      }
+
+      .as-select:hover { border-color: var(--focus-ring); }
+
+      .as-embed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        min-block-size: 32px;
+      }
+
+      .tag-ide {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+
+      .tag-ide.agy { color: var(--ide-agy-fg); background: var(--ide-agy-bg); border-color: var(--ide-agy-border); }
+      .tag-ide.claude { color: var(--ide-claude-fg); background: var(--ide-claude-bg); border-color: var(--ide-claude-border); }
+      .tag-ide.vsc { color: var(--ide-vsc-fg); background: var(--ide-vsc-bg); border-color: var(--ide-vsc-border); }
+
+      .as-seg-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .as-seg-group::-webkit-scrollbar { display: none; }
+
+      .as-seg-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 9px;
+        border-radius: var(--radius-xs);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+        flex: none;
+      }
+
+      .as-seg-btn:hover { color: var(--text-primary); }
+
+      .as-seg-btn[aria-pressed="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-session-picker {
+        position: relative;
+        margin-left: auto;
+        min-width: 0;
+      }
+
+      .as-session-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 240px;
+        max-width: 380px;
+        min-block-size: 32px;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .as-session-trigger:hover {
+        border-color: var(--focus-ring);
+        background: var(--surface-3);
+      }
+
+      .as-session-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+
+      .as-popover {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        width: 410px;
+        max-width: calc(100vw - 32px);
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-popover);
+        z-index: 60;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .as-popover.open { display: flex; }
+
+      .as-pop-head {
+        padding: 10px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        gap: 6px;
+      }
+
+      .as-input {
+        flex: 1;
+        min-width: 0;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 5px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+      }
+
+      .as-input::placeholder { color: var(--text-muted); }
+
+      .as-session-list {
+        padding: 6px;
+        max-height: 240px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .as-session-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+        text-align: left;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-primary);
+        cursor: pointer;
+      }
+
+      .as-session-row:hover {
+        background: var(--surface-2);
+        border-color: var(--border);
+      }
+
+      .as-session-row[aria-selected="true"] {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+      }
+
+      /* =====================================================================
+         LIVE STUDIO WORKSPACE SHELL (Desktop / Fold Open / Fold Cover)
+         ===================================================================== */
+      .view-panel {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+
+      .studio-workspace {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(280px, 1.32fr) 10px minmax(310px, 1fr);
+        padding: 10px 12px 10px 12px;
+        gap: 0;
+      }
+
+      .studio-workspace.has-behind-drawer {
+        grid-template-columns: minmax(250px, 1.05fr) 10px minmax(290px, 1fr) 10px minmax(260px, 340px);
+      }
+
+      .pane-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        container: pane / inline-size;
+      }
+
+      .panel-resizer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: col-resize;
+        position: relative;
+      }
+
+      .panel-resizer::before {
+        content: "";
+        width: 1px;
+        height: calc(100% - 16px);
+        background: var(--border-subtle);
+      }
+
+      .panel-resizer-pill {
+        position: absolute;
+        width: 4px;
+        height: 28px;
+        border-radius: var(--radius-xs);
+        background: var(--border-strong);
+        opacity: 0.7;
+      }
+
+      .panel-resizer:hover .panel-resizer-pill {
+        background: var(--accent);
+        opacity: 1;
+      }
+
+      .hinge-gutter {
+        display: none;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .hinge-gutter::before {
+        content: "";
+        width: 2px;
+        height: 100%;
+        border-radius: 2px;
+        background: repeating-linear-gradient(
+          to bottom,
+          var(--border-strong) 0 6px,
+          transparent 6px 12px
+        );
+        opacity: 0.7;
+      }
+
+      /* Pane Headers */
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+      }
+
+      .pane-head-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+
+      .pane-head-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .pane-title {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      /* Status Legend */
+      .topo-legend {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .topo-legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      .dot-swatch {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      /* Toolbars & Compact Segmented Buttons */
+      .toolbar-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+      }
+
+      .tb-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      .tb-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .tb-btn[aria-pressed="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .tb-btn.is-accent {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+
+      .tb-btn.is-accent:hover {
+        background: var(--accent-hover);
+      }
+
+      .ghost-btn {
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 3px 8px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      .ghost-btn:hover {
+        border-color: var(--focus-ring);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .cover-back-btn {
+        display: none;
+      }
+
+      /* =====================================================================
+         TOPOLOGY FILTER STRIP & CANVAS
+         ===================================================================== */
+      .filter-strip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        flex-shrink: 0;
+      }
+
+      .filter-strip::-webkit-scrollbar { display: none; }
+
+      .f-chip {
+        flex: none;
+        scroll-snap-align: start;
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-muted);
+        border-radius: var(--radius-xs);
+        padding: 3px 9px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+
+      .f-chip:hover {
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+      }
+
+      .f-chip[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        border-color: var(--accent-border);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+
+      .topo-stage {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        overflow: auto;
+        background-color: var(--surface-sunken);
+        background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+        background-size: 18px 18px;
+      }
+
+      /* Mesh View */
+      .mesh-view {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+
+      .mesh-subbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        font-size: 11.5px;
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      .mesh-canvas-wrap {
+        flex: 1;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+        cursor: grab;
+        touch-action: none;
+      }
+
+      .mesh-canvas-wrap.panning { cursor: grabbing; }
+
+      .mesh-svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+        user-select: none;
+      }
+
+      .mesh-zoom-readout {
+        position: absolute;
+        right: 10px;
+        bottom: 10px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        pointer-events: none;
+      }
+
+      /* Grouped Topology Tree */
+      .grouped-tree {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        position: relative;
+        min-height: 100%;
+      }
+
+      .root-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        position: relative;
+        z-index: 2;
+      }
+
+      .root-connector {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--text-muted);
+      }
+
+      .root-line {
+        width: 24px;
+        height: 1px;
+        background: var(--border-strong);
+      }
+
+      .swimlane {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        position: relative;
+        z-index: 2;
+      }
+
+      .swimlane-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .swimlane-head::after {
+        content: "";
+        flex: 1;
+        border-top: 1px dashed var(--border);
+      }
+
+      .cluster-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+        gap: 10px;
+      }
+
+      /* Agent Node Card (Precision Obsidian 4px Hairline Rail) */
+      .agent-node-card {
+        position: relative;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--rail-color, var(--border-strong));
+        border-radius: var(--radius-md);
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+        transition: border-color 140ms ease, background-color 140ms ease;
+      }
+
+      .agent-node-card:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-2);
+      }
+
+      .agent-node-card.is-selected {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+        box-shadow: inset 0 0 0 1px var(--focus-ring);
+      }
+
+      .agent-node-card[data-state="thinking"] { --rail-color: var(--status-think-dot); }
+      .agent-node-card[data-state="working"] { --rail-color: var(--status-work-dot); }
+      .agent-node-card[data-state="waiting"] { --rail-color: var(--status-wait-dot); }
+      .agent-node-card[data-state="blocked"] { --rail-color: var(--status-err-dot); }
+      .agent-node-card[data-state="done"] { --rail-color: var(--status-live-dot); }
+      .agent-node-card[data-state="human"] { --rail-color: var(--status-work-dot); }
+
+      .node-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .node-select-btn {
+        border: none;
+        background: transparent;
+        padding: 0;
+        margin: 0;
+        color: var(--text-primary);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-align: left;
+        min-width: 0;
+      }
+
+      .node-select-btn:hover { color: var(--accent-text); }
+
+      .node-tags {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        flex-shrink: 0;
+      }
+
+      /* 4px Technical Status Tags (No Pill Soup!) */
+      .st-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+
+      .st-tag.thinking { color: var(--status-think-fg); background: var(--status-think-bg); border-color: var(--status-think-border); }
+      .st-tag.working { color: var(--status-work-fg); background: var(--status-work-bg); border-color: var(--status-work-border); }
+      .st-tag.waiting { color: var(--status-wait-fg); background: var(--status-wait-bg); border-color: var(--status-wait-border); }
+      .st-tag.blocked { color: var(--status-err-fg); background: var(--status-err-bg); border-color: var(--status-err-border); }
+      .st-tag.done { color: var(--status-live-fg); background: var(--status-live-bg); border-color: var(--status-live-border); }
+      .st-tag.idle { color: var(--status-idle-fg); background: var(--status-idle-bg); border-color: var(--status-idle-border); }
+
+      .tier-tag {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 500;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .node-summary {
+        font-size: 12px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Context Window Micro-Meter with 45/55/70% Threshold Ticks */
+      .ctx-micro {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .ctx-micro-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .ctx-track {
+        position: relative;
+        height: 5px;
+        border-radius: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        overflow: hidden;
+      }
+
+      .ctx-fill {
+        height: 100%;
+        border-radius: 1px;
+        background: var(--zone-smart);
+        transition: width 160ms ease;
+      }
+
+      .ctx-fill.is-drift { background: var(--zone-drift); }
+      .ctx-fill.is-compact { background: var(--zone-compact); }
+
+      .ctx-tick {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: var(--zone-tick);
+        pointer-events: none;
+      }
+
+      /* Basic vs Detailed Card Details */
+      .grouped-tree.is-basic .detail-only { display: none; }
+      .grouped-tree:not(.is-basic) .basic-only { display: none; }
+
+      .node-runs {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .subrun-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 4px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        font-size: 11.5px;
+      }
+
+      .node-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .msg-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .msg-pill-btn:hover {
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .step-pill-btn {
+        width: 100%;
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 4px 8px;
+        font-size: 11.5px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .step-pill-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+      }
+
+      .step-pill-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+      }
+
+      .step-pill-title {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ext-cards-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .ext-node-btn {
+        flex: 1 1 170px;
+        max-width: 240px;
+        background: var(--surface-1);
+        border: 1px dashed var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 7px 10px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text-secondary);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .ext-node-btn:hover,
+      .ext-node-btn[aria-pressed="true"] {
+        border-style: solid;
+        border-color: var(--focus-ring);
+        background: var(--surface-active);
+        color: var(--text-primary);
+      }
+
+      /* Empty / Disconnected State inside Topology & Stream */
+      .empty-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--surface-sunken);
+        z-index: 10;
+      }
+
+      .empty-card {
+        max-width: 400px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .empty-card h3 {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .empty-card p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .empty-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 2px;
+      }
+
+      /* Topology Summary Strip (@container adaptive 4-col -> 2x2) */
+      .summary-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        padding: 8px 12px;
+        border-top: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+      }
+
+      .kpi-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 4px 8px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        text-align: left;
+      }
+
+      .kpi-cell span {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .kpi-cell b {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .kpi-cell-btn {
+        cursor: pointer;
+        color: inherit;
+        border-color: var(--border);
+      }
+
+      .kpi-cell-btn:hover {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+      }
+
+      .kpi-cell-btn:hover span { color: var(--accent-text); }
+
+      @container pane (inline-size < 430px) {
+        .summary-strip {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .cluster-grid {
+          grid-template-columns: 1fr;
+        }
+        .topo-legend { display: none; }
+      }
+
+      /* =====================================================================
+         ACTIVITY STREAM, EXECUTION CHECKLIST & QUESTION CARD
+         ===================================================================== */
+      .stream-feed-slot {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .pending-bar {
+        padding: 8px 10px 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .pending-card {
+        background: var(--surface-2);
+        border: 1px solid var(--status-work-border);
+        border-left: 3px solid var(--status-work-dot);
+        border-radius: var(--radius-sm);
+        padding: 8px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .pending-copy {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .pending-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .pending-sub {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* Activity Filter Tablist (2px Underline Indicator, Horizontal Scroll) */
+      .feed-filters {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        overflow-x: auto;
+        scrollbar-width: none;
+        flex-shrink: 0;
+      }
+
+      .feed-filters::-webkit-scrollbar { display: none; }
+
+      .feed-tab {
+        position: relative;
+        flex: none;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 8px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 34px;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .feed-tab:hover { color: var(--text-primary); }
+
+      .feed-tab[aria-selected="true"] {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .feed-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 4px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .tab-badge {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        padding: 0 5px;
+        border-radius: var(--radius-xs);
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+        border: 1px solid var(--status-work-border);
+      }
+
+      /* Active Filter Banner */
+      .agent-filter-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        background: var(--accent-subtle);
+        border-bottom: 1px solid var(--accent-border);
+        font-size: 12px;
+        color: var(--text-primary);
+        flex-shrink: 0;
+      }
+
+      /* Execution Checklist Dock */
+      .exec-dock-wrap {
+        padding: 8px 10px 0;
+        flex-shrink: 0;
+      }
+
+      .exec-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        overflow: hidden;
+      }
+
+      .exec-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .exec-card.is-collapsed .exec-head { border-bottom: none; }
+
+      .exec-toggle {
+        border: none;
+        background: transparent;
+        color: var(--text-primary);
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-width: 0;
+      }
+
+      .step-segments {
+        display: flex;
+        gap: 2px;
+        height: 2.5px;
+        width: 100%;
+        background: var(--surface-sunken);
+      }
+
+      .step-seg { flex: 1; background: var(--border); }
+      .step-seg.done { background: var(--status-live-dot); }
+      .step-seg.in_progress { background: var(--focus-ring); }
+      .step-seg.failed { background: var(--status-err-dot); }
+
+      .exec-agent-bar {
+        display: flex;
+        gap: 4px;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border-subtle);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .exec-steps-list {
+        list-style: none;
+        margin: 0;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 150px;
+        overflow-y: auto;
+      }
+
+      .exec-row-btn {
+        width: 100%;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 4px 6px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .exec-row-btn:hover {
+        background: var(--surface-3);
+        color: var(--text-primary);
+      }
+
+      .exec-row-btn[aria-current="step"] {
+        background: var(--surface-active);
+        border-color: var(--border);
+        color: var(--text-primary);
+        font-weight: 500;
+      }
+
+      .exec-row-title {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .exec-foot {
+        padding: 5px 10px;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      /* Event List Rows */
+      .feed-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .ev-item {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--rail, var(--focus-ring));
+        border-radius: var(--radius-sm);
+        display: flex;
+        align-items: stretch;
+        gap: 4px;
+      }
+
+      .ev-item:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-3);
+      }
+
+      .ev-item.is-selected {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+      }
+
+      .ev-item[data-kind="done"] { --rail: var(--status-live-dot); }
+      .ev-item[data-kind="dispatch"] { --rail: var(--status-think-dot); }
+      .ev-item[data-kind="message"] { --rail: var(--status-wait-dot); }
+      .ev-item[data-kind="board"] { --rail: var(--status-think-dot); }
+      .ev-item[data-kind="human"] { --rail: var(--status-work-dot); }
+      .ev-item[data-kind="error"] { --rail: var(--status-err-dot); }
+      .ev-item[data-kind="tool"] { --rail: var(--border-strong); }
+
+      .ev-row-btn {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        padding: 7px 10px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .ev-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+      }
+
+      .ev-route {
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ev-badges {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+
+      .ev-summary {
+        font-size: 12.5px;
+        color: var(--text-secondary);
+        line-height: 1.4;
+      }
+
+      .ev-detail-line {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .ev-read-btn {
+        align-self: center;
+        margin-right: 8px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-1);
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 4px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 28px;
+        flex-shrink: 0;
+      }
+
+      .ev-read-btn:hover {
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      /* Messages SMS View & Working Drafts & QuestionCard */
+      .sms-wrap {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .sms-thread-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .sms-stream {
+        flex: 1 1 0;
+        min-height: 64px;
+        overflow-y: auto;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sms-bubble {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .sms-bubble.is-human {
+        background: var(--surface-active);
+        border-color: var(--accent-border);
+      }
+
+      .sms-bubble-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+      }
+
+      .sms-bubble-body {
+        font-size: 13px;
+        color: var(--text-primary);
+        line-height: 1.5;
+      }
+
+      .sms-bubble-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .tool-burst-drawer {
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xs);
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .working-draft-card {
+        background: var(--surface-1);
+        border: 1px dashed var(--status-work-border);
+        border-radius: var(--radius-md);
+        padding: 9px 11px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        text-align: left;
+        color: var(--text-primary);
+        width: 100%;
+      }
+
+      .working-draft-card:hover {
+        border-style: solid;
+        background: var(--surface-2);
+      }
+
+      /* Resizable QuestionCard Dock inside Messages */
+      .sms-prompt-dock {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        height: var(--prompt-dock-h, 250px);
+        max-height: 86%;
+        background: var(--surface-1);
+        border-top: 1px solid var(--status-work-border);
+        container: question-card / inline-size;
+      }
+
+      .sms-prompt-dock.is-collapsed {
+        height: auto !important;
+      }
+
+      .sms-prompt-dock.is-collapsed .qc-step-bar,
+      .sms-prompt-dock.is-collapsed .qc-scroll-body,
+      .sms-prompt-dock.is-collapsed .qc-foot-actions {
+        display: none;
+      }
+
+      .prompt-resizer {
+        position: relative;
+        height: 10px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: row-resize;
+        touch-action: none;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .prompt-resizer-pill {
+        width: 38px;
+        height: 4px;
+        border-radius: var(--radius-xs);
+        background: var(--border-strong);
+        transition: background-color 140ms ease, width 140ms ease;
+      }
+
+      .prompt-resizer:hover .prompt-resizer-pill,
+      .prompt-resizer:focus-visible .prompt-resizer-pill,
+      .prompt-resizer[data-dragging="true"] .prompt-resizer-pill {
+        background: var(--accent);
+        width: 56px;
+      }
+
+      .qc-dock-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 11px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+      }
+
+      .sms-prompt-dock.is-collapsed .qc-dock-head {
+        border-bottom: none;
+      }
+
+      .qc-dock-toggle {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        padding: 2px 0;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--text-primary);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .qc-dock-agent {
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .qc-dock-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      /* Horizontal Tabbed Multi-Question List */
+      .qc-step-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        flex-shrink: 0;
+      }
+
+      .qc-step-bar::-webkit-scrollbar { display: none; }
+
+      .qc-step-tab {
+        position: relative;
+        flex: none;
+        scroll-snap-align: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        min-block-size: 28px;
+      }
+
+      .qc-step-tab:hover {
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+      }
+
+      .qc-step-tab[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .qc-step-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 6px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .qc-step-tab.is-answered .qc-step-check {
+        color: var(--accent-text);
+        font-weight: 700;
+      }
+
+      .qc-progress-txt {
+        margin-left: auto;
+        flex: none;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        padding-left: 6px;
+      }
+
+      .qc-scroll-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .qc-question-block {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .qc-q-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .qc-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.45;
+      }
+
+      .qc-q-desc {
+        font-size: 12px;
+        color: var(--text-secondary);
+        line-height: 1.45;
+      }
+
+      .qc-options {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .qc-opt {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-primary);
+      }
+
+      .qc-opt:has(input:checked) {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+      }
+
+      .qc-opt-sub {
+        display: block;
+        font-size: 11.5px;
+        color: var(--text-muted);
+        margin-top: 2px;
+      }
+
+      .qc-textarea {
+        width: 100%;
+        min-height: 54px;
+        resize: vertical;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 7px 9px;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+
+      .qc-textarea::placeholder {
+        color: var(--text-muted);
+      }
+
+      .qc-foot-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 8px 11px max(9px, env(safe-area-inset-bottom, 0px));
+        border-top: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        flex-shrink: 0;
+      }
+
+      .qc-primary-btn {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: 1px solid var(--accent);
+        border-radius: var(--radius-sm);
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 32px;
+      }
+
+      .qc-primary-btn:hover { background: var(--accent-hover); }
+
+      @container question-card (inline-size < 380px) {
+        .qc-primary-btn { width: 100%; }
+      }
+
+      /* Inline Usage Tab inside Live Studio */
+      .studio-usage-wrap {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .usage-agent-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      /* =====================================================================
+         PAYLOAD INSPECTOR SLOT (Inline Desktop/Fold Open + Empty Bar)
+         ===================================================================== */
+      .stream-inspector-slot {
+        border-top: 1px solid var(--border);
+        background: var(--surface-sunken);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex-shrink: 0;
+      }
+
+      .stream-inspector-slot[data-state="empty"] {
+        padding: 8px 12px;
+      }
+
+      .stream-inspector-slot[data-state="open"] {
+        height: 42%;
+        min-height: 195px;
+      }
+
+      .insp-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 12px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border-subtle);
+        flex-shrink: 0;
+      }
+
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .insp-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .insp-meta b { color: var(--text-primary); font-weight: 600; }
+
+      .insp-pre-wrap {
+        border-radius: var(--radius-xs);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        padding: 8px 10px;
+        overflow: auto;
+        max-height: 150px;
+      }
+
+      .insp-pre {
+        margin: 0;
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--text-secondary);
+        white-space: pre-wrap;
+      }
+
+      /* =====================================================================
+         BEHIND THIS RESPONSE TRACE DRAWER
+         ===================================================================== */
+      .behind-drawer {
+        background: var(--surface-1);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .behind-backdrop {
+        display: none;
+      }
+
+      .behind-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .behind-step-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 8px 10px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      /* =====================================================================
+         DOCKED VIDEO-TIMELINE SCRUBBER
+         ===================================================================== */
+      .timeline-bar {
+        background: var(--surface-1);
+        border-top: 1px solid var(--border);
+        padding: 8px 14px;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 14px;
+        flex-shrink: 0;
+        z-index: 40;
+      }
+
+      .tl-transport {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .tl-btn {
+        min-width: 32px;
+        min-block-size: 32px;
+        padding: 0 8px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .tl-btn:hover { border-color: var(--border-strong); background: var(--surface-3); }
+
+      .tl-btn.play {
+        min-width: 38px;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .tl-btn.play:hover { background: var(--accent-hover); }
+
+      .tl-center {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .tl-meta-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 11.5px;
+      }
+
+      .tl-now-label {
+        color: var(--text-primary);
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .tl-kbd-hint {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      .tl-track-wrap {
+        position: relative;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        touch-action: none;
+      }
+
+      .tl-track {
+        position: relative;
+        width: 100%;
+        height: 6px;
+        border-radius: var(--radius-pill);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+      }
+
+      .tl-fill {
+        position: absolute;
+        left: 0;
+        top: -1px;
+        bottom: -1px;
+        border-radius: var(--radius-pill);
+        background: var(--accent);
+        pointer-events: none;
+      }
+
+      .tl-fill.history { background: var(--status-work-dot); }
+
+      .tl-ticks {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .tl-tick {
+        position: absolute;
+        top: -3px;
+        width: 2px;
+        height: 10px;
+        border-radius: 1px;
+        transform: translateX(-50%);
+      }
+
+      .tl-thumb {
+        position: absolute;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--surface-1);
+        border: 3px solid var(--accent);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+      }
+
+      .tl-thumb.history { border-color: var(--status-work-dot); }
+
+      .tl-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .tl-timecode {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        line-height: 1.25;
+        font-size: 11.5px;
+        color: var(--text-primary);
+      }
+
+      .tl-timecode span {
+        display: block;
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .live-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--status-live-border);
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .live-pill.behind {
+        border-color: var(--status-work-border);
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+      }
+
+      /* =====================================================================
+         COVER BOTTOM NAV & COVER PANE SWITCHER (Fold Open + Fold Cover)
+         ===================================================================== */
+      .as-cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .as-cover-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-block-size: 44px;
+        min-width: 0;
+        padding: 4px 2px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .as-cover-btn span {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .as-cover-btn[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-cover-btn[aria-current="page"] svg { color: var(--accent-text); }
+
+      .as-cover-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--accent);
+      }
+
+      /* =====================================================================
+         NATIVE DIALOGS & POPOVERS (Checklist Popover, Bottom Sheets)
+         ===================================================================== */
+      dialog {
+        background: var(--surface-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sheet);
+        padding: 0;
+        max-width: min(640px, 94vw);
+        width: 100%;
+        box-shadow: var(--shadow-popover);
+      }
+
+      dialog:modal {
+        overscroll-behavior: contain;
+      }
+
+      dialog::backdrop {
+        background: rgba(6, 7, 9, 0.72);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+
+      .dlg-shell {
+        display: flex;
+        flex-direction: column;
+        max-height: 82dvh;
+      }
+
+      .dlg-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+      }
+
+      .dlg-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .dlg-body {
+        padding: 14px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* =====================================================================
+         SIMULATED TIER 2 (FOLD OPEN 768px) & TIER 1 (FOLD COVER 390px)
+         Plus Real Viewport Media Queries (@media horizontal-viewport-segments: 2)
+         ===================================================================== */
+      .studio-frame[data-sim="fold-open"] .as-primary-nav,
+      .studio-frame[data-sim="fold-cover"] .as-primary-nav,
+      .studio-frame[data-sim="fold-open"] .tl-kbd-hint,
+      .studio-frame[data-sim="fold-cover"] .tl-kbd-hint,
+      .studio-frame[data-sim="fold-open"] .panel-resizer,
+      .studio-frame[data-sim="fold-cover"] .panel-resizer {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-cover-bottom-nav,
+      .studio-frame[data-sim="fold-cover"] .as-cover-bottom-nav {
+        display: grid;
+      }
+
+      .studio-frame[data-sim="fold-open"] .studio-workspace,
+      .studio-frame[data-sim="fold-open"] .studio-workspace.has-behind-drawer {
+        grid-template-columns: 1fr 16px 1fr;
+        padding: 8px 10px;
+      }
+
+      .studio-frame[data-sim="fold-open"] .hinge-gutter {
+        display: flex;
+      }
+
+      .studio-frame[data-sim="fold-open"] .behind-drawer {
+        position: absolute;
+        top: 8px;
+        bottom: 8px;
+        left: 10px;
+        width: calc(50% - 18px);
+        z-index: 35;
+        box-shadow: var(--shadow-popover);
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-session-picker {
+        flex: 1 1 200px;
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-session-trigger {
+        width: 100%;
+        min-width: 140px;
+        max-width: none;
+      }
+
+      /* Tier 1: Fold Cover 390px */
+      .studio-frame[data-sim="fold-cover"] .as-feedback-label,
+      .studio-frame[data-sim="fold-cover"] .topo-legend,
+      .studio-frame[data-sim="fold-cover"] .tl-timecode,
+      .studio-frame[data-sim="fold-cover"] .stream-inspector-slot {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-controls-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-select,
+      .studio-frame[data-sim="fold-cover"] .as-seg-group,
+      .studio-frame[data-sim="fold-cover"] .as-session-picker,
+      .studio-frame[data-sim="fold-cover"] .as-session-trigger {
+        width: 100%;
+        max-width: none;
+        margin-left: 0;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .studio-workspace,
+      .studio-frame[data-sim="fold-cover"] .studio-workspace.has-behind-drawer {
+        display: flex;
+        flex-direction: column;
+        padding: 8px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .studio-workspace[data-cover-pane="topology"] [data-pane-stream] {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .studio-workspace[data-cover-pane="feed"] [data-pane-topology] {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .pane-card {
+        flex: 1;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .cover-back-btn {
+        display: inline-flex;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .timeline-bar {
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+        gap: 6px;
+        padding: 6px 10px;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .tl-center {
+        grid-column: 1 / -1;
+        grid-row: 1;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .tl-transport {
+        grid-column: 1;
+        grid-row: 2;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .tl-right {
+        grid-column: 2;
+        grid-row: 2;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .behind-backdrop {
+        display: block;
+        position: absolute;
+        inset: 0;
+        background: rgba(6, 7, 9, 0.72);
+        z-index: 34;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .behind-drawer {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: auto;
+        max-height: 78%;
+        border-radius: 14px 14px 0 0;
+        z-index: 36;
+      }
+
+      /* Real Foldable Hardware & Narrow Viewports */
+      @media (horizontal-viewport-segments: 2) {
+        .studio-workspace,
+        .studio-workspace.has-behind-drawer {
+          grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+          padding-inline: 0;
+        }
+        .panel-resizer { display: none; }
+      }
+
+      @media (max-width: 1020px) {
+        .as-primary-nav,
+        .tl-kbd-hint { display: none; }
+        .as-cover-bottom-nav { display: grid; }
+      }
+
+      @media (max-width: 639px) {
+        .stage-outer { padding: 0; }
+        .studio-frame { border: none; border-radius: 0; height: auto; min-height: calc(100dvh - 48px); }
+        .topo-legend, .tl-timecode, .stream-inspector-slot { display: none; }
+        .studio-workspace, .studio-workspace.has-behind-drawer { display: flex; flex-direction: column; padding: 8px; }
+        .studio-workspace[data-cover-pane="topology"] [data-pane-stream] { display: none; }
+        .studio-workspace[data-cover-pane="feed"] [data-pane-topology] { display: none; }
+        .cover-back-btn { display: inline-flex; }
+      }
+
+      /* Reduced Motion & Forced Colors */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .pane-card, .agent-node-card, .ev-item, .exec-card, .sms-bubble,
+        .working-draft-card, .timeline-bar, .as-context-bar, .as-cover-bottom-nav,
+        .st-tag, .tier-tag, .tag-ide, .f-chip, .tb-btn, .ghost-btn, .live-pill, .behind-drawer,
+        .sms-prompt-dock, .qc-opt, .qc-textarea, .qc-step-tab {
+          border: 1px solid CanvasText !important;
+          background: Canvas !important;
+          color: CanvasText !important;
+        }
+        .qc-step-tab[aria-selected="true"]::after { border-color: Highlight !important; }
+        .prompt-resizer-pill { background: CanvasText !important; }
+        .prompt-resizer:focus-visible .prompt-resizer-pill,
+        .prompt-resizer:hover .prompt-resizer-pill { background: Highlight !important; }
+        .as-nav-tab[aria-current="page"]::after,
+        .as-cover-btn[aria-current="page"]::before,
+        .feed-tab[aria-selected="true"]::after {
+          border-color: Highlight !important;
+        }
+        .agent-node-card.is-selected,
+        .ev-item.is-selected,
+        [aria-pressed="true"] {
+          outline: 2px solid Highlight !important;
+          outline-offset: -2px;
+        }
+        :focus-visible { outline: 2px solid Highlight !important; }
+      }
+
+      /* Cascade Invariant: Keep @media (pointer: coarse) touch targets last */
+      @media (pointer: coarse) {
+        .ctrl-btn, .as-nav-tab, .as-util-btn, .as-wait-btn, .as-sse-badge,
+        .as-select, .as-seg-btn, .as-session-trigger, .tb-btn, .ghost-btn,
+        .f-chip, .feed-tab, .ev-read-btn, .qc-primary-btn, .tl-btn, .live-pill,
+        .as-cover-btn, .msg-pill-btn, .qc-dock-toggle, .qc-step-tab {
+          min-block-size: var(--target-touch);
+        }
+        .prompt-resizer { height: 22px; }
+        .tl-btn { min-inline-size: var(--target-touch); }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ===================================================================
+         MOCKUP CONTROL BAR (Previewer Chrome)
+         =================================================================== -->
+    <header class="specimen-topbar" aria-label="Mockup preview controls">
+      <div class="specimen-id">
+        <span class="specimen-tag">Cycle 1 · Live Studio</span>
+        <span class="specimen-title">Precision Obsidian / Light Paper · Interactive Topology, Stream, Checklist &amp; Scrubber</span>
+      </div>
+      <div class="specimen-controls">
+        <div class="ctrl-group" role="group" aria-label="Theme mode">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark Precision</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light Paper</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Runtime scope">
+          <button type="button" class="ctrl-btn" data-set-scope="standalone" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed" aria-pressed="false">Embed=1</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Viewport tier">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 768</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Session state">
+          <button type="button" class="ctrl-btn" data-set-scenario="live" aria-pressed="true">Live Run</button>
+          <button type="button" class="ctrl-btn" data-set-scenario="empty" aria-pressed="false">Empty / Offline</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-outer">
+      <div class="studio-frame" id="studioFrame" data-sim="desktop" data-scope="standalone">
+        <!-- ===============================================================
+             CONTEXT BAR (Top Header + Scoped Controls)
+             =============================================================== -->
+        <header class="as-context-bar" aria-label="Studio workspace header">
+          <div class="as-top-row">
+            <div class="as-brand">
+              <span class="as-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 5L5 14.5M10 5l5 9.5M5 14.5h10" />
+                  <circle class="node-accent" cx="10" cy="5" r="2.2" stroke="none" />
+                  <circle cx="5" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="as-brand-title">Agent Studio</span>
+            </div>
+
+            <nav class="as-primary-nav" aria-label="Primary studio views">
+              <button type="button" class="as-nav-tab" aria-current="page">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                Live Studio
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                Usage
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                Team
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                Agile Board
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                Mockups
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                Doctor
+              </button>
+            </nav>
+
+            <div class="as-status-cluster">
+              <button type="button" class="as-wait-btn" id="hdrWaitingBtn" aria-label="1 agent waiting for input">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                <span>1 waiting</span>
+              </button>
+              <button type="button" class="as-util-btn" id="hdrThemeBtn" title="Toggle Dark Precision / Light Paper">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 11.8A6 6 0 0 1 8.2 4.5a6 6 0 1 0 7.3 7.3z"/></svg>
+                <span class="as-feedback-label">Theme</span>
+              </button>
+              <button type="button" class="as-sse-badge" id="hdrSseBadge" title="SSE telemetry stream">
+                <span class="as-sse-dot" aria-hidden="true"></span>
+                <span id="hdrSseText">LIVE</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Row 2: Project, IDE Filter Pills, Session Picker (Scoped dynamically in embed=1) -->
+          <div class="as-controls-row" role="toolbar" aria-label="Workspace and session filters">
+            <div class="as-embed-chip" id="embedScopeChip" hidden>
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+              <span class="tag-ide agy">AGY</span>
+              <span>/ AgentVisualizer</span>
+            </div>
+
+            <select id="ctxProjectSelect" class="as-select" aria-label="Select project">
+              <option value="agent-studio">agent-studio</option>
+              <option value="agent-visualizer">AgentVisualizer</option>
+              <option value="design-system">ui-ux-pro-max</option>
+            </select>
+
+            <div class="as-seg-group" id="ideFilterGroup" role="group" aria-label="IDE source filter">
+              <button type="button" class="as-seg-btn" data-ide="all" aria-pressed="true">All</button>
+              <button type="button" class="as-seg-btn" data-ide="antigravity" aria-pressed="false">Antigravity</button>
+              <button type="button" class="as-seg-btn" data-ide="claude-code" aria-pressed="false">Claude Code</button>
+              <button type="button" class="as-seg-btn" data-ide="copilot-vscode" aria-pressed="false">VS Code</button>
+            </div>
+
+            <div class="as-session-picker">
+              <button type="button" class="as-session-trigger" id="sessionTrigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="dot-swatch" style="background:var(--status-live-dot)" aria-hidden="true"></span>
+                <span class="tag-ide agy">AGY</span>
+                <span class="as-session-title" id="sessionTitleText">S1-134 · Live Studio UI/UX Redesign (5 agents)</span>
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+              </button>
+
+              <div class="as-popover" id="sessionPopover" role="region" aria-label="Session switcher">
+                <div class="as-pop-head">
+                  <input type="search" class="as-input" id="sessionSearch" placeholder="Filter sessions by title or ID…" aria-label="Filter sessions" />
+                </div>
+                <div class="as-session-list" id="sessionList" role="listbox" aria-label="Discovered sessions"></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <!-- ===============================================================
+             LIVE STUDIO VIEW PANEL
+             =============================================================== -->
+        <section class="view-panel" aria-label="Live Studio workspace">
+          <div class="studio-workspace" id="studioWorkspace" data-cover-pane="topology">
+            <!-- LEFT PANE: AGENT TOPOLOGY -->
+            <section class="pane-card" data-pane-topology aria-label="Agent Topology">
+              <div class="pane-head">
+                <div class="pane-head-left">
+                  <span class="pane-title">Agent Topology</span>
+                  <div class="topo-legend" aria-label="Status legend">
+                    <span><i class="dot-swatch" style="background:var(--status-think-dot)"></i>Thinking</span>
+                    <span><i class="dot-swatch" style="background:var(--status-work-dot)"></i>Working</span>
+                    <span><i class="dot-swatch" style="background:var(--status-wait-dot)"></i>Waiting</span>
+                    <span><i class="dot-swatch" style="background:var(--status-err-dot)"></i>Blocked</span>
+                    <span><i class="dot-swatch" style="background:var(--status-live-dot)"></i>Done</span>
+                  </div>
+                </div>
+
+                <div class="pane-head-right">
+                  <div class="toolbar-group" id="detailStyleSwitch" role="group" aria-label="Grouped card detail style">
+                    <button type="button" class="tb-btn" data-card-style="basic" aria-pressed="false">Basic</button>
+                    <button type="button" class="tb-btn" data-card-style="detailed" aria-pressed="true">Detailed</button>
+                  </div>
+
+                  <div class="toolbar-group" role="group" aria-label="Topology view mode">
+                    <button type="button" class="tb-btn" data-topo-mode="grouped" aria-pressed="true">Grouped</button>
+                    <button type="button" class="tb-btn" data-topo-mode="mesh" aria-pressed="false">Mesh</button>
+                  </div>
+
+                  <div class="toolbar-group" id="meshZoomBar" role="toolbar" aria-label="Canvas zoom controls" hidden>
+                    <button type="button" class="tb-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 5v10M5 10h10"/></svg>
+                    </button>
+                    <button type="button" class="tb-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 10h10"/></svg>
+                    </button>
+                    <button type="button" class="tb-btn" data-zoom="fit" title="Reset view to fit">Fit</button>
+                  </div>
+
+                  <button type="button" class="ghost-btn" id="clearTopoFilterBtn" hidden>Clear Filter</button>
+                </div>
+              </div>
+
+              <!-- Horizontal Scrollable Role / External System Filter Strip -->
+              <div class="filter-strip" id="topoFilterStrip" role="group" aria-label="Filter topology nodes and external systems"></div>
+
+              <div class="topo-stage" id="topoStage" role="region" tabindex="0" aria-label="Interactive multi-agent topology canvas">
+                <!-- Mode A: Grouped Swimlanes (Default for Multi-Agent Precision) -->
+                <div class="grouped-tree" id="groupedTree">
+                  <svg id="groupedBusSvg" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;"></svg>
+                  <div class="root-row" id="groupedRootRow"></div>
+                  <section class="swimlane" id="laneActive" aria-label="Active and waiting clusters">
+                    <div class="swimlane-head" id="laneActiveHead">Active / Working</div>
+                    <div class="cluster-grid" id="activeClusterGrid"></div>
+                  </section>
+                  <section class="swimlane" id="laneDone" aria-label="Completed and standby clusters">
+                    <div class="swimlane-head" id="laneDoneHead">Completed / Standby</div>
+                    <div class="cluster-grid" id="doneClusterGrid"></div>
+                  </section>
+                  <section class="swimlane" id="laneExternal" aria-label="External systems and MCP tools">
+                    <div class="swimlane-head">External Systems &amp; MCP Tools</div>
+                    <div class="ext-cards-row" id="extCardsRow"></div>
+                  </section>
+                </div>
+
+                <!-- Mode B: Radial Ring SVG Mesh -->
+                <div class="mesh-view" id="meshView" hidden>
+                  <div class="mesh-subbar">
+                    <span>Radial Ring Mesh · Core, Active &amp; Standby orbits + clickable message pills</span>
+                    <button type="button" class="ghost-btn" id="switchGroupedBtn">Switch to Grouped</button>
+                  </div>
+                  <div class="mesh-canvas-wrap" id="meshCanvasWrap" role="region" tabindex="0" aria-label="Radial ring multi-agent mesh diagram">
+                    <svg class="mesh-svg" id="meshSvg" viewBox="0 0 880 500" preserveAspectRatio="xMidYMid meet"></svg>
+                    <div class="mesh-zoom-readout" id="meshZoomReadout">100%</div>
+                  </div>
+                </div>
+
+                <!-- Empty / Offline Overlay -->
+                <div class="empty-overlay" id="topoEmptyOverlay" hidden>
+                  <div class="empty-card">
+                    <span class="st-tag idle">No Active Telemetry</span>
+                    <h3>Waiting for agent session activity</h3>
+                    <p>Send a prompt in your IDE, reconnect the live SSE stream, or run a synthetic test event from Doctor.</p>
+                    <div class="empty-actions">
+                      <button type="button" class="tb-btn is-accent" id="emptyResumeBtn">Load Live Run</button>
+                      <button type="button" class="ghost-btn" id="emptyDoctorBtn">Doctor → Send Test Event</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 4-Column -> 2x2 @container Adaptive KPI Strip -->
+              <div class="summary-strip" aria-label="Session summary metrics">
+                <div class="kpi-cell"><span>Agents</span><b id="kpiAgents">5</b></div>
+                <div class="kpi-cell"><span>Active</span><b id="kpiActive">3</b></div>
+                <div class="kpi-cell"><span>Tool Calls</span><b id="kpiTools">34</b></div>
+                <button type="button" class="kpi-cell kpi-cell-btn" id="kpiMsgsBtn" aria-label="Open all session messages">
+                  <span>Messages →</span>
+                  <b id="kpiMsgs">19</b>
+                </button>
+              </div>
+            </section>
+
+            <!-- Desktop Split Resizer / Fold Open Hinge Gutter -->
+            <div class="panel-resizer" aria-hidden="true"><span class="panel-resizer-pill"></span></div>
+            <div class="hinge-gutter" aria-hidden="true"></div>
+
+            <!-- RIGHT PANE: ACTIVITY STREAM + EXECUTION CHECKLIST + INSPECTOR -->
+            <section class="pane-card" data-pane-stream aria-label="Activity stream and payload inspector">
+              <div class="stream-feed-slot">
+                <div class="pane-head">
+                  <div class="pane-head-left">
+                    <button type="button" class="ghost-btn cover-back-btn" id="coverBackTopoBtn">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5L7.5 10l5 5"/></svg>
+                      Topology
+                    </button>
+                    <span class="pane-title">Live Activity Stream</span>
+                  </div>
+                  <div class="pane-head-right">
+                    <div class="toolbar-group" role="group" aria-label="Stream verbosity">
+                      <button type="button" class="tb-btn" data-feed-mode="summary" aria-pressed="true">Summary</button>
+                      <button type="button" class="tb-btn" data-feed-mode="detailed" aria-pressed="false">Detailed</button>
+                    </div>
+                    <span class="mono" style="font-size:11px;color:var(--text-muted);" id="feedCountLabel">12 events</span>
+                  </div>
+                </div>
+
+                <!-- Pending Human Waiting Alert Bar -->
+                <div class="pending-bar" id="pendingBar" role="status" aria-live="polite">
+                  <div class="pending-card">
+                    <div class="pending-copy">
+                      <span class="pending-title">qa-validator is waiting for your confirmation</span>
+                      <span class="pending-sub">Approve closing S1-134 after Cycle 1 UX review?</span>
+                    </div>
+                    <button type="button" class="tb-btn is-accent" id="pendingJumpMsgsBtn">Answer in Messages</button>
+                  </div>
+                </div>
+
+                <!-- Activity Filter Tabs (Single Horizontal Row, 2px Accent Underline) -->
+                <div class="feed-filters" role="tablist" aria-label="Activity stream filters">
+                  <button type="button" role="tab" class="feed-tab" data-feed-tab="all" aria-selected="true">All</button>
+                  <button type="button" role="tab" class="feed-tab" data-feed-tab="messages" aria-selected="false">Messages <span class="tab-badge" id="waitTabBadge">1</span></button>
+                  <button type="button" role="tab" class="feed-tab" data-feed-tab="board" aria-selected="false">Board</button>
+                  <button type="button" role="tab" class="feed-tab" data-feed-tab="errors" aria-selected="false">Errors</button>
+                  <button type="button" role="tab" class="feed-tab" data-feed-tab="usage" aria-selected="false">Usage</button>
+                </div>
+
+                <!-- Agent Filter Indicator -->
+                <div class="agent-filter-banner" id="agentFilterBanner" hidden>
+                  <span>Filtered to <strong id="agentFilterName">frontend-engineer</strong></span>
+                  <button type="button" class="ghost-btn" id="clearAgentBannerBtn">Show All Agents</button>
+                </div>
+
+                <!-- Live Execution Steps Dock -->
+                <div class="exec-dock-wrap" id="execDockWrap">
+                  <section class="exec-card" id="execCard" aria-label="Live execution steps">
+                    <div class="exec-head">
+                      <button type="button" class="exec-toggle" id="execToggleBtn" aria-expanded="true">
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+                        <span>Live Steps</span>
+                        <span class="st-tag done" id="execFracBadge">2/4</span>
+                      </button>
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <span class="mono" style="font-size:10.5px;color:var(--text-muted);" id="execAgentLabel">frontend-engineer</span>
+                        <button type="button" class="ghost-btn" id="execExpandSheetBtn" title="Open checklist sheet">Expand</button>
+                      </div>
+                    </div>
+                    <div class="step-segments" id="execProgressSegs" aria-hidden="true"></div>
+                    <div id="execCardBody">
+                      <div class="exec-agent-bar" id="execAgentBar" role="group" aria-label="Active agent checklists"></div>
+                      <ol class="exec-steps-list" id="execStepsList"></ol>
+                      <div class="exec-foot">
+                        <span id="execFootStatus">Refactoring topology card tokens…</span>
+                        <span class="mono" id="execFootTime">0:42</span>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Filter View 1: Event List (All / Board / Errors) -->
+                <div class="feed-list" id="feedList"></div>
+
+                <!-- Filter View 2: SMS Messages Stream + Working Draft + QuestionCard -->
+                <div class="sms-wrap" id="smsWrap" hidden>
+                  <div class="sms-thread-bar">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="st-tag waiting" id="smsThreadRoute">All Session Messages</span>
+                      <button type="button" class="ghost-btn" id="smsClearThreadBtn" hidden>Show All Threads</button>
+                    </div>
+                    <button type="button" class="ghost-btn" id="smsRawToolsBtn" aria-pressed="false">Raw tool steps: Hidden</button>
+                  </div>
+                  <div class="sms-stream" id="smsStream"></div>
+                  <section class="sms-prompt-dock" id="smsPromptDock" aria-label="Waiting agent prompt">
+                    <div
+                      class="prompt-resizer"
+                      id="promptResizer"
+                      role="separator"
+                      tabindex="0"
+                      aria-orientation="horizontal"
+                      aria-label="Resize Waiting on you prompt panel"
+                      aria-valuemin="130"
+                      aria-valuemax="560"
+                      aria-valuenow="250"
+                      title="Resize Waiting on you panel"
+                    >
+                      <span class="prompt-resizer-pill" aria-hidden="true"></span>
+                    </div>
+                    <div class="qc-dock-head">
+                      <button type="button" class="qc-dock-toggle" id="qcCollapseBtn" aria-expanded="true">
+                        <span class="st-tag working">Waiting on you</span>
+                        <span class="qc-dock-agent">qa-validator · 3 questions</span>
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+                      </button>
+                      <div class="qc-dock-tools">
+                        <button type="button" class="ghost-btn" id="qcMaximizeBtn" aria-pressed="false" title="Expand Waiting on you panel">
+                          <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4h4v4M8 16H4v-4M16 4l-5 5M4 16l5-5"/></svg>
+                          <span id="qcMaxLabel">Expand</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="qc-step-bar" id="qcStepBar" role="tablist" aria-label="Questions"></div>
+                    <div class="qc-scroll-body" id="qcScrollBody"></div>
+                    <div class="qc-foot-actions">
+                      <button type="button" class="qc-primary-btn" id="qcSendBtn">Send Answer</button>
+                      <button type="button" class="ghost-btn" id="qcPrevBtn">← Prev</button>
+                      <button type="button" class="ghost-btn" id="qcNextBtn">Next →</button>
+                      <button type="button" class="ghost-btn" id="qcCancelBtn" style="margin-left:auto;">Cancel</button>
+                      <span class="mono" style="font-size:11px;color:var(--accent-text);" id="qcStatusMsg"></span>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Filter View 3: Inline Usage Snapshot -->
+                <div class="studio-usage-wrap" id="studioUsageWrap" hidden></div>
+              </div>
+
+              <!-- INLINE PAYLOAD INSPECTOR (Desktop & Fold Open) -->
+              <div class="stream-inspector-slot" id="inspectorSlot" data-state="empty">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span style="font-size:12px;font-weight:600;color:var(--text-primary);">Payload Inspector</span>
+                  <span style="font-size:11.5px;color:var(--text-muted);">Select any topology node or event to inspect telemetry</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- THIRD PANE / OVERLAY: BEHIND THIS RESPONSE DRAWER -->
+            <div class="behind-backdrop" id="behindBackdrop" hidden></div>
+            <aside class="behind-drawer" id="behindDrawer" aria-label="Behind this response trace" hidden>
+              <div class="pane-head">
+                <div class="pane-head-left">
+                  <span class="pane-title">Behind This Response</span>
+                  <span class="st-tag thinking">Trace</span>
+                </div>
+                <div class="pane-head-right">
+                  <button type="button" class="ghost-btn" id="behindCloseBtn" aria-label="Close trace drawer">Close</button>
+                </div>
+              </div>
+              <div class="behind-body" id="behindBody"></div>
+            </aside>
+          </div>
+
+          <!-- =============================================================
+               DOCKED VIDEO-TIMELINE SCRUBBER
+               ============================================================= -->
+          <div class="timeline-bar" role="region" aria-label="Session timeline scrubber">
+            <div class="tl-transport" role="group" aria-label="Timeline playback controls">
+              <button type="button" class="tl-btn" data-tl="home" title="Jump to start (Home)" aria-label="Jump to start">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5v10M14.5 5.5L8.5 10l6 4.5v-9z"/></svg>
+              </button>
+              <button type="button" class="tl-btn" data-tl="prev" title="Previous event (Left Arrow)" aria-label="Previous event">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5.5L7 10l5.5 4.5v-9z"/></svg>
+              </button>
+              <button type="button" class="tl-btn play" id="tlPlayBtn" data-tl="play" title="Play or Pause (Space)" aria-label="Play or pause timeline">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6.5 4.8l8.5 5.2-8.5 5.2V4.8z"/></svg>
+              </button>
+              <button type="button" class="tl-btn" data-tl="next" title="Next event (Right Arrow)" aria-label="Next event">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 5.5L12.5 10l-6 4.5v-9zM14.5 5v10"/></svg>
+              </button>
+              <button type="button" class="tl-btn mono" id="tlSpeedBtn" data-tl="speed" title="Playback speed">1×</button>
+            </div>
+
+            <div class="tl-center">
+              <div class="tl-meta-row">
+                <span class="tl-now-label" id="tlNowLabel">qa-validator · Requesting Cycle 1 UX approval</span>
+                <span class="tl-kbd-hint">Space · ←/→ · Home · L</span>
+              </div>
+              <div class="tl-track-wrap" id="tlTrackWrap" role="slider" tabindex="0" aria-label="Session timeline scrubber" aria-valuemin="1" aria-valuemax="12" aria-valuenow="12">
+                <div class="tl-track">
+                  <div class="tl-fill" id="tlFill" style="width:100%;"></div>
+                  <div class="tl-ticks" id="tlTicks"></div>
+                  <div class="tl-thumb" id="tlThumb" style="left:100%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tl-right">
+              <div class="tl-timecode">
+                <strong id="tlTimecode">04:18 / 04:18</strong>
+                <span id="tlIndexLabel">12 / 12 events</span>
+              </div>
+              <button type="button" class="live-pill" id="tlLiveBtn" title="Snap to live tail (L)">
+                <span class="as-sse-dot" aria-hidden="true"></span>
+                <span id="tlLiveText">LIVE</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TIER 1 & TIER 2 BOTTOM NAV (7-item Studio/Feed + Views) -->
+          <nav class="as-cover-bottom-nav" aria-label="Compact studio navigation">
+            <button type="button" class="as-cover-btn" data-cover-nav="topology" aria-current="page">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+              <span>Studio</span>
+            </button>
+            <button type="button" class="as-cover-btn" data-cover-nav="feed">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h9M4 14.5h11"/></svg>
+              <span>Feed</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+              <span>Usage</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+              <span>Team</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+              <span>Board</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+              <span>Mockups</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+              <span>Doctor</span>
+            </button>
+          </nav>
+        </section>
+      </div>
+    </div>
+
+    <!-- Native Modal Dialog for Cover Inspector Sheet / Expanded Checklist / Full Payload -->
+    <dialog id="studioDialog" closedby="any" aria-labelledby="studioDlgTitle">
+      <div class="dlg-shell">
+        <div class="dlg-head">
+          <h2 id="studioDlgTitle">Details</h2>
+          <button type="button" class="ghost-btn" id="studioDlgClose">Close</button>
+        </div>
+        <div class="dlg-body" id="studioDlgBody"></div>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        const SESSIONS = [
+          { id: "s1-134", ide: "agy", ideLabel: "AGY", title: "S1-134 · Live Studio UI/UX Redesign (5 agents)", age: "live", multi: true },
+          { id: "s1-132", ide: "claude", ideLabel: "CLAUDE", title: "Context Pool Freshness Hashing", age: "24m ago", multi: true },
+          { id: "s1-129", ide: "vsc", ideLabel: "VSC", title: "Copilot Adapter Subagent Re-homing", age: "2h ago", multi: false }
+        ];
+
+        const AGENTS = [
+          {
+            id: "human", nodeType: "human", label: "User", role: "Session Root", state: "human", statusLabel: "HUMAN",
+            ide: "agy", ideLabel: "AGY", model: "", ctxPct: 0, ctxUsed: "0", ctxMax: "0",
+            tools: 0, msgsSent: 4, msgsRecv: 4, summary: "Run Cycle 1 Live Studio redesign & publish interactive mockup",
+            exts: []
+          },
+          {
+            id: "orchestrator", nodeType: "root", label: "orchestrator", role: "Coordinator · 4 subagents", state: "thinking", statusLabel: "THINKING",
+            ide: "agy", ideLabel: "AGY", model: "opus-4.6", ctxPct: 36.4, ctxUsed: "72.8k", ctxMax: "200k",
+            tools: 8, msgsSent: 7, msgsRecv: 6, summary: "Coordinating Cycle 1 design review & board telemetry",
+            exts: ["ext:mcp", "ext:board"],
+            steps: [
+              { title: "Sync Cycle 0 Master Design System tokens", status: "done", dur: "0:14" },
+              { title: "Dispatch ux-designer for Cycle 1 Live Studio", status: "done", dur: "0:08" },
+              { title: "Monitor Cycle 1 interactive mockup review", status: "in_progress", dur: "1:12" },
+              { title: "Hand off approved spec to frontend-engineer", status: "pending", dur: "" }
+            ]
+          },
+          {
+            id: "ux-designer", nodeType: "agent", label: "ux-designer", role: "UX Engineer · Reasoning", state: "working", statusLabel: "WORKING",
+            ide: "agy", ideLabel: "AGY", model: "gemini-pro", ctxPct: 48.2, ctxUsed: "96.4k", ctxMax: "200k",
+            tools: 12, msgsSent: 5, msgsRecv: 3, summary: "Refining Precision Obsidian topology & scrubber controls",
+            exts: ["ext:files", "ext:mcp"],
+            runs: [
+              { id: "ux-designer-1", label: "ux-designer · audit", state: "done", tools: 5, task: "Audited LiveStudio.ts & studio.css" },
+              { id: "ux-designer-2", label: "ux-designer · mockup", state: "working", tools: 7, task: "Authoring redesign-01-live-studio" }
+            ],
+            steps: [
+              { title: "Audit LiveStudio.ts + TopologySvg + ActivityFeed", status: "done", dur: "0:22" },
+              { title: "Run ui-ux-pro-max & modern-web-guidance queries", status: "done", dur: "0:11" },
+              { title: "Build Precision Obsidian interactive mockup", status: "in_progress", dur: "0:42" },
+              { title: "Publish & collect human approval via ask_human", status: "pending", dur: "" }
+            ]
+          },
+          {
+            id: "frontend-engineer", nodeType: "agent", label: "frontend-engineer", role: "UI Engineer · Balanced", state: "working", statusLabel: "WORKING",
+            ide: "claude", ideLabel: "CLAUDE", model: "sonnet-4.6", ctxPct: 28.5, ctxUsed: "57.0k", ctxMax: "200k",
+            tools: 9, msgsSent: 4, msgsRecv: 3, summary: "Preparing @container rules for 4-col -> 2x2 KPI strip",
+            exts: ["ext:files", "ext:shell"],
+            steps: [
+              { title: "Inspect tokens.css and responsive.css cascades", status: "done", dur: "0:16" },
+              { title: "Verify pointer:coarse 44px touch floor", status: "in_progress", dur: "0:28" },
+              { title: "Run npm --prefix web run check && build", status: "pending", dur: "" }
+            ]
+          },
+          {
+            id: "qa-validator", nodeType: "agent", label: "qa-validator", role: "QA Gate · Balanced", state: "waiting", statusLabel: "WAITING",
+            ide: "vsc", ideLabel: "VSC", model: "sonnet-4.6", ctxPct: 73.8, ctxUsed: "94.5k", ctxMax: "128k",
+            tools: 3, msgsSent: 2, msgsRecv: 2, summary: "Waiting on user confirmation for Cycle 1 approval",
+            pendingPrompt: true,
+            exts: ["ext:board", "ext:shell"],
+            steps: [
+              { title: "Verify WCAG AA contrast & Forced Colors matrix", status: "done", dur: "0:19" },
+              { title: "Await Cycle 1 approval before Cycle 2 dispatch", status: "in_progress", dur: "0:15" }
+            ]
+          },
+          {
+            id: "architect", nodeType: "agent", label: "architect", role: "System Spec · Reasoning", state: "done", statusLabel: "DONE",
+            ide: "agy", ideLabel: "AGY", model: "opus-4.6", ctxPct: 31.0, ctxUsed: "62.0k", ctxMax: "200k",
+            tools: 2, msgsSent: 1, msgsRecv: 1, summary: "Locked MASTER.md Cycle 0 baseline & MCP scoping contract",
+            exts: ["ext:files"],
+            steps: [
+              { title: "Lock Master Design System tokens", status: "done", dur: "0:31" },
+              { title: "Publish redesign-master-design-system to context_pool", status: "done", dur: "0:05" }
+            ]
+          }
+        ];
+
+        const EXT_NODES = [
+          { id: "ext:mcp", label: "agent-studio MCP", calls: 11, sub: "board · context_pool · open_studio" },
+          { id: "ext:files", label: "Workspace Files", calls: 14, sub: "LiveStudio.ts · MASTER.md" },
+          { id: "ext:shell", label: "Shell / Build", calls: 6, sub: "npm test · vite build" },
+          { id: "ext:board", label: "Agile Board", calls: 3, sub: "S1-134 · Sprint S1" }
+        ];
+
+        const EVENTS = [
+          { id: "ev-1", time: "00:00", kind: "human", badge: "USER", actor: "User", target: "orchestrator", ide: "agy", ideLabel: "AGY", summary: "Run Cycle 1 Live Studio redesign using Precision Obsidian tokens", payload: { prompt: "Cycle 1 Live Studio redesign", sprint: "S1", item: "S1-134" } },
+          { id: "ev-2", time: "00:18", kind: "dispatch", badge: "DISPATCH", actor: "orchestrator", target: "architect", ide: "agy", ideLabel: "AGY", summary: "Verify Cycle 0 context_pool entry before Cycle 1 starts", payload: { op: "pack", key: "redesign-master-design-system" } },
+          { id: "ev-3", time: "00:49", kind: "done", badge: "DONE", actor: "architect", target: "orchestrator", ide: "agy", ideLabel: "AGY", summary: "Cycle 0 tokens verified — Precision Obsidian & Signal Emerald locked", payload: { status: "approved", tokens: 623 } },
+          { id: "ev-4", time: "01:02", kind: "dispatch", badge: "DISPATCH", actor: "orchestrator", target: "ux-designer", ide: "agy", ideLabel: "AGY", summary: "Dispatched Cycle 1 mockup & UX audit for Live Studio", payload: { role: "ux-designer", target: "docs/mockups/redesign-01-live-studio/mockup.html" } },
+          { id: "ev-5", time: "01:25", kind: "tool", badge: "TOOL", actor: "ux-designer", target: "Workspace Files", ide: "agy", ideLabel: "AGY", tool: "read_file", summary: "Read LiveStudio.ts, TopologySvg.ts, ActivityFeed.ts, TimelineScrubber.ts", payload: { files: ["LiveStudio.ts", "TopologySvg.ts", "ActivityFeed.ts"], linesRead: 780 } },
+          { id: "ev-6", time: "01:54", kind: "tool", badge: "TOOL", actor: "ux-designer", target: "Shell / Build", ide: "agy", ideLabel: "AGY", tool: "modern-web-guidance", summary: "Retrieved toolbar, tabs, responsive-design & dialog patterns", payload: { guides: ["toolbar", "tabs", "responsive-design", "dialog"] } },
+          { id: "ev-7", time: "02:18", kind: "message", badge: "MESSAGE", actor: "ux-designer", target: "frontend-engineer", ide: "claude", ideLabel: "CLAUDE", summary: "Aligned 40/55/70% context zone ticks & 4px status tags across cards", payload: { thread: "ux-designer <-> frontend-engineer", details: "Replaced 9999px pill soup with 4px --radius-xs tags; kept 9999px exclusively for live dots & waiting pills." } },
+          { id: "ev-8", time: "02:46", kind: "board", badge: "BOARD", actor: "orchestrator", target: "Agile Board", ide: "agy", ideLabel: "AGY", summary: "Updated S1-134 status note: Live Studio stub mounted in Mockups", payload: { itemId: "S1-134", op: "note", state: "design" } },
+          { id: "ev-9", time: "03:11", kind: "error", badge: "WARN", actor: "frontend-engineer", target: "Shell / Build", ide: "claude", ideLabel: "CLAUDE", summary: "Detected narrow-pane KPI overflow risk below 430px without @container", payload: { severity: "P1", fix: "@container pane (inline-size < 430px) -> 2x2 grid" } },
+          { id: "ev-10", time: "03:38", kind: "tool", badge: "TOOL", actor: "ux-designer", target: "agent-studio MCP", ide: "agy", ideLabel: "AGY", tool: "open_studio", summary: "Focused Mockups gallery on redesign-01-live-studio", payload: { view: "mockups", mockupId: "redesign-01-live-studio" } },
+          { id: "ev-11", time: "04:01", kind: "message", badge: "MESSAGE", actor: "frontend-engineer", target: "qa-validator", ide: "vsc", ideLabel: "VSC", summary: "Context at 73.8% (Compact zone) — recommending fresh handoff before Cycle 2", payload: { contextPercent: 73.8, threshold: 70 } },
+          { id: "ev-12", time: "04:18", kind: "human", badge: "WAITING", actor: "qa-validator", target: "User", ide: "vsc", ideLabel: "VSC", summary: "Requesting Cycle 1 UX approval via ask_human", payload: { promptId: "p-cycle1", kind: "approval" } }
+        ];
+
+        const SMS_MESSAGES = [
+          {
+            id: "sms-1", from: "User", to: "orchestrator", isHuman: true, time: "00:00",
+            text: "Start Cycle 1 (Live Studio redesign). Keep every topology mode, timeline scrubber, checklist, and Fold 7 tier intact while removing blue-cast navy and pill soup.",
+            behind: null
+          },
+          {
+            id: "sms-2", from: "ux-designer", to: "frontend-engineer", isHuman: false, time: "02:18",
+            text: "Switched agent cards to 3px left semantic rail + 4px status tags (`--radius-xs`), and added explicit 40% / 55% / 70% context zone tick marks.",
+            tools: ["read_file LiveStudio.ts", "read_file TopologySvg.ts", "modern-web-guidance toolbar"],
+            behind: { thoughts: 2, tools: 3, dur: "14.2s", trace: ["Audited 7510-line studio.css for #07090f navy surfaces.", "Mapped all 5 status states to high-contrast token pairs (>= 6.8:1).", "Verified @container 4-col -> 2x2 breakpoint at 430px."] }
+          },
+          {
+            id: "sms-3", from: "frontend-engineer", to: "qa-validator", isHuman: false, time: "04:01",
+            text: "Verified `@media (pointer: coarse)` sits at the bottom of the cascade so `44px` tap targets stay protected on Galaxy Z Fold 7 cover & unfolded modes.",
+            tools: ["check responsive.css", "verify forced-colors"],
+            behind: { thoughts: 1, tools: 2, dur: "6.8s", trace: ["Confirmed cover sub-pane switching cleanly alternates Topology and Stream.", "Verified Behind drawer opens in 3rd col on Desktop, over Topology on Fold Open, and as bottom sheet on Fold Cover."] }
+          }
+        ];
+
+        const QC_QUESTIONS = [
+          {
+            id: "q1",
+            header: "Cycle 1 Sign-Off",
+            type: "single_select",
+            question: "Confirm Cycle 1 Live Studio redesign approval and handoff readiness for S1-134?",
+            desc: "Review Precision Obsidian topology cards, 40/55/70% context zone meters, tabbed & resizable Waiting on you dock, and Galaxy Z Fold 7 responsive tiers.",
+            options: [
+              { label: "Approve Cycle 1 as-is", recommended: true, desc: "Lock pages/live-studio.md and publish the Cycle 1 architecture_note to context_pool for frontend-engineer while keeping all Fold 7 touch and forced-colors guarantees intact." },
+              { label: "Approve with density adjustments", desc: "Keep the current Topology, Scrubber, and Resizable Tabbed Prompt Dock layout, but tighten vertical padding inside Detailed cluster cards so more subagent runs appear above the fold." },
+              { label: "Keep summary mode default", desc: "Lock Cycle 1 layout but open Live Activity Stream in Summary mode instead of Detailed when switching sessions on compact Fold Cover screens." },
+              { label: "Request structural revisions", desc: "Hold Cycle 2 dispatch and iterate further on the Live Studio mockup based on the priorities or custom notes provided in Q2 and Q3." }
+            ],
+            selected: ["Approve Cycle 1 as-is"],
+            customOpen: false,
+            customText: ""
+          },
+          {
+            id: "q2",
+            header: "Ergonomic Checks",
+            type: "multi_select",
+            question: "Which Live Studio ergonomic checks should frontend-engineer prioritize during dev implementation?",
+            desc: "Select all verification constraints that should be enforced in QA testruns.",
+            options: [
+              { label: "Persist user-resized Waiting on you dock height", recommended: true, desc: "Store --sms-prompt-h in sessionStorage and preserve active scrollTop and focus whenever SSE snapshots refresh." },
+              { label: "Preserve 1fr 1fr hinge alignment on Fold 7 Open", desc: "Keep Behind This Response Drawer overlaying Topology so Messages and QuestionCard remain visible on the right display segment." },
+              { label: "Enforce 44px touch targets under pointer:coarse", desc: "Verify all timeline controls, filter tabs, and question stepper tabs maintain min-block-size: 44px at the bottom of the CSS cascade." }
+            ],
+            selected: ["Persist user-resized Waiting on you dock height", "Preserve 1fr 1fr hinge alignment on Fold 7 Open"],
+            customOpen: false,
+            customText: ""
+          },
+          {
+            id: "q3",
+            header: "Cycle 2 Notes",
+            type: "text",
+            question: "Any specific notes or constraints before moving into Cycle 2 (Usage Insights)?",
+            desc: "Optional guidance for token composition meters, Smart Zone threshold charts, or retrospectives.",
+            options: [],
+            selected: [],
+            customOpen: true,
+            customText: ""
+          }
+        ];
+
+        const state = {
+          theme: "dark",
+          scope: "standalone",
+          sim: "desktop",
+          scenario: "live",
+          topoMode: "grouped",
+          cardStyle: "detailed",
+          topoStatusFilter: "all",
+          extFilter: null,
+          selectedAgentId: null,
+          selectedEventId: null,
+          feedTab: "messages",
+          feedMode: "summary",
+          execCollapsed: true,
+          execAgentId: "ux-designer",
+          qcActiveIdx: 0,
+          promptDockHeight: 265,
+          promptDockMaximized: false,
+          promptDockCollapsed: false,
+          showRawTools: false,
+          smsThread: "all",
+          behindOpen: false,
+          behindSmsId: "sms-2",
+          cursor: EVENTS.length - 1,
+          liveTail: true,
+          playing: false,
+          speedIdx: 0,
+          playTimer: null,
+          meshZoom: 1,
+          meshPan: { x: 0, y: 0 }
+        };
+
+        const frame = document.getElementById("studioFrame");
+        const workspace = document.getElementById("studioWorkspace");
+        const dlg = document.getElementById("studioDialog");
+
+        function esc(s) {
+          return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        function setPressedGroup(attr, val) {
+          document.querySelectorAll(`[${attr}]`).forEach((b) => {
+            b.setAttribute("aria-pressed", b.getAttribute(attr) === val ? "true" : "false");
+          });
+        }
+
+        function applyTopbarState() {
+          document.documentElement.setAttribute("data-theme", state.theme);
+          setPressedGroup("data-set-theme", state.theme);
+          setPressedGroup("data-set-scope", state.scope);
+          setPressedGroup("data-set-sim", state.sim);
+          setPressedGroup("data-set-scenario", state.scenario);
+
+          frame.setAttribute("data-sim", state.sim);
+          frame.setAttribute("data-scope", state.scope);
+
+          const isEmbed = state.scope === "embed";
+          document.getElementById("embedScopeChip").hidden = !isEmbed;
+          document.getElementById("ctxProjectSelect").hidden = isEmbed;
+          document.getElementById("ideFilterGroup").hidden = isEmbed;
+
+          const isEmpty = state.scenario === "empty";
+          document.getElementById("topoEmptyOverlay").hidden = !isEmpty;
+          document.getElementById("pendingBar").hidden = isEmpty || state.feedTab === "messages";
+          const sseBadge = document.getElementById("hdrSseBadge");
+          sseBadge.classList.toggle("is-offline", isEmpty);
+          document.getElementById("hdrSseText").textContent = isEmpty ? "OFFLINE" : "LIVE";
+          document.getElementById("hdrWaitingBtn").hidden = isEmpty;
+
+          renderAll();
+        }
+
+        function renderSessions() {
+          const q = (document.getElementById("sessionSearch").value || "").toLowerCase();
+          const list = document.getElementById("sessionList");
+          const rows = SESSIONS.filter((s) => !q || s.title.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
+          list.innerHTML = rows.map((s) => `
+            <button type="button" class="as-session-row" role="option" data-pick-session="${s.id}" aria-selected="${s.id === "s1-134" ? "true" : "false"}">
+              <div style="display:flex;align-items:center;gap:6px;font-size:11px;">
+                <span class="tag-ide ${s.ide}">${s.ideLabel}</span>
+                <span class="mono" style="color:var(--text-muted);">${s.id}</span>
+                <span class="mono" style="margin-left:auto;color:${s.age === "live" ? "var(--accent-text)" : "var(--text-muted)"};">${s.age}</span>
+              </div>
+              <div style="font-size:12.5px;font-weight:500;">${esc(s.title)}</div>
+            </button>
+          `).join("");
+        }
+
+        function ctxZoneClass(pct) {
+          if (pct > 70) return "is-compact";
+          if (pct > 40) return "is-drift";
+          return "";
+        }
+
+        function getVisibleAgentsAtCursor() {
+          if (state.scenario === "empty") return [];
+          const visibleEvs = EVENTS.slice(0, state.cursor + 1);
+          return AGENTS.map((a) => {
+            const copy = { ...a };
+            if (!state.liveTail && state.cursor < 3 && (a.id === "ux-designer" || a.id === "frontend-engineer" || a.id === "qa-validator")) {
+              copy.state = "idle";
+              copy.statusLabel = "STANDBY";
+            } else if (!state.liveTail && state.cursor < 11 && a.id === "qa-validator") {
+              copy.state = "idle";
+              copy.statusLabel = "IDLE";
+              copy.pendingPrompt = false;
+            }
+            return copy;
+          });
+        }
+
+        function renderTopoFilters(agents) {
+          const activeCount = agents.filter((a) => a.nodeType === "agent" && a.state !== "done").length;
+          const doneCount = agents.filter((a) => a.nodeType === "agent" && a.state === "done").length;
+          const strip = document.getElementById("topoFilterStrip");
+          strip.innerHTML = [
+            `<button type="button" class="f-chip" data-tfilter="all" aria-pressed="${state.topoStatusFilter === "all" && !state.extFilter}">All Nodes (${agents.length})</button>`,
+            `<button type="button" class="f-chip" data-tfilter="active" aria-pressed="${state.topoStatusFilter === "active" && !state.extFilter}">Active &amp; Waiting (${activeCount})</button>`,
+            `<button type="button" class="f-chip" data-tfilter="done" aria-pressed="${state.topoStatusFilter === "done" && !state.extFilter}">Completed (${doneCount})</button>`,
+            ...EXT_NODES.map((ext) => `<button type="button" class="f-chip" data-ext="${ext.id}" aria-pressed="${state.extFilter === ext.id}">${esc(ext.label)} (${ext.calls})</button>`)
+          ].join("");
+        }
+
+        function renderNodeCard(a) {
+          const selected = state.selectedAgentId === a.id;
+          const stepDone = a.steps ? a.steps.filter((s) => s.status === "done").length : 0;
+          const stepTotal = a.steps ? a.steps.length : 0;
+          const activeStep = a.steps ? a.steps.find((s) => s.status === "in_progress") || a.steps[a.steps.length - 1] : null;
+          return `
+            <article class="agent-node-card ${selected ? "is-selected" : ""}" data-node-id="${a.id}" data-state="${a.state}">
+              <div class="node-top">
+                <button type="button" class="node-select-btn" data-select-agent="${a.id}" aria-pressed="${selected}">
+                  <span class="dot-swatch" style="background:var(--rail-color)" aria-hidden="true"></span>
+                  <span>${esc(a.label)}</span>
+                </button>
+                <div class="node-tags">
+                  ${a.model ? `<span class="tier-tag detail-only">${esc(a.model)}</span>` : ""}
+                  <span class="st-tag ${a.state}">${esc(a.statusLabel)}</span>
+                </div>
+              </div>
+              <div class="node-summary">${esc(a.summary)}</div>
+              ${a.ctxPct > 0 ? `
+                <div class="ctx-micro detail-only">
+                  <div class="ctx-micro-head">
+                    <span>CTX ${a.ctxPct.toFixed(1)}%</span>
+                    <span>${a.ctxUsed} / ${a.ctxMax}</span>
+                  </div>
+                  <div class="ctx-track" title="Smart Zone <=40% · Handoff 55% · Compact >70%">
+                    <div class="ctx-fill ${ctxZoneClass(a.ctxPct)}" style="width:${Math.min(100, a.ctxPct)}%"></div>
+                    <span class="ctx-tick" style="left:40%"></span>
+                    <span class="ctx-tick" style="left:55%"></span>
+                    <span class="ctx-tick" style="left:70%"></span>
+                  </div>
+                </div>
+              ` : ""}
+              ${a.runs ? `
+                <div class="node-runs detail-only">
+                  ${a.runs.map((r) => `
+                    <div class="subrun-row">
+                      <span class="mono">${esc(r.label)}</span>
+                      <span class="st-tag ${r.state}">${r.state} · ${r.tools}t</span>
+                    </div>
+                  `).join("")}
+                </div>
+              ` : ""}
+              ${a.steps ? `
+                <button type="button" class="step-pill-btn" data-open-steps-dlg="${a.id}">
+                  <div class="step-pill-top">
+                    <span class="mono" style="font-weight:600;color:var(--accent-text);">${stepDone}/${stepTotal}</span>
+                    <span class="step-pill-title">${esc(activeStep ? activeStep.title : "Execution steps")}</span>
+                  </div>
+                  <div class="step-segments" aria-hidden="true">
+                    ${a.steps.map((s) => `<span class="step-seg ${s.status}"></span>`).join("")}
+                  </div>
+                </button>
+              ` : ""}
+              <div class="node-foot">
+                <span>${a.tools}t · ${a.msgsSent}↑ ${a.msgsRecv}↓</span>
+                <div style="display:inline-flex;align-items:center;gap:4px;">
+                  ${a.pendingPrompt ? `<button type="button" class="st-tag working" style="cursor:pointer;" data-jump-messages="${a.id}">Needs Input</button>` : ""}
+                  <button type="button" class="msg-pill-btn" data-open-thread="${a.id}">${a.msgsSent + a.msgsRecv} msg</button>
+                  <span class="tag-ide ${a.ide}">${a.ideLabel}</span>
+                </div>
+              </div>
+            </article>
+          `;
+        }
+
+        function renderMeshSvg(agents) {
+          const svg = document.getElementById("meshSvg");
+          const cx = 440, cy = 240, rInner = 132, rOuter = 198;
+          const active = agents.filter((a) => a.nodeType === "agent" && a.state !== "done");
+          const done = agents.filter((a) => a.nodeType === "agent" && a.state === "done");
+          const root = agents.find((a) => a.nodeType === "root");
+          const human = agents.find((a) => a.nodeType === "human");
+
+          const pos = new Map();
+          if (human) pos.set(human.id, { x: cx - 54, y: cy, node: human });
+          if (root) pos.set(root.id, { x: cx + 54, y: cy, node: root });
+          active.forEach((a, i) => {
+            const ang = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, active.length);
+            pos.set(a.id, { x: cx + Math.cos(ang) * rInner, y: cy + Math.sin(ang) * rInner, node: a });
+          });
+          done.forEach((a, i) => {
+            const ang = Math.PI * 0.78 + (i * 2 * Math.PI) / Math.max(1, done.length);
+            pos.set(a.id, { x: cx + Math.cos(ang) * rOuter, y: cy + Math.sin(ang) * rOuter, node: a });
+          });
+
+          const colorFor = (st) => st === "thinking" ? "var(--status-think-dot)" : st === "working" ? "var(--status-work-dot)" : st === "waiting" ? "var(--status-wait-dot)" : st === "done" ? "var(--status-live-dot)" : "var(--border-strong)";
+
+          let out = `
+            <circle cx="${cx}" cy="${cy}" r="88" fill="none" stroke="var(--border-subtle)" stroke-dasharray="3 4" />
+            <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="none" stroke="var(--border)" stroke-dasharray="5 5" />
+            <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="none" stroke="var(--border-subtle)" stroke-dasharray="4 5" />
+            <text x="${cx}" y="${cy - rInner - 10}" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="10" text-anchor="middle">ACTIVE RING (${active.length})</text>
+          `;
+
+          if (human && root) {
+            const hp = pos.get(human.id), rp = pos.get(root.id);
+            out += `<line x1="${hp.x}" y1="${hp.y}" x2="${rp.x}" y2="${rp.y}" stroke="var(--status-work-dot)" stroke-width="2" stroke-dasharray="5 3" />`;
+          }
+
+          if (root) {
+            const rp = pos.get(root.id);
+            [...active, ...done].forEach((a) => {
+              const ap = pos.get(a.id);
+              out += `<line x1="${rp.x}" y1="${rp.y}" x2="${ap.x}" y2="${ap.y}" stroke="${colorFor(a.state)}" stroke-opacity="${a.state === "done" ? "0.35" : "0.65"}" stroke-width="1.5" stroke-dasharray="4 4" />`;
+            });
+          }
+
+          // Peer comms arc ux-designer <-> frontend-engineer
+          const pUx = pos.get("ux-designer"), pFe = pos.get("frontend-engineer");
+          if (pUx && pFe) {
+            const mx = (pUx.x + pFe.x) / 2 + 26, my = (pUx.y + pFe.y) / 2 - 26;
+            out += `<path d="M ${pUx.x} ${pUx.y} Q ${mx} ${my} ${pFe.x} ${pFe.y}" fill="none" stroke="var(--status-think-dot)" stroke-width="1.8" stroke-dasharray="5 3" />`;
+            const px = 0.25 * pUx.x + 0.5 * mx + 0.25 * pFe.x;
+            const py = 0.25 * pUx.y + 0.5 * my + 0.25 * pFe.y;
+            out += `<g data-open-thread="ux-designer" style="cursor:pointer;"><rect x="${px - 22}" y="${py - 9}" width="44" height="18" rx="4" fill="var(--surface-1)" stroke="var(--status-think-dot)" /><text x="${px}" y="${py + 3}" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="9.5" text-anchor="middle">4 msg</text></g>`;
+          }
+
+          pos.forEach(({ x, y, node }) => {
+            const r = node.nodeType === "root" || node.nodeType === "human" ? 16 : node.state === "done" ? 11 : 13.5;
+            const sel = state.selectedAgentId === node.id;
+            const stroke = sel ? "var(--focus-ring)" : colorFor(node.state);
+            out += `
+              <g data-select-agent="${node.id}" style="cursor:pointer;" role="button" tabindex="0" aria-label="Inspect ${esc(node.label)}">
+                <circle cx="${x}" cy="${y}" r="${r + 4}" fill="none" stroke="${stroke}" stroke-opacity="0.22" stroke-width="2" />
+                <circle cx="${x}" cy="${y}" r="${r}" fill="var(--surface-1)" stroke="${stroke}" stroke-width="${sel ? 2.8 : 2}" />
+                <text x="${x}" y="${y + r + 15}" fill="var(--text-primary)" font-family="var(--font-sans)" font-size="11" font-weight="600" text-anchor="middle">${esc(node.label)}</text>
+                ${node.ctxPct > 0 ? `<text x="${x}" y="${y + r + 27}" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9.5" text-anchor="middle">${node.ctxPct.toFixed(0)}% ctx</text>` : ""}
+              </g>
+            `;
+          });
+
+          svg.innerHTML = out;
+          const vbW = 880 / state.meshZoom;
+          const vbH = 500 / state.meshZoom;
+          const vbX = (880 - vbW) / 2 + state.meshPan.x;
+          const vbY = (500 - vbH) / 2 + state.meshPan.y;
+          svg.setAttribute("viewBox", `${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`);
+          document.getElementById("meshZoomReadout").textContent = `${Math.round(state.meshZoom * 100)}%`;
+        }
+
+        function renderTopology() {
+          const agents = getVisibleAgentsAtCursor();
+          renderTopoFilters(agents);
+
+          const isGrouped = state.topoMode === "grouped";
+          document.getElementById("groupedTree").hidden = !isGrouped;
+          document.getElementById("meshView").hidden = isGrouped;
+          document.getElementById("detailStyleSwitch").hidden = !isGrouped;
+          document.getElementById("meshZoomBar").hidden = isGrouped;
+          document.getElementById("clearTopoFilterBtn").hidden = !state.selectedAgentId && !state.extFilter;
+
+          setPressedGroup("data-topo-mode", state.topoMode);
+          setPressedGroup("data-card-style", state.cardStyle);
+
+          const groupedTree = document.getElementById("groupedTree");
+          groupedTree.classList.toggle("is-basic", state.cardStyle === "basic");
+
+          const human = agents.find((a) => a.nodeType === "human");
+          const root = agents.find((a) => a.nodeType === "root");
+          const subs = agents.filter((a) => a.nodeType === "agent").filter((a) => {
+            if (state.extFilter && !a.exts.includes(state.extFilter)) return false;
+            if (state.topoStatusFilter === "active") return a.state !== "done";
+            if (state.topoStatusFilter === "done") return a.state === "done";
+            return true;
+          });
+
+          const activeSubs = subs.filter((a) => a.state !== "done");
+          const doneSubs = subs.filter((a) => a.state === "done");
+
+          document.getElementById("groupedRootRow").innerHTML = [
+            human ? renderNodeCard(human) : "",
+            human && root ? `<div class="root-connector" aria-hidden="true"><span class="root-line"></span><span class="mono" style="font-size:11px;">8 msg</span><span class="root-line"></span></div>` : "",
+            root ? renderNodeCard(root) : ""
+          ].join("");
+
+          document.getElementById("laneActive").hidden = activeSubs.length === 0;
+          document.getElementById("laneDone").hidden = doneSubs.length === 0;
+          document.getElementById("laneActiveHead").textContent = `Active / Working (${activeSubs.length})`;
+          document.getElementById("laneDoneHead").textContent = `Completed / Standby (${doneSubs.length})`;
+          document.getElementById("activeClusterGrid").innerHTML = activeSubs.map(renderNodeCard).join("");
+          document.getElementById("doneClusterGrid").innerHTML = doneSubs.map(renderNodeCard).join("");
+
+          document.getElementById("extCardsRow").innerHTML = EXT_NODES.map((ext) => `
+            <button type="button" class="ext-node-btn" data-ext="${ext.id}" aria-pressed="${state.extFilter === ext.id}">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 9l2 2-2 2M11 13h2"/></svg>
+              <div style="min-width:0;">
+                <div style="font-size:12px;font-weight:600;">${esc(ext.label)}</div>
+                <div class="mono" style="font-size:10.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ext.calls} calls · ${esc(ext.sub)}</div>
+              </div>
+            </button>
+          `).join("");
+
+          if (!isGrouped) {
+            renderMeshSvg(agents);
+          } else {
+            requestAnimationFrame(drawGroupedBus);
+          }
+
+          document.getElementById("kpiAgents").textContent = String(agents.filter((a) => a.nodeType !== "human").length);
+          document.getElementById("kpiActive").textContent = String(agents.filter((a) => a.state === "thinking" || a.state === "working" || a.state === "waiting").length);
+          document.getElementById("kpiTools").textContent = String(agents.reduce((s, a) => s + a.tools, 0));
+          document.getElementById("kpiMsgs").textContent = state.scenario === "empty" ? "0" : "19";
+        }
+
+        function drawGroupedBus() {
+          const busSvg = document.getElementById("groupedBusSvg");
+          const tree = document.getElementById("groupedTree");
+          const rootCard = tree.querySelector('[data-node-id="orchestrator"]');
+          if (!busSvg || !rootCard || tree.hidden) {
+            if (busSvg) busSvg.innerHTML = "";
+            return;
+          }
+          const tRect = tree.getBoundingClientRect();
+          const rRect = rootCard.getBoundingClientRect();
+          if (!tRect.width || !rRect.width) return;
+          const sx = rRect.left - tRect.left + rRect.width / 2;
+          const sy = rRect.bottom - tRect.top;
+          const busY = sy + 10;
+          const subCards = Array.from(tree.querySelectorAll('#activeClusterGrid .agent-node-card, #doneClusterGrid .agent-node-card'));
+          busSvg.innerHTML = subCards.map((c) => {
+            const cr = c.getBoundingClientRect();
+            const ex = cr.left - tRect.left + cr.width / 2;
+            const ey = cr.top - tRect.top;
+            const st = c.getAttribute("data-state");
+            const stroke = st === "working" ? "var(--status-work-dot)" : st === "waiting" ? "var(--status-wait-dot)" : st === "done" ? "var(--status-live-dot)" : "var(--border-strong)";
+            const op = st === "done" ? "0.45" : "0.75";
+            return `<path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} V ${busY.toFixed(1)} H ${ex.toFixed(1)} V ${ey.toFixed(1)}" fill="none" stroke="${stroke}" stroke-opacity="${op}" stroke-width="1.4" /><circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.5" fill="${stroke}" fill-opacity="${op}" />`;
+          }).join("");
+        }
+
+        function renderChecklist() {
+          const dockWrap = document.getElementById("execDockWrap");
+          if (state.scenario === "empty") {
+            dockWrap.hidden = true;
+            return;
+          }
+          dockWrap.hidden = false;
+          const card = document.getElementById("execCard");
+          card.classList.toggle("is-collapsed", state.execCollapsed);
+          document.getElementById("execToggleBtn").setAttribute("aria-expanded", String(!state.execCollapsed));
+          document.getElementById("execCardBody").hidden = state.execCollapsed;
+
+          const agentTabs = AGENTS.filter((a) => a.steps && a.steps.length > 0);
+          const cur = agentTabs.find((a) => a.id === state.execAgentId) || agentTabs[0];
+          const doneCount = cur.steps.filter((s) => s.status === "done").length;
+
+          document.getElementById("execFracBadge").textContent = `${doneCount}/${cur.steps.length}`;
+          document.getElementById("execAgentLabel").textContent = cur.label;
+          document.getElementById("execProgressSegs").innerHTML = cur.steps.map((s) => `<span class="step-seg ${s.status}"></span>`).join("");
+
+          document.getElementById("execAgentBar").innerHTML = agentTabs.map((a) => {
+            const d = a.steps.filter((s) => s.status === "done").length;
+            return `<button type="button" class="f-chip" data-exec-agent="${a.id}" aria-pressed="${a.id === cur.id}">${esc(a.label)} <span class="mono">${d}/${a.steps.length}</span></button>`;
+          }).join("");
+
+          document.getElementById("execStepsList").innerHTML = cur.steps.map((s) => {
+            const icon = s.status === "done"
+              ? `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="var(--status-live-dot)" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6"/></svg>`
+              : s.status === "in_progress"
+                ? `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="var(--focus-ring)" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.2" fill="var(--focus-ring)"/></svg>`
+                : `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="var(--border-strong)" stroke-width="1.5"><circle cx="8" cy="8" r="6"/></svg>`;
+            return `
+              <li>
+                <button type="button" class="exec-row-btn" ${s.status === "in_progress" ? 'aria-current="step"' : ""}>
+                  ${icon}
+                  <span class="exec-row-title">${esc(s.title)}</span>
+                  ${s.dur ? `<span class="mono" style="font-size:10.5px;color:var(--text-muted);">${s.dur}</span>` : ""}
+                </button>
+              </li>
+            `;
+          }).join("");
+
+          const activeStep = cur.steps.find((s) => s.status === "in_progress");
+          document.getElementById("execFootStatus").textContent = activeStep ? activeStep.title : "All steps completed";
+          document.getElementById("execFootTime").textContent = activeStep?.dur || "Complete";
+        }
+
+        function renderStream() {
+          document.querySelectorAll("[data-feed-tab]").forEach((t) => {
+            t.setAttribute("aria-selected", t.getAttribute("data-feed-tab") === state.feedTab ? "true" : "false");
+          });
+          setPressedGroup("data-feed-mode", state.feedMode);
+
+          const banner = document.getElementById("agentFilterBanner");
+          banner.hidden = !state.selectedAgentId;
+          if (state.selectedAgentId) {
+            document.getElementById("agentFilterName").textContent = state.selectedAgentId;
+          }
+
+          const feedList = document.getElementById("feedList");
+          const smsWrap = document.getElementById("smsWrap");
+          const usageWrap = document.getElementById("studioUsageWrap");
+
+          feedList.hidden = state.feedTab === "messages" || state.feedTab === "usage";
+          smsWrap.hidden = state.feedTab !== "messages";
+          usageWrap.hidden = state.feedTab !== "usage";
+
+          const visibleEvents = state.scenario === "empty" ? [] : EVENTS.slice(0, state.cursor + 1).filter((ev) => {
+            if (state.selectedAgentId && ev.actor !== state.selectedAgentId && ev.target !== state.selectedAgentId) return false;
+            if (state.feedTab === "board") return ev.kind === "board";
+            if (state.feedTab === "errors") return ev.kind === "error";
+            if (state.feedMode === "summary" && ev.kind === "tool") return false;
+            return true;
+          }).reverse();
+
+          document.getElementById("feedCountLabel").textContent = `${visibleEvents.length} events`;
+
+          if (!feedList.hidden) {
+            if (visibleEvents.length === 0) {
+              feedList.innerHTML = `<div class="empty-card" style="margin:auto;"><h3>No events in this slice</h3><p>${state.scenario === "empty" ? "Reconnect live telemetry or load the sample run." : "Switch to Detailed mode or clear the current filter."}</p></div>`;
+            } else {
+              feedList.innerHTML = visibleEvents.map((ev) => {
+                const sel = state.selectedEventId === ev.id;
+                const tagCls = ev.kind === "done" ? "done" : ev.kind === "error" ? "blocked" : ev.kind === "human" ? "working" : ev.kind === "message" ? "waiting" : ev.kind === "dispatch" || ev.kind === "board" ? "thinking" : "idle";
+                return `
+                  <div class="ev-item ${sel ? "is-selected" : ""}" data-kind="${ev.kind}">
+                    <button type="button" class="ev-row-btn" data-select-event="${ev.id}">
+                      <div class="ev-top">
+                        <span class="ev-route">${esc(ev.actor)} → ${esc(ev.target)}</span>
+                        <span class="ev-badges">
+                          <span class="st-tag ${tagCls}">${ev.badge}</span>
+                          <span class="tag-ide ${ev.ide}">${ev.ideLabel}</span>
+                          <span class="mono" style="font-size:10.5px;color:var(--text-muted);">${ev.time}</span>
+                        </span>
+                      </div>
+                      <div class="ev-summary">${esc(ev.summary)}</div>
+                      ${state.feedMode === "detailed" && ev.tool ? `<div class="ev-detail-line">tool: ${esc(ev.tool)}</div>` : ""}
+                    </button>
+                    ${ev.kind === "message" ? `<button type="button" class="ev-read-btn" data-open-reader="${ev.id}">Read</button>` : ""}
+                  </div>
+                `;
+              }).join("");
+            }
+          }
+
+          if (!smsWrap.hidden) {
+            const smsEl = document.getElementById("smsStream");
+            const filteredSms = state.smsThread === "all" ? SMS_MESSAGES : SMS_MESSAGES.filter((m) => m.from === state.smsThread || m.to === state.smsThread);
+            document.getElementById("smsThreadRoute").textContent = state.smsThread === "all" ? "All Session Messages" : `Thread · ${state.smsThread}`;
+            document.getElementById("smsClearThreadBtn").hidden = state.smsThread === "all";
+            document.getElementById("smsRawToolsBtn").textContent = `Raw tool steps: ${state.showRawTools ? "Shown" : "Hidden"}`;
+            document.getElementById("smsRawToolsBtn").setAttribute("aria-pressed", String(state.showRawTools));
+
+            smsEl.innerHTML = filteredSms.map((m) => `
+              <article class="sms-bubble ${m.isHuman ? "is-human" : ""}">
+                <div class="sms-bubble-head">
+                  <strong>${esc(m.from)} → ${esc(m.to)}</strong>
+                  <span class="mono" style="color:var(--text-muted);font-size:11px;">${m.time}</span>
+                </div>
+                <div class="sms-bubble-body">${esc(m.text)}</div>
+                ${state.showRawTools && m.tools ? `
+                  <div class="tool-burst-drawer">
+                    ${m.tools.map((t) => `<span>▸ ${esc(t)}</span>`).join("")}
+                  </div>
+                ` : ""}
+                <div class="sms-bubble-foot">
+                  <span class="mono" style="font-size:11px;color:var(--text-muted);">${m.behind ? `${m.behind.thoughts} thoughts · ${m.behind.tools} tools · ${m.behind.dur}` : "Direct prompt"}</span>
+                  ${m.behind ? `<button type="button" class="ghost-btn" data-open-behind="${m.id}">Trace →</button>` : ""}
+                </div>
+              </article>
+            `).join("") + `
+              <button type="button" class="working-draft-card" data-open-behind="sms-2">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="st-tag working">WORKING · 0:42</span>
+                    <strong style="font-size:12.5px;">ux-designer</strong>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Finalizing Cycle 1 Live Studio interactive mockup…</div>
+                </div>
+                <span class="mono" style="font-size:11px;color:var(--accent-text);">Inspect trace →</span>
+              </button>
+            `;
+          }
+
+          if (!usageWrap.hidden) {
+            usageWrap.innerHTML = AGENTS.filter((a) => a.ctxPct > 0).map((a) => `
+              <div class="usage-agent-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong>${esc(a.label)}</strong>
+                  <span class="st-tag ${a.ctxPct > 70 ? "blocked" : a.ctxPct > 40 ? "working" : "done"}">${a.ctxPct > 70 ? "Compact" : a.ctxPct > 40 ? "Drift" : "Smart Zone"} · ${a.ctxPct.toFixed(1)}%</span>
+                </div>
+                <div class="ctx-track">
+                  <div class="ctx-fill ${ctxZoneClass(a.ctxPct)}" style="width:${Math.min(100, a.ctxPct)}%"></div>
+                  <span class="ctx-tick" style="left:40%"></span>
+                  <span class="ctx-tick" style="left:55%"></span>
+                  <span class="ctx-tick" style="left:70%"></span>
+                </div>
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">${a.ctxUsed} used / ${a.ctxMax} window · ${a.model}</div>
+              </div>
+            `).join("");
+          }
+
+          renderQuestionCard();
+        }
+
+        function isQcAnswered(q) {
+          return q.selected.length > 0 || (q.customOpen && q.customText.trim().length > 0) || (q.type === "text" && q.customText.trim().length > 0);
+        }
+
+        function renderQuestionCard() {
+          const stepBar = document.getElementById("qcStepBar");
+          const body = document.getElementById("qcScrollBody");
+          const prevBtn = document.getElementById("qcPrevBtn");
+          const nextBtn = document.getElementById("qcNextBtn");
+          if (!stepBar || !body) return;
+
+          const answeredCount = QC_QUESTIONS.filter(isQcAnswered).length;
+          stepBar.innerHTML = QC_QUESTIONS.map((q, idx) => {
+            const active = idx === state.qcActiveIdx;
+            const answered = isQcAnswered(q);
+            return `
+              <button
+                type="button"
+                role="tab"
+                class="qc-step-tab ${answered ? "is-answered" : ""}"
+                data-qc-step="${idx}"
+                tabindex="${active ? "0" : "-1"}"
+                aria-selected="${active ? "true" : "false"}"
+              >
+                <span>${idx + 1}. ${esc(q.header)}</span>
+                ${answered ? `<span class="qc-step-check" aria-label="answered">✓</span>` : ""}
+              </button>
+            `;
+          }).join("") + `<span class="qc-progress-txt">${answeredCount}/${QC_QUESTIONS.length} answered</span>`;
+
+          const q = QC_QUESTIONS[state.qcActiveIdx] || QC_QUESTIONS[0];
+          const inputType = q.type === "multi_select" ? "checkbox" : "radio";
+          const isTextOnly = q.type === "text" || q.options.length === 0;
+
+          body.innerHTML = `
+            <div class="qc-question-block">
+              <div class="qc-q-meta">
+                <span class="tier-tag">Q${state.qcActiveIdx + 1} · ${q.type === "multi_select" ? "Multi Select" : isTextOnly ? "Free Text" : "Single Select"}</span>
+                <span class="mono" style="font-size:10.5px;color:var(--text-muted);">${state.qcActiveIdx + 1} / ${QC_QUESTIONS.length}</span>
+              </div>
+              <div class="qc-title">${esc(q.question)}</div>
+              ${q.desc ? `<div class="qc-q-desc">${esc(q.desc)}</div>` : ""}
+              ${!isTextOnly ? `
+                <div class="qc-options" role="${q.type === "multi_select" ? "group" : "radiogroup"}" aria-label="${esc(q.header)}">
+                  ${q.options.map((opt, oIdx) => {
+                    const checked = q.selected.includes(opt.label);
+                    return `
+                      <label class="qc-opt">
+                        <input type="${inputType}" name="qc-${q.id}" data-qc-opt="${oIdx}" value="${esc(opt.label)}" ${checked ? "checked" : ""} />
+                        <div style="flex:1;min-width:0;">
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <strong>${esc(opt.label)}</strong>
+                            ${opt.recommended ? `<span class="st-tag done" style="font-size:10px;">Recommended</span>` : ""}
+                          </div>
+                          ${opt.desc ? `<span class="qc-opt-sub">${esc(opt.desc)}</span>` : ""}
+                        </div>
+                      </label>
+                    `;
+                  }).join("")}
+                </div>
+                <div>
+                  <button type="button" class="ghost-btn" id="qcCustomToggleBtn" aria-expanded="${q.customOpen ? "true" : "false"}">
+                    ${q.customOpen ? "▾ Hide custom reply" : "+ Other / Custom reply"}
+                  </button>
+                </div>
+              ` : ""}
+              ${isTextOnly || q.customOpen ? `
+                <textarea class="qc-textarea" id="qcCustomNotes" aria-label="Custom response" placeholder="Type your response…">${esc(q.customText)}</textarea>
+              ` : ""}
+            </div>
+          `;
+
+          if (prevBtn) prevBtn.disabled = state.qcActiveIdx <= 0;
+          if (nextBtn) nextBtn.disabled = state.qcActiveIdx >= QC_QUESTIONS.length - 1;
+        }
+
+        function buildInspectorHtml(target) {
+          if (target.type === "agent") {
+            const a = AGENTS.find((x) => x.id === target.id);
+            if (!a) return null;
+            return {
+              title: `${a.label} · ${a.statusLabel}`,
+              html: `
+                <div class="insp-meta">
+                  <span><b>ID:</b> <code>${esc(a.id)}</code></span>
+                  <span><b>IDE:</b> <span class="tag-ide ${a.ide}">${a.ideLabel}</span></span>
+                  ${a.model ? `<span><b>Model:</b> <code>${esc(a.model)}</code></span>` : ""}
+                  <span><b>Tools:</b> ${a.tools}</span>
+                </div>
+                <div style="font-size:12.5px;color:var(--text-primary);">${esc(a.summary)}</div>
+                ${a.ctxPct > 0 ? `
+                  <div class="ctx-micro">
+                    <div class="ctx-micro-head"><span>Context Window (${a.ctxPct.toFixed(1)}%)</span><span>${a.ctxUsed} / ${a.ctxMax}</span></div>
+                    <div class="ctx-track"><div class="ctx-fill ${ctxZoneClass(a.ctxPct)}" style="width:${a.ctxPct}%"></div><span class="ctx-tick" style="left:40%"></span><span class="ctx-tick" style="left:55%"></span><span class="ctx-tick" style="left:70%"></span></div>
+                  </div>
+                ` : ""}
+                <details>
+                  <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent-text);">Raw Agent Snapshot (JSON)</summary>
+                  <div class="insp-pre-wrap" style="margin-top:6px;"><pre class="insp-pre">${esc(JSON.stringify(a, null, 2))}</pre></div>
+                </details>
+              `
+            };
+          }
+          const ev = EVENTS.find((x) => x.id === target.id);
+          if (!ev) return null;
+          return {
+            title: `${ev.badge} · ${ev.actor} → ${ev.target}`,
+            html: `
+              <div class="insp-meta">
+                <span><b>Time:</b> <code>${ev.time}</code></span>
+                <span><b>IDE:</b> <span class="tag-ide ${ev.ide}">${ev.ideLabel}</span></span>
+                ${ev.tool ? `<span><b>Tool:</b> <code>${esc(ev.tool)}</code></span>` : ""}
+              </div>
+              <div style="font-size:12.5px;color:var(--text-primary);">${esc(ev.summary)}</div>
+              <div class="insp-pre-wrap"><pre class="insp-pre">${esc(JSON.stringify(ev.payload, null, 2))}</pre></div>
+            `
+          };
+        }
+
+        function renderInspector() {
+          const slot = document.getElementById("inspectorSlot");
+          const hide = state.feedTab === "messages" || state.feedTab === "usage" || state.behindOpen;
+          slot.hidden = hide;
+          if (hide) return;
+
+          const target = state.selectedEventId
+            ? { type: "event", id: state.selectedEventId }
+            : state.selectedAgentId
+              ? { type: "agent", id: state.selectedAgentId }
+              : null;
+
+          if (!target) {
+            slot.setAttribute("data-state", "empty");
+            slot.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span style="font-size:12px;font-weight:600;">Payload Inspector</span><span style="font-size:11.5px;color:var(--text-muted);">Select any topology node or event to inspect telemetry</span></div>`;
+            return;
+          }
+
+          const built = buildInspectorHtml(target);
+          if (!built) return;
+          slot.setAttribute("data-state", "open");
+          slot.innerHTML = `
+            <div class="insp-head">
+              <strong style="font-size:12.5px;">${esc(built.title)}</strong>
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="ghost-btn" id="inspExpandBtn">Expand</button>
+                <button type="button" class="ghost-btn" id="inspCloseBtn">Close</button>
+              </div>
+            </div>
+            <div class="insp-body">${built.html}</div>
+          `;
+        }
+
+        function renderBehindDrawer() {
+          workspace.classList.toggle("has-behind-drawer", state.behindOpen);
+          document.getElementById("behindDrawer").hidden = !state.behindOpen;
+          document.getElementById("behindBackdrop").hidden = !state.behindOpen;
+          if (!state.behindOpen) return;
+
+          const msg = SMS_MESSAGES.find((m) => m.id === state.behindSmsId) || SMS_MESSAGES[1];
+          document.getElementById("behindBody").innerHTML = `
+            <div style="font-size:12px;color:var(--text-muted);">${esc(msg.from)} → ${esc(msg.to)} · ${msg.time}</div>
+            <div class="behind-step-card"><strong>Reasoning Trace (${msg.behind.thoughts} thoughts · ${msg.behind.dur})</strong><ul style="margin:6px 0 0 16px;padding:0;display:flex;flex-direction:column;gap:4px;">${msg.behind.trace.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
+            <div class="behind-step-card"><strong>Tool Chain (${msg.behind.tools} calls)</strong><div class="mono" style="margin-top:6px;display:flex;flex-direction:column;gap:3px;">${(msg.tools || []).map((t) => `<span>✓ ${esc(t)}</span>`).join("")}</div></div>
+          `;
+        }
+
+        function renderTimeline() {
+          const total = EVENTS.length;
+          const idx = Math.max(0, Math.min(state.cursor, total - 1));
+          const pct = (idx / Math.max(1, total - 1)) * 100;
+          const behind = total - 1 - idx;
+          const isHistory = !state.liveTail || behind > 0;
+          const ev = EVENTS[idx];
+
+          document.getElementById("tlFill").style.width = `${pct}%`;
+          document.getElementById("tlFill").classList.toggle("history", isHistory);
+          document.getElementById("tlThumb").style.left = `${pct}%`;
+          document.getElementById("tlThumb").classList.toggle("history", isHistory);
+          document.getElementById("tlNowLabel").textContent = state.scenario === "empty" ? "Waiting for session telemetry…" : `${ev.actor} · ${ev.summary}`;
+          document.getElementById("tlTimecode").textContent = `${ev.time} / ${EVENTS[total - 1].time}`;
+          document.getElementById("tlIndexLabel").textContent = state.scenario === "empty" ? "0 / 0 events" : `${idx + 1} / ${total} events`;
+          const liveBtn = document.getElementById("tlLiveBtn");
+          liveBtn.classList.toggle("behind", isHistory);
+          document.getElementById("tlLiveText").textContent = isHistory ? `LIVE (-${behind})` : "LIVE";
+
+          document.getElementById("tlTicks").innerHTML = EVENTS.map((e, i) => {
+            const left = (i / Math.max(1, total - 1)) * 100;
+            const col = e.kind === "done" ? "var(--status-live-dot)" : e.kind === "error" ? "var(--status-err-dot)" : e.kind === "human" ? "var(--status-work-dot)" : e.kind === "message" ? "var(--status-wait-dot)" : "var(--border-strong)";
+            return `<span class="tl-tick" style="left:${left}%;background:${col};"></span>`;
+          }).join("");
+
+          const playSvg = state.playing
+            ? `<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="5.5" y="4.5" width="3" height="11" rx="0.8"/><rect x="11.5" y="4.5" width="3" height="11" rx="0.8"/></svg>`
+            : `<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6.5 4.8l8.5 5.2-8.5 5.2V4.8z"/></svg>`;
+          document.getElementById("tlPlayBtn").innerHTML = playSvg;
+        }
+
+        function renderAll() {
+          renderTopology();
+          renderChecklist();
+          renderStream();
+          renderInspector();
+          renderBehindDrawer();
+          renderTimeline();
+          if (state.feedTab === "messages") requestAnimationFrame(syncPromptDockLayout);
+        }
+
+        function openDialogWith(title, html) {
+          document.getElementById("studioDlgTitle").textContent = title;
+          document.getElementById("studioDlgBody").innerHTML = html;
+          if (!dlg.open) dlg.showModal();
+        }
+
+        // Event Delegation
+        document.addEventListener("click", (e) => {
+          const t = e.target;
+
+          const themeBtn = t.closest("[data-set-theme]");
+          if (themeBtn) { state.theme = themeBtn.getAttribute("data-set-theme"); applyTopbarState(); return; }
+          if (t.closest("#hdrThemeBtn")) { state.theme = state.theme === "dark" ? "light" : "dark"; applyTopbarState(); return; }
+
+          const scopeBtn = t.closest("[data-set-scope]");
+          if (scopeBtn) { state.scope = scopeBtn.getAttribute("data-set-scope"); applyTopbarState(); return; }
+
+          const simBtn = t.closest("[data-set-sim]");
+          if (simBtn) { state.sim = simBtn.getAttribute("data-set-sim"); applyTopbarState(); return; }
+
+          const scenBtn = t.closest("[data-set-scenario]");
+          if (scenBtn) { state.scenario = scenBtn.getAttribute("data-set-scenario"); applyTopbarState(); return; }
+
+          if (t.closest("#emptyResumeBtn")) { state.scenario = "live"; applyTopbarState(); return; }
+
+          const ideBtn = t.closest("[data-ide]");
+          if (ideBtn) { setPressedGroup("data-ide", ideBtn.getAttribute("data-ide")); return; }
+
+          if (t.closest("#sessionTrigger")) {
+            const pop = document.getElementById("sessionPopover");
+            const nextOpen = !pop.classList.contains("open");
+            pop.classList.toggle("open", nextOpen);
+            document.getElementById("sessionTrigger").setAttribute("aria-expanded", String(nextOpen));
+            if (nextOpen) renderSessions();
+            return;
+          }
+
+          const pickSess = t.closest("[data-pick-session]");
+          if (pickSess) {
+            const s = SESSIONS.find((x) => x.id === pickSess.getAttribute("data-pick-session"));
+            if (s) document.getElementById("sessionTitleText").textContent = s.title;
+            document.getElementById("sessionPopover").classList.remove("open");
+            return;
+          }
+
+          if (!t.closest(".as-session-picker")) {
+            document.getElementById("sessionPopover").classList.remove("open");
+          }
+
+          const topoModeBtn = t.closest("[data-topo-mode]");
+          if (topoModeBtn) { state.topoMode = topoModeBtn.getAttribute("data-topo-mode"); renderAll(); return; }
+          if (t.closest("#switchGroupedBtn")) { state.topoMode = "grouped"; renderAll(); return; }
+
+          const cardStyleBtn = t.closest("[data-card-style]");
+          if (cardStyleBtn) { state.cardStyle = cardStyleBtn.getAttribute("data-card-style"); renderAll(); return; }
+
+          const zoomBtn = t.closest("[data-zoom]");
+          if (zoomBtn) {
+            const z = zoomBtn.getAttribute("data-zoom");
+            if (z === "in") state.meshZoom = Math.min(2.4, state.meshZoom * 1.25);
+            else if (z === "out") state.meshZoom = Math.max(0.6, state.meshZoom / 1.25);
+            else { state.meshZoom = 1; state.meshPan = { x: 0, y: 0 }; }
+            renderTopology();
+            return;
+          }
+
+          const tfilter = t.closest("[data-tfilter]");
+          if (tfilter) { state.extFilter = null; state.topoStatusFilter = tfilter.getAttribute("data-tfilter"); renderTopology(); return; }
+
+          const extBtn = t.closest("[data-ext]");
+          if (extBtn) {
+            const id = extBtn.getAttribute("data-ext");
+            state.extFilter = state.extFilter === id ? null : id;
+            renderTopology();
+            return;
+          }
+
+          if (t.closest("#clearTopoFilterBtn") || t.closest("#clearAgentBannerBtn")) {
+            state.selectedAgentId = null;
+            state.extFilter = null;
+            renderAll();
+            return;
+          }
+
+          const openStepsDlg = t.closest("[data-open-steps-dlg]");
+          if (openStepsDlg) {
+            const a = AGENTS.find((x) => x.id === openStepsDlg.getAttribute("data-open-steps-dlg"));
+            if (a && a.steps) {
+              openDialogWith(`${a.label} · Execution Steps`, a.steps.map((s) => `<div class="subrun-row"><span>${esc(s.title)}</span><span class="st-tag ${s.status === "done" ? "done" : s.status === "in_progress" ? "waiting" : "idle"}">${esc(s.status)}</span></div>`).join(""));
+            }
+            return;
+          }
+
+          const openThreadBtn = t.closest("[data-open-thread]");
+          if (openThreadBtn) {
+            state.feedTab = "messages";
+            state.smsThread = openThreadBtn.getAttribute("data-open-thread");
+            workspace.setAttribute("data-cover-pane", "feed");
+            renderAll();
+            return;
+          }
+
+          const jumpMsgBtn = t.closest("[data-jump-messages]") || t.closest("#pendingJumpMsgsBtn") || t.closest("#hdrWaitingBtn") || t.closest("#kpiMsgsBtn");
+          if (jumpMsgBtn) {
+            state.feedTab = "messages";
+            state.smsThread = "all";
+            workspace.setAttribute("data-cover-pane", "feed");
+            document.getElementById("pendingBar").hidden = true;
+            renderAll();
+            return;
+          }
+
+          const selAgent = t.closest("[data-select-agent]");
+          if (selAgent) {
+            const id = selAgent.getAttribute("data-select-agent");
+            state.selectedEventId = null;
+            state.selectedAgentId = state.selectedAgentId === id ? null : id;
+            if (state.sim === "fold-cover" && state.selectedAgentId) {
+              const built = buildInspectorHtml({ type: "agent", id: state.selectedAgentId });
+              if (built) openDialogWith(built.title, built.html);
+            }
+            renderAll();
+            return;
+          }
+
+          const selEv = t.closest("[data-select-event]");
+          if (selEv) {
+            state.selectedEventId = selEv.getAttribute("data-select-event");
+            if (state.sim === "fold-cover") {
+              const built = buildInspectorHtml({ type: "event", id: state.selectedEventId });
+              if (built) openDialogWith(built.title, built.html);
+            }
+            renderAll();
+            return;
+          }
+
+          const readEv = t.closest("[data-open-reader]");
+          if (readEv) {
+            const ev = EVENTS.find((x) => x.id === readEv.getAttribute("data-open-reader"));
+            if (ev) {
+              openDialogWith(
+                `Reader · ${ev.actor} → ${ev.target}`,
+                `<div style="font-size:13.5px;line-height:1.6;color:var(--text-primary);">${esc(ev.payload?.details || ev.summary)}</div><div class="insp-pre-wrap"><pre class="insp-pre">${esc(JSON.stringify(ev.payload, null, 2))}</pre></div>`
+              );
+            }
+            return;
+          }
+
+          const feedTab = t.closest("[data-feed-tab]");
+          if (feedTab) {
+            state.feedTab = feedTab.getAttribute("data-feed-tab");
+            document.getElementById("pendingBar").hidden = state.scenario === "empty" || state.feedTab === "messages";
+            renderAll();
+            return;
+          }
+
+          const feedMode = t.closest("[data-feed-mode]");
+          if (feedMode) { state.feedMode = feedMode.getAttribute("data-feed-mode"); renderStream(); return; }
+
+          if (t.closest("#execToggleBtn")) { state.execCollapsed = !state.execCollapsed; renderChecklist(); return; }
+
+          const execAg = t.closest("[data-exec-agent]");
+          if (execAg) { state.execAgentId = execAg.getAttribute("data-exec-agent"); renderChecklist(); return; }
+
+          if (t.closest("#execExpandSheetBtn")) {
+            const cur = AGENTS.find((a) => a.id === state.execAgentId);
+            if (cur && cur.steps) {
+              openDialogWith(`${cur.label} · Execution Steps`, cur.steps.map((s) => `<div class="subrun-row"><span>${esc(s.title)}</span><span class="st-tag ${s.status === "done" ? "done" : s.status === "in_progress" ? "waiting" : "idle"}">${esc(s.status)}</span></div>`).join(""));
+            }
+            return;
+          }
+
+          if (t.closest("#smsClearThreadBtn")) { state.smsThread = "all"; renderStream(); return; }
+          if (t.closest("#smsRawToolsBtn")) { state.showRawTools = !state.showRawTools; renderStream(); return; }
+
+          const behindBtn = t.closest("[data-open-behind]");
+          if (behindBtn) {
+            state.behindSmsId = behindBtn.getAttribute("data-open-behind");
+            state.behindOpen = true;
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#behindCloseBtn") || t.closest("#behindBackdrop")) {
+            state.behindOpen = false;
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#inspCloseBtn")) {
+            state.selectedEventId = null;
+            state.selectedAgentId = null;
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#inspExpandBtn")) {
+            const built = state.selectedEventId
+              ? buildInspectorHtml({ type: "event", id: state.selectedEventId })
+              : buildInspectorHtml({ type: "agent", id: state.selectedAgentId });
+            if (built) openDialogWith(built.title, built.html);
+            return;
+          }
+
+          const qcStepBtn = t.closest("[data-qc-step]");
+          if (qcStepBtn) {
+            state.qcActiveIdx = Number(qcStepBtn.getAttribute("data-qc-step") || 0);
+            renderQuestionCard();
+            return;
+          }
+
+          if (t.closest("#qcPrevBtn")) {
+            state.qcActiveIdx = Math.max(0, state.qcActiveIdx - 1);
+            renderQuestionCard();
+            return;
+          }
+
+          if (t.closest("#qcNextBtn")) {
+            state.qcActiveIdx = Math.min(QC_QUESTIONS.length - 1, state.qcActiveIdx + 1);
+            renderQuestionCard();
+            return;
+          }
+
+          if (t.closest("#qcCustomToggleBtn")) {
+            const q = QC_QUESTIONS[state.qcActiveIdx];
+            if (q) { q.customOpen = !q.customOpen; renderQuestionCard(); }
+            return;
+          }
+
+          if (t.closest("#qcSendBtn")) {
+            const summary = QC_QUESTIONS.map((q) => `${q.header}: ${q.selected.join(", ") || q.customText || "—"}`).join(" | ");
+            document.getElementById("qcStatusMsg").textContent = `Sent (${QC_QUESTIONS.filter(isQcAnswered).length}/${QC_QUESTIONS.length}) · ${summary.slice(0, 64)}`;
+            return;
+          }
+
+          if (t.closest("#qcCancelBtn")) {
+            document.getElementById("qcStatusMsg").textContent = "Cancel requires confirmation in live mode";
+            return;
+          }
+
+          if (t.closest("#qcCollapseBtn")) {
+            state.promptDockCollapsed = !state.promptDockCollapsed;
+            syncPromptDockLayout();
+            return;
+          }
+
+          if (t.closest("#qcMaximizeBtn")) {
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = !state.promptDockMaximized;
+            syncPromptDockLayout();
+            return;
+          }
+
+          const coverNav = t.closest("[data-cover-nav]");
+          if (coverNav) {
+            const pane = coverNav.getAttribute("data-cover-nav");
+            workspace.setAttribute("data-cover-pane", pane);
+            document.querySelectorAll("[data-cover-nav]").forEach((b) => b.setAttribute("aria-current", b === coverNav ? "page" : "false"));
+            return;
+          }
+
+          if (t.closest("#coverBackTopoBtn")) {
+            workspace.setAttribute("data-cover-pane", "topology");
+            document.querySelectorAll("[data-cover-nav]").forEach((b) => b.setAttribute("aria-current", b.getAttribute("data-cover-nav") === "topology" ? "page" : "false"));
+            return;
+          }
+
+          if (t.closest("#studioDlgClose")) { dlg.close(); return; }
+
+          const tlBtn = t.closest("[data-tl]");
+          if (tlBtn) {
+            const act = tlBtn.getAttribute("data-tl");
+            if (act === "home") { state.cursor = 0; state.liveTail = false; state.playing = false; }
+            else if (act === "prev") { state.cursor = Math.max(0, state.cursor - 1); state.liveTail = false; state.playing = false; }
+            else if (act === "next") { state.cursor = Math.min(EVENTS.length - 1, state.cursor + 1); state.liveTail = state.cursor >= EVENTS.length - 1; }
+            else if (act === "play") {
+              if (state.playing) { state.playing = false; clearInterval(state.playTimer); }
+              else {
+                if (state.cursor >= EVENTS.length - 1) state.cursor = 0;
+                state.playing = true;
+                state.liveTail = false;
+                state.playTimer = setInterval(() => {
+                  if (!state.playing) return;
+                  if (state.cursor >= EVENTS.length - 1) {
+                    state.playing = false;
+                    state.liveTail = true;
+                    clearInterval(state.playTimer);
+                  } else {
+                    state.cursor += 1;
+                    state.liveTail = state.cursor >= EVENTS.length - 1;
+                  }
+                  renderAll();
+                }, [750, 420, 220][state.speedIdx]);
+              }
+            } else if (act === "speed") {
+              state.speedIdx = (state.speedIdx + 1) % 3;
+              document.getElementById("tlSpeedBtn").textContent = `${[1, 2, 4][state.speedIdx]}×`;
+            }
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#tlLiveBtn")) {
+            state.playing = false;
+            clearInterval(state.playTimer);
+            state.cursor = EVENTS.length - 1;
+            state.liveTail = true;
+            renderAll();
+          }
+        });
+
+        // Timeline pointer scrubbing
+        const tlTrack = document.getElementById("tlTrackWrap");
+        let scrubbing = false;
+        function scrubTo(clientX) {
+          const rect = tlTrack.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+          state.cursor = Math.round(frac * (EVENTS.length - 1));
+          state.liveTail = state.cursor >= EVENTS.length - 1;
+          state.playing = false;
+          clearInterval(state.playTimer);
+          renderAll();
+        }
+        tlTrack.addEventListener("pointerdown", (e) => { scrubbing = true; tlTrack.setPointerCapture(e.pointerId); scrubTo(e.clientX); });
+        tlTrack.addEventListener("pointermove", (e) => { if (scrubbing) scrubTo(e.clientX); });
+        tlTrack.addEventListener("pointerup", () => { scrubbing = false; });
+        tlTrack.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowLeft") { e.preventDefault(); state.cursor = Math.max(0, state.cursor - 1); state.liveTail = false; renderAll(); }
+          else if (e.key === "ArrowRight") { e.preventDefault(); state.cursor = Math.min(EVENTS.length - 1, state.cursor + 1); state.liveTail = state.cursor >= EVENTS.length - 1; renderAll(); }
+          else if (e.key === "Home") { e.preventDefault(); state.cursor = 0; state.liveTail = false; renderAll(); }
+          else if (e.key === "l" || e.key === "L") { e.preventDefault(); state.cursor = EVENTS.length - 1; state.liveTail = true; renderAll(); }
+        });
+
+        // Mesh Canvas Pan Gesture
+        const meshWrap = document.getElementById("meshCanvasWrap");
+        let panning = false, panStart = { x: 0, y: 0, px: 0, py: 0 };
+        meshWrap.addEventListener("pointerdown", (e) => {
+          if (e.target.closest("[data-select-agent]") || e.target.closest("[data-open-thread]")) return;
+          panning = true;
+          meshWrap.classList.add("panning");
+          panStart = { x: e.clientX, y: e.clientY, px: state.meshPan.x, py: state.meshPan.y };
+        });
+        window.addEventListener("pointermove", (e) => {
+          if (!panning) return;
+          const dx = (e.clientX - panStart.x) / state.meshZoom;
+          const dy = (e.clientY - panStart.y) / state.meshZoom;
+          state.meshPan = { x: panStart.px - dx, y: panStart.py - dy };
+          renderTopology();
+        });
+        window.addEventListener("pointerup", () => { panning = false; meshWrap.classList.remove("panning"); });
+        window.addEventListener("resize", () => {
+          if (state.topoMode === "grouped") requestAnimationFrame(drawGroupedBus);
+          syncPromptDockLayout();
+        });
+        frame.addEventListener("transitionend", () => {
+          if (state.topoMode === "grouped") requestAnimationFrame(drawGroupedBus);
+          syncPromptDockLayout();
+        });
+
+        // Resizable "Waiting on you" Prompt Dock (Pointer Drag + Keyboard Arrows)
+        const promptDock = document.getElementById("smsPromptDock");
+        const promptResizer = document.getElementById("promptResizer");
+        const smsWrapEl = document.getElementById("smsWrap");
+
+        function getPromptDockBounds() {
+          const wrapRect = smsWrapEl.getBoundingClientRect();
+          const wrapH = wrapRect.height > 0 ? wrapRect.height : 480;
+          const minH = 136;
+          const maxH = Math.max(240, Math.round(wrapH * 0.86));
+          return { minH, maxH };
+        }
+
+        function syncPromptDockLayout() {
+          if (!promptDock) return;
+          promptDock.classList.toggle("is-collapsed", state.promptDockCollapsed);
+          document.getElementById("qcCollapseBtn")?.setAttribute("aria-expanded", String(!state.promptDockCollapsed));
+
+          const { minH, maxH } = getPromptDockBounds();
+          const targetH = state.promptDockMaximized
+            ? maxH
+            : Math.max(minH, Math.min(maxH, state.promptDockHeight));
+          promptDock.style.setProperty("--prompt-dock-h", `${targetH}px`);
+
+          if (promptResizer) {
+            promptResizer.setAttribute("aria-valuemin", String(minH));
+            promptResizer.setAttribute("aria-valuemax", String(maxH));
+            promptResizer.setAttribute("aria-valuenow", String(targetH));
+            promptResizer.setAttribute("aria-valuetext", state.promptDockCollapsed ? "Collapsed" : `${targetH} pixels`);
+          }
+          const maxBtn = document.getElementById("qcMaximizeBtn");
+          const maxLbl = document.getElementById("qcMaxLabel");
+          if (maxBtn) maxBtn.setAttribute("aria-pressed", String(state.promptDockMaximized));
+          if (maxLbl) maxLbl.textContent = state.promptDockMaximized ? "Restore" : "Expand";
+        }
+
+        let resizingPrompt = false;
+        let promptStartY = 0;
+        let promptStartH = 250;
+
+        promptResizer.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          resizingPrompt = true;
+          state.promptDockCollapsed = false;
+          state.promptDockMaximized = false;
+          promptStartY = e.clientY;
+          promptStartH = promptDock.getBoundingClientRect().height || state.promptDockHeight;
+          promptResizer.setAttribute("data-dragging", "true");
+          promptResizer.setPointerCapture(e.pointerId);
+        });
+
+        window.addEventListener("pointermove", (e) => {
+          if (!resizingPrompt) return;
+          const dy = promptStartY - e.clientY;
+          const { minH, maxH } = getPromptDockBounds();
+          state.promptDockHeight = Math.max(minH, Math.min(maxH, Math.round(promptStartH + dy)));
+          syncPromptDockLayout();
+        });
+
+        window.addEventListener("pointerup", () => {
+          if (!resizingPrompt) return;
+          resizingPrompt = false;
+          promptResizer.removeAttribute("data-dragging");
+        });
+
+        promptResizer.addEventListener("dblclick", () => {
+          state.promptDockCollapsed = false;
+          state.promptDockMaximized = !state.promptDockMaximized;
+          syncPromptDockLayout();
+        });
+
+        promptResizer.addEventListener("keydown", (e) => {
+          const { minH, maxH } = getPromptDockBounds();
+          const step = e.shiftKey ? 64 : 24;
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = Math.min(maxH, state.promptDockHeight + step);
+            syncPromptDockLayout();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = Math.max(minH, state.promptDockHeight - step);
+            syncPromptDockLayout();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = true;
+            syncPromptDockLayout();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = 250;
+            syncPromptDockLayout();
+          }
+        });
+
+        syncPromptDockLayout();
+
+        // Safari closedby="any" light-dismiss fallback
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          dlg.addEventListener("click", (ev) => {
+            if (ev.target !== dlg) return;
+            const r = dlg.getBoundingClientRect();
+            if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dlg.close();
+          });
+        }
+
+        document.getElementById("sessionSearch").addEventListener("input", renderSessions);
+
+        document.getElementById("qcScrollBody").addEventListener("change", (e) => {
+          const inp = e.target;
+          if (!inp || !inp.hasAttribute("data-qc-opt")) return;
+          const q = QC_QUESTIONS[state.qcActiveIdx];
+          if (!q) return;
+          if (q.type === "multi_select") {
+            q.selected = Array.from(document.querySelectorAll(`input[name="qc-${q.id}"]:checked`)).map((x) => x.value);
+          } else {
+            q.selected = [inp.value];
+          }
+          renderQuestionCard();
+        });
+
+        document.getElementById("qcScrollBody").addEventListener("input", (e) => {
+          if (e.target && e.target.id === "qcCustomNotes") {
+            const q = QC_QUESTIONS[state.qcActiveIdx];
+            if (q) q.customText = e.target.value;
+          }
+        });
+
+        document.getElementById("qcStepBar").addEventListener("keydown", (e) => {
+          const tabs = Array.from(document.querySelectorAll("#qcStepBar [data-qc-step]"));
+          if (tabs.length <= 1) return;
+          let nextIdx = null;
+          if (e.key === "ArrowRight") nextIdx = (state.qcActiveIdx + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (state.qcActiveIdx - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx !== null) {
+            e.preventDefault();
+            state.qcActiveIdx = nextIdx;
+            renderQuestionCard();
+            document.querySelector(`#qcStepBar [data-qc-step="${nextIdx}"]`)?.focus();
+          }
+        });
+
+        applyTopbarState();
+      })();
+    </script>
+  </body>
+</html>

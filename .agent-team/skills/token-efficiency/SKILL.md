@@ -25,12 +25,13 @@ description: Core playbook for minimizing token and context usage across all age
   - **PowerShell:** `(Get-Content file.json -Raw | ConvertFrom-Json).PSObject.Properties.Name`
   - **Bash / Node:** `node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync("file.json","utf8"))))'`
 - Never dump lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock`), minified bundles, or full JSONL logs.
+- **Windows Daemons:** Detach via `Invoke-CimMethod Win32_Process Create` (not `Start-Process`) to survive `run_command` Job Object exit.
 
 ## 3. Delegation, Model-Tier & Batching Discipline
 - Batch independent read, search, and edit calls in parallel in a single turn; chain related shell steps with `;` or `&&`.
 - For 5+ file surveys or log mining, delegate to a scoped `fast`/`balanced` subagent with an explicit **word cap** and compact bullet/table output.
 - **No reasoning tier on routine work:** Route exploration, QA checkpoints, board/MCP triage, and shell/build tasks to `balanced` (`flash`/`sonnet`) or `fast` (`flash_lite`/`haiku`)—never inherit a Coordinator's `reasoning` model on routine work.
-- **Reuse verified read-only checks:** Forward verified diagnostics instead of repeating probes. Parallel read-only reviewers (`code-reviewer`, platform specialists) must inspect `git diff` + source and reuse worker check digests rather than re-running full `npm test` suites, leaving full CP0/CP1/CP2 runs to `qa-validator` after sign-off.
+- **Reuse verified checks:** Forward diagnostics instead of repeating probes; read-only reviewers inspect `git diff` + source and reuse worker digests rather than re-running full tests (left to `qa-validator`).
 
 ## 4. Workspace Quickref Memory (`*-quickref/SKILL.md`)
 - Persist durable, non-obvious verified facts (working build/test commands, port numbers, architecture quirks, resolved root causes) as crisp one-liners.
@@ -58,6 +59,7 @@ description: Core playbook for minimizing token and context usage across all age
 - **Orchestrator Task-Split (`kind: "task_split"`):** When remaining work spans multiple modules/roles, attach `splitProposals` (exclusive file scopes + ACs) via `board { op: "handoff", kind: "task_split", ... }` and stop so `orchestrator` runs `board { op: "split", itemId }`.
 
 ## 8. Shared Worker Context Pool & KV-Aligned Packs (`context_pool`)
-- **Read-first (`pack` / `get`):** Before scanning 3+ files or re-running builds/tests, fetch the shared KV-aligned digest via `context_pool { op: "pack", sprint, itemId, maxTokens: 4096 }` (or `op: "get"`).
+- **Read-first (`pack` / `get`):** Before 3+ file scans or repeat builds/tests, run `context_pool { op: "pack", sprint, itemId, maxTokens: 4096 }` (or `get`).
 - **Publish verified artifacts (`put`):** Publish reusable file digests, symbol maps, architecture notes, and check results via `context_pool { op: "put", kind, key, summary, files[] }` so `files[]` receive automatic SHA-256 freshness hashing. **Never store secrets or credentials** and **never hand-edit `pipeline/context-pool.json`**.
 - **Warm-then-fanout (`1–2s`):** When a lead/priming call crosses the ~4,096-token implicit KV cache floor, wait `1–2s` before dispatching parallel specialist waves and place verbatim `packMarkdown` at the top of each brief ahead of item-unique instructions.
+- **Digest Shared Specs Before Fan-Out:** Before fanning out across shared specs/CSS (e.g., `MASTER.md`, `views.css`), publish one token/selector digest via `context_pool { op: "put" }` instead of N independent reads.

@@ -1,0 +1,4073 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Cycle 5 — Mockups Studio Redesign · Agent Studio</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO — CYCLE 5: MOCKUPS STUDIO REDESIGN
+         Baseline: MASTER.md (Cycle 0) + Cycle 1 Approved QuestionCard/Resizer
+         Palette: Precision Obsidian (Dark-First) + Light Paper (Dual Parity)
+         Accent: Signal Emerald · Typography: IBM Plex Sans + JetBrains Mono
+         Zero External Fonts/CDN (CSP-safe) · Zero #07090f Navy · Zero Pill Soup
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        /* Typography Stacks (CSP & Offline Safe) */
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        /* Spacing & Radii */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp (True Neutral Carbon) */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;    --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+        --status-work-fg: #FDE68A;    --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+        --status-think-fg: #E9D5FF;   --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+        --status-wait-fg: #67E8F9;    --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+        --status-err-fg: #FDA4AF;     --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.45);   --status-err-dot: #F43F5E;
+        --status-idle-fg: #9BA5B4;    --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+
+        /* IDE Source Identity */
+        --ide-agy-fg: #D8B4FE;    --ide-agy-bg: rgba(168, 85, 247, 0.14);    --ide-agy-border: rgba(192, 132, 252, 0.36);
+        --ide-claude-fg: #FDBA74; --ide-claude-bg: rgba(249, 115, 22, 0.14); --ide-claude-border: rgba(251, 146, 60, 0.38);
+        --ide-vsc-fg: #7DD3FC;    --ide-vsc-bg: rgba(56, 189, 248, 0.14);    --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+        --canvas-dot: rgba(140, 150, 166, 0.15);
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+        --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+        --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+        --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+        --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+        --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+
+        --ide-agy-fg: #6D28D9;    --ide-agy-bg: #F5F3FF;    --ide-agy-border: #C4B5FD;
+        --ide-claude-fg: #9A3412; --ide-claude-bg: #FFF7ED; --ide-claude-border: #FDBA74;
+        --ide-vsc-fg: #0369A1;    --ide-vsc-bg: #F0F9FF;    --ide-vsc-border: #7DD3FC;
+
+        --canvas-dot: rgba(90, 100, 117, 0.20);
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #B0B8C7;
+        --scrollbar-track: #ECEFF4;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        display: flex;
+        flex-direction: column;
+        overflow-x: clip;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      button, select, input, textarea {
+        font-family: inherit;
+        font-size: 13px;
+      }
+
+      button, select, [role="button"], summary {
+        touch-action: manipulation;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* =====================================================================
+         SPECIMEN PREVIEW TOOLBAR (Mockup Harness Controls)
+         ===================================================================== */
+      .specimen-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 95;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        padding: max(7px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 7px max(14px, env(safe-area-inset-left, 0px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .specimen-id {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .specimen-tag {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: var(--radius-xs);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border: 1px solid var(--accent-border);
+        white-space: nowrap;
+      }
+
+      .specimen-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .specimen-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ctrl-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ctrl-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 26px;
+        white-space: nowrap;
+      }
+
+      .ctrl-btn:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        font-weight: 600;
+      }
+
+      /* =====================================================================
+         STAGE FRAME (Simulates Desktop >=1021, Fold Open 768, Fold Cover 390)
+         ===================================================================== */
+      .stage-outer {
+        flex: 1;
+        min-height: 0;
+        padding: 12px;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        background: var(--bg);
+      }
+
+      .studio-frame {
+        width: 100%;
+        max-width: 1420px;
+        height: min(calc(100dvh - 74px), 840px);
+        min-height: 540px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        transition: max-width 180ms ease;
+      }
+
+      .studio-frame[data-sim="desktop"] { max-width: 1420px; }
+      .studio-frame[data-sim="fold-open"] { max-width: 780px; height: min(calc(100dvh - 74px), 760px); }
+      .studio-frame[data-sim="fold-cover"] { max-width: 390px; height: min(calc(100dvh - 74px), 780px); }
+
+      /* =====================================================================
+         CONTEXT BAR (Locked Cycle 0 Architecture + Non-Studio View Scoping)
+         ===================================================================== */
+      .as-context-bar {
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex-shrink: 0;
+      }
+
+      .as-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+      }
+
+      .as-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .as-brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+      }
+
+      .as-brand-mark .node-accent { fill: var(--accent); }
+
+      .as-brand-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .as-primary-nav {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+      }
+
+      .as-primary-nav::-webkit-scrollbar { display: none; }
+
+      .as-nav-tab {
+        position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-nav-tab:hover {
+        color: var(--text-primary);
+        background: var(--surface-2);
+      }
+
+      .as-nav-tab[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-nav-tab[aria-current="page"] svg {
+        color: var(--accent-text);
+      }
+
+      .as-nav-tab[aria-current="page"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 8px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .as-status-cluster {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .as-wait-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        background: var(--status-wait-bg);
+        border: 1px solid var(--status-wait-border);
+        color: var(--status-wait-fg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 30px;
+        white-space: nowrap;
+      }
+
+      .as-util-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .as-sse-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--status-live-bg);
+        border: 1px solid var(--status-live-border);
+        color: var(--status-live-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        min-block-size: 30px;
+      }
+
+      .as-sse-badge.is-offline {
+        background: var(--status-err-bg);
+        border-color: var(--status-err-border);
+        color: var(--status-err-fg);
+      }
+
+      .as-sse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulseLive 2.2s infinite;
+      }
+
+      .as-sse-badge.is-offline .as-sse-dot {
+        background: var(--status-err-dot);
+        animation: none;
+      }
+
+      @keyframes pulseLive {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+        65% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
+      }
+
+      /* Row 2: Project Scope (Studio IDE pills & Session picker hidden on non-Studio views) */
+      .as-controls-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .as-controls-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+
+      .as-select {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 10px;
+        min-block-size: 32px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 210px;
+      }
+
+      .as-select:hover { border-color: var(--focus-ring); }
+
+      .as-embed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        min-block-size: 32px;
+      }
+
+      .as-dir-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+
+      .tag-ide {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+
+      .tag-ide.agy { color: var(--ide-agy-fg); background: var(--ide-agy-bg); border-color: var(--ide-agy-border); }
+      .tag-ide.claude { color: var(--ide-claude-fg); background: var(--ide-claude-bg); border-color: var(--ide-claude-border); }
+      .tag-ide.vsc { color: var(--ide-vsc-fg); background: var(--ide-vsc-bg); border-color: var(--ide-vsc-border); }
+
+      /* =====================================================================
+         MOCKUPS 3-PANE WORKSPACE (Gallery | Stage | Session Chat)
+         ===================================================================== */
+      .view-panel {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+
+      .mockups-view {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        grid-template-columns:
+          minmax(200px, var(--mockups-sidebar, 248px))
+          10px
+          minmax(300px, 1fr)
+          10px
+          minmax(320px, var(--mockups-chat, 410px));
+        gap: 0;
+        padding: 10px 12px 12px;
+      }
+
+      .mockups-view[data-has-stub-banner="true"] {
+        grid-template-rows: auto minmax(0, 1fr);
+        row-gap: 8px;
+      }
+
+      .mockups-view[data-gallery-collapsed="true"] {
+        grid-template-columns: 0px 0px minmax(320px, 1fr) 10px minmax(320px, var(--mockups-chat, 410px));
+      }
+
+      .mockups-view[data-gallery-collapsed="true"] .mockups-sidebar,
+      .mockups-view[data-gallery-collapsed="true"] [data-resizer="mockups-sidebar"] {
+        display: none;
+      }
+
+      .mockups-cover-tabs {
+        display: none;
+      }
+
+      /* New-Draft Notification Banner */
+      .mk-stub-banner {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--status-wait-border);
+        border-left: 3px solid var(--status-wait-dot);
+        background: var(--status-wait-bg);
+        color: var(--text-primary);
+        font-size: 12px;
+        min-width: 0;
+      }
+
+      .mk-stub-banner-msg {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .mk-stub-banner-msg span:last-child {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+      }
+
+      .mk-stub-banner-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      /* Shared Card Surface & Resizer Hairlines */
+      .pane-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .mockups-stage { container: mockups-stage / inline-size; }
+      .mockups-chat-pane { container: mockups-chat / inline-size; }
+
+      .panel-resizer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: col-resize;
+        position: relative;
+        touch-action: none;
+      }
+
+      .panel-resizer::before {
+        content: "";
+        width: 1px;
+        height: calc(100% - 16px);
+        background: var(--border-subtle);
+      }
+
+      .panel-resizer-pill {
+        position: absolute;
+        width: 4px;
+        height: 28px;
+        border-radius: var(--radius-xs);
+        background: var(--border-strong);
+        opacity: 0.72;
+        transition: background-color 140ms ease, height 140ms ease, opacity 140ms ease;
+      }
+
+      .panel-resizer:hover .panel-resizer-pill,
+      .panel-resizer:focus-visible .panel-resizer-pill,
+      .panel-resizer[data-dragging="true"] .panel-resizer-pill {
+        background: var(--accent);
+        height: 40px;
+        opacity: 1;
+      }
+
+      .hinge-gutter {
+        display: none;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .hinge-gutter::before {
+        content: "";
+        width: 2px;
+        height: 100%;
+        border-radius: 2px;
+        background: repeating-linear-gradient(
+          to bottom,
+          var(--border-strong) 0 6px,
+          transparent 6px 12px
+        );
+        opacity: 0.68;
+      }
+
+      /* Pane Heads */
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 11px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+        flex-wrap: wrap;
+      }
+
+      .pane-title {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      /* Buttons & Technical Tags */
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: 1px solid var(--accent);
+        border-radius: var(--radius-sm);
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: var(--target-size);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+
+      .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+      .btn-ghost {
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 4px 8px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+
+      .btn-ghost:hover {
+        border-color: var(--focus-ring);
+        color: var(--text-primary);
+        background: var(--surface-3);
+      }
+
+      .btn-ghost[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+
+      .btn-ghost.is-icon {
+        padding: 4px 7px;
+      }
+
+      .btn-ghost[aria-disabled="true"] {
+        opacity: 0.45;
+        cursor: not-allowed;
+        pointer-events: none;
+      }
+
+      /* Technical 4px Status Tags (No Pill Soup) */
+      .tech-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .tech-tag.is-drafting { color: var(--status-wait-fg); background: var(--status-wait-bg); border-color: var(--status-wait-border); }
+      .tech-tag.is-waiting { color: var(--status-work-fg); background: var(--status-work-bg); border-color: var(--status-work-border); }
+      .tech-tag.is-approved { color: var(--status-live-fg); background: var(--status-live-bg); border-color: var(--status-live-border); }
+      .tech-tag.is-unread { color: var(--ide-vsc-fg); background: var(--ide-vsc-bg); border-color: var(--ide-vsc-border); }
+      .tech-tag.is-proj { color: var(--text-secondary); background: var(--surface-1); border-color: var(--border); text-transform: none; }
+
+      .mk-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: var(--radius-pill);
+        flex-shrink: 0;
+      }
+
+      .mk-dot.is-waiting { background: var(--status-work-dot); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22); }
+      .mk-dot.is-working { background: var(--status-wait-dot); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22); animation: mscPulse 1.5s ease-in-out infinite; }
+      .mk-dot.is-unread { background: var(--focus-ring); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2); }
+      .mk-dot.is-live { background: var(--status-live-dot); }
+
+      @keyframes mscPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.82); }
+      }
+
+      /* =====================================================================
+         PANE 1: GALLERY SIDEBAR (.mockups-sidebar)
+         ===================================================================== */
+      .mockups-sidebar-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .gallery-filter-box {
+        padding: 8px 9px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .gallery-search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .gallery-search-ico {
+        position: absolute;
+        left: 8px;
+        color: var(--text-muted);
+        pointer-events: none;
+      }
+
+      .gallery-search-input {
+        width: 100%;
+        min-block-size: 30px;
+        padding: 4px 10px 4px 28px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-primary);
+        font-size: 12px;
+      }
+
+      .gallery-search-input::placeholder { color: var(--text-muted); }
+
+      .gallery-filter-chips {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .gallery-filter-chips::-webkit-scrollbar { display: none; }
+
+      .g-chip {
+        flex: none;
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-muted);
+        border-radius: var(--radius-xs);
+        padding: 2px 7px;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 24px;
+      }
+
+      .g-chip:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+      .g-chip[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        border-color: var(--accent-border);
+        border-block-end: 2px solid var(--accent);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+
+      .mockup-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .mockup-item {
+        width: 100%;
+        text-align: left;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border);
+        border-left: 3px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: 8px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        cursor: pointer;
+      }
+
+      .mockup-item:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-3);
+      }
+
+      .mockup-item[aria-selected="true"] {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+        border-left-color: var(--accent);
+      }
+
+      .mockup-item[data-has-prompt="true"]:not([aria-selected="true"]) {
+        border-left-color: var(--status-work-dot);
+      }
+
+      .mockup-item-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .mockup-item-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .mockup-item-badges {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+
+      .mockup-item-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        min-width: 0;
+      }
+
+      .mockup-item-path {
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        flex: 1;
+      }
+
+      /* =====================================================================
+         PANE 2: INTERACTIVE PREVIEW CANVAS STAGE (.mockups-stage)
+         ===================================================================== */
+      .mockups-stage-head {
+        gap: 8px 10px;
+      }
+
+      .mockups-stage-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        flex: 1 1 200px;
+        flex-wrap: wrap;
+      }
+
+      .mockups-gallery-trigger {
+        display: none;
+      }
+
+      .mockups-view[data-gallery-collapsed="true"] .mockups-gallery-trigger {
+        display: inline-flex;
+      }
+
+      .mockups-stage-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 24ch;
+      }
+
+      .msc-rev-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 9px;
+        border-radius: var(--radius-pill);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-muted);
+        cursor: pointer;
+        min-block-size: 28px;
+        white-space: nowrap;
+      }
+
+      .msc-rev-pill.is-auto {
+        color: var(--status-live-fg);
+        border-color: var(--status-live-border);
+        background: var(--status-live-bg);
+      }
+
+      .msc-rev-pill.is-drafting {
+        color: var(--status-wait-fg);
+        border-color: var(--status-wait-border);
+        background: var(--status-wait-bg);
+      }
+
+      .msc-rev-pill.is-drafting .msc-rev-dot {
+        animation: mscPulse 1.5s ease-in-out infinite;
+      }
+
+      .msc-rev-pill.is-stale {
+        color: var(--status-work-fg);
+        border-color: var(--status-work-border);
+        background: var(--status-work-bg);
+      }
+
+      .msc-rev-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        flex-shrink: 0;
+      }
+
+      .mockups-stage-controls {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+
+      .preset-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        background: var(--surface-sunken);
+        padding: 2px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: none;
+      }
+
+      .preset-bar::-webkit-scrollbar { display: none; }
+
+      .preset-btn {
+        flex: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 3px 9px;
+        border-radius: var(--radius-xs);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        min-block-size: 26px;
+      }
+
+      .preset-btn:hover { color: var(--text-primary); }
+
+      .preset-btn[aria-pressed="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .preset-lbl-short { display: none; }
+
+      .mockups-stage-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .mockups-pin-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        background: var(--status-wait-bg);
+        border-bottom: 1px solid var(--status-wait-border);
+        color: var(--text-primary);
+        font-size: 12px;
+        flex-shrink: 0;
+      }
+
+      /* Canvas Stage Backdrop */
+      .iframe-stage {
+        flex: 1;
+        min-height: 200px;
+        overflow: auto;
+        background-color: var(--surface-sunken);
+        background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+        background-size: 18px 18px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .stage-preset-readout {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        max-width: var(--frame-w, 100%);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      /* Simulated Sandboxed Mockup Preview Frame */
+      .mockup-frame-sim {
+        position: relative;
+        flex: 1 0 auto;
+        width: var(--frame-w, 100%);
+        max-width: 100%;
+        min-height: 360px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        background: var(--surface-1);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        transition: width 160ms ease;
+      }
+
+      .mockup-frame-sim.is-inspecting {
+        border-color: var(--status-wait-dot);
+        box-shadow: 0 0 0 1px var(--status-wait-border);
+        cursor: crosshair;
+      }
+
+      .mockup-frame-sim.is-inspecting [data-inspectable] {
+        transition: outline 80ms ease, background-color 80ms ease;
+      }
+
+      .mockup-frame-sim.is-inspecting [data-inspectable]:hover {
+        outline: 2px solid var(--status-wait-dot);
+        outline-offset: 2px;
+      }
+
+      .inspect-hud {
+        position: absolute;
+        left: 10px;
+        bottom: 10px;
+        z-index: 12;
+        padding: 4px 8px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-elevated);
+        border: 1px solid var(--status-wait-border);
+        color: var(--status-wait-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        pointer-events: none;
+        box-shadow: var(--shadow-popover);
+      }
+
+      /* Fold Open Crease Guide inside simulated 780px canvas */
+      .canvas-fold-guide {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 0;
+        border-left: 1px dashed var(--status-wait-border);
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      /* Mini Embedded Preview Content inside Canvas */
+      .pv-shell {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+        color: var(--text-primary);
+      }
+
+      .pv-head {
+        padding: 10px 14px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .pv-body {
+        flex: 1;
+        padding: 12px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+        gap: 10px;
+        overflow-y: auto;
+        align-content: start;
+      }
+
+      .pv-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: var(--radius-sm);
+        padding: 10px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .pv-card.is-warn { border-left-color: var(--status-work-dot); }
+      .pv-card.is-wait { border-left-color: var(--status-wait-dot); }
+
+      .pv-cta-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+        flex-wrap: wrap;
+      }
+
+      .pv-btn-primary {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-radius: var(--radius-xs);
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .pv-btn-ghost {
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        border-radius: var(--radius-xs);
+        padding: 4px 9px;
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+
+      /* =====================================================================
+         PANE 3: SESSION CHAT, DOCKED QUESTIONCARD & COMPOSER (.msc-shell)
+         ===================================================================== */
+      .msc-shell {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .msc-header {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 9px 11px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+      }
+
+      .msc-header-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .msc-address-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .msc-address-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-strong);
+        color: var(--focus-ring);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .msc-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 9px;
+        border-radius: var(--radius-pill);
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-secondary);
+        white-space: nowrap;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .msc-status.is-waiting { color: var(--status-wait-fg); border-color: var(--status-wait-border); background: var(--status-wait-bg); }
+      .msc-status.is-working { color: var(--status-live-fg); border-color: var(--status-live-border); background: var(--status-live-bg); }
+      .msc-status.is-working .msc-status-dot { animation: mscPulse 1.5s ease-in-out infinite; }
+      .msc-status.is-updated { color: var(--status-live-fg); border-color: var(--status-live-border); background: var(--status-live-bg); }
+      .msc-status.is-offline { color: var(--status-err-fg); border-color: var(--status-err-border); background: var(--status-err-bg); }
+
+      .msc-status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        flex-shrink: 0;
+      }
+
+      .msc-header-row2 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .msc-target-row {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .msc-target-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .msc-target-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        min-block-size: 28px;
+        max-width: 100%;
+      }
+
+      .msc-target-btn:hover { border-color: var(--focus-ring); }
+
+      .msc-target-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .msc-view-seg {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xs);
+      }
+
+      .msc-seg-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 2px 8px;
+        border-radius: 3px;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        min-block-size: 24px;
+      }
+
+      .msc-seg-btn[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        border-block-end: 2px solid var(--accent);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      /* Target Popover Dropdown (Desktop/Fold Open) */
+      .msc-target-popover {
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        z-index: 40;
+        width: 280px;
+        max-width: calc(100vw - 32px);
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-popover);
+        padding: 6px;
+        display: none;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .msc-target-popover.open { display: flex; }
+
+      .msc-target-option {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: var(--radius-xs);
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-primary);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .msc-target-option:hover { background: var(--surface-2); border-color: var(--border); }
+
+      .msc-target-option[aria-pressed="true"] {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+      }
+
+      /* Conversation Stream */
+      .msc-stream-wrap {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .msc-stream {
+        flex: 1 1 0;
+        min-height: 76px;
+        overflow-y: auto;
+        padding: 10px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .msc-msg {
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .msc-msg.is-human {
+        background: var(--accent-subtle);
+        border-color: var(--accent-border);
+        border-right: 3px solid var(--accent);
+      }
+
+      .msc-msg.is-agent {
+        background: var(--surface-2);
+        border-color: var(--border);
+        border-left: 3px solid var(--focus-ring);
+      }
+
+      .msc-msg-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 11.5px;
+      }
+
+      .msc-msg-author {
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .msc-msg-time {
+        margin-inline-start: auto;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .msc-msg-context {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .msc-ctx-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--radius-xs);
+        font-size: 11px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .msc-ctx-tag.is-element {
+        font-family: var(--font-mono);
+        color: var(--status-wait-fg);
+        border-color: var(--status-wait-border);
+        background: var(--status-wait-bg);
+      }
+
+      .msc-msg-body {
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-primary);
+      }
+
+      .msc-help-callout {
+        margin: 8px 11px 0;
+        padding: 9px 11px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--accent-border);
+        background: var(--accent-subtle);
+        font-size: 12.5px;
+        line-height: 1.48;
+        color: var(--text-primary);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .msc-help-callout ul {
+        margin: 0;
+        padding-left: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--text-secondary);
+      }
+
+      /* Working Activity Card */
+      .msc-working-card {
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--status-wait-border);
+        border-left: 3px solid var(--status-wait-dot);
+        background: var(--status-wait-bg);
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .msc-working-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+      }
+
+      .msc-working-steps summary {
+        cursor: pointer;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .msc-working-steps-list {
+        list-style: none;
+        margin: 6px 0 0;
+        padding: 6px 0 0;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 11.5px;
+      }
+
+      /* FEEDBACK.md Raw Viewer Panel */
+      .feedback-viewer {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 10px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .feedback-log {
+        margin: 0;
+        padding: 10px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* =====================================================================
+         CYCLE 1 APPROVED PATTERN: RESIZABLE TABBED QUESTIONCARD DOCK
+         ===================================================================== */
+      .sms-prompt-dock {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        height: var(--prompt-dock-h, 240px);
+        max-height: 82%;
+        background: var(--surface-1);
+        border-top: 1px solid var(--status-wait-border);
+        container: question-card / inline-size;
+      }
+
+      .sms-prompt-dock.is-collapsed {
+        height: auto !important;
+      }
+
+      .sms-prompt-dock.is-collapsed .qc-step-bar,
+      .sms-prompt-dock.is-collapsed .qc-scroll-body,
+      .sms-prompt-dock.is-collapsed .qc-foot-actions {
+        display: none;
+      }
+
+      .prompt-resizer {
+        position: relative;
+        height: 10px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: row-resize;
+        touch-action: none;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .prompt-resizer-pill {
+        width: 38px;
+        height: 4px;
+        border-radius: var(--radius-xs);
+        background: var(--border-strong);
+        transition: background-color 140ms ease, width 140ms ease;
+      }
+
+      .prompt-resizer:hover .prompt-resizer-pill,
+      .prompt-resizer:focus-visible .prompt-resizer-pill,
+      .prompt-resizer[data-dragging="true"] .prompt-resizer-pill {
+        background: var(--accent);
+        width: 56px;
+      }
+
+      .qc-dock-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 5px 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-1);
+        flex-shrink: 0;
+      }
+
+      .sms-prompt-dock.is-collapsed .qc-dock-head { border-bottom: none; }
+
+      .qc-dock-toggle {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        padding: 2px 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--text-primary);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .qc-dock-agent {
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .qc-step-bar {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        flex-shrink: 0;
+      }
+
+      .qc-step-bar::-webkit-scrollbar { display: none; }
+
+      .qc-step-tab {
+        position: relative;
+        flex: none;
+        scroll-snap-align: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        min-block-size: 26px;
+      }
+
+      .qc-step-tab:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+      .qc-step-tab[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .qc-step-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 6px 0;
+        border-block-end: 2px solid var(--accent);
+      }
+
+      .qc-step-tab.is-answered .qc-step-check {
+        color: var(--accent-text);
+        font-weight: 700;
+      }
+
+      .qc-progress-txt {
+        margin-left: auto;
+        flex: none;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        padding-left: 6px;
+      }
+
+      .qc-scroll-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .qc-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.45;
+      }
+
+      .qc-options {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .qc-opt {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        cursor: pointer;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--text-primary);
+      }
+
+      .qc-opt:has(input:checked) {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+      }
+
+      .qc-opt-sub {
+        display: block;
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin-top: 2px;
+      }
+
+      .qc-textarea {
+        width: 100%;
+        min-height: 50px;
+        resize: vertical;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 6px 9px;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+
+      .qc-foot-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 7px 10px;
+        border-top: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        flex-shrink: 0;
+      }
+
+      @container question-card (inline-size < 370px) {
+        .qc-send-btn { width: 100%; }
+      }
+
+      /* =====================================================================
+         COMPOSER, PINNED ELEMENT CHIPS & @MENTION AUTOCOMPLETE
+         ===================================================================== */
+      .msc-composer {
+        position: relative;
+        flex-shrink: 0;
+        border-top: 1px solid var(--border);
+        padding: 9px 11px;
+        background: var(--surface-sunken);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .msc-chips-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .msc-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 4px 2px 7px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--status-wait-border);
+        background: var(--status-wait-bg);
+        color: var(--status-wait-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        max-width: 100%;
+      }
+
+      .msc-chip-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .msc-chip-remove {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        border-radius: var(--radius-xs);
+        width: 22px;
+        height: 22px;
+      }
+
+      .msc-chip-remove:hover { background: var(--surface-3); }
+
+      .msc-mention-menu {
+        position: absolute;
+        left: 11px;
+        right: 11px;
+        bottom: calc(100% - 2px);
+        z-index: 30;
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-popover);
+        padding: 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 190px;
+        overflow-y: auto;
+      }
+
+      .msc-mention-option {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 9px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-xs);
+        background: transparent;
+        color: var(--text-primary);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .msc-mention-option.is-active,
+      .msc-mention-option:hover {
+        background: var(--surface-active);
+        border-color: var(--focus-ring);
+      }
+
+      .msc-textarea {
+        width: 100%;
+        min-height: 46px;
+        max-height: 120px;
+        resize: vertical;
+        background: var(--surface-1);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 7px 9px;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+
+      .msc-textarea::placeholder { color: var(--text-muted); }
+
+      .msc-composer-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .msc-composer-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+
+      .msc-composer-submit {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-inline-start: auto;
+      }
+
+      .kbd-hint {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      /* =====================================================================
+         EMPTY GALLERY STATE
+         ===================================================================== */
+      .mockups-empty-wrap {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+      }
+
+      .mockups-empty-card {
+        max-width: 480px;
+        width: 100%;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .empty-icon-box {
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--accent-text);
+      }
+
+      .mockups-empty-card h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .mockups-empty-card p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      .empty-cmd-box {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: var(--radius-xs);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        overflow-x: auto;
+      }
+
+      /* =====================================================================
+         COVER BOTTOM NAV & NATIVE DIALOGS (Fold Open & Fold Cover)
+         ===================================================================== */
+      .as-cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 2px;
+        padding: 5px 6px max(8px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1);
+        border-top: 1px solid var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .as-cover-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-block-size: 44px;
+        min-width: 0;
+        padding: 4px 2px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .as-cover-btn span {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .as-cover-btn[aria-current="page"] {
+        background: var(--surface-2);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .as-cover-btn[aria-current="page"] svg { color: var(--accent-text); }
+
+      .as-cover-btn[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 6px auto;
+        border-block-start: 2px solid var(--accent);
+      }
+
+      dialog {
+        background: var(--surface-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sheet);
+        padding: 0;
+        max-width: min(480px, 94vw);
+        width: 100%;
+        box-shadow: var(--shadow-popover);
+      }
+
+      dialog:modal { overscroll-behavior: contain; }
+
+      dialog::backdrop {
+        background: rgba(6, 7, 9, 0.72);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+
+      .dlg-shell {
+        display: flex;
+        flex-direction: column;
+        max-height: 82dvh;
+      }
+
+      .dlg-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+      }
+
+      .dlg-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .dlg-body {
+        padding: 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      /* Container Queries for Stage & Chat Panes */
+      @container mockups-stage (inline-size < 560px) {
+        .preset-lbl-full { display: none; }
+        .preset-lbl-short { display: inline; }
+        .stage-action-label { display: none; }
+      }
+
+      @container mockups-chat (inline-size < 420px) {
+        .msc-composer-bar { gap: 6px; }
+        .msc-composer-submit { width: 100%; justify-content: flex-end; }
+      }
+
+      /* =====================================================================
+         SIMULATED TIER 2 (FOLD OPEN 780px) & TIER 1 (FOLD COVER 390px)
+         ===================================================================== */
+      .studio-frame[data-sim="fold-open"] .as-primary-nav,
+      .studio-frame[data-sim="fold-cover"] .as-primary-nav,
+      .studio-frame[data-sim="fold-open"] .kbd-hint,
+      .studio-frame[data-sim="fold-cover"] .kbd-hint,
+      .studio-frame[data-sim="fold-open"] .panel-resizer,
+      .studio-frame[data-sim="fold-cover"] .panel-resizer {
+        display: none !important;
+      }
+
+      .studio-frame[data-sim="fold-open"] .as-cover-bottom-nav,
+      .studio-frame[data-sim="fold-cover"] .as-cover-bottom-nav {
+        display: grid;
+      }
+
+      /* Fold 7 Open: Preserve 1fr 1fr Canvas Left + Session Chat Right across Hinge */
+      .studio-frame[data-sim="fold-open"] .mockups-sidebar {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-open"] .mockups-gallery-trigger {
+        display: inline-flex;
+      }
+
+      .studio-frame[data-sim="fold-open"] .mockups-view,
+      .studio-frame[data-sim="fold-open"] .mockups-view[data-gallery-collapsed="true"] {
+        grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+        padding: 8px 10px;
+      }
+
+      .studio-frame[data-sim="fold-open"] .hinge-gutter {
+        display: flex;
+      }
+
+      /* Fold 7 Cover (< 640px): Single-screen 100dvh Canvas | Chat | Gallery Switcher */
+      .studio-frame[data-sim="fold-cover"] .as-feedback-label,
+      .studio-frame[data-sim="fold-cover"] .as-dir-hint,
+      .studio-frame[data-sim="fold-cover"] .mockups-gallery-trigger {
+        display: none !important;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-controls-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .as-select {
+        width: 100%;
+        max-width: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .mockups-view,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-gallery-collapsed="true"] {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+        overflow: hidden;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .mockups-cover-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        flex-shrink: 0;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 3px;
+      }
+
+      .cover-subtab-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        border-radius: var(--radius-sm);
+        padding: 6px 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        min-block-size: 40px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+      }
+
+      .cover-subtab-btn[aria-selected="true"] {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+        border-block-end: 2px solid var(--accent);
+        color: var(--text-primary);
+      }
+
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="canvas"] .mockups-sidebar,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="canvas"] .mockups-chat-pane,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="chat"] .mockups-sidebar,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="chat"] .mockups-stage,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="gallery"] .mockups-stage,
+      .studio-frame[data-sim="fold-cover"] .mockups-view[data-cover-pane="gallery"] .mockups-chat-pane {
+        display: none;
+      }
+
+      .studio-frame[data-sim="fold-cover"] .pane-card {
+        flex: 1;
+        min-height: 0;
+      }
+
+      .studio-frame[data-sim="fold-cover"] dialog.bottom-sheet-dialog {
+        margin: auto 0 0 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 86dvh;
+        border: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 16px 16px 0 0;
+      }
+
+      /* Real Hardware Foldable & Viewport Media Queries */
+      @media (horizontal-viewport-segments: 2) {
+        .mockups-sidebar,
+        .panel-resizer { display: none !important; }
+        .mockups-gallery-trigger { display: inline-flex; }
+        .mockups-view,
+        .mockups-view[data-gallery-collapsed="true"] {
+          grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+          padding-inline: 0;
+        }
+      }
+
+      @media (max-width: 1020px) {
+        .as-primary-nav,
+        .kbd-hint,
+        .panel-resizer { display: none !important; }
+        .as-cover-bottom-nav { display: grid; }
+      }
+
+      @media (max-width: 1020px) and (min-width: 640px) {
+        .mockups-sidebar { display: none; }
+        .mockups-gallery-trigger { display: inline-flex; }
+        .mockups-view,
+        .mockups-view[data-gallery-collapsed="true"] {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          gap: 12px;
+        }
+      }
+
+      @media (max-width: 639px) {
+        .stage-outer { padding: 0; }
+        .studio-frame { border: none; border-radius: 0; height: auto; min-height: calc(100dvh - 48px); }
+        .mockups-view,
+        .mockups-view[data-gallery-collapsed="true"] {
+          display: flex;
+          flex-direction: column;
+          padding: 8px;
+          overflow: hidden;
+        }
+        .mockups-cover-tabs {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 4px;
+          background: var(--surface-1);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-md);
+          padding: 3px;
+        }
+        .mockups-view[data-cover-pane="canvas"] .mockups-sidebar,
+        .mockups-view[data-cover-pane="canvas"] .mockups-chat-pane,
+        .mockups-view[data-cover-pane="chat"] .mockups-sidebar,
+        .mockups-view[data-cover-pane="chat"] .mockups-stage,
+        .mockups-view[data-cover-pane="gallery"] .mockups-stage,
+        .mockups-view[data-cover-pane="gallery"] .mockups-chat-pane {
+          display: none;
+        }
+      }
+
+      /* Reduced Motion & Forced Colors */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .pane-card, .mockup-item, .msc-msg, .msc-composer, .msc-chip,
+        .msc-address-pill, .msc-target-btn, .msc-target-popover, .msc-target-option,
+        .msc-mention-menu, .msc-status, .msc-rev-pill, .msc-working-card,
+        .tech-tag, .btn-ghost, .btn-primary, .preset-bar, .as-context-bar,
+        .as-cover-bottom-nav, .sms-prompt-dock, .qc-opt, .qc-textarea, .qc-step-tab,
+        .mockups-empty-card, .mk-stub-banner, dialog {
+          border: 1px solid CanvasText !important;
+          background: Canvas !important;
+          color: CanvasText !important;
+        }
+        .prompt-resizer-pill, .panel-resizer-pill { background: CanvasText !important; }
+        .prompt-resizer:hover .prompt-resizer-pill,
+        .prompt-resizer:focus-visible .prompt-resizer-pill,
+        .panel-resizer:hover .panel-resizer-pill,
+        .panel-resizer:focus-visible .panel-resizer-pill { background: Highlight !important; }
+        .as-nav-tab[aria-current="page"]::after,
+        .as-cover-btn[aria-current="page"]::before,
+        .qc-step-tab[aria-selected="true"]::after { border-color: Highlight !important; }
+        .mockup-item[aria-selected="true"],
+        [aria-pressed="true"],
+        .cover-subtab-btn[aria-selected="true"] {
+          outline: 2px solid Highlight !important;
+          outline-offset: -2px;
+        }
+        :focus-visible { outline: 2px solid Highlight !important; }
+      }
+
+      /* Cascade Invariant: Keep @media (pointer: coarse) touch targets last */
+      @media (pointer: coarse) {
+        .ctrl-btn, .as-nav-tab, .as-util-btn, .as-wait-btn, .as-sse-badge,
+        .as-select, .btn-primary, .btn-ghost, .g-chip, .mockup-item,
+        .msc-rev-pill, .preset-btn, .msc-target-btn, .msc-seg-btn,
+        .msc-target-option, .msc-mention-option, .msc-chip-remove,
+        .qc-dock-toggle, .qc-step-tab, .as-cover-btn, .cover-subtab-btn {
+          min-block-size: var(--target-touch);
+        }
+        .prompt-resizer { height: 22px; }
+        .panel-resizer::after {
+          content: "";
+          position: absolute;
+          inset: 0 -14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ===================================================================
+         MOCKUP HARNESS CONTROL BAR
+         =================================================================== -->
+    <header class="specimen-topbar" aria-label="Mockup preview controls">
+      <div class="specimen-id">
+        <span class="specimen-tag">Cycle 5 · Mockups Studio</span>
+        <span class="specimen-title">3-Pane Resizable Gallery, Viewport Canvas, Element Pinning &amp; Session Chat</span>
+      </div>
+      <div class="specimen-controls">
+        <div class="ctrl-group" role="group" aria-label="Theme mode">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark Precision</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light Paper</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Runtime scope">
+          <button type="button" class="ctrl-btn" data-set-scope="standalone" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed" aria-pressed="false">Embed=1</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Viewport tier">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 780</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Gallery state">
+          <button type="button" class="ctrl-btn" data-set-scenario="live" aria-pressed="true">Live Studio</button>
+          <button type="button" class="ctrl-btn" data-set-scenario="empty" aria-pressed="false">Empty Gallery</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-outer">
+      <div class="studio-frame" id="studioFrame" data-sim="desktop" data-scope="standalone">
+        <!-- ===============================================================
+             CONTEXT BAR (Non-Studio View Scoping)
+             =============================================================== -->
+        <header class="as-context-bar" aria-label="Studio workspace header">
+          <div class="as-top-row">
+            <div class="as-brand">
+              <span class="as-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 5L5 14.5M10 5l5 9.5M5 14.5h10" />
+                  <circle class="node-accent" cx="10" cy="5" r="2.2" stroke="none" />
+                  <circle cx="5" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="14.5" r="2" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="as-brand-title">Agent Studio</span>
+            </div>
+
+            <nav class="as-primary-nav" aria-label="Primary studio views">
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+                Live Studio
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+                Usage
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+                Team
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+                Agile Board
+              </button>
+              <button type="button" class="as-nav-tab" aria-current="page">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                Mockups
+              </button>
+              <button type="button" class="as-nav-tab">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+                Doctor
+              </button>
+            </nav>
+
+            <div class="as-status-cluster">
+              <button type="button" class="as-wait-btn" id="hdrWaitingBtn" title="Focus pending mockup prompt">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                <span>1 waiting</span>
+              </button>
+              <button type="button" class="as-util-btn" id="hdrThemeBtn" title="Toggle Dark Precision / Light Paper">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 11.8A6 6 0 0 1 8.2 4.5a6 6 0 1 0 7.3 7.3z"/></svg>
+                <span class="as-feedback-label">Theme</span>
+              </button>
+              <button type="button" class="as-sse-badge" id="hdrSseBadge" title="Toggle SSE online / offline preview">
+                <span class="as-sse-dot" aria-hidden="true"></span>
+                <span id="hdrSseText">LIVE</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="as-controls-row">
+            <div class="as-controls-left">
+              <div class="as-embed-chip" id="embedScopeChip" hidden>
+                <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+                <span class="tag-ide agy">AGY</span>
+                <span>/ AgentVisualizer</span>
+              </div>
+
+              <select id="ctxProjectSelect" class="as-select" aria-label="Select project">
+                <option value="all">All Projects (5)</option>
+                <option value="agent-studio" selected>agent-studio</option>
+                <option value="ui-ux-pro-max">ui-ux-pro-max</option>
+              </select>
+
+              <span class="as-dir-hint" id="ctxDirHint">
+                <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l1.5 2h5a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5v-9z"/></svg>
+                <span>docs/mockups/&lt;slug&gt;/mockup.html</span>
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <!-- ===============================================================
+             MOCKUPS STUDIO VIEW PANEL
+             =============================================================== -->
+        <section class="view-panel" aria-label="Mockups Studio workspace">
+          <div class="sr-only" aria-live="polite" id="mockupsLive"></div>
+
+          <!-- LIVE 3-PANE STUDIO -->
+          <div
+            class="mockups-view"
+            id="mockupsView"
+            data-cover-pane="canvas"
+            data-gallery-collapsed="false"
+            data-has-stub-banner="true"
+          >
+            <!-- Tier 1 (< 640px): Segmented Workspace Switcher -->
+            <div class="mockups-cover-tabs" role="tablist" aria-label="Mockups workspace panes">
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-pane-btn="canvas" aria-selected="true">Canvas</button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-pane-btn="chat" aria-selected="false">
+                <span>Chat</span>
+                <span class="tech-tag is-waiting" id="coverChatBadge">1</span>
+              </button>
+              <button type="button" role="tab" class="cover-subtab-btn" data-cover-pane-btn="gallery" aria-selected="false">
+                <span>Gallery</span>
+                <span class="tech-tag" id="coverGalleryCount">5</span>
+              </button>
+            </div>
+
+            <!-- New Draft Live Notification Banner -->
+            <div class="mk-stub-banner" id="stubBanner" role="status">
+              <div class="mk-stub-banner-msg">
+                <span class="mk-dot is-working" aria-hidden="true"></span>
+                <span>New draft <strong>redesign-06-doctor</strong> started by @ux-designer</span>
+              </div>
+              <div class="mk-stub-banner-actions">
+                <button type="button" class="btn-primary" style="min-block-size:28px;padding:3px 10px;" id="jumpDraftBtn">Jump to draft</button>
+                <button type="button" class="btn-ghost" id="dismissBannerBtn">Dismiss</button>
+              </div>
+            </div>
+
+            <!-- PANE 1: COLLAPSIBLE GALLERY SIDEBAR -->
+            <aside class="pane-card mockups-sidebar" id="mkSidebarPane" aria-label="Mockup gallery">
+              <div class="pane-head">
+                <span class="pane-title" id="sidebarTitle">Mockups (5)</span>
+                <div class="mockups-sidebar-actions">
+                  <button type="button" class="btn-ghost is-icon" id="refreshGalleryBtn" aria-label="Refresh mockups gallery" title="Refresh gallery">
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.6-4.1"/><path d="M16 4v3.5h-3.5"/></svg>
+                  </button>
+                  <button type="button" class="btn-ghost is-icon" id="collapseGalleryBtn" aria-expanded="true" aria-label="Collapse gallery sidebar" title="Collapse gallery">
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5.5L8 10l4.5 4.5"/><path d="M4.5 4.5v11"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="gallery-filter-box">
+                <div class="gallery-search-wrap">
+                  <svg class="gallery-search-ico" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L16.5 16.5"/></svg>
+                  <input type="search" class="gallery-search-input" id="gallerySearch" placeholder="Filter mockups…" aria-label="Filter mockups" />
+                </div>
+                <div class="gallery-filter-chips" role="group" aria-label="Gallery status filter">
+                  <button type="button" class="g-chip" data-gfilter="all" aria-pressed="true">All</button>
+                  <button type="button" class="g-chip" data-gfilter="waiting" aria-pressed="false">Waiting</button>
+                  <button type="button" class="g-chip" data-gfilter="drafting" aria-pressed="false">Drafting</button>
+                </div>
+              </div>
+
+              <div class="mockup-list" id="sidebarList" role="listbox" aria-label="Project mockups"></div>
+            </aside>
+
+            <!-- RESIZER 1: Clean Hairline Grip Pill (Zero Labels) -->
+            <div class="panel-resizer" id="sidebarResizer" data-resizer="mockups-sidebar" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize gallery sidebar and preview stage">
+              <span class="panel-resizer-pill" aria-hidden="true"></span>
+            </div>
+
+            <!-- PANE 2: INTERACTIVE PREVIEW STAGE -->
+            <section class="pane-card mockups-stage" id="mkStagePane" aria-label="Mockup preview stage">
+              <div class="pane-head mockups-stage-head">
+                <div class="mockups-stage-title-wrap">
+                  <button type="button" class="btn-ghost mockups-gallery-trigger" id="openGalleryDlgBtn" aria-haspopup="dialog">
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+                    <span id="triggerGalleryLabel">Gallery (5)</span>
+                  </button>
+                  <h2 class="mockups-stage-title" id="stageTitle">redesign-05-mockups</h2>
+                  <button type="button" class="msc-rev-pill is-auto" id="autoReloadBtn" aria-pressed="true" title="Toggle auto-reload vs pinned manual revision">
+                    <span class="msc-rev-dot" aria-hidden="true"></span>
+                    <span id="autoReloadLabel">Auto-reload</span>
+                  </button>
+                  <button type="button" class="msc-rev-pill is-stale" id="newRevisionBtn" hidden title="Reload latest HTML/CSS changes">
+                    New revision · Reload
+                  </button>
+                </div>
+
+                <div class="mockups-stage-controls" role="toolbar" aria-label="Preview stage controls">
+                  <div class="preset-bar" role="group" aria-label="Viewport size presets">
+                    <button type="button" class="preset-btn" data-preset="cover" aria-pressed="false">
+                      <span class="preset-lbl-full">390px Fold Cover</span>
+                      <span class="preset-lbl-short">390px</span>
+                    </button>
+                    <button type="button" class="preset-btn" data-preset="open" aria-pressed="false">
+                      <span class="preset-lbl-full">780px Fold Open</span>
+                      <span class="preset-lbl-short">780px</span>
+                    </button>
+                    <button type="button" class="preset-btn" data-preset="desktop" aria-pressed="true">
+                      <span class="preset-lbl-full">100% Desktop</span>
+                      <span class="preset-lbl-short">100%</span>
+                    </button>
+                  </div>
+
+                  <div class="mockups-stage-actions">
+                    <button type="button" class="btn-ghost" id="stagePinBtn" aria-pressed="false" title="Inspect DOM element & attach to Session Chat">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/></svg>
+                      <span class="stage-action-label">Inspect</span>
+                    </button>
+                    <button type="button" class="btn-ghost is-icon" id="stageCopyPathBtn" aria-label="Copy mockup file path" title="Copy file path">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="6.5" width="9.5" height="9.5" rx="1.5"/><path d="M13.5 6.5V4.8A1.3 1.3 0 0 0 12.2 3.5H4.8A1.3 1.3 0 0 0 3.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/></svg>
+                    </button>
+                    <button type="button" class="btn-ghost is-icon" id="stageReloadBtn" aria-label="Reload preview frame" title="Reload preview">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.6-4.1"/><path d="M16 4v3.5h-3.5"/></svg>
+                    </button>
+                    <a class="btn-ghost is-icon" id="stageRawLink" href="#raw-preview" aria-label="Open raw HTML in new tab" title="Open raw HTML">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5H5A1.5 1.5 0 0 0 3.5 7v8A1.5 1.5 0 0 0 5 16.5h8A1.5 1.5 0 0 0 14.5 15v-3"/><path d="M11 4.5h4.5V9M15.5 4.5L9.5 10.5"/></svg>
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Element Inspector Mode Banner -->
+              <div class="mockups-pin-banner" id="pinBanner" role="status" hidden>
+                <span><strong>Inspect DOM element:</strong> hover &amp; click any element in the preview canvas to attach its selector &amp; bounds to Session Chat.</span>
+                <button type="button" class="btn-ghost" id="cancelPinBtn">Cancel (Esc)</button>
+              </div>
+
+              <!-- Sandboxed Preview Stage -->
+              <div class="iframe-stage" id="iframeStage" role="region" tabindex="0" aria-label="Sandboxed HTML mockup preview">
+                <div class="stage-preset-readout" id="stagePresetReadout">
+                  <span id="stagePathLabel">docs/mockups/redesign-05-mockups/mockup.html</span>
+                  <span id="stageDimLabel">100% Desktop</span>
+                </div>
+
+                <div class="mockup-frame-sim" id="mockupFrameSim" style="--frame-w:100%;">
+                  <div class="canvas-fold-guide" id="canvasFoldGuide" hidden aria-hidden="true"></div>
+                  <div class="inspect-hud" id="inspectHud" hidden></div>
+                  <div class="pv-shell" id="previewInner"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- RESIZER 2 / HINGE GUTTER -->
+            <div class="panel-resizer" id="chatResizer" data-resizer="mockups-chat" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize preview stage and session chat rail">
+              <span class="panel-resizer-pill" aria-hidden="true"></span>
+            </div>
+            <div class="hinge-gutter" aria-hidden="true"></div>
+
+            <!-- PANE 3: SESSION CHAT & FEEDBACK RAIL -->
+            <aside class="pane-card mockups-chat-pane" id="mkChatPane" aria-label="Mockup session chat">
+              <div class="msc-shell">
+                <header class="msc-header">
+                  <div class="msc-header-top">
+                    <div class="msc-address-group">
+                      <span class="msc-address-pill" id="mscAddressPill">#mockup/redesign-05-mockups</span>
+                      <button type="button" class="btn-ghost" id="copyLinkBtn" aria-label="Copy addressable mockup link">Copy Link</button>
+                    </div>
+                    <span class="msc-status is-waiting" id="mscStatusPill">
+                      <span class="msc-status-dot" aria-hidden="true"></span>
+                      <span id="mscStatusText">Waiting for your reply</span>
+                    </span>
+                  </div>
+
+                  <div class="msc-header-row2">
+                    <div class="msc-target-row">
+                      <span class="msc-target-label">To:</span>
+                      <button type="button" class="msc-target-btn" id="targetTriggerBtn" aria-expanded="false" aria-haspopup="listbox">
+                        <span class="mk-dot is-live" aria-hidden="true"></span>
+                        <span class="msc-target-name" id="targetNameLabel">@ux-designer · live</span>
+                        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+                      </button>
+
+                      <div class="msc-target-popover" id="targetPopover" role="listbox" aria-label="Select feedback target"></div>
+                    </div>
+
+                    <div class="msc-view-seg" role="tablist" aria-label="Chat view mode">
+                      <button type="button" role="tab" class="msc-seg-btn" data-chat-view="stream" aria-selected="true">Stream</button>
+                      <button type="button" role="tab" class="msc-seg-btn" data-chat-view="feedback" aria-selected="false">FEEDBACK.md</button>
+                    </div>
+                    <button type="button" class="btn-ghost is-icon" id="helpGuideBtn" aria-expanded="false" aria-label="How Mockups Studio works" title="How Mockups Studio helps you">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                    </button>
+                  </div>
+                </header>
+
+                <div class="msc-help-callout" id="helpGuideCallout" hidden>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <strong>How Mockups Studio helps your workflow</strong>
+                    <button type="button" class="btn-ghost" id="closeHelpGuideBtn" style="min-block-size:24px;padding:1px 7px;">Hide</button>
+                  </div>
+                  <ul>
+                    <li><strong>Inspect &amp; Pin:</strong> Click <strong>Inspect</strong> then tap any card or button on the canvas to attach its exact CSS selector and size to your note.</li>
+                    <li><strong>Live Agent vs Queue:</strong> Message an active <code>@agent</code> for instant edits, or leave notes in <code>FEEDBACK.md</code> to auto-deliver on the next turn.</li>
+                    <li><strong>Verify Fold 7 &amp; Desktop:</strong> Test <strong>390px Cover</strong>, <strong>780px Open</strong>, and <strong>100% Desktop</strong> presets before approving.</li>
+                  </ul>
+                </div>
+
+                <!-- Stream + Resizable Tabbed QuestionCard Dock -->
+                <div class="msc-stream-wrap" id="mscStreamWrap">
+                  <div class="msc-stream" id="mscStream" role="log" aria-live="polite" aria-label="Mockup feedback conversation"></div>
+
+                  <div class="feedback-viewer" id="feedbackViewer" hidden>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <span class="mono" style="font-size:11.5px;color:var(--text-muted);" id="feedbackFilePath">docs/mockups/redesign-05-mockups/FEEDBACK.md</span>
+                      <div style="display:inline-flex;align-items:center;gap:5px;">
+                        <span class="tech-tag">Durable Log</span>
+                        <button type="button" class="btn-ghost is-icon" id="feedbackHelpBtn" aria-expanded="false" aria-label="About FEEDBACK.md durable log" title="What this helps you do">
+                          <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.4 8a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.5-1.7 2.8M10 14h.01"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="guide-callout" id="feedbackGuideCallout" hidden style="padding:8px 10px;border-radius:var(--radius-xs);border:1px solid var(--accent-border);background:var(--accent-subtle);font-size:12px;color:var(--text-primary);">
+                      <strong>What this helps you do:</strong> Durable notes stored here stay bound to this mockup file so agents automatically pick up unread feedback on their next turn, even across offline sessions.
+                    </div>
+                    <pre class="feedback-log" id="feedbackLogPre"></pre>
+                  </div>
+
+                  <!-- Cycle 1 Approved Pattern: Vertically Resizable + Tabbed QuestionCard Dock -->
+                  <section class="sms-prompt-dock" id="promptDock" aria-label="Pending human review prompt">
+                    <div class="prompt-resizer" id="promptResizer" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize pending prompt dock">
+                      <span class="prompt-resizer-pill" aria-hidden="true"></span>
+                    </div>
+
+                    <div class="qc-dock-head">
+                      <button type="button" class="qc-dock-toggle" id="qcCollapseBtn" aria-expanded="true">
+                        <span class="mk-dot is-waiting" aria-hidden="true"></span>
+                        <span class="qc-dock-agent" id="qcDockTitle">Waiting on you · @ux-designer</span>
+                        <span class="tech-tag is-waiting" id="qcCountTag">3 questions</span>
+                      </button>
+                      <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
+                        <button type="button" class="btn-ghost" id="qcMaximizeBtn" aria-pressed="false">
+                          <span id="qcMaxLabel">Expand</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="qc-step-bar" id="qcStepBar" role="tablist" aria-label="Prompt questions"></div>
+                    <div class="qc-scroll-body" id="qcScrollBody"></div>
+
+                    <div class="qc-foot-actions">
+                      <button type="button" class="btn-primary qc-send-btn" id="qcSendBtn" style="min-block-size:30px;padding:4px 11px;">Send Answer</button>
+                      <button type="button" class="btn-ghost" id="qcPrevBtn">← Prev</button>
+                      <button type="button" class="btn-ghost" id="qcNextBtn">Next →</button>
+                      <span class="mono" id="qcStatusMsg" style="font-size:11px;color:var(--text-muted);margin-left:auto;"></span>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Composer with Pinned Chips & @mention Autocomplete -->
+                <form class="msc-composer" id="mscComposer" novalidate>
+                  <div class="msc-chips-row" id="chipsRow"></div>
+                  <div class="msc-mention-menu" id="mentionMenu" role="listbox" aria-label="Mention agent target" hidden></div>
+
+                  <label class="sr-only" for="mscTextarea">Send feedback or message agent</label>
+                  <textarea id="mscTextarea" class="msc-textarea" rows="2" placeholder="Message @ux-designer or leave critique (type @ to target)…"></textarea>
+
+                  <div class="msc-composer-bar">
+                    <div class="msc-composer-tools">
+                      <button type="button" class="btn-ghost" id="attachViewportBtn" aria-pressed="true" title="Toggle viewport preset chip on sent message">
+                        [100% Desktop]
+                      </button>
+                      <button type="button" class="btn-ghost" id="composerPinBtn" aria-pressed="false" title="Inspect & pin element from preview">
+                        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/></svg>
+                        <span>Pin Element</span>
+                      </button>
+                    </div>
+                    <div class="msc-composer-submit">
+                      <span class="kbd-hint">Enter send · @ mention</span>
+                      <button type="submit" class="btn-primary" id="composerSendBtn" style="min-block-size:30px;padding:4px 12px;">Send</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </aside>
+          </div>
+
+          <!-- EMPTY GALLERY STATE -->
+          <div class="mockups-empty-wrap" id="mockupsEmptyView" hidden>
+            <div class="mockups-empty-card">
+              <div class="empty-icon-box" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+              </div>
+              <h2>No HTML Mockups Found</h2>
+              <p>Add self-contained interactive HTML prototypes under <code>docs/mockups/&lt;slug&gt;/mockup.html</code> (configured in <code>.agent-team/team.yaml</code>) to preview mobile, foldable, and desktop views side by side with live agent feedback.</p>
+              <div class="empty-cmd-box">open_studio({ view: "mockups", mockupId: "feature-slug", createStub: true })</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button type="button" class="btn-primary" id="emptyRefreshBtn">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.6-4.1"/><path d="M16 4v3.5h-3.5"/></svg>
+                  Refresh Gallery
+                </button>
+                <button type="button" class="btn-ghost" id="emptyReturnLiveBtn">Restore Sample Mockups</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TIER 1 & TIER 2 BOTTOM NAV -->
+          <nav class="as-cover-bottom-nav" aria-label="Compact studio navigation">
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2"/><circle cx="5" cy="14.5" r="2"/><circle cx="15" cy="14.5" r="2"/><path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6"/></svg>
+              <span>Studio</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5h13"/><path d="M6 16.5V11M10 16.5V6.5M14 16.5V9"/></svg>
+              <span>Usage</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><path d="M3.5 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/><circle cx="14.2" cy="8" r="2"/><path d="M13.5 12.4c1.8.3 3 1.6 3 3.6"/></svg>
+              <span>Team</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M7.6 3.5v13M12.4 3.5v13M7.6 9.5h4.8"/></svg>
+              <span>Board</span>
+            </button>
+            <button type="button" class="as-cover-btn" aria-current="page">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/></svg>
+              <span>Mockups</span>
+            </button>
+            <button type="button" class="as-cover-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/></svg>
+              <span>Doctor</span>
+            </button>
+          </nav>
+        </section>
+      </div>
+    </div>
+
+    <!-- Native Modal Gallery Sheet (Fold Open & Collapsed Desktop) -->
+    <dialog id="galleryDialog" closedby="any" aria-labelledby="galleryDlgTitle">
+      <div class="dlg-shell">
+        <div class="dlg-head">
+          <h2 id="galleryDlgTitle">Project Mockups (5)</h2>
+          <button type="button" class="btn-ghost" id="closeGalleryDlgBtn" autofocus>Close</button>
+        </div>
+        <div class="dlg-body" id="galleryDlgList" role="listbox" aria-label="Select project mockup"></div>
+      </div>
+    </dialog>
+
+    <!-- Native Bottom Sheet for Target Picker on Fold Cover (< 640px) -->
+    <dialog id="targetSheetDialog" class="bottom-sheet-dialog" closedby="any" aria-labelledby="targetSheetTitle">
+      <div class="dlg-shell">
+        <div class="dlg-head">
+          <h2 id="targetSheetTitle">Send Feedback To</h2>
+          <button type="button" class="btn-ghost" id="closeTargetSheetBtn" autofocus>Close</button>
+        </div>
+        <div class="dlg-body" id="targetSheetList"></div>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        const MOCKUPS = [
+          {
+            id: "redesign-05-mockups",
+            title: "Mockups Studio Redesign",
+            relPath: "docs/mockups/redesign-05-mockups/mockup.html",
+            projectId: "agent-studio",
+            state: "waiting",
+            isStub: false,
+            unread: 1,
+            agentId: "ux-designer",
+            agentLabel: "UX Designer",
+            statusText: "Waiting for your reply",
+            hasPrompt: true,
+            previewCards: [
+              { sel: "aside.mockups-sidebar", cls: "", tag: "PANE 1", title: "Collapsible Gallery Sidebar", text: "Search filter, status dots, drafting badges, and project tags (scoped in embed=1)." },
+              { sel: "section.mockups-stage", cls: "is-wait", tag: "PANE 2", title: "Sandboxed Preview Stage", text: "390px / 780px / 100% viewport switcher, auto-reload vs manual hold, and DOM Inspect pinning." },
+              { sel: "aside.mockups-chat-pane", cls: "", tag: "PANE 3", title: "Session Chat & Feedback Rail", text: "Addressable #mockup/slug thread, FEEDBACK.md viewer, @mention autocomplete, and docked QuestionCard." },
+              { sel: "button.qc-primary-btn", cls: "is-warn", tag: "PRIMARY CTA", title: "Signal Emerald Action", text: "Click any element while Inspect mode is active to attach its CSS selector & bounds to chat." }
+            ],
+            messages: [
+              {
+                id: "m1", role: "agent", author: "ux-designer", time: "2m ago", badge: "Prompt",
+                ctx: ["Cycle 5", "Precision Obsidian"],
+                text: "Published Cycle 5 Mockups Studio redesign: replaced legacy #090e19 navy surfaces with neutral carbon tokens, added gallery search/filter chips, unified 1.5px SVG icons, and docked the Cycle 1 resizable tabbed QuestionCard."
+              },
+              {
+                id: "m2", role: "human", author: "You", time: "1m ago", badge: "Sent to @ux-designer",
+                ctx: ["780px Unfolded", "@ux-designer", "button.qc-primary-btn \"Send Answer\""],
+                text: "Verify that Pin Element switches automatically to Chat on 390px Fold Cover and preserves 1fr 1fr Canvas + Chat across the 780px hinge."
+              }
+            ],
+            feedbackMd: "## 2026-12-14T02:32:00Z (780px Unfolded · @ux-designer)\n[Element: button.qc-primary-btn \"Send Answer\"]\nVerify that Pin Element switches automatically to Chat on 390px Fold Cover and preserves 1fr 1fr Canvas + Chat across the 780px hinge."
+          },
+          {
+            id: "redesign-06-doctor",
+            title: "Doctor & Setup Wizard",
+            relPath: "docs/mockups/redesign-06-doctor/mockup.html",
+            projectId: "agent-studio",
+            state: "drafting",
+            isStub: true,
+            unread: 0,
+            agentId: "ux-designer",
+            agentLabel: "UX Designer",
+            statusText: "@ux-designer working · 0:38",
+            hasPrompt: false,
+            working: {
+              headline: "Drafting initial mockup…",
+              detail: "Building IDE health cards (embed=1 single-IDE vs standalone 3-IDE) and re-eval wizard.",
+              elapsed: "0:38",
+              steps: [
+                { tool: "read_file", sum: "Audited Doctor.ts & SetupGuide.ts", status: "done" },
+                { tool: "write_file", sum: "Streaming Precision Obsidian health cards to mockup.html", status: "running" }
+              ]
+            },
+            previewCards: [
+              { sel: "div.ide-health-card", cls: "is-wait", tag: "DRAFTING STUB", title: "Antigravity Plugin Health", text: "Live drafting in progress — auto-reload refreshes the stage whenever the file updates." },
+              { sel: "button.doctor-test-btn", cls: "", tag: "WIZARD", title: "Send Test Telemetry Event", text: "Verifies SSE connectivity across host IDE and Agent Studio server." }
+            ],
+            messages: [
+              {
+                id: "m-doc-1", role: "agent", author: "ux-designer", time: "just now", badge: "Drafting",
+                ctx: ["Cycle 6"],
+                text: "Created live drafting stub for Doctor & Setup Wizard. Replacing stub with interactive health & onboarding cards shortly."
+              }
+            ],
+            feedbackMd: ""
+          },
+          {
+            id: "redesign-04-board",
+            title: "Agile Board Redesign",
+            relPath: "docs/mockups/redesign-04-board/mockup.html",
+            projectId: "agent-studio",
+            state: "unread",
+            isStub: false,
+            unread: 2,
+            agentId: "ux-designer",
+            agentLabel: "UX Designer",
+            statusText: "Updated · Ready for review",
+            hasPrompt: false,
+            previewCards: [
+              { sel: "div.kanban-grid", cls: "", tag: "KANBAN", title: "Sprint S1 Lane Grid", text: "Filterable ready / design / dev / test / done columns with QA gate badges." },
+              { sel: "aside.board-side-col", cls: "", tag: "INSPECTOR", title: "Bugs & QA Testruns", text: "1fr 1fr split on Fold 7 Open; bottom-sheet inspector on Fold 7 Cover." }
+            ],
+            messages: [
+              {
+                id: "m-b1", role: "human", author: "You", time: "14m ago", badge: "Queued in FEEDBACK.md",
+                ctx: ["100% Desktop", "@ux-designer"],
+                text: "Keep QA gate status tags at 4px --radius-xs so they align with Cycle 1 status tags."
+              }
+            ],
+            feedbackMd: "## 2026-12-14T02:18:00Z (100% Desktop)\nKeep QA gate status tags at 4px --radius-xs so they align with Cycle 1 status tags."
+          },
+          {
+            id: "redesign-02-usage",
+            title: "Usage Insights Redesign",
+            relPath: "docs/mockups/redesign-02-usage/mockup.html",
+            projectId: "ui-ux-pro-max",
+            state: "approved",
+            isStub: false,
+            unread: 0,
+            agentId: "ux-designer",
+            agentLabel: "UX Designer",
+            statusText: "Updated · Ready for review",
+            hasPrompt: false,
+            previewCards: [
+              { sel: "div.token-comp-bar", cls: "", tag: "TOKENS", title: "5-Segment Composition", text: "Input, Output, Cache Read, Cache Write, and Thinking tokens with tabular-nums alignment." },
+              { sel: "section.retro-panel", cls: "", tag: "RETRO", title: "Session Retrospectives", text: "Compact telemetry deltas and routing efficiency indicators." }
+            ],
+            messages: [
+              {
+                id: "m-u1", role: "agent", author: "ux-designer", time: "28m ago", badge: "Updated",
+                ctx: ["Cycle 2"],
+                text: "Synced Precision Obsidian chart palette and tabular-nums KPI strip."
+              }
+            ],
+            feedbackMd: ""
+          },
+          {
+            id: "redesign-01-live-studio",
+            title: "Live Studio Redesign",
+            relPath: "docs/mockups/redesign-01-live-studio/mockup.html",
+            projectId: "agent-studio",
+            state: "approved",
+            isStub: false,
+            unread: 0,
+            agentId: "ux-designer",
+            agentLabel: "UX Designer",
+            statusText: "Approved as-is",
+            hasPrompt: false,
+            previewCards: [
+              { sel: "svg.topo-canvas", cls: "", tag: "APPROVED", title: "Grouped + Mesh Topology", text: "40/55/70% context zone meters, Execution Checklist, and Timeline Scrubber." },
+              { sel: "section.sms-prompt-dock", cls: "", tag: "APPROVED", title: "Tabbed QuestionCard Dock", text: "Clean #promptResizer grip pill and horizontal question tabs." }
+            ],
+            messages: [
+              {
+                id: "m-l1", role: "human", author: "You", time: "42m ago", badge: "Answered prompt",
+                ctx: ["100% Desktop", "@ux-designer"],
+                text: "Approved as-is. Keep the clean grip pill on resizable docks without noisy text labels."
+              }
+            ],
+            feedbackMd: "## 2026-12-14T02:05:00Z (100% Desktop)\nApproved as-is. Keep the clean grip pill on resizable docks without noisy text labels."
+          }
+        ];
+
+        const TARGETS = [
+          { agentId: "ux-designer", label: "UX Designer · Cycle 5", sessionId: "sess-ux-5", status: "live" },
+          { agentId: "orchestrator", label: "Coordinator · S1-134", sessionId: "sess-orch-1", status: "live" },
+          { agentId: "frontend-engineer", label: "Frontend Engineer", sessionId: "sess-fe-1", status: "roster" },
+          { agentId: "__feedback__", label: "Save local critique note only", sessionId: "", status: "queue" }
+        ];
+
+        const QC_QUESTIONS = [
+          {
+            id: "q1",
+            header: "Cycle 5 Sign-Off",
+            type: "single_select",
+            question: "Approve Cycle 5 (Mockups Studio) layout, inspector pinning & resizable dock?",
+            options: [
+              { label: "Approve Cycle 5 as-is", recommended: true, desc: "Lock pages/mockups.md and broadcast sync to active sibling cycles." },
+              { label: "Adjust density or controls", desc: "Keep 3-pane structure but refine toolbar spacing or defaults." }
+            ],
+            selected: ["Approve Cycle 5 as-is"],
+            customOpen: false,
+            customText: ""
+          },
+          {
+            id: "q2",
+            header: "Ergonomic Priorities",
+            type: "multi_select",
+            question: "Which Mockups Studio behaviors should frontend-engineer lock in QA?",
+            options: [
+              { label: "Auto-switch Cover tab Canvas -> Chat on Pin", recommended: true, desc: "Zero friction when inspecting an element on 390px screens." },
+              { label: "Preserve 1fr 1fr Canvas + Chat on Fold Open", desc: "Gallery opens via native <dialog closedby=\"any\"> sheet." },
+              { label: "Docked resizable tabbed QuestionCard", desc: "Clean grip pill + horizontal question tabs + 82% max height." }
+            ],
+            selected: ["Auto-switch Cover tab Canvas -> Chat on Pin", "Preserve 1fr 1fr Canvas + Chat on Fold Open"],
+            customOpen: false,
+            customText: ""
+          },
+          {
+            id: "q3",
+            header: "Cycle 5 Notes",
+            type: "text",
+            question: "Any additional refinements for Mockups Studio?",
+            options: [],
+            selected: [],
+            customOpen: true,
+            customText: ""
+          }
+        ];
+
+        const PRESETS = {
+          cover: { width: "390px", label: "390px Fold Cover", chip: "390px Cover" },
+          open: { width: "780px", label: "780px Fold Open", chip: "780px Unfolded" },
+          desktop: { width: "100%", label: "100% Desktop", chip: "100% Desktop" }
+        };
+
+        const state = {
+          theme: "dark",
+          scope: "standalone",
+          sim: "desktop",
+          scenario: "live",
+          offline: false,
+          selectedId: "redesign-05-mockups",
+          galleryCollapsed: false,
+          gallerySearch: "",
+          galleryFilter: "all",
+          bannerVisible: true,
+          preset: "desktop",
+          autoReload: true,
+          pendingRevision: false,
+          pinMode: false,
+          coverPane: "canvas",
+          chatView: "stream",
+          targetAgentId: "ux-designer",
+          attachViewport: true,
+          pinnedChips: [
+            { id: "chip-1", selector: "aside.mockups-sidebar", preview: "Gallery (5)", rect: "248×680" }
+          ],
+          qcActiveIdx: 0,
+          promptDockCollapsed: false,
+          promptDockMaximized: false,
+          promptDockHeight: 230,
+          sidebarWidth: 248,
+          chatWidth: 410,
+          mentionOpen: false,
+          mentionIdx: 0,
+          mentionRange: null
+        };
+
+        const frame = document.getElementById("studioFrame");
+        const viewEl = document.getElementById("mockupsView");
+        const emptyViewEl = document.getElementById("mockupsEmptyView");
+        const galleryDlg = document.getElementById("galleryDialog");
+        const targetSheetDlg = document.getElementById("targetSheetDialog");
+
+        function esc(s) {
+          return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        function announce(msg) {
+          const el = document.getElementById("mockupsLive");
+          if (el) el.textContent = msg;
+        }
+
+        function setPressedGroup(attr, val) {
+          document.querySelectorAll(`[${attr}]`).forEach((b) => {
+            b.setAttribute("aria-pressed", b.getAttribute(attr) === val ? "true" : "false");
+          });
+        }
+
+        function getActiveMockup() {
+          return MOCKUPS.find((m) => m.id === state.selectedId) || MOCKUPS[0];
+        }
+
+        function filteredMockups() {
+          const q = state.gallerySearch.trim().toLowerCase();
+          return MOCKUPS.filter((m) => {
+            if (state.scope === "embed" && m.projectId !== "agent-studio") return false;
+            if (state.galleryFilter === "waiting" && !m.hasPrompt) return false;
+            if (state.galleryFilter === "drafting" && !m.isStub) return false;
+            if (q && !m.title.toLowerCase().includes(q) && !m.id.toLowerCase().includes(q) && !m.relPath.toLowerCase().includes(q)) return false;
+            return true;
+          });
+        }
+
+        function applyTopbarState() {
+          document.documentElement.setAttribute("data-theme", state.theme);
+          setPressedGroup("data-set-theme", state.theme);
+          setPressedGroup("data-set-scope", state.scope);
+          setPressedGroup("data-set-sim", state.sim);
+          setPressedGroup("data-set-scenario", state.scenario);
+
+          frame.setAttribute("data-sim", state.sim);
+          frame.setAttribute("data-scope", state.scope);
+
+          const isEmbed = state.scope === "embed";
+          document.getElementById("embedScopeChip").hidden = !isEmbed;
+          document.getElementById("ctxProjectSelect").hidden = isEmbed;
+
+          const isEmpty = state.scenario === "empty";
+          viewEl.hidden = isEmpty;
+          emptyViewEl.hidden = !isEmpty;
+
+          const sseBadge = document.getElementById("hdrSseBadge");
+          sseBadge.classList.toggle("is-offline", state.offline);
+          document.getElementById("hdrSseText").textContent = state.offline ? "OFFLINE" : "LIVE";
+          document.getElementById("hdrWaitingBtn").hidden = isEmpty || state.offline;
+
+          renderAll();
+        }
+
+        function renderGalleryLists() {
+          const items = filteredMockups();
+          const total = state.scope === "embed" ? MOCKUPS.filter((m) => m.projectId === "agent-studio").length : MOCKUPS.length;
+          document.getElementById("sidebarTitle").textContent = `Mockups (${total})`;
+          document.getElementById("triggerGalleryLabel").textContent = `Gallery (${total})`;
+          document.getElementById("coverGalleryCount").textContent = String(total);
+          document.getElementById("galleryDlgTitle").textContent = `Project Mockups (${total})`;
+
+          const html = items.length === 0
+            ? `<div style="padding:16px;text-align:center;font-size:12px;color:var(--text-muted);">No mockups match filter.</div>`
+            : items.map((m) => {
+              const sel = m.id === state.selectedId;
+              const badge = m.isStub
+                ? `<span class="tech-tag is-drafting">Drafting</span>`
+                : m.hasPrompt
+                  ? `<span class="mk-dot is-waiting" title="Waiting for reply" aria-label="Waiting for reply"></span>`
+                  : m.unread > 0
+                    ? `<span class="tech-tag is-unread">${m.unread} note${m.unread > 1 ? "s" : ""}</span>`
+                    : `<span class="tech-tag is-approved">Ready</span>`;
+              const proj = state.scope === "embed" ? "" : `<span class="tech-tag is-proj">${esc(m.projectId)}</span>`;
+              return `
+                <button type="button" role="option" class="mockup-item" data-pick-mockup="${esc(m.id)}" aria-selected="${sel ? "true" : "false"}" data-has-prompt="${m.hasPrompt ? "true" : "false"}">
+                  <div class="mockup-item-top">
+                    <span class="mockup-item-title">${esc(m.title)}</span>
+                    <span class="mockup-item-badges">${badge}</span>
+                  </div>
+                  <div class="mockup-item-meta">
+                    ${proj}
+                    <span class="mockup-item-path">${esc(m.relPath)}</span>
+                  </div>
+                </button>
+              `;
+            }).join("");
+
+          document.getElementById("sidebarList").innerHTML = html;
+          document.getElementById("galleryDlgList").innerHTML = html;
+        }
+
+        function renderStage() {
+          const m = getActiveMockup();
+          const showBanner = state.bannerVisible && state.selectedId !== "redesign-06-doctor";
+          document.getElementById("stubBanner").hidden = !showBanner;
+          viewEl.setAttribute("data-has-stub-banner", showBanner ? "true" : "false");
+          viewEl.setAttribute("data-gallery-collapsed", state.galleryCollapsed ? "true" : "false");
+          viewEl.setAttribute("data-cover-pane", state.coverPane);
+
+          document.getElementById("stageTitle").textContent = m.id;
+          document.getElementById("stagePathLabel").textContent = m.relPath;
+
+          const pMeta = PRESETS[state.preset] || PRESETS.desktop;
+          document.getElementById("stageDimLabel").textContent = pMeta.label;
+          document.getElementById("mockupFrameSim").style.setProperty("--frame-w", pMeta.width);
+          document.getElementById("canvasFoldGuide").hidden = state.preset !== "open";
+
+          setPressedGroup("data-preset", state.preset);
+          setPressedGroup("data-gfilter", state.galleryFilter);
+
+          const revBtn = document.getElementById("autoReloadBtn");
+          revBtn.setAttribute("aria-pressed", String(state.autoReload));
+          revBtn.className = `msc-rev-pill ${state.autoReload ? (m.isStub ? "is-drafting" : "is-auto") : ""}`;
+          document.getElementById("autoReloadLabel").textContent = state.autoReload ? (m.isStub ? "Drafting live…" : "Auto-reload") : "Manual hold";
+          document.getElementById("newRevisionBtn").hidden = !state.pendingRevision;
+
+          document.getElementById("pinBanner").hidden = !state.pinMode;
+          document.getElementById("stagePinBtn").setAttribute("aria-pressed", String(state.pinMode));
+          document.getElementById("composerPinBtn").setAttribute("aria-pressed", String(state.pinMode));
+          document.getElementById("mockupFrameSim").classList.toggle("is-inspecting", state.pinMode);
+          if (!state.pinMode) document.getElementById("inspectHud").hidden = true;
+
+          // Render interactive miniature mockup preview inside canvas
+          const inner = document.getElementById("previewInner");
+          inner.innerHTML = `
+            <div class="pv-head" data-inspectable="header.as-context-bar" data-text="${esc(m.title)}">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span class="tech-tag ${m.isStub ? "is-drafting" : "is-approved"}">${m.isStub ? "STUB · DRAFTING" : "PREVIEW"}</span>
+                <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.title)}</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--text-muted);">${esc(pMeta.chip)}</span>
+            </div>
+            <div class="pv-body">
+              ${m.previewCards.map((c) => `
+                <div class="pv-card ${c.cls}" data-inspectable="${esc(c.sel)}" data-text="${esc(c.title)}">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                    <span class="tech-tag">${esc(c.tag)}</span>
+                    <span class="mono" style="font-size:10.5px;color:var(--text-muted);">${esc(c.sel.split(".")[0])}</span>
+                  </div>
+                  <strong style="font-size:12.5px;">${esc(c.title)}</strong>
+                  <span style="font-size:12px;color:var(--text-secondary);line-height:1.4;">${esc(c.text)}</span>
+                  <div class="pv-cta-row">
+                    <button type="button" class="pv-btn-primary" data-inspectable="button.qc-primary-btn" data-text="Send Answer">Inspect CTA</button>
+                    <button type="button" class="pv-btn-ghost" data-inspectable="button.btn-ghost" data-text="Details">Details</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }
+
+        function renderTargets() {
+          const cur = TARGETS.find((t) => t.agentId === state.targetAgentId) || TARGETS[0];
+          document.getElementById("targetNameLabel").textContent =
+            cur.agentId === "__feedback__" ? "FEEDBACK.md only" : `@${cur.agentId}${cur.sessionId ? " · live" : ""}`;
+
+          const listHtml = TARGETS.map((t) => {
+            const active = t.agentId === state.targetAgentId;
+            const title = t.agentId === "__feedback__" ? "FEEDBACK.md only" : `@${t.agentId}`;
+            const tagCls = t.status === "live" ? "is-approved" : t.status === "queue" ? "is-waiting" : "";
+            return `
+              <button type="button" class="msc-target-option" data-pick-target="${esc(t.agentId)}" aria-pressed="${active ? "true" : "false"}">
+                <span style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+                  <strong style="font-size:12px;">${esc(title)}</strong>
+                  <span style="font-size:11px;color:var(--text-muted);">${esc(t.label)}</span>
+                </span>
+                <span class="tech-tag ${tagCls}">${esc(t.status)}</span>
+              </button>
+            `;
+          }).join("");
+
+          document.getElementById("targetPopover").innerHTML = listHtml;
+          document.getElementById("targetSheetList").innerHTML = listHtml;
+        }
+
+        function renderChat() {
+          const m = getActiveMockup();
+          document.getElementById("mscAddressPill").textContent = `#mockup/${m.id}`;
+
+          const pill = document.getElementById("mscStatusPill");
+          const statusTxt = document.getElementById("mscStatusText");
+          if (state.offline) {
+            pill.className = "msc-status is-offline";
+            statusTxt.textContent = "Offline · saves to FEEDBACK.md";
+          } else if (m.hasPrompt) {
+            pill.className = "msc-status is-waiting";
+            statusTxt.textContent = m.statusText;
+          } else if (m.isStub) {
+            pill.className = "msc-status is-working";
+            statusTxt.textContent = m.statusText;
+          } else {
+            pill.className = "msc-status is-updated";
+            statusTxt.textContent = m.statusText;
+          }
+
+          renderTargets();
+
+          document.querySelectorAll("[data-chat-view]").forEach((b) => {
+            b.setAttribute("aria-selected", b.getAttribute("data-chat-view") === state.chatView ? "true" : "false");
+          });
+
+          const streamEl = document.getElementById("mscStream");
+          const fbViewer = document.getElementById("feedbackViewer");
+          streamEl.hidden = state.chatView !== "stream";
+          fbViewer.hidden = state.chatView !== "feedback";
+
+          document.getElementById("feedbackFilePath").textContent = `docs/mockups/${m.id}/FEEDBACK.md`;
+          document.getElementById("feedbackLogPre").textContent = m.feedbackMd || "(No FEEDBACK.md entries logged yet for this mockup.)";
+
+          const msgsHtml = m.messages.map((msg) => `
+            <article class="msc-msg ${msg.role === "human" ? "is-human" : "is-agent"}">
+              <header class="msc-msg-head">
+                <span class="msc-msg-author">${esc(msg.author)}</span>
+                ${msg.badge ? `<span class="tech-tag ${msg.role === "human" ? "is-approved" : "is-unread"}">${esc(msg.badge)}</span>` : ""}
+                <time class="msc-msg-time">${esc(msg.time)}</time>
+              </header>
+              ${msg.ctx && msg.ctx.length ? `<div class="msc-msg-context">${msg.ctx.map((c) => `<span class="msc-ctx-tag ${c.includes(".") || c.includes("#") ? "is-element" : ""}">${esc(c)}</span>`).join("")}</div>` : ""}
+              <p class="msc-msg-body">${esc(msg.text)}</p>
+            </article>
+          `).join("");
+
+          const workingHtml = m.working ? `
+            <article class="msc-working-card">
+              <div class="msc-working-head">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="mk-dot is-working" aria-hidden="true"></span>
+                  <strong>@${esc(m.agentId)}</strong>
+                  <span class="tech-tag is-drafting">Working</span>
+                </div>
+                <span class="mono" style="font-size:11px;color:var(--status-wait-fg);">${esc(m.working.elapsed)}</span>
+              </div>
+              <div style="font-size:12.5px;font-weight:600;">${esc(m.working.headline)}</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">${esc(m.working.detail)}</div>
+              <details class="msc-working-steps" open>
+                <summary>Recent steps (${m.working.steps.length})</summary>
+                <ul class="msc-working-steps-list">
+                  ${m.working.steps.map((s) => `<li><span class="tech-tag" style="margin-right:5px;">${esc(s.tool)}</span>${esc(s.sum)}</li>`).join("")}
+                </ul>
+              </details>
+            </article>
+          ` : "";
+
+          streamEl.innerHTML = msgsHtml + workingHtml;
+
+          // Show docked QuestionCard only when active mockup has a pending prompt
+          const dock = document.getElementById("promptDock");
+          dock.hidden = !m.hasPrompt || state.offline;
+          if (!dock.hidden) {
+            renderQuestionCard();
+            requestAnimationFrame(syncPromptDockLayout);
+          }
+
+          // Pinned Element Chips & Viewport Button
+          const chipsRow = document.getElementById("chipsRow");
+          chipsRow.hidden = state.pinnedChips.length === 0;
+          chipsRow.innerHTML = state.pinnedChips.map((c) => `
+            <span class="msc-chip">
+              <span class="msc-chip-label">${esc(c.selector)}${c.preview ? ` "${esc(c.preview)}"` : ""}${c.rect ? ` · ${esc(c.rect)}` : ""}</span>
+              <button type="button" class="msc-chip-remove" data-remove-chip="${esc(c.id)}" aria-label="Remove pinned element ${esc(c.selector)}">×</button>
+            </span>
+          `).join("");
+
+          const pMeta = PRESETS[state.preset] || PRESETS.desktop;
+          const vpBtn = document.getElementById("attachViewportBtn");
+          vpBtn.textContent = `[${pMeta.chip}]`;
+          vpBtn.setAttribute("aria-pressed", String(state.attachViewport));
+
+          const tgtLabel = state.targetAgentId === "__feedback__" ? "FEEDBACK.md" : `@${state.targetAgentId}`;
+          document.getElementById("mscTextarea").placeholder = `Message ${tgtLabel} or leave critique (type @ to target)…`;
+        }
+
+        function isQcAnswered(q) {
+          return q.selected.length > 0 || q.customText.trim().length > 0;
+        }
+
+        function renderQuestionCard() {
+          const stepBar = document.getElementById("qcStepBar");
+          const body = document.getElementById("qcScrollBody");
+          const answeredCount = QC_QUESTIONS.filter(isQcAnswered).length;
+
+          stepBar.innerHTML = QC_QUESTIONS.map((q, idx) => {
+            const active = idx === state.qcActiveIdx;
+            const ans = isQcAnswered(q);
+            return `
+              <button type="button" role="tab" class="qc-step-tab ${ans ? "is-answered" : ""}" data-qc-step="${idx}" tabindex="${active ? "0" : "-1"}" aria-selected="${active ? "true" : "false"}">
+                <span>${idx + 1}. ${esc(q.header)}</span>
+                ${ans ? `<span class="qc-step-check" aria-label="answered">✓</span>` : ""}
+              </button>
+            `;
+          }).join("") + `<span class="qc-progress-txt">${answeredCount}/${QC_QUESTIONS.length} answered</span>`;
+
+          const q = QC_QUESTIONS[state.qcActiveIdx] || QC_QUESTIONS[0];
+          const isText = q.type === "text" || q.options.length === 0;
+          const inpType = q.type === "multi_select" ? "checkbox" : "radio";
+
+          body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span class="tech-tag">Q${state.qcActiveIdx + 1} · ${q.type === "multi_select" ? "Multi Select" : isText ? "Free Text" : "Single Select"}</span>
+              <span class="mono" style="font-size:11px;color:var(--text-muted);">${state.qcActiveIdx + 1} / ${QC_QUESTIONS.length}</span>
+            </div>
+            <div class="qc-title">${esc(q.question)}</div>
+            ${!isText ? `
+              <div class="qc-options" role="${q.type === "multi_select" ? "group" : "radiogroup"}" aria-label="${esc(q.header)}">
+                ${q.options.map((opt) => {
+                  const checked = q.selected.includes(opt.label);
+                  return `
+                    <label class="qc-opt">
+                      <input type="${inpType}" name="qc-${q.id}" data-qc-opt value="${esc(opt.label)}" ${checked ? "checked" : ""} />
+                      <div style="flex:1;min-width:0;">
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <strong>${esc(opt.label)}</strong>
+                          ${opt.recommended ? `<span class="tech-tag is-approved">Recommended</span>` : ""}
+                        </div>
+                        ${opt.desc ? `<span class="qc-opt-sub">${esc(opt.desc)}</span>` : ""}
+                      </div>
+                    </label>
+                  `;
+                }).join("")}
+              </div>
+              <div>
+                <button type="button" class="btn-ghost" id="qcCustomToggleBtn" aria-expanded="${q.customOpen ? "true" : "false"}">
+                  ${q.customOpen ? "▾ Hide custom reply" : "+ Other / Custom reply"}
+                </button>
+              </div>
+            ` : ""}
+            ${isText || q.customOpen ? `
+              <textarea class="qc-textarea" id="qcCustomNotes" aria-label="Custom response" placeholder="Type your response…">${esc(q.customText)}</textarea>
+            ` : ""}
+          `;
+
+          document.getElementById("qcPrevBtn").disabled = state.qcActiveIdx <= 0;
+          document.getElementById("qcNextBtn").disabled = state.qcActiveIdx >= QC_QUESTIONS.length - 1;
+        }
+
+        function renderCoverTabs() {
+          document.querySelectorAll("[data-cover-pane-btn]").forEach((b) => {
+            b.setAttribute("aria-selected", b.getAttribute("data-cover-pane-btn") === state.coverPane ? "true" : "false");
+          });
+        }
+
+        function syncPaneWidths() {
+          viewEl.style.setProperty("--mockups-sidebar", `${state.sidebarWidth}px`);
+          viewEl.style.setProperty("--mockups-chat", `${state.chatWidth}px`);
+        }
+
+        function getPromptDockBounds() {
+          const wrapRect = document.getElementById("mscStreamWrap").getBoundingClientRect();
+          const wrapH = wrapRect.height > 0 ? wrapRect.height : 420;
+          return { minH: 132, maxH: Math.max(220, Math.round(wrapH * 0.82)) };
+        }
+
+        function syncPromptDockLayout() {
+          const dock = document.getElementById("promptDock");
+          const resizer = document.getElementById("promptResizer");
+          if (!dock || dock.hidden) return;
+          dock.classList.toggle("is-collapsed", state.promptDockCollapsed);
+          document.getElementById("qcCollapseBtn").setAttribute("aria-expanded", String(!state.promptDockCollapsed));
+
+          const { minH, maxH } = getPromptDockBounds();
+          const h = state.promptDockMaximized ? maxH : Math.max(minH, Math.min(maxH, state.promptDockHeight));
+          dock.style.setProperty("--prompt-dock-h", `${h}px`);
+          resizer.setAttribute("aria-valuemin", String(minH));
+          resizer.setAttribute("aria-valuemax", String(maxH));
+          resizer.setAttribute("aria-valuenow", String(h));
+          document.getElementById("qcMaximizeBtn").setAttribute("aria-pressed", String(state.promptDockMaximized));
+          document.getElementById("qcMaxLabel").textContent = state.promptDockMaximized ? "Restore" : "Expand";
+        }
+
+        function renderAll() {
+          syncPaneWidths();
+          renderGalleryLists();
+          renderStage();
+          renderChat();
+          renderCoverTabs();
+        }
+
+        // Event Delegation
+        document.addEventListener("click", (e) => {
+          const t = e.target;
+
+          const themeBtn = t.closest("[data-set-theme]");
+          if (themeBtn) { state.theme = themeBtn.getAttribute("data-set-theme"); applyTopbarState(); return; }
+          if (t.closest("#hdrThemeBtn")) { state.theme = state.theme === "dark" ? "light" : "dark"; applyTopbarState(); return; }
+
+          const scopeBtn = t.closest("[data-set-scope]");
+          if (scopeBtn) { state.scope = scopeBtn.getAttribute("data-set-scope"); applyTopbarState(); return; }
+
+          const simBtn = t.closest("[data-set-sim]");
+          if (simBtn) { state.sim = simBtn.getAttribute("data-set-sim"); applyTopbarState(); return; }
+
+          const scenBtn = t.closest("[data-set-scenario]");
+          if (scenBtn) { state.scenario = scenBtn.getAttribute("data-set-scenario"); applyTopbarState(); return; }
+
+          if (t.closest("#hdrSseBadge")) { state.offline = !state.offline; applyTopbarState(); return; }
+
+          if (t.closest("#emptyRefreshBtn") || t.closest("#emptyReturnLiveBtn")) {
+            state.scenario = "live";
+            applyTopbarState();
+            return;
+          }
+
+          if (t.closest("#hdrWaitingBtn")) {
+            state.selectedId = "redesign-05-mockups";
+            state.coverPane = "chat";
+            state.promptDockCollapsed = false;
+            renderAll();
+            return;
+          }
+
+          const covBtn = t.closest("[data-cover-pane-btn]");
+          if (covBtn) { state.coverPane = covBtn.getAttribute("data-cover-pane-btn"); renderAll(); return; }
+
+          const gfBtn = t.closest("[data-gfilter]");
+          if (gfBtn) { state.galleryFilter = gfBtn.getAttribute("data-gfilter"); renderGalleryLists(); setPressedGroup("data-gfilter", state.galleryFilter); return; }
+
+          const pickMock = t.closest("[data-pick-mockup]");
+          if (pickMock) {
+            state.selectedId = pickMock.getAttribute("data-pick-mockup");
+            state.pinMode = false;
+            state.pendingRevision = false;
+            if (galleryDlg.open) galleryDlg.close();
+            if (state.coverPane === "gallery") state.coverPane = "canvas";
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#jumpDraftBtn")) {
+            state.selectedId = "redesign-06-doctor";
+            state.bannerVisible = false;
+            if (state.sim === "fold-cover") state.coverPane = "canvas";
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#dismissBannerBtn")) { state.bannerVisible = false; renderStage(); return; }
+          if (t.closest("#helpGuideBtn")) {
+            const box = document.getElementById("helpGuideCallout");
+            const next = box.hidden;
+            box.hidden = !next;
+            document.getElementById("helpGuideBtn").setAttribute("aria-expanded", String(next));
+            return;
+          }
+          if (t.closest("#closeHelpGuideBtn")) {
+            document.getElementById("helpGuideCallout").hidden = true;
+            document.getElementById("helpGuideBtn").setAttribute("aria-expanded", "false");
+            return;
+          }
+          if (t.closest("#feedbackHelpBtn")) {
+            const box = document.getElementById("feedbackGuideCallout");
+            const next = box.hidden;
+            box.hidden = !next;
+            document.getElementById("feedbackHelpBtn").setAttribute("aria-expanded", String(next));
+            return;
+          }
+          if (t.closest("#collapseGalleryBtn")) { state.galleryCollapsed = !state.galleryCollapsed; renderStage(); return; }
+          if (t.closest("#openGalleryDlgBtn")) { renderGalleryLists(); if (!galleryDlg.open) galleryDlg.showModal(); return; }
+          if (t.closest("#closeGalleryDlgBtn")) { galleryDlg.close(); return; }
+          if (t.closest("#closeTargetSheetBtn")) { targetSheetDlg.close(); return; }
+
+          const presetBtn = t.closest("[data-preset]");
+          if (presetBtn) { state.preset = presetBtn.getAttribute("data-preset"); renderStage(); renderChat(); return; }
+
+          if (t.closest("#autoReloadBtn")) {
+            state.autoReload = !state.autoReload;
+            state.pendingRevision = !state.autoReload;
+            renderStage();
+            return;
+          }
+
+          if (t.closest("#newRevisionBtn") || t.closest("#stageReloadBtn") || t.closest("#refreshGalleryBtn")) {
+            state.pendingRevision = false;
+            renderStage();
+            announce("Preview reloaded");
+            return;
+          }
+
+          if (t.closest("#stageCopyPathBtn")) {
+            const btn = document.getElementById("stageCopyPathBtn");
+            btn.style.borderColor = "var(--accent)";
+            announce(`Copied ${getActiveMockup().relPath}`);
+            setTimeout(() => { btn.style.borderColor = ""; }, 1200);
+            return;
+          }
+
+          if (t.closest("#stagePinBtn") || t.closest("#composerPinBtn")) {
+            state.pinMode = !state.pinMode;
+            if (state.pinMode && state.sim === "fold-cover") state.coverPane = "canvas";
+            renderAll();
+            return;
+          }
+
+          if (t.closest("#cancelPinBtn")) { state.pinMode = false; renderStage(); renderChat(); return; }
+
+          // Click inspectable element inside preview stage
+          if (state.pinMode) {
+            const inspEl = t.closest("#previewInner [data-inspectable]");
+            if (inspEl) {
+              e.preventDefault();
+              const sel = inspEl.getAttribute("data-inspectable");
+              const txt = inspEl.getAttribute("data-text") || "";
+              const r = inspEl.getBoundingClientRect();
+              state.pinnedChips.push({
+                id: `chip-${Date.now()}`,
+                selector: sel,
+                preview: txt,
+                rect: `${Math.round(r.width)}×${Math.round(r.height)}`
+              });
+              state.pinMode = false;
+              if (state.sim === "fold-cover") state.coverPane = "chat";
+              renderAll();
+              document.getElementById("mscTextarea").focus();
+              announce(`Pinned ${sel} to Session Chat`);
+              return;
+            }
+          }
+
+          if (t.closest("#copyLinkBtn")) {
+            const btn = document.getElementById("copyLinkBtn");
+            btn.textContent = "Copied ✓";
+            setTimeout(() => { btn.textContent = "Copy Link"; }, 1800);
+            return;
+          }
+
+          if (t.closest("#targetTriggerBtn")) {
+            if (state.sim === "fold-cover") {
+              if (!targetSheetDlg.open) targetSheetDlg.showModal();
+            } else {
+              const pop = document.getElementById("targetPopover");
+              const open = !pop.classList.contains("open");
+              pop.classList.toggle("open", open);
+              document.getElementById("targetTriggerBtn").setAttribute("aria-expanded", String(open));
+            }
+            return;
+          }
+
+          const pickTarget = t.closest("[data-pick-target]");
+          if (pickTarget) {
+            state.targetAgentId = pickTarget.getAttribute("data-pick-target");
+            document.getElementById("targetPopover").classList.remove("open");
+            document.getElementById("targetTriggerBtn").setAttribute("aria-expanded", "false");
+            if (targetSheetDlg.open) targetSheetDlg.close();
+            renderChat();
+            return;
+          }
+
+          if (!t.closest(".msc-target-row")) {
+            document.getElementById("targetPopover").classList.remove("open");
+            document.getElementById("targetTriggerBtn")?.setAttribute("aria-expanded", "false");
+          }
+
+          const chatTab = t.closest("[data-chat-view]");
+          if (chatTab) { state.chatView = chatTab.getAttribute("data-chat-view"); renderChat(); return; }
+
+          const rmChip = t.closest("[data-remove-chip]");
+          if (rmChip) {
+            const id = rmChip.getAttribute("data-remove-chip");
+            state.pinnedChips = state.pinnedChips.filter((c) => c.id !== id);
+            renderChat();
+            return;
+          }
+
+          if (t.closest("#attachViewportBtn")) { state.attachViewport = !state.attachViewport; renderChat(); return; }
+
+          const mentionOpt = t.closest("[data-mention-agent]");
+          if (mentionOpt) {
+            const ag = mentionOpt.getAttribute("data-mention-agent");
+            applyMention(ag);
+            return;
+          }
+
+          // QuestionCard dock actions
+          const qcStep = t.closest("[data-qc-step]");
+          if (qcStep) { state.qcActiveIdx = Number(qcStep.getAttribute("data-qc-step") || 0); renderQuestionCard(); return; }
+          if (t.closest("#qcPrevBtn")) { state.qcActiveIdx = Math.max(0, state.qcActiveIdx - 1); renderQuestionCard(); return; }
+          if (t.closest("#qcNextBtn")) { state.qcActiveIdx = Math.min(QC_QUESTIONS.length - 1, state.qcActiveIdx + 1); renderQuestionCard(); return; }
+          if (t.closest("#qcCustomToggleBtn")) {
+            const q = QC_QUESTIONS[state.qcActiveIdx];
+            if (q) { q.customOpen = !q.customOpen; renderQuestionCard(); }
+            return;
+          }
+          if (t.closest("#qcCollapseBtn")) { state.promptDockCollapsed = !state.promptDockCollapsed; syncPromptDockLayout(); return; }
+          if (t.closest("#qcMaximizeBtn")) { state.promptDockCollapsed = false; state.promptDockMaximized = !state.promptDockMaximized; syncPromptDockLayout(); return; }
+          if (t.closest("#qcSendBtn")) {
+            const answered = QC_QUESTIONS.filter(isQcAnswered).length;
+            document.getElementById("qcStatusMsg").textContent = `Answered (${answered}/${QC_QUESTIONS.length})`;
+            return;
+          }
+        });
+
+        // Hover HUD while Inspect Mode is active
+        document.getElementById("previewInner").addEventListener("pointerover", (e) => {
+          if (!state.pinMode) return;
+          const el = e.target.closest("[data-inspectable]");
+          const hud = document.getElementById("inspectHud");
+          if (!el) { hud.hidden = true; return; }
+          const r = el.getBoundingClientRect();
+          hud.textContent = `${el.getAttribute("data-inspectable")} · ${Math.round(r.width)}×${Math.round(r.height)}`;
+          hud.hidden = false;
+        });
+
+        document.getElementById("previewInner").addEventListener("pointerleave", () => {
+          document.getElementById("inspectHud").hidden = true;
+        });
+
+        // Gallery search
+        document.getElementById("gallerySearch").addEventListener("input", (e) => {
+          state.gallerySearch = e.target.value;
+          renderGalleryLists();
+        });
+
+        // QuestionCard inputs & keyboard tabs
+        document.getElementById("qcScrollBody").addEventListener("change", (e) => {
+          const inp = e.target;
+          if (!inp || !inp.hasAttribute("data-qc-opt")) return;
+          const q = QC_QUESTIONS[state.qcActiveIdx];
+          if (!q) return;
+          if (q.type === "multi_select") {
+            q.selected = Array.from(document.querySelectorAll(`input[name="qc-${q.id}"]:checked`)).map((x) => x.value);
+          } else {
+            q.selected = [inp.value];
+          }
+          renderQuestionCard();
+        });
+
+        document.getElementById("qcScrollBody").addEventListener("input", (e) => {
+          if (e.target && e.target.id === "qcCustomNotes") {
+            const q = QC_QUESTIONS[state.qcActiveIdx];
+            if (q) q.customText = e.target.value;
+          }
+        });
+
+        document.getElementById("qcStepBar").addEventListener("keydown", (e) => {
+          const tabs = Array.from(document.querySelectorAll("#qcStepBar [data-qc-step]"));
+          if (tabs.length <= 1) return;
+          let nextIdx = null;
+          if (e.key === "ArrowRight") nextIdx = (state.qcActiveIdx + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (state.qcActiveIdx - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx !== null) {
+            e.preventDefault();
+            state.qcActiveIdx = nextIdx;
+            renderQuestionCard();
+            document.querySelector(`#qcStepBar [data-qc-step="${nextIdx}"]`)?.focus();
+          }
+        });
+
+        // @mention autocomplete & IME-safe composer submit
+        const textarea = document.getElementById("mscTextarea");
+        const mentionMenu = document.getElementById("mentionMenu");
+
+        function updateMentions() {
+          const pos = textarea.selectionStart ?? textarea.value.length;
+          const before = textarea.value.slice(0, pos);
+          const m = /(?:^|\s)@([A-Za-z0-9._-]{0,30})$/.exec(before);
+          if (!m) {
+            state.mentionOpen = false;
+            mentionMenu.hidden = true;
+            return;
+          }
+          const q = (m[1] || "").toLowerCase();
+          const cands = TARGETS.filter((t) => t.agentId !== "__feedback__" && t.agentId.includes(q));
+          if (!cands.length) {
+            state.mentionOpen = false;
+            mentionMenu.hidden = true;
+            return;
+          }
+          state.mentionOpen = true;
+          state.mentionIdx = 0;
+          state.mentionRange = { start: pos - q.length - 1, end: pos };
+          mentionMenu.hidden = false;
+          mentionMenu.innerHTML = cands.map((c, idx) => `
+            <button type="button" role="option" class="msc-mention-option ${idx === state.mentionIdx ? "is-active" : ""}" data-mention-agent="${esc(c.agentId)}">
+              <strong>@${esc(c.agentId)}</strong>
+              <span style="font-size:11.5px;color:var(--text-muted);">${esc(c.label)}</span>
+            </button>
+          `).join("");
+        }
+
+        function applyMention(agentId) {
+          if (state.mentionRange) {
+            const val = textarea.value;
+            textarea.value = `${val.slice(0, state.mentionRange.start)}@${agentId} ${val.slice(state.mentionRange.end)}`;
+          }
+          state.targetAgentId = agentId;
+          state.mentionOpen = false;
+          mentionMenu.hidden = true;
+          renderChat();
+          textarea.focus();
+        }
+
+        textarea.addEventListener("input", updateMentions);
+        textarea.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (e.isComposing || e.keyCode === 229) return;
+            document.getElementById("mscComposer").requestSubmit();
+          } else if (e.key === "Escape" && state.mentionOpen) {
+            e.preventDefault();
+            state.mentionOpen = false;
+            mentionMenu.hidden = true;
+          }
+        });
+
+        document.getElementById("mscComposer").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const text = textarea.value.trim();
+          if (!text) { textarea.focus(); return; }
+          const m = getActiveMockup();
+          const ctx = [];
+          if (state.attachViewport) ctx.push((PRESETS[state.preset] || PRESETS.desktop).chip);
+          if (state.targetAgentId !== "__feedback__") ctx.push(`@${state.targetAgentId}`);
+          state.pinnedChips.forEach((c) => ctx.push(`${c.selector}${c.preview ? ` "${c.preview}"` : ""}`));
+
+          m.messages.push({
+            id: `m-${Date.now()}`,
+            role: "human",
+            author: "You",
+            time: "just now",
+            badge: state.targetAgentId === "__feedback__" || state.offline ? "Queued in FEEDBACK.md" : `Sent to @${state.targetAgentId}`,
+            ctx,
+            text
+          });
+          m.feedbackMd = `${m.feedbackMd ? `${m.feedbackMd}\n\n` : ""}## ${new Date().toISOString()} (${(PRESETS[state.preset] || PRESETS.desktop).chip})\n${text}`;
+          textarea.value = "";
+          state.pinnedChips = [];
+          state.mentionOpen = false;
+          mentionMenu.hidden = true;
+          renderChat();
+          const stream = document.getElementById("mscStream");
+          stream.scrollTop = stream.scrollHeight;
+        });
+
+        // Horizontal 3-Pane Resizers (Sidebar & Chat Rail)
+        function wireColResizer(handleId, key, minPx, maxPx, invert) {
+          const handle = document.getElementById(handleId);
+          let active = false, startX = 0, startVal = 0;
+          handle.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            active = true;
+            startX = e.clientX;
+            startVal = state[key];
+            handle.setAttribute("data-dragging", "true");
+            handle.setPointerCapture(e.pointerId);
+          });
+          window.addEventListener("pointermove", (e) => {
+            if (!active) return;
+            const dx = invert ? (startX - e.clientX) : (e.clientX - startX);
+            state[key] = Math.max(minPx, Math.min(maxPx, Math.round(startVal + dx)));
+            syncPaneWidths();
+          });
+          window.addEventListener("pointerup", () => {
+            if (!active) return;
+            active = false;
+            handle.removeAttribute("data-dragging");
+          });
+          handle.addEventListener("keydown", (e) => {
+            const step = e.shiftKey ? 48 : 20;
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              state[key] = Math.max(minPx, Math.min(maxPx, state[key] + (invert ? step : -step)));
+              syncPaneWidths();
+            } else if (e.key === "ArrowRight") {
+              e.preventDefault();
+              state[key] = Math.max(minPx, Math.min(maxPx, state[key] + (invert ? -step : step)));
+              syncPaneWidths();
+            }
+          });
+          handle.addEventListener("dblclick", () => {
+            state[key] = key === "sidebarWidth" ? 248 : 410;
+            syncPaneWidths();
+          });
+        }
+        wireColResizer("sidebarResizer", "sidebarWidth", 190, 380, false);
+        wireColResizer("chatResizer", "chatWidth", 310, 560, true);
+
+        // Vertical Resizable QuestionCard Dock (#promptResizer)
+        const promptDock = document.getElementById("promptDock");
+        const promptResizer = document.getElementById("promptResizer");
+        let resizingDock = false, dockStartY = 0, dockStartH = 230;
+
+        promptResizer.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          resizingDock = true;
+          state.promptDockCollapsed = false;
+          state.promptDockMaximized = false;
+          dockStartY = e.clientY;
+          dockStartH = promptDock.getBoundingClientRect().height || state.promptDockHeight;
+          promptResizer.setAttribute("data-dragging", "true");
+          promptResizer.setPointerCapture(e.pointerId);
+        });
+
+        window.addEventListener("pointermove", (e) => {
+          if (!resizingDock) return;
+          const dy = dockStartY - e.clientY;
+          const { minH, maxH } = getPromptDockBounds();
+          state.promptDockHeight = Math.max(minH, Math.min(maxH, Math.round(dockStartH + dy)));
+          syncPromptDockLayout();
+        });
+
+        window.addEventListener("pointerup", () => {
+          if (!resizingDock) return;
+          resizingDock = false;
+          promptResizer.removeAttribute("data-dragging");
+        });
+
+        promptResizer.addEventListener("dblclick", () => {
+          state.promptDockCollapsed = false;
+          state.promptDockMaximized = !state.promptDockMaximized;
+          syncPromptDockLayout();
+        });
+
+        promptResizer.addEventListener("keydown", (e) => {
+          const { minH, maxH } = getPromptDockBounds();
+          const step = e.shiftKey ? 56 : 20;
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = Math.min(maxH, state.promptDockHeight + step);
+            syncPromptDockLayout();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = Math.max(minH, state.promptDockHeight - step);
+            syncPromptDockLayout();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = true;
+            syncPromptDockLayout();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            state.promptDockCollapsed = false;
+            state.promptDockMaximized = false;
+            state.promptDockHeight = 230;
+            syncPromptDockLayout();
+          }
+        });
+
+        // Escape cancels Inspect mode cleanly
+        window.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && state.pinMode) {
+            e.preventDefault();
+            state.pinMode = false;
+            renderStage();
+            renderChat();
+            document.getElementById("stagePinBtn").focus();
+          }
+        });
+
+        // Safari closedby="any" light-dismiss fallback
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          [galleryDlg, targetSheetDlg].forEach((dlg) => {
+            dlg.addEventListener("click", (ev) => {
+              if (ev.target !== dlg) return;
+              const r = dlg.getBoundingClientRect();
+              if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
+                dlg.close();
+              }
+            });
+          });
+        }
+
+        window.addEventListener("resize", syncPromptDockLayout);
+        applyTopbarState();
+      })();
+    </script>
+  </body>
+</html>
