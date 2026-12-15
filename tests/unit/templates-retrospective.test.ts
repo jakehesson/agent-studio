@@ -219,6 +219,16 @@ describe("S1-99: Session Retrospective Skill, Templates & ask_human Guardrail", 
     };
     const nativeRules = renderSharedTeamRules(nativeManifest);
     assert.doesNotMatch(nativeRules, /NEVER ask yes\/no go-ahead/);
+    assert.match(nativeRules, /Live Execution Progress Checklist/);
+    assert.match(nativeRules, /update_steps/);
+    assert.match(nativeRules, /TodoWrite/);
+    assert.match(nativeRules, /manage_todo_list/);
+
+    const buildPluginSrc = fs.readFileSync(
+      path.join(process.cwd(), "antigravity-plugin", "scripts", "build-plugin.mjs"),
+      "utf8",
+    );
+    assert.match(buildPluginSrc, /Live execution progress \(\\`update_steps\\`\)/);
   });
 
   it("installGlobalSetupAgent() installs session-retrospective across IDEs and retro.prompt.md in legacy-local", () => {

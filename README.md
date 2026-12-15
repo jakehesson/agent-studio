@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.30.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.30.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -219,7 +219,7 @@ flowchart LR
 | [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
 | [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
 | [Security Hardening Spec](docs/specs/security-hardening.md) | Five-boundary defense-in-depth security specification (Bearer auth, isolated mockup sandbox, containment, Workspace Trust, launcher/hooks). |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.30.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.30.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

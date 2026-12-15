@@ -32,6 +32,7 @@ description: Agent Studio architecture profile, module boundaries, state/concurr
 4. **Core Token-Efficiency Invariant:** All blueprints (`src/templates/`), compiled team rules (`renderSharedTeamRules`), and `.agent-team/` must retain always-on Token & Context Discipline rules and `skills/token-efficiency/SKILL.md`.
 5. **SemVer Lockstep Invariant:** `"version"` must match across `package.json`, `extension/package.json`, and `web/package.json`, and packaged `.vsix` filenames must derive dynamically from `extension/package.json`.
 6. **Galaxy Z Fold 7 Three-Tier Responsive Standard:** Web UI screens must support `< 640px` (`100dvh` segmented switcher), `640px–1020px` (`1fr 1fr` split + `horizontal-viewport-segments: 2`), and `>= 1021px` desktop without horizontal overflow or clipped controls.
+7. **Live Execution Progress Checklist Invariant:** `renderSharedTeamRules` (`src/compiler/shared.ts`) and global Antigravity plugin rules (`antigravity-plugin/scripts/build-plugin.mjs`) must retain the cross-IDE live checklist rule (`update_steps` / `TodoWrite` / `TaskCreate`+`TaskUpdate` / `manage_todo_list`) so Agent Studio progress bars render consistently across sessions and projects.
 
 ## 5. Known Failure Modes & P0/P1/P2 Architectural Rubric
 - **`[P0 Blocker]`:**

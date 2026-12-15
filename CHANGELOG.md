@@ -5,6 +5,18 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.1] - 2026-12-14
+
+### Fixed
+- **Live Session Progress Bar Checklist Compliance (Cross-IDE & Global Antigravity Plugin):**
+  - Added the **Live Execution Progress Checklist** guardrail to `renderSharedTeamRules` (`src/compiler/shared.ts`) so compiled rules across Antigravity (`.agents/plugins/*/rules/AGENTS.md`), Claude Code (`CLAUDE.md`), and VS Code Copilot (`.github/copilot-instructions.md`) require agents to emit and maintain host checklists (`update_steps`, `TodoWrite`/`TaskCreate`+`TaskUpdate`, `manage_todo_list`) on multi-step (`>= 3` phase) tasks.
+  - Added rule #14 (`Live execution progress (\`update_steps\`)`) to the global Antigravity plugin rules (`antigravity-plugin/scripts/build-plugin.mjs` → `~/.gemini/config/plugins/agent-studio/rules/AGENTS.md`) so Antigravity sessions across all projects render live session progress bars even in repos without `.agent-team/`.
+  - Recorded the **Live Execution Progress Checklist Invariant** in `AGENTS.md` and `.agent-team/skills/architecture-review/SKILL.md`, re-synced all IDE adapters, and added regression coverage in `tests/unit/templates-retrospective.test.ts`.
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.30.1` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md`.
+
 ## [0.30.0] - 2026-12-13
 
 ### Added

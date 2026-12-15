@@ -415,6 +415,9 @@ export function renderSharedTeamRules(
   guardrails.push(
     `- **Mockups Gallery & 10-Minute Feedback Wait:** All UI/UX mockups and interactive HTML prototypes MUST be written into \`${primaryMockupDir}/<slug>/mockup.html\` (isolating each mockup's \`FEEDBACK.md\` and \`CHAT.jsonl\`) so they appear automatically in Agent Studio's **Mockups** tab — never solely in conversation artifacts. Designers must call \`ask_human\` with \`mockupId: "<slug>"\` and \`timeoutSeconds: 600\` (wait up to 10 minutes) after publishing a mockup (queued chat notes are delivered automatically without polling); if \`ask_human\` returns \`status: "pending"\` with a \`promptId\` (150s transport-safe checkpoint), immediately call \`ask_human({ promptId })\` to keep waiting without duplicating the prompt, and incorporate feedback from \`ask_human\` or \`FEEDBACK.md\` before finishing.`,
   );
+  guardrails.push(
+    "- **Live Execution Progress Checklist:** On any multi-step task (`>= 3` distinct phases or edits), emit and keep your host checklist tool updated (`update_steps` in Antigravity, `TodoWrite` or `TaskCreate`/`TaskUpdate` in Claude Code, `manage_todo_list` in VS Code Copilot) — initialize with the first active step `in_progress`, transition each step to `done`/`failed` as you advance, and mark all steps terminal before finishing (`update_focus` alone does not render a session progress bar in Agent Studio).",
+  );
 
   const safeRoutingPolicy = sanitizeManagedMarkdownField(routingSummary.policy, {
     inlineCode: true,
