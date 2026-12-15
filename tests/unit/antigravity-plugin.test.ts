@@ -104,13 +104,15 @@ describe("Native Antigravity MCP App Plugin Packager", () => {
       );
       assert.equal(serverEntry.env?.AGENT_STUDIO_DATA_DIR, undefined);
 
-      // 3. Validate bundled assets, agent, skills, and plain-Markdown rules
+      // 3. Validate bundled assets, agents, skills, and plain-Markdown rules
       const expectedFiles = [
         "assets/logo.svg",
         "bin/agent-studio-mcp.mjs",
         "bin/app.html",
         "agents/team-setup.md",
+        "agents/handoff-dispatcher.md",
         "skills/team-setup/SKILL.md",
+        "skills/handoff/SKILL.md",
         "skills/token-efficiency/SKILL.md",
         "skills/code-review/SKILL.md",
         "skills/architecture-review/SKILL.md",

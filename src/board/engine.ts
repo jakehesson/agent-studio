@@ -1,10 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { assertContainedPath } from "../compiler/shared.js";
+import { poolPack } from "../context-pool/engine.js";
 import {
   BOARD_STATES,
   BUG_RESOLUTIONS,
   BUG_SEVERITIES,
+  HandoffRecommendedTierSchema,
   SplitProposalSchema,
   type Board,
   type BoardItem,
@@ -13,9 +15,11 @@ import {
   type BugResolution,
   type BugSeverity,
   type ContextHandoff,
+  type HandoffRecommendedTier,
   type SplitProposal,
   type TestrunRecord,
 } from "../schema/board.js";
+import type { IdeSource } from "../schema/telemetry.js";
 import type { ResolvedProject } from "./registry.js";
 import { readBoard, withBoardLock, type BoardLockOptions } from "./store.js";
 
@@ -59,6 +63,7 @@ export interface BoardEngineContext {
 export interface EngineResult<T = unknown> {
   text: string;
   data: T;
+  warnings?: string[];
 }
 
 function nowIso(): string {
@@ -354,6 +359,19 @@ export async function boardShow(
     out.push(`  status: ${h.status}`);
     out.push(`  kind: ${h.kind}`);
     out.push(`  actor: ${h.actor} (${h.created_at})`);
+    if (h.target_role) {
+      out.push(`  target_role: ${h.target_role}`);
+    }
+    if (h.recommended_tier) {
+      out.push(
+        `  recommended_tier: ${h.recommended_tier}${h.reroute_reason ? ` (${h.reroute_reason})` : ""}`,
+      );
+    } else if (h.reroute_reason) {
+      out.push(`  reroute_reason: ${h.reroute_reason}`);
+    }
+    if (h.compact_focus) {
+      out.push(`  compact_focus: ${h.compact_focus}`);
+    }
     if (h.objective) {
       out.push(`  objective: ${h.objective}`);
     }
@@ -734,6 +752,10 @@ export interface HandoffItemInput {
   itemId: string;
   kind: "fresh_context" | "task_split";
   actor: string;
+  targetRole?: string;
+  recommendedTier?: HandoffRecommendedTier;
+  rerouteReason?: string;
+  compactFocus?: string;
   objective?: string;
   summary: string;
   evidence?: string[];
@@ -753,6 +775,27 @@ export interface HandoffItemInput {
   keepOwner?: boolean;
 }
 
+export function deriveCompactFocusHint(item: BoardItem): string {
+  const h = item.handoff;
+  if (h?.compact_focus?.trim()) {
+    return h.compact_focus.trim();
+  }
+  const parts: string[] = [`Preserve ${item.id} (${item.state}): ${item.title}`];
+  if (h?.modified_files && h.modified_files.length > 0) {
+    parts.push(`modified: ${h.modified_files.slice(0, 8).join(", ")}`);
+  }
+  if (h?.verified_checks && h.verified_checks.length > 0) {
+    parts.push(`checks: ${h.verified_checks.slice(0, 4).join("; ")}`);
+  }
+  if (h?.decisions && h.decisions.length > 0) {
+    parts.push(`decisions: ${h.decisions.slice(0, 3).join("; ")}`);
+  }
+  if (h?.remaining_work && h.remaining_work.length > 0) {
+    parts.push(`next: ${h.remaining_work.slice(0, 4).join("; ")}`);
+  }
+  return parts.join(" | ");
+}
+
 function cleanOptionalStringList(items?: string[]): string[] | undefined {
   if (!items || items.length === 0) return undefined;
   const cleaned = items.map((s) => s.trim()).filter(Boolean);
@@ -764,6 +807,12 @@ export async function boardHandoff(
   opts: HandoffItemInput,
 ): Promise<EngineResult<BoardItem>> {
   const actor = opts.actor?.trim() || "orchestrator";
+  const targetRole = opts.targetRole?.trim() || undefined;
+  const recommendedTier = opts.recommendedTier
+    ? HandoffRecommendedTierSchema.parse(opts.recommendedTier)
+    : undefined;
+  const rerouteReason = opts.rerouteReason?.trim() || undefined;
+  const compactFocus = opts.compactFocus?.trim() || undefined;
   const objective = opts.objective?.trim() || undefined;
   const summary = opts.summary?.trim();
   const continuationBrief = opts.continuationBrief?.trim();
@@ -771,6 +820,9 @@ export async function boardHandoff(
   const decisions = cleanOptionalStringList(opts.decisions);
   const assumptions = cleanOptionalStringList(opts.assumptions);
   const unresolvedIssues = cleanOptionalStringList(opts.unresolvedIssues);
+  const modifiedFiles = cleanOptionalStringList(opts.modifiedFiles) ?? [];
+  const verifiedChecks = cleanOptionalStringList(opts.verifiedChecks);
+  const remainingWork = cleanOptionalStringList(opts.remainingWork) ?? [];
   if (!summary) {
     throw new Error("board handoff requires non-empty summary");
   }
@@ -811,22 +863,45 @@ export async function boardHandoff(
         opts.contextWindow > 0
           ? { context_window: Math.round(opts.contextWindow) }
           : {}),
+        ...(targetRole ? { target_role: targetRole } : {}),
+        ...(recommendedTier ? { recommended_tier: recommendedTier } : {}),
+        ...(rerouteReason ? { reroute_reason: rerouteReason } : {}),
+        ...(compactFocus ? { compact_focus: compactFocus } : {}),
         ...(objective ? { objective } : {}),
         summary,
         ...(evidence ? { evidence } : {}),
         ...(decisions ? { decisions } : {}),
         ...(assumptions ? { assumptions } : {}),
         ...(unresolvedIssues ? { unresolved_issues: unresolvedIssues } : {}),
-        modified_files: [...(opts.modifiedFiles ?? [])],
-        ...(opts.verifiedChecks && opts.verifiedChecks.length > 0
-          ? { verified_checks: [...opts.verifiedChecks] }
+        modified_files: [...modifiedFiles],
+        ...(verifiedChecks && verifiedChecks.length > 0
+          ? { verified_checks: [...verifiedChecks] }
           : {}),
-        remaining_work: [...(opts.remainingWork ?? [])],
+        remaining_work: [...remainingWork],
         continuation_brief: continuationBrief,
         ...(validatedProposals && validatedProposals.length > 0
           ? { split_proposals: validatedProposals }
           : {}),
       };
+
+      const warnings: string[] = [];
+      if (item.state === "dev" || item.state === "test") {
+        if (modifiedFiles.length === 0) {
+          warnings.push("modifiedFiles is empty");
+        }
+        if (!verifiedChecks || verifiedChecks.length === 0) {
+          warnings.push("verifiedChecks is empty");
+        }
+        if (remainingWork.length === 0) {
+          warnings.push("remainingWork is empty");
+        }
+      }
+      if (
+        opts.kind === "task_split" &&
+        (!validatedProposals || validatedProposals.length === 0)
+      ) {
+        warnings.push("task_split handoff has no splitProposals");
+      }
 
       item.handoff = handoff;
       if (opts.keepOwner !== true) {
@@ -834,9 +909,16 @@ export async function boardHandoff(
       }
       appendNote(item, actor, `[HANDOFF:${opts.kind}] ${summary}`);
 
+      const baseLine = `${item.id} ${status.toUpperCase()} (${opts.kind}): ${summary}`;
+      const text =
+        warnings.length > 0
+          ? `${baseLine}\n[HANDOFF_COMPLETENESS_WARNING] Missing recommended handoff fields: ${warnings.join(", ")}.`
+          : baseLine;
+
       return {
-        text: `${item.id} ${status.toUpperCase()} (${opts.kind}): ${summary}`,
+        text,
         data: item,
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
     },
     ctx.lockOptions,
@@ -962,6 +1044,294 @@ export async function boardSplit(
     },
     ctx.lockOptions,
   );
+}
+
+export interface HandoffPackOptions {
+  itemId?: string;
+  sprint?: string;
+  ide?: IdeSource;
+  maxTokens?: number;
+  includeContextPool?: boolean;
+  trackHit?: boolean;
+}
+
+export interface PendingHandoffQueueEntry {
+  itemId: string;
+  title: string;
+  state: BoardState;
+  type: BoardItemType;
+  sprint: string | null;
+  status: "pending_handoff" | "pending_split";
+  kind: "fresh_context" | "task_split";
+  targetRole: string;
+  recommendedTier: HandoffRecommendedTier;
+  contextPercent?: number;
+  splitProposalCount: number;
+  nextOp: "handoff_pack" | "split";
+}
+
+export interface HandoffPackItemData {
+  mode: "item";
+  item: BoardItem;
+  targetRole: string;
+  recommendedTier: HandoffRecommendedTier;
+  rerouteReason?: string;
+  compactFocus: string;
+  contextPoolEntries: number;
+  contextPoolTokens: number;
+  ideGuidance: string;
+  dispatchBrief: string;
+}
+
+export interface HandoffPackQueueData {
+  mode: "queue";
+  pending: PendingHandoffQueueEntry[];
+}
+
+export type HandoffPackData = HandoffPackItemData | HandoffPackQueueData;
+
+function inferRecommendedTierForRole(role: string): HandoffRecommendedTier {
+  const low = role.trim().toLowerCase();
+  if (
+    low === "design" ||
+    low === "architect" ||
+    low === "ux" ||
+    low === "ux-designer" ||
+    low === "review" ||
+    low === "code-reviewer"
+  ) {
+    return "reasoning";
+  }
+  return "balanced";
+}
+
+function buildIdeDispatchGuidance(
+  ide: IdeSource | undefined,
+  item: BoardItem,
+  targetRole: string,
+  recommendedTier: HandoffRecommendedTier,
+): string {
+  const isSplit = item.handoff?.status === "pending_split";
+  const splitNote = isSplit
+    ? `Run \`board { op: "split", itemId: "${item.id}" }\` first to create child tasks, then dispatch each child to a fresh worker.`
+    : `Dispatch a fresh-context \`${targetRole}\` specialist (tier: \`${recommendedTier}\`) with the prefix-first brief above.`;
+
+  if (ide === "antigravity") {
+    return `Antigravity: Nested subagent dispatch is supported via \`invoke_subagent\`. ${splitNote} For orchestrator self-handoff, launch \`handoff-dispatcher\` as a fresh top-level conversation.`;
+  }
+  if (ide === "claude-code") {
+    return `Claude Code: Flat 1-level delegation only (subagents cannot call \`Agent\`). If running inside a subagent, return this packed brief to the top-level orchestrator for a single \`Agent\` call; otherwise run \`claude --agent handoff-dispatcher\` as a top-level session to drain pending handoffs. ${splitNote}`;
+  }
+  if (ide === "copilot-vscode") {
+    return `VS Code Copilot: Flush state before silent truncation, then transfer to top-level \`handoff-dispatcher\` (via chat agent picker or \`handoffs:\`) to invoke \`agent\` / \`runSubagent\`. ${splitNote}`;
+  }
+  return [
+    `Dispatch Plan (${targetRole}, tier: ${recommendedTier}): ${splitNote}`,
+    `- Antigravity: nested \`invoke_subagent\` supported (or fresh \`handoff-dispatcher\` conversation).`,
+    `- Claude Code: flat 1-level delegation—compile brief/split for top-level \`Agent\` call or launch \`claude --agent handoff-dispatcher\`.`,
+    `- VS Code Copilot: use top-level \`handoff-dispatcher\` chat transfer + \`agent\` subagent dispatch.`,
+  ].join("\n");
+}
+
+export async function boardHandoffPack(
+  ctx: BoardEngineContext,
+  opts: HandoffPackOptions = {},
+): Promise<EngineResult<HandoffPackData>> {
+  const board = await readBoard(ctx.project.boardPath);
+
+  if (!opts.itemId?.trim()) {
+    const sprintFilter = opts.sprint?.trim();
+    const pendingItems = board.items
+      .filter((it) => {
+        if (sprintFilter && it.sprint !== sprintFilter) return false;
+        return (
+          it.handoff?.status === "pending_handoff" ||
+          it.handoff?.status === "pending_split"
+        );
+      })
+      .sort((a, b) => {
+        if (a.type === "bug" && b.type !== "bug") return -1;
+        if (b.type === "bug" && a.type !== "bug") return 1;
+        const aActive = a.sprint === board.active_sprint ? 0 : 1;
+        const bActive = b.sprint === board.active_sprint ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        return a.id.localeCompare(b.id);
+      });
+
+    const pending: PendingHandoffQueueEntry[] = pendingItems.map((it) => {
+      const h = it.handoff!;
+      const targetRole = h.target_role ?? it.role;
+      const recommendedTier =
+        h.recommended_tier ?? inferRecommendedTierForRole(targetRole);
+      const status = h.status as "pending_handoff" | "pending_split";
+      return {
+        itemId: it.id,
+        title: it.title,
+        state: it.state,
+        type: it.type,
+        sprint: it.sprint ?? null,
+        status,
+        kind: h.kind,
+        targetRole,
+        recommendedTier,
+        ...(h.context_percent !== undefined
+          ? { contextPercent: h.context_percent }
+          : {}),
+        splitProposalCount: h.split_proposals?.length ?? 0,
+        nextOp: status === "pending_split" ? "split" : "handoff_pack",
+      };
+    });
+
+    if (pending.length === 0) {
+      return {
+        text: "pending_handoffs: 0 (no items awaiting handoff or split)",
+        data: { mode: "queue", pending },
+      };
+    }
+
+    const lines = [
+      `pending_handoffs: ${pending.length}`,
+      ...pending.map((p) => {
+        const ctxStr =
+          p.contextPercent !== undefined ? ` @ ${p.contextPercent}%` : "";
+        const splitStr =
+          p.status === "pending_split"
+            ? ` (${p.splitProposalCount} split proposals)`
+            : "";
+        return `- ${p.itemId} [${p.state}] [${p.status.toUpperCase()}] target=${p.targetRole} tier=${p.recommendedTier}${ctxStr}${splitStr} -> next: board ${p.nextOp} | ${p.title}`;
+      }),
+    ];
+    return {
+      text: lines.join("\n"),
+      data: { mode: "queue", pending },
+    };
+  }
+
+  const item = findItem(board, opts.itemId.trim());
+  const h = item.handoff;
+  if (!h) {
+    throw new Error(
+      `Item "${item.id}" has no handoff record. Run \`board { op: "handoff", itemId: "${item.id}", ... }\` first.`,
+    );
+  }
+
+  const targetRole = h.target_role ?? item.role;
+  const recommendedTier =
+    h.recommended_tier ?? inferRecommendedTierForRole(targetRole);
+  const compactFocus = deriveCompactFocusHint(item);
+  const ideGuidance = buildIdeDispatchGuidance(
+    opts.ide,
+    item,
+    targetRole,
+    recommendedTier,
+  );
+
+  let contextPoolMarkdown = "";
+  let contextPoolEntries = 0;
+  let contextPoolTokens = 0;
+  if (opts.includeContextPool !== false) {
+    try {
+      const packed = await poolPack(ctx.project.root, ctx.project.id, {
+        itemId: item.id,
+        ...(item.sprint ? { sprint: item.sprint } : {}),
+        maxTokens: opts.maxTokens ?? 4096,
+        trackHit: opts.trackHit ?? false,
+      });
+      if (packed.entryCount > 0 && packed.packMarkdown.trim()) {
+        contextPoolMarkdown = packed.packMarkdown.trim();
+        contextPoolEntries = packed.entryCount;
+        contextPoolTokens = packed.tokenEstimate;
+      }
+    } catch {
+      // Context pool is optional; gracefully omit when missing or unreadable.
+    }
+  }
+
+  const sections: string[] = [];
+  if (contextPoolMarkdown) {
+    sections.push(contextPoolMarkdown);
+  }
+
+  const briefLines: string[] = [
+    `## Handoff Dispatch Pack — ${item.id} (${item.state})`,
+    `- **Project:** \`${ctx.project.id}\` | **Item:** \`${item.id}\` (${item.type}) — ${item.title}`,
+    `- **Handoff Status:** \`${h.status}\` (\`${h.kind}\`) by \`${h.actor}\` at \`${h.created_at}\``,
+    `- **Target Role:** \`${targetRole}\` | **Recommended Tier:** \`${recommendedTier}\`${h.reroute_reason ? ` (reroute: ${h.reroute_reason})` : ""}`,
+  ];
+  if (h.context_percent !== undefined) {
+    const tokPart =
+      h.context_tokens !== undefined && h.context_window !== undefined
+        ? ` (${h.context_tokens}/${h.context_window})`
+        : "";
+    briefLines.push(`- **Checkpoint Context:** ${h.context_percent}%${tokPart}`);
+  }
+  if (h.objective) {
+    briefLines.push(`- **Objective:** ${h.objective}`);
+  }
+  briefLines.push("", "### Summary", h.summary);
+  briefLines.push("", "### Continuation Brief", h.continuation_brief);
+
+  if (item.ac && item.ac.length > 0) {
+    briefLines.push("", "### Acceptance Criteria");
+    for (const ac of item.ac) briefLines.push(`- ${ac}`);
+  }
+  if (h.modified_files && h.modified_files.length > 0) {
+    briefLines.push("", "### Modified Files");
+    for (const f of h.modified_files) briefLines.push(`- \`${f}\``);
+  }
+  if (h.verified_checks && h.verified_checks.length > 0) {
+    briefLines.push("", "### Verified Checks");
+    for (const c of h.verified_checks) briefLines.push(`- ${c}`);
+  }
+  if (h.decisions && h.decisions.length > 0) {
+    briefLines.push("", "### Decisions");
+    for (const d of h.decisions) briefLines.push(`- ${d}`);
+  }
+  if (h.assumptions && h.assumptions.length > 0) {
+    briefLines.push("", "### Assumptions");
+    for (const a of h.assumptions) briefLines.push(`- ${a}`);
+  }
+  if (h.unresolved_issues && h.unresolved_issues.length > 0) {
+    briefLines.push("", "### Unresolved Issues");
+    for (const u of h.unresolved_issues) briefLines.push(`- ${u}`);
+  }
+  if (h.evidence && h.evidence.length > 0) {
+    briefLines.push("", "### Evidence");
+    for (const e of h.evidence) briefLines.push(`- ${e}`);
+  }
+  if (h.remaining_work && h.remaining_work.length > 0) {
+    briefLines.push("", "### Remaining Work");
+    for (const rw of h.remaining_work) briefLines.push(`- ${rw}`);
+  }
+  if (h.split_proposals && h.split_proposals.length > 0) {
+    briefLines.push("", "### Split Proposals");
+    for (const sp of h.split_proposals) {
+      briefLines.push(
+        `- [${sp.role}] ${sp.title}${sp.ac.length > 0 ? ` (AC: ${sp.ac.join("; ")})` : ""}${sp.rationale ? ` — ${sp.rationale}` : ""}`,
+      );
+    }
+  }
+  briefLines.push("", "### Fallback Native Compact Focus", compactFocus);
+  briefLines.push("", "### IDE Dispatch Guidance", ideGuidance);
+
+  sections.push(briefLines.join("\n"));
+  const dispatchBrief = sections.join("\n\n");
+
+  return {
+    text: dispatchBrief,
+    data: {
+      mode: "item",
+      item,
+      targetRole,
+      recommendedTier,
+      ...(h.reroute_reason ? { rerouteReason: h.reroute_reason } : {}),
+      compactFocus,
+      contextPoolEntries,
+      contextPoolTokens,
+      ideGuidance,
+      dispatchBrief,
+    },
+  };
 }
 
 export async function boardPlan(

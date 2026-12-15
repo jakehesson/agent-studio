@@ -15,11 +15,29 @@ export type IdeTarget = z.infer<typeof IdeTargetSchema>;
 
 export const RoleTypeSchema = z.enum([
   "orchestrator",
+  "handoff",
   "specialist",
   "qa",
   "setup",
 ]);
 export type RoleType = z.infer<typeof RoleTypeSchema>;
+
+/**
+ * Recognizes dedicated handoff-dispatcher roles whether authored with
+ * `roleType: "handoff"` or the backwards-compatible `roleType: "specialist"` +
+ * `boardRole: "handoff"` / `id: "handoff-dispatcher"` form (so pre-restart
+ * MCP/CLI binaries parsing `.agent-team/team.yaml` never fail enum validation).
+ */
+export function isHandoffRole(role: {
+  id?: string;
+  roleType?: string;
+  boardRole?: string;
+}): boolean {
+  const rt = role.roleType?.trim().toLowerCase();
+  const br = role.boardRole?.trim().toLowerCase();
+  const id = role.id?.trim().toLowerCase();
+  return rt === "handoff" || br === "handoff" || id === "handoff-dispatcher";
+}
 
 export const CopilotHarnessSchema = z.enum(["copilot", "legacy-local"]);
 export type CopilotHarness = z.infer<typeof CopilotHarnessSchema>;

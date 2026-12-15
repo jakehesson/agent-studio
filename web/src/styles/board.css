@@ -1597,6 +1597,131 @@
   gap: 8px;
 }
 
+.board-view .handoff-reroute-note,
+.board-sheet-dialog .handoff-reroute-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  border-left: 2px solid var(--accent-border, var(--border-strong));
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.board-view .handoff-compact-focus,
+.board-sheet-dialog .handoff-compact-focus {
+  background: var(--surface-1);
+  border: 1px dashed var(--border-strong, var(--border));
+  border-radius: var(--radius-xs);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary, var(--text-primary));
+  overflow-wrap: anywhere;
+}
+
+.board-view .handoff-dispatch-box,
+.board-sheet-dialog .handoff-dispatch-box {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-view .handoff-dispatch-list,
+.board-sheet-dialog .handoff-dispatch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-view .handoff-dispatch-row,
+.board-sheet-dialog .handoff-dispatch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  background: var(--surface-0, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+.board-view .handoff-dispatch-ide,
+.board-sheet-dialog .handoff-dispatch-ide {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.board-view .handoff-dispatch-cmd,
+.board-sheet-dialog .handoff-dispatch-cmd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.board-view .handoff-copy-btn,
+.board-sheet-dialog .handoff-copy-btn {
+  appearance: none;
+  background: var(--surface-2, var(--surface-1));
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-xs);
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.board-view .handoff-copy-btn:focus-visible,
+.board-sheet-dialog .handoff-copy-btn:focus-visible {
+  outline: 2px solid var(--accent, Highlight);
+  outline-offset: 2px;
+}
+
+.board-view .handoff-copy-btn[data-copied="true"],
+.board-sheet-dialog .handoff-copy-btn[data-copied="true"] {
+  border-color: var(--status-live-border, var(--accent));
+  color: var(--status-live-fg, var(--text-primary));
+}
+
+@media (pointer: coarse) {
+  .board-view .handoff-copy-btn,
+  .board-sheet-dialog .handoff-copy-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
+
+@media (forced-colors: active) {
+  .board-view .handoff-dispatch-box,
+  .board-sheet-dialog .handoff-dispatch-box,
+  .board-view .handoff-dispatch-row,
+  .board-sheet-dialog .handoff-dispatch-row,
+  .board-view .handoff-copy-btn,
+  .board-sheet-dialog .handoff-copy-btn {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+  .board-view .handoff-copy-btn:focus-visible,
+  .board-sheet-dialog .handoff-copy-btn:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
 .board-view .split-proposals-list,
 .board-sheet-dialog .split-proposals-list {
   display: flex;

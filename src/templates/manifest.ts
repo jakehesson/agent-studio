@@ -33,6 +33,7 @@ import {
   renderBackendEngineerPrompt,
   renderCodeReviewerPrompt,
   renderFrontendEngineerPrompt,
+  renderHandoffDispatcherPrompt,
   renderOrchestratorPrompt,
   renderQaValidatorPrompt,
   renderTeamSetupPrompt,
@@ -107,6 +108,33 @@ export function buildDefaultTeamManifest(
         description:
           "Strict manager and dispatcher overseeing ready -> design -> dev -> test -> done and enforcing the QA gate via agent-studio MCP.",
         capabilities: ["read", "search", "delegate", "ask_user", "mcp_board"],
+        handoffs: [
+          "handoff-dispatcher",
+          "architect",
+          "ux-designer",
+          "backend-engineer",
+          "frontend-engineer",
+          "code-reviewer",
+          "qa-validator",
+        ],
+      },
+      {
+        id: "handoff-dispatcher",
+        name: "Handoff Dispatcher",
+        roleType: "specialist",
+        boardRole: "handoff",
+        promptFile: "agents/handoff-dispatcher.md",
+        modelTier: "balanced",
+        userInvocable: true,
+        description:
+          "Dedicated read-only context handoff and task-split dispatcher that packs prefix-first continuation briefs via board handoff_pack and context_pool while respecting per-IDE nesting limits.",
+        capabilities: [
+          "read",
+          "search",
+          "delegate",
+          "mcp_board",
+          "mcp_context_pool",
+        ],
         handoffs: [
           "architect",
           "ux-designer",
@@ -211,6 +239,7 @@ export function buildDefaultTeamManifest(
       "skills/token-efficiency",
       "skills/model-routing",
       "skills/team-setup",
+      "skills/handoff",
       "skills/learn",
       "skills/grill-me",
       "skills/session-retrospective",
@@ -450,6 +479,10 @@ export function scaffoldAgentTeam(
 
   const agentPrompts: Array<[string, string]> = [
     [".agent-team/agents/orchestrator.md", renderOrchestratorPrompt(manifest)],
+    [
+      ".agent-team/agents/handoff-dispatcher.md",
+      renderHandoffDispatcherPrompt(manifest),
+    ],
     [".agent-team/agents/architect.md", renderArchitectPrompt(manifest)],
     [".agent-team/agents/ux-designer.md", renderUxDesignerPrompt(manifest)],
     [

@@ -21,3 +21,12 @@ description: Manage sprints, backlog items, bugs, and QA-gated lifecycle transit
 - Execute orchestrator split: `board { op: "split", itemId: "<ID>" }` (creates child tasks from `split_proposals` and sets `split_from`)
 - Transition state: `board { op: "move", itemId: "<ID>", state: "design|dev|test|done" }`
 - Check release gate: `board { op: "gate" }`
+
+## Context Handoff vs. Native Compact
+- **Board-Tracked Work (`design` / `dev` / `test`):** Prefer structured `board { op: "handoff" }` (paired with `context_pool { op: "put" }` / `op: "pack"`) at the **55% context threshold** (`DEFAULT_CONTEXT_THRESHOLDS`: warn `45%`, handoff `55%`, compact `70%`). Always populate `modifiedFiles`, `verifiedChecks`, `decisions`, `remainingWork`, and `continuationBrief` (plus `splitProposals` for `kind: "task_split"`) so the replacement worker starts cleanly at 0% context without prose drift.
+- **Exploratory / Non-Board Sessions:** Native `/compact` is preferred for short, interactive, non-board chat threads where preserving live thread continuity matters more than a 0%-context reset. When `PreCompact` fires on active work, preserve exact modified files, verified checks, decisions, and next steps in compact instructions (or flush to `board` + `context_pool` first).
+- **Handoff Dispatch & IDE Nesting Rules:**
+  - Any dedicated handoff dispatcher/preparer role must run on `fast`/`balanced` tier (never `reasoning`), remain strictly read-only, and never bypass the QA gate (`test -> done`).
+  - **Antigravity:** Supports nested `invoke_subagent` (autonomous subagent dispatch or top-level fresh conversation); relies on MCP/telemetry advisories rather than a `PreCompact` hook.
+  - **Claude Code:** Flat 1-level delegation only (subagents cannot call `Agent`); use a `fast` subagent for checkpoint validation/`split`/brief prep or a top-level resume session (`claude --agent ...`), and pair `PreCompact` with board-derived `/compact` focus hints.
+  - **VS Code / GitHub Copilot:** Flush state to `board.json` + `context_pool` on `preCompact` before silent truncation, and use top-level chat `handoffs:` transfers when delegating to a fresh dispatcher/role.

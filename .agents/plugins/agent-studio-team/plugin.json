@@ -5,6 +5,7 @@
   "description": "IDE-agnostic multi-agent orchestration, QA-gated Agile Board MCP, and live monitoring studio",
   "suggestedPrompts": [
     "Use orchestrator to inspect the agent-studio Agile board and plan the next sprint item",
+    "Use handoff-dispatcher to pack and resume any pending handoffs or splits on the agent-studio board",
     "Run QA verification checkpoints with qa-validator",
     "Use team-setup to customize team roles or sync IDE configs"
   ]

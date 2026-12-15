@@ -13,7 +13,7 @@ import type {
   TestrunRecord,
   WorkspaceSetupStatus,
 } from "../types.js";
-import { escHtml, fmtContextWindow, fmtTokens, trunc } from "../utils.js";
+import { copyTextSafe, escHtml, fmtContextWindow, fmtTokens, trunc } from "../utils.js";
 import { renderIcon } from "../utils/icons.js";
 import { attachPanelResizer, type PanelResizerHandle } from "../utils/panelResizer.js";
 
@@ -498,6 +498,8 @@ export class AgileBoardView {
         this.render();
       });
     });
+
+    this.bindHandoffCopyButtons(body);
 
     if (!dlg.open) {
       dlg.showModal();
@@ -1451,6 +1453,8 @@ export class AgileBoardView {
       });
     });
 
+    this.bindHandoffCopyButtons(this.root);
+
     this.root.querySelector("[data-board-refresh]")?.addEventListener("click", () => {
       void this.load(this.currentProject);
     });
@@ -1855,7 +1859,7 @@ export class AgileBoardView {
     const notes = item.notes ?? [];
     const splitFrom = item.split_from?.trim();
     const hasParentItem = Boolean(splitFrom && allItems.some((i) => i.id === splitFrom));
-    const handoffHtml = item.handoff ? this.renderHandoffSection(item.handoff) : "";
+    const handoffHtml = item.handoff ? this.renderHandoffSection(item, item.handoff) : "";
 
     const navList = scopedItems.some((i) => i.id === item.id) ? scopedItems : allItems;
     const idx = navList.findIndex((i) => i.id === item.id);
@@ -2021,7 +2025,65 @@ export class AgileBoardView {
     `;
   }
 
-  private renderHandoffSection(handoff: NonNullable<BoardItem["handoff"]>): string {
+  private bindHandoffCopyButtons(container: ParentNode): void {
+    container
+      .querySelectorAll<HTMLButtonElement>("button[data-copy-handoff-cmd]")
+      .forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const cmd = btn.dataset.copyHandoffCmd;
+          if (!cmd) return;
+          const ok = await copyTextSafe(cmd);
+          const orig = btn.dataset.origLabel || btn.textContent || "Copy";
+          btn.dataset.origLabel = orig;
+          btn.textContent = ok ? "Copied" : "Copy failed";
+          btn.setAttribute("data-copied", ok ? "true" : "false");
+          window.setTimeout(() => {
+            btn.textContent = orig;
+            btn.removeAttribute("data-copied");
+          }, 1600);
+        });
+      });
+  }
+
+  private buildHandoffResumeCommands(
+    item: BoardItem,
+    handoff: NonNullable<BoardItem["handoff"]>
+  ): Array<{ ide: "antigravity" | "claude-code" | "copilot-vscode"; label: string; cmd: string }> {
+    const isSplit = handoff.status === "pending_split";
+    const actionPhrase = isSplit
+      ? `run board split and dispatch child tasks for ${item.id}`
+      : `pack and resume ${item.id}`;
+    const all: Array<{
+      ide: "antigravity" | "claude-code" | "copilot-vscode";
+      label: string;
+      cmd: string;
+    }> = [
+      {
+        ide: "antigravity",
+        label: "Antigravity",
+        cmd: `Use handoff-dispatcher to ${actionPhrase} via board handoff_pack`,
+      },
+      {
+        ide: "claude-code",
+        label: "Claude Code",
+        cmd: `claude --agent handoff-dispatcher "${actionPhrase} via board handoff_pack"`,
+      },
+      {
+        ide: "copilot-vscode",
+        label: "VS Code Copilot",
+        cmd: `@handoff-dispatcher ${actionPhrase} via board handoff_pack`,
+      },
+    ];
+    if (this.embedScope.embedMode && this.embedScope.lockedIde) {
+      return all.filter((entry) => entry.ide === this.embedScope.lockedIde);
+    }
+    return all;
+  }
+
+  private renderHandoffSection(
+    item: BoardItem,
+    handoff: NonNullable<BoardItem["handoff"]>
+  ): string {
     const statusLabel =
       handoff.status === "pending_handoff"
         ? "PENDING HANDOFF"
@@ -2056,6 +2118,10 @@ export class AgileBoardView {
     }
 
     const objective = handoff.objective?.trim();
+    const targetRole = handoff.target_role?.trim() || item.role;
+    const recommendedTier = handoff.recommended_tier?.trim();
+    const rerouteReason = handoff.reroute_reason?.trim();
+    const compactFocus = handoff.compact_focus?.trim();
     const evidence = handoff.evidence ?? [];
     const decisions = handoff.decisions ?? [];
     const assumptions = handoff.assumptions ?? [];
@@ -2065,6 +2131,9 @@ export class AgileBoardView {
     const remainingWork = handoff.remaining_work ?? [];
     const splitProposals = handoff.split_proposals ?? [];
     const showHandoffTip = this.showBoardGuide || this.openTips.has("handoff");
+    const isPending =
+      handoff.status === "pending_handoff" || handoff.status === "pending_split";
+    const resumeCmds = isPending ? this.buildHandoffResumeCommands(item, handoff) : [];
 
     return `
       <details class="handoff-details" open aria-label="Context Handoff and Split Brief">
@@ -2079,9 +2148,43 @@ export class AgileBoardView {
         <div class="handoff-details-body">
           <div class="handoff-brief-meta">
             <span>Actor: <b>${escHtml(handoff.actor)}</b></span>
+            <span>Target: <b>${escHtml(targetRole)}</b></span>
+            ${recommendedTier ? `<span>Tier: <b class="mono">${escHtml(recommendedTier)}</b></span>` : ""}
             ${ctxParts.length > 0 ? `<span>Context: <b class="mono">${escHtml(ctxParts.join(" · "))}</b></span>` : ""}
             ${handoff.created_at ? `<span>At: <code class="mono">${escHtml(handoff.created_at)}</code></span>` : ""}
           </div>
+
+          ${
+            rerouteReason
+              ? `<div class="handoff-reroute-note">Reroute rationale: ${escHtml(rerouteReason)}</div>`
+              : ""
+          }
+
+          ${
+            resumeCmds.length > 0
+              ? `<div class="handoff-dispatch-box" aria-label="Resume via Handoff Dispatcher">
+                   <div class="item-sub-hdr">Resume via <code>handoff-dispatcher</code></div>
+                   <div class="handoff-dispatch-list">
+                     ${resumeCmds
+                       .map(
+                         (entry) => `
+                           <div class="handoff-dispatch-row">
+                             <span class="handoff-dispatch-ide">${escHtml(entry.label)}</span>
+                             <code class="handoff-dispatch-cmd">${escHtml(entry.cmd)}</code>
+                             <button
+                               type="button"
+                               class="handoff-copy-btn"
+                               data-copy-handoff-cmd="${escHtml(entry.cmd)}"
+                               aria-label="Copy ${escHtml(entry.label)} resume command for ${escHtml(item.id)}"
+                             >Copy</button>
+                           </div>
+                         `
+                       )
+                       .join("")}
+                   </div>
+                 </div>`
+              : ""
+          }
 
           ${
             objective
@@ -2096,6 +2199,13 @@ export class AgileBoardView {
             handoff.continuation_brief
               ? `<div class="item-sub-hdr">Continuation Brief</div>
                  <div class="handoff-continuation">${escHtml(handoff.continuation_brief)}</div>`
+              : ""
+          }
+
+          ${
+            compactFocus
+              ? `<div class="item-sub-hdr">Native Compact Fallback Focus</div>
+                 <div class="handoff-compact-focus">${escHtml(compactFocus)}</div>`
               : ""
           }
 
@@ -2162,7 +2272,7 @@ export class AgileBoardView {
             </span>
           </div>
           <div class="panel-takeaway as-guide-callout" ${showHandoffTip ? "" : "hidden"}>
-            <strong>How to act on this brief:</strong> Dispatch a fresh-context specialist using the Continuation Brief above (or approve Split Proposals via MCP <code>board split</code>) to prevent context drift past 55–70%.
+            <strong>How to act on this brief:</strong> Delegate to <code>handoff-dispatcher</code> (or call MCP <code>board handoff_pack</code> / <code>board split</code>) to dispatch a fresh 0%-context specialist without bloating <code>orchestrator</code>.
           </div>
 
           ${

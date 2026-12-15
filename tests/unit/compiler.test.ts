@@ -1565,7 +1565,11 @@ describe("S1-69: Copilot Harness, Shared .mcp.json Coalescing & Surgical Legacy 
       ).frontmatter ?? "",
     ) as { tools: string[]; handoffs?: Array<{ agent: string }> };
     assert.ok(vscOrchFm.tools.includes("agent/runSubagent"));
-    assert.ok(Array.isArray(vscOrchFm.handoffs) && vscOrchFm.handoffs.length === 6);
+    assert.ok(
+      Array.isArray(vscOrchFm.handoffs) &&
+        vscOrchFm.handoffs.length === 7 &&
+        vscOrchFm.handoffs.some((h) => h.agent === "handoff-dispatcher"),
+    );
 
     assert.ok(fs.existsSync(path.join(repo, ".vscode", "mcp.json")));
     assert.ok(fs.existsSync(path.join(repo, ".github", "prompts", "learn.prompt.md")));

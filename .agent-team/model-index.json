@@ -14,6 +14,10 @@
       "rationale": "Coordination, task-splitting, and board triage require strong judgment without falling back to low-accuracy fast models.",
       "deferToHostOrchestrator": true
     },
+    "handoff-dispatcher": {
+      "tier": "balanced",
+      "rationale": "Dedicated read-only context handoff packing, task splitting, and fresh-worker dispatch without reasoning-tier bleed."
+    },
     "architect": {
       "tier": "reasoning",
       "rationale": "Technical specs, schemas, concurrency, and boundaries have highest downstream leverage."

@@ -546,14 +546,46 @@ export function buildContextAdvisoryMessage(params: {
   contextWindow: number;
   handoffPercent: number;
   isPreCompact?: boolean;
+  ide?: IdeSource;
+  hasActiveBoardItem?: boolean;
+  activeItemId?: string;
+  compactFocusHint?: string;
 }): string {
   const pct = Math.round(params.contextPercent);
   const winLabel = formatContextWindowShort(params.contextWindow);
+  const focus =
+    params.compactFocusHint?.trim() ||
+    "modified files, verified checks, key decisions, and exact next step";
+  const itemSuffix = params.activeItemId?.trim()
+    ? ` for ${params.activeItemId.trim()}`
+    : "";
+
+  if (params.hasActiveBoardItem === false) {
+    if (params.band === "compact" || params.isPreCompact) {
+      return `[agent-studio context-budget: ${pct}% of ${winLabel}] Compact threshold reached${params.isPreCompact ? " (PreCompact)" : ""} (non-board session). Use native \`/compact\` with explicit preservation focus: ${focus}.`;
+    }
+    if (params.band === "handoff") {
+      return `[agent-studio context-budget: ${pct}% of ${winLabel}] Drift zone reached (non-board session). Prefer native \`/compact\` preserving ${focus} (or track multi-step work on the board and checkpoint via \`board { op: 'handoff', ... }\`).`;
+    }
+    return `[agent-studio context-budget: ${pct}% of ${winLabel}] Approaching Drift zone (${params.handoffPercent}% threshold, non-board session). Wrap up current edits cleanly or prepare a guided \`/compact\` preserving ${focus}.`;
+  }
+
+  const ideTail =
+    params.ide === "claude-code"
+      ? params.isPreCompact || params.band === "compact"
+        ? ` Claude Code (flat delegation): resume via top-level \`claude --agent handoff-dispatcher\` or return the brief; if native \`/compact\` proceeds, preserve: ${focus}.`
+        : " Claude Code (flat delegation): compile the checkpoint for top-level dispatch or resume via `claude --agent handoff-dispatcher`."
+      : params.ide === "copilot-vscode"
+        ? " Copilot: flush state to `board` + `context_pool` before silent truncation, then resume via top-level `handoff-dispatcher`."
+        : params.ide === "antigravity"
+          ? " Antigravity: delegate follow-on dispatch/splits to `handoff-dispatcher` (supports nested `invoke_subagent`)."
+          : "";
+
   if (params.band === "compact" || params.isPreCompact) {
-    return `[agent-studio context-budget: ${pct}% of ${winLabel}] Compact threshold reached${params.isPreCompact ? " (PreCompact)" : ""}. Pause new exploration and call \`board { op: 'handoff', ... }\` to checkpoint for a fresh context or return split proposals to orchestrator.`;
+    return `[agent-studio context-budget: ${pct}% of ${winLabel}] Compact threshold reached${params.isPreCompact ? " (PreCompact)" : ""}. Pause new exploration and call \`board { op: 'handoff', ... }\`${itemSuffix} to checkpoint for a fresh context or return split proposals to orchestrator/handoff-dispatcher.${ideTail}`;
   }
   if (params.band === "handoff") {
-    return `[agent-studio context-budget: ${pct}% of ${winLabel}] Drift/Handoff threshold reached. Pause new exploration and call \`board { op: 'handoff', ... }\` to checkpoint for a fresh context or return split proposals to orchestrator.`;
+    return `[agent-studio context-budget: ${pct}% of ${winLabel}] Drift/Handoff threshold reached. Pause new exploration and call \`board { op: 'handoff', ... }\`${itemSuffix} to checkpoint for a fresh context or return split proposals to orchestrator/handoff-dispatcher.${ideTail}`;
   }
   return `[agent-studio context-budget: ${pct}% of ${winLabel}] Approaching Drift zone (${params.handoffPercent}% handoff threshold). Wrap up active edits cleanly and prepare a \`board { op: 'handoff', ... }\` checkpoint if work continues.`;
 }
@@ -1840,6 +1872,7 @@ export class PushBus extends EventEmitter {
         contextWindow,
         handoffPercent,
         isPreCompact: params.isPreCompact,
+        ide,
       }),
     };
   }

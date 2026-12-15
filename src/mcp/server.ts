@@ -8,6 +8,7 @@ import {
   boardAdd,
   boardGate,
   boardHandoff,
+  boardHandoffPack,
   boardMove,
   boardNext,
   boardNote,
@@ -54,11 +55,14 @@ import {
   BOARD_STATES,
   BUG_RESOLUTIONS,
   BUG_SEVERITIES,
+  HANDOFF_RECOMMENDED_TIERS,
+  HandoffRecommendedTierSchema,
   SplitProposalSchema,
   type BoardItemType,
   type BoardState,
   type BugResolution,
   type BugSeverity,
+  type HandoffRecommendedTier,
 } from "../schema/board.js";
 import {
   createDeterministicEventId,
@@ -154,7 +158,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.31.0";
+  return "0.32.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -361,6 +365,7 @@ export const MCP_TOOLS = [
             "note",
             "owner",
             "handoff",
+            "handoff_pack",
             "split",
             "plan",
             "gate",
@@ -443,6 +448,31 @@ export const MCP_TOOLS = [
           type: "string",
           enum: ["fresh_context", "task_split"],
           description: "Handoff kind (for op=handoff).",
+        },
+        targetRole: {
+          type: "string",
+          description: "Preferred target specialist role for continuation (for op=handoff).",
+        },
+        recommendedTier: {
+          type: "string",
+          enum: [...HANDOFF_RECOMMENDED_TIERS],
+          description: "Recommended model tier for continuation/rerouting (for op=handoff).",
+        },
+        rerouteReason: {
+          type: "string",
+          description: "Rationale when rerouting targetRole or recommendedTier (for op=handoff).",
+        },
+        compactFocus: {
+          type: "string",
+          description: "Explicit native /compact preservation checklist fallback (for op=handoff).",
+        },
+        maxTokens: {
+          type: "number",
+          description: "Token budget for context_pool inclusion (for op=handoff_pack, default 4096).",
+        },
+        includeContextPool: {
+          type: "boolean",
+          description: "Include prefix-first context_pool pack markdown (for op=handoff_pack, default true).",
         },
         objective: {
           type: "string",
@@ -1393,7 +1423,7 @@ async function maybeAppendContextAdvisory(params: {
   op?: string;
   options: McpServerOptions;
 }): Promise<string> {
-  if (params.op === "handoff") {
+  if (params.op === "handoff" || params.op === "handoff_pack") {
     return params.text;
   }
 
@@ -1422,7 +1452,15 @@ async function maybeAppendContextAdvisory(params: {
     if (pct < handoffPercent) return null;
     const tokLabel = `${Math.round(info.contextTokens / 1000)}k`;
     const winLabel = formatContextWindowShort(ctxWin);
-    return `${params.text}\n[CONTEXT_ADVISORY] Context at ${Math.round(pct)}% (${tokLabel}/${winLabel}). Pause new exploration and call \`board { op: 'handoff', ... }\` (or \`kind: 'task_split'\`) before reaching Compact (${thresholds?.compactPercent ?? DEFAULT_CONTEXT_THRESHOLDS.compactPercent}%).`;
+    const ideCue =
+      params.ide === "claude-code"
+        ? " (Claude Code flat nesting: compile brief or resume via `claude --agent handoff-dispatcher`; if native `/compact` runs, preserve modified files, verified checks, and next steps.)"
+        : params.ide === "copilot-vscode"
+          ? " (Copilot: flush to `board` + `context_pool` before silent truncation and resume via top-level `handoff-dispatcher`.)"
+          : params.ide === "antigravity"
+            ? " (Antigravity: delegate follow-on dispatch/splits to `handoff-dispatcher`.)"
+            : "";
+    return `${params.text}\n[CONTEXT_ADVISORY] Context at ${Math.round(pct)}% (${tokLabel}/${winLabel}). Pause new exploration and call \`board { op: 'handoff', ... }\` (or \`kind: 'task_split'\`) before reaching Compact (${thresholds?.compactPercent ?? DEFAULT_CONTEXT_THRESHOLDS.compactPercent}%).${ideCue}`;
   };
 
   // 1. Check in-process aggregator first (0ms)
@@ -1660,10 +1698,18 @@ async function executeBoardTool(
         : str(args.evidence)
           ? [str(args.evidence)!]
           : undefined;
+      const rawTier = str(args.recommendedTier);
+      const recommendedTier: HandoffRecommendedTier | undefined = rawTier
+        ? HandoffRecommendedTierSchema.parse(rawTier)
+        : undefined;
       const res = await boardHandoff(ctx, {
         itemId,
         kind,
         actor,
+        targetRole: str(args.targetRole),
+        recommendedTier,
+        rerouteReason: str(args.rerouteReason),
+        compactFocus: str(args.compactFocus),
         objective: str(args.objective),
         summary,
         evidence: strArray(args.evidenceItems) ?? evidenceFallback,
@@ -1689,6 +1735,33 @@ async function executeBoardTool(
         itemId: res.data.id,
         handoffKind: kind,
         ...(contextPercent !== undefined ? { contextPercent } : {}),
+      };
+      break;
+    }
+    case "handoff_pack": {
+      const res = await boardHandoffPack(ctx, {
+        itemId,
+        sprint: str(args.sprint),
+        ide: ide !== "mcp" && ide !== "unknown" ? ide : undefined,
+        maxTokens: num(args.maxTokens),
+        includeContextPool:
+          typeof args.includeContextPool === "boolean"
+            ? args.includeContextPool
+            : true,
+        trackHit: false,
+      });
+      text = res.text;
+      eventPayload = {
+        ...eventPayload,
+        mode: res.data.mode,
+        ...(res.data.mode === "item"
+          ? {
+              itemId: res.data.item.id,
+              targetRole: res.data.targetRole,
+              recommendedTier: res.data.recommendedTier,
+              contextPoolEntries: res.data.contextPoolEntries,
+            }
+          : { pendingCount: res.data.pending.length }),
       };
       break;
     }

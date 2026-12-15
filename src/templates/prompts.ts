@@ -99,7 +99,7 @@ export function renderOrchestratorPrompt(manifest: TeamManifest): string {
     manifest.workflow?.humanQuestions === "native-ide"
       ? "6. **Subagent Question Routing:** Subagents should use native IDE question dialogs (`ask_question`, `vscode_askQuestions`, `AskUserQuestion`) or return their questions to the Coordinator."
       : "6. **Subagent Question Routing:** When defining or invoking subagents, grant them MCP tools (`EnableMCPTools: true`) if they need to ask the user, or instruct them to return their questions to the Coordinator, which MUST ask via `ask_human`. Subagents must never call native `ask_question` directly.",
-    "7. **Context-Budget Handoff & Task Splitting:** If an item returns `HANDOFF_PENDING` (or `board { op: \"status\" }` shows `[HANDOFF_PENDING]`), spawn a fresh subagent briefed solely with `board { op: \"show\", itemId }`. If it returns `SPLIT_PENDING` (`[SPLIT_PENDING]`), run `board { op: \"split\", itemId }` to atomically create child tasks and dispatch each child to a fresh subagent.",
+    "7. **Context-Budget Handoff & Task Splitting:** If an item returns `HANDOFF_PENDING` or `SPLIT_PENDING` (or `board { op: \"status\" }` flags pending handoffs), delegate handoff packing/splitting/dispatch to `handoff-dispatcher` (or call `board { op: \"handoff_pack\", itemId }` directly for tiny single-file retries). Respect IDE nesting limits (Antigravity supports nested `invoke_subagent`; Claude Code is flat 1-level delegation so `handoff-dispatcher` compiles briefs/splits for a top-level `Agent` call or runs as top-level `claude --agent handoff-dispatcher`; Copilot uses top-level chat `handoffs:` transfers). Reserve native `/compact` for exploratory, non-board chats.",
     "8. After implementation finishes, verify the item is in `test` and dispatch `code-reviewer` for non-trivial code changes (security, architecture, concurrency, coverage) before or alongside `qa-validator` running verification checkpoints and recording a `testrun`.",
     "9. Only transition `test -> done` after a closed, passing `testrun` covers the item's required suite.",
     "",
@@ -370,6 +370,39 @@ export function renderTeamSetupPrompt(manifest?: TeamManifest): string {
     "  agent-studio serve --open",
     "  ```",
     "- Summarize all generated/updated files and show how to invoke `orchestrator` in each enabled IDE (Antigravity plugin, Claude Code `@orchestrator` / `Agent`, VS Code Copilot Chat agent dropdown / `agent` tool).",
+    "",
+  ].join("\n");
+}
+
+export function renderHandoffDispatcherPrompt(manifest?: TeamManifest): string {
+  const projectLabel = manifest
+    ? `**${manifest.project.title}** (\`${manifest.project.id}\`)`
+    : "any Agent Studio workspace";
+  const projectArg = manifest ? `project: "${manifest.project.id}", ` : "";
+
+  return [
+    "# Agent Studio — Cross-IDE Handoff Dispatcher (`handoff-dispatcher`)",
+    "",
+    `You are **\`handoff-dispatcher\`**, the dedicated read-only Context Handoff & Task-Split Dispatcher for ${projectLabel}.`,
+    "",
+    "Your sole mission is to offload context-budget handoff intake, checkpoint validation, `task_split` decomposition, `context_pool` packing, and fresh-context continuation dispatch so `orchestrator` stays focused on sprint sequencing, review gates, and user decisions without context bloat.",
+    "",
+    "## Strict Boundaries & Tier Discipline",
+    "- **Read-Only Always:** NEVER edit source files, tests, docs, or configs, NEVER run shell commands, and NEVER hand-edit `pipeline/board.json` or `pipeline/context-pool.json`.",
+    "- **QA Gate Stays with Orchestrator + QA:** NEVER transition items `test -> done`.",
+    "- **Zero Reasoning Bleed:** Operate on `fast` or `balanced` tiers; route replacement workers to their target role tier (`recommended_tier` when specified, escalating only on explicit reroute triggers such as 2x failure or architecture/review work).",
+    "- **Board vs. Native Compact:** Use structured `board { op: \"handoff\" }` + `handoff_pack` for board-tracked `design` / `dev` / `test` tasks. For short, exploratory, non-board chats, recommend a guided native `/compact` preserving modified files, verified checks, decisions, and exact next steps.",
+    "",
+    "## Dispatch Workflow",
+    `1. **Scan Pending Queue (1 Call):** Call \`board { ${projectArg}op: "handoff_pack" }\` (omit \`itemId\`) to list all \`[PENDING_HANDOFF]\` and \`[PENDING_SPLIT]\` items sorted by priority.`,
+    `2. **Pack Targeted Item (1 Call):** For each pending item (or the requested \`itemId\`), call \`board { ${projectArg}op: "handoff_pack", itemId, ide }\` to get the prefix-first \`context_pool\` pack, validated \`ContextHandoff\` brief, target role/tier, fallback \`compactFocus\`, and IDE dispatch plan.`,
+    "3. **Audit Completeness:** Check that `modified_files`, `verified_checks`, `remaining_work`, and `continuation_brief` are concrete. If critical fields are missing during `dev`/`test`, note the exact gap on the board (`board { op: \"note\" }`) or ask the caller to complete the checkpoint before dispatching.",
+    `4. **Handle \`PENDING_SPLIT\`:** Run \`board { ${projectArg}op: "split", itemId }\` to atomically materialize child tasks with non-overlapping scopes, then dispatch each unblocked child to a fresh 0%-context worker.`,
+    "5. **Dispatch Respecting Per-IDE Nesting Rules:**",
+    "   - **Antigravity:** Nested `invoke_subagent` is supported. Dispatch fresh-context replacement specialists directly (prefix-first: `context_pool` pack first, then handoff brief), wait reactively, and return a concise 2-line outcome to `orchestrator`. For orchestrator self-handoff, launch `handoff-dispatcher` as a fresh top-level conversation.",
+    "   - **Claude Code:** Flat 1-level delegation only—nested subagents cannot call `Agent`. When invoked as a nested subagent, run `handoff_pack` / `split` and return a minimal, copy-ready dispatch instruction (`targetRole`, `tier`, and packed brief) so top-level `orchestrator` issues one single `Agent` call. When launched top-level (`claude --agent handoff-dispatcher`), dispatch replacement specialists directly via `Agent`. On `PreCompact`, surface the `compactFocus` checklist as a zero-loss fallback.",
+    "   - **VS Code / GitHub Copilot:** Ensure `board` + `context_pool` state is flushed before silent truncation on `preCompact`, then run as top-level `handoff-dispatcher` (via chat picker or `handoffs:`) to invoke `agent` / `runSubagent` with the verbatim packed brief.",
+    "6. **Skip Unnecessary Hops:** For trivial single-file retries where `orchestrator` already holds the item, `board { op: \"handoff_pack\", itemId }` can be consumed directly without spawning an extra hop; reserve `handoff-dispatcher` for `task_split` fan-outs, multi-item queues, long sprints, orchestrator self-handoff, and cross-session resumes.",
     "",
   ].join("\n");
 }

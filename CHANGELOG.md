@@ -5,6 +5,26 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-15
+
+### Added
+- **Cross-IDE `handoff-dispatcher` Agent & `/handoff` Skill (`S1-150`):**
+  - Added a dedicated, strictly read-only **`handoff-dispatcher`** role (with backwards-compatible `isHandoffRole()` recognition for `roleType: "handoff"` or `boardRole: "handoff"` / `id: "handoff-dispatcher"`) and bundled **`skills/handoff/SKILL.md`** across default team templates (`src/templates/{manifest,prompts,skills}.ts`), global IDE installation (`src/compiler/global-install.ts` for Antigravity, Claude Code, and VS Code / GitHub Copilot), the native Antigravity MCP App plugin (`antigravity-plugin/scripts/build-plugin.mjs`), and Agent Studio's canonical `.agent-team/` roster.
+  - Enforced read-only capability stripping (`edit`/`write_docs`/`edit_tests`/`shell`) in `src/compiler/capabilities.ts`, `mainAgent: true` in Antigravity (`src/compiler/antigravity.ts`), `user-invocable: true` + `handoff.prompt.md` (`legacy-local`) in Copilot (`src/compiler/copilot-vscode.ts`, `src/compiler/index.ts`), balanced model tier defaults (`src/models/defaults.ts`), and `PreToolUse` / `preToolUse` hook containment in `src/cli/commands/hook-emit.ts`.
+- **Single-Call `board { op: "handoff_pack" }` & Extended `ContextHandoffSchema` (`S1-150`):**
+  - Extended `ContextHandoffSchema` (`src/schema/board.ts`) with optional `target_role`, `recommended_tier`, `reroute_reason`, and `compact_focus`, and added non-breaking `[HANDOFF_COMPLETENESS_WARNING]` alerts in `boardHandoff()` (`src/board/engine.ts`) when `modifiedFiles`, `verifiedChecks`, or `remainingWork` are omitted during `dev`/`test`.
+  - Added `boardHandoffPack()` exposed via MCP `board { op: "handoff_pack" }` (`src/mcp/server.ts`) and CLI `agent-studio board handoff-pack` (`src/cli/index.ts`) supporting both pending handoff/split queue inspection (omitting `itemId`) and single-item prefix-first `context_pool` + checkpoint + fallback `compactFocus` + per-IDE dispatch packs.
+- **Agile Board `Resume via handoff-dispatcher` Inspector Actions (`S1-150`):**
+  - Updated `web/src/views/AgileBoard.ts`, `web/src/types.ts`, and `web/src/styles/board.css` to surface `target_role`, `recommended_tier`, `reroute_reason`, `compact_focus`, and one-click copyable `handoff-dispatcher` resume commands (scoped strictly to the host IDE in `embed=1`, showing Antigravity, Claude Code, and VS Code Copilot in standalone Web Studio, with `44px` coarse touch targets and `@media (forced-colors: active)` support).
+
+### Changed
+- **IDE-Aware & Board-Aware Hybrid Context Advisories:**
+  - Upgraded `buildContextAdvisoryMessage()` (`src/telemetry/push-bus.ts`) and hook/MCP advisory call sites (`src/cli/commands/hook-emit.ts`, `src/mcp/server.ts`) to guide non-board exploratory sessions toward structured native `/compact` while routing board-tracked work to `board { op: "handoff" }` + `handoff-dispatcher` with per-IDE nesting awareness (Antigravity nested `invoke_subagent`, Claude Code flat 1-level delegation + `PreCompact` preservation focus + `claude --agent handoff-dispatcher`, and Copilot `preCompact` state flushing before silent truncation).
+- **Canonical Team Memory & Cross-IDE Learnings:**
+  - Persisted cross-IDE handoff, subagent-nesting, and native-compact invariants across `.agent-team/skills/{platform-validation,agile-board-workflow,architecture-review}/SKILL.md`, `.agent-team/agents/orchestrator.md`, and `src/compiler/shared.ts` (Rule #12), and added comprehensive unit tests in `tests/unit/handoff-dispatcher.test.ts`.
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.32.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.32.x`), and refreshed `docs/media/agile-board.png`.
+
 ## [0.31.0] - 2026-12-14
 
 ### Added

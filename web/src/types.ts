@@ -503,6 +503,10 @@ export interface ContextHandoffRecord {
   context_percent?: number;
   context_tokens?: number;
   context_window?: number;
+  target_role?: string;
+  recommended_tier?: "fast" | "balanced" | "reasoning";
+  reroute_reason?: string;
+  compact_focus?: string;
   objective?: string;
   summary: string;
   evidence?: string[];

@@ -9,6 +9,7 @@ import {
   type ModelIndex,
 } from "../schema/model-index.js";
 import {
+  isHandoffRole,
   resolveCopilotHarness,
   type CopilotHarness,
   type TeamManifest,
@@ -103,6 +104,9 @@ const DEFAULT_LEARN_DESCRIPTION =
 const DEFAULT_RETRO_DESCRIPTION =
   "Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.";
 
+const DEFAULT_HANDOFF_DESCRIPTION =
+  "Inspect pending context handoffs or splits on the Agile Board, pack prefix-first continuation briefs via board handoff_pack and context_pool, and dispatch fresh workers respecting per-IDE nesting and native compact rules.";
+
 function extractFrontmatterDescription(frontmatter?: string): string | undefined {
   if (!frontmatter || !frontmatter.trim()) return undefined;
   try {
@@ -160,6 +164,21 @@ export function renderCopilotRetroPrompt(
   return renderCopilotSkillPrompt(body, frontmatter, DEFAULT_RETRO_DESCRIPTION);
 }
 
+/**
+ * Renders the SHA-256-wrapped VS Code Copilot prompt file (`handoff.prompt.md`)
+ * with `description` and `agent: "agent"` frontmatter from the `handoff` skill.
+ */
+export function renderCopilotHandoffPrompt(
+  body: string,
+  frontmatter?: string,
+): string {
+  return renderCopilotSkillPrompt(
+    body,
+    frontmatter,
+    DEFAULT_HANDOFF_DESCRIPTION,
+  );
+}
+
 export function compileCopilotVsCode(
   projectRoot: string,
   manifest: TeamManifest,
@@ -202,7 +221,9 @@ export function compileCopilotVsCode(
         ? {
             "user-invocable":
               role.userInvocable ??
-              (role.roleType === "orchestrator" || role.roleType === "setup"),
+              (role.roleType === "orchestrator" ||
+                role.roleType === "setup" ||
+                isHandoffRole(role)),
             "disable-model-invocation": role.disableModelInvocation ?? false,
           }
         : {}),
@@ -253,6 +274,14 @@ export function compileCopilotVsCode(
         ide: "copilot-vscode",
         kind: "generated",
         content: renderCopilotRetroPrompt(skill.body, skill.frontmatter),
+      });
+    }
+    if (harness === "legacy-local" && skill.id === "handoff") {
+      files.push({
+        relPath: ".github/prompts/handoff.prompt.md",
+        ide: "copilot-vscode",
+        kind: "generated",
+        content: renderCopilotHandoffPrompt(skill.body, skill.frontmatter),
       });
     }
   }

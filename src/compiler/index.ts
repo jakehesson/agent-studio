@@ -75,23 +75,28 @@ function cleanupLegacyCopilotArtifacts(
     }
   }
 
-  const learnPromptPath = assertContainedPath(
-    root,
+  for (const legacyPromptRel of [
     ".github/prompts/learn.prompt.md",
-    "legacy cleanup",
-  );
-  if (fs.existsSync(learnPromptPath)) {
-    const raw = fs.readFileSync(learnPromptPath, "utf8");
-    if (
-      extractGeneratedHash(raw) !== null &&
-      verifyGeneratedMarkdownHash(raw) === true
-    ) {
-      fs.unlinkSync(learnPromptPath);
-      cleanedLegacy.push(".github/prompts/learn.prompt.md");
-    } else {
-      warnings.push(
-        "[.github/prompts/learn.prompt.md] Legacy Copilot prompt file was manually modified or lacks an Agent Studio SHA-256 marker; preserving untouched.",
-      );
+    ".github/prompts/handoff.prompt.md",
+  ]) {
+    const legacyPromptPath = assertContainedPath(
+      root,
+      legacyPromptRel,
+      "legacy cleanup",
+    );
+    if (fs.existsSync(legacyPromptPath)) {
+      const raw = fs.readFileSync(legacyPromptPath, "utf8");
+      if (
+        extractGeneratedHash(raw) !== null &&
+        verifyGeneratedMarkdownHash(raw) === true
+      ) {
+        fs.unlinkSync(legacyPromptPath);
+        cleanedLegacy.push(legacyPromptRel);
+      } else {
+        warnings.push(
+          `[${legacyPromptRel}] Legacy Copilot prompt file was manually modified or lacks an Agent Studio SHA-256 marker; preserving untouched.`,
+        );
+      }
     }
   }
 }

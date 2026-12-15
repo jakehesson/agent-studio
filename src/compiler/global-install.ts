@@ -9,7 +9,10 @@ import {
 } from "../schema/install-manifest.js";
 import type { CopilotHarness, IdeTarget } from "../schema/team.js";
 import { resolveAgentStudioVersion } from "../schema/upgrade-state.js";
-import { renderTeamSetupPrompt } from "../templates/prompts.js";
+import {
+  renderHandoffDispatcherPrompt,
+  renderTeamSetupPrompt,
+} from "../templates/prompts.js";
 import { getDefaultSkills } from "../templates/skills.js";
 import {
   mapCapabilitiesToAntigravity,
@@ -17,6 +20,7 @@ import {
   mapCapabilitiesToCopilotVsCode,
 } from "./capabilities.js";
 import {
+  renderCopilotHandoffPrompt,
   renderCopilotLearnPrompt,
   renderCopilotRetroPrompt,
 } from "./copilot-vscode.js";
@@ -386,6 +390,7 @@ export function installGlobalSetupAgent(
       ide,
     });
   const setupPrompt = renderTeamSetupPrompt();
+  const handoffPrompt = renderHandoffDispatcherPrompt();
   const defaultSkills = getDefaultSkills();
   const skillParts = extractSkillParts(
     defaultSkills,
@@ -395,6 +400,17 @@ export function installGlobalSetupAgent(
       description: "Onboard any repository to Agent Studio.",
     },
     "# Team Setup Skill\n",
+  );
+  const handoffParts = extractSkillParts(
+    defaultSkills,
+    "handoff",
+    {
+      name: "handoff",
+      description:
+        "Checkpoint context-budget handoffs, inspect pending handoff/split queues via board handoff_pack, and dispatch fresh-context workers via handoff-dispatcher.",
+      "argument-hint": "[optional itemId or queue]",
+    },
+    "# Context Handoff & Dispatcher Playbook (`/handoff`)\n",
   );
   const learnParts = extractSkillParts(
     defaultSkills,
@@ -438,6 +454,13 @@ export function installGlobalSetupAgent(
     "shell",
     "ask_user",
   ] as const;
+  const handoffCapabilities = [
+    "read",
+    "search",
+    "delegate",
+    "mcp_board",
+    "mcp_context_pool",
+  ] as const;
 
   if (targets.includes("antigravity")) {
     const pluginRoot = path.join(
@@ -448,15 +471,20 @@ export function installGlobalSetupAgent(
       "agent-studio",
     );
     const agyTools = mapCapabilitiesToAntigravity([...setupCapabilities]);
+    const agyHandoffTools = mapCapabilitiesToAntigravity(
+      [...handoffCapabilities],
+      { readOnly: true },
+    );
 
     const pluginJson = {
       name: "agent-studio",
       displayName: "Agent Studio Global Bootstrapper",
       version: "1.0.0",
       description:
-        "Global cross-project Agent Studio onboarding agent (team-setup) and setup skill.",
+        "Global cross-project Agent Studio onboarding (team-setup) and read-only handoff dispatcher (handoff-dispatcher) agents and skills.",
       suggestedPrompts: [
         "Use team-setup to onboard this repository to Agent Studio",
+        "Use handoff-dispatcher to inspect and resume pending board handoffs or splits",
       ],
     };
 
@@ -487,10 +515,37 @@ export function installGlobalSetupAgent(
       ),
     );
 
+    const agyHandoffFm = serializeFrontmatter({
+      name: "handoff-dispatcher",
+      description:
+        "Dedicated read-only context handoff and task-split dispatcher that packs prefix-first continuation briefs via board handoff_pack and context_pool.",
+      model: "flash",
+      mainAgent: true,
+      subagent: true,
+      inheritCustomizations: true,
+      inheritMcp: agyHandoffTools.inheritMcp,
+      tools: agyHandoffTools.tools,
+    });
+    installedFiles.push(
+      writeTracked(
+        path.join(pluginRoot, "agents", "handoff-dispatcher.md"),
+        wrapGeneratedMarkdown(handoffPrompt, agyHandoffFm),
+        "antigravity",
+      ),
+    );
+
     installedFiles.push(
       writeTracked(
         path.join(pluginRoot, "skills", "team-setup", "SKILL.md"),
         wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+        "antigravity",
+      ),
+    );
+
+    installedFiles.push(
+      writeTracked(
+        path.join(pluginRoot, "skills", "handoff", "SKILL.md"),
+        wrapGeneratedMarkdown(handoffParts.body, handoffParts.frontmatter),
         "antigravity",
       ),
     );
@@ -523,6 +578,7 @@ export function installGlobalSetupAgent(
   if (targets.includes("claude-code")) {
     const claudeDir = path.join(homeDir, ".claude");
     const ccTools = mapCapabilitiesToClaudeCode([...setupCapabilities]);
+    const ccHandoffTools = mapCapabilitiesToClaudeCode([...handoffCapabilities]);
     const ccFm = serializeFrontmatter({
       name: "team-setup",
       description:
@@ -537,10 +593,31 @@ export function installGlobalSetupAgent(
         "claude-code",
       ),
     );
+    const ccHandoffFm = serializeFrontmatter({
+      name: "handoff-dispatcher",
+      description:
+        "Dedicated read-only context handoff and task-split dispatcher for top-level resume (claude --agent handoff-dispatcher) or subagent brief/split compilation.",
+      model: "sonnet",
+      tools: ccHandoffTools,
+    });
+    installedFiles.push(
+      writeTracked(
+        path.join(claudeDir, "agents", "handoff-dispatcher.md"),
+        wrapGeneratedMarkdown(handoffPrompt, ccHandoffFm),
+        "claude-code",
+      ),
+    );
     installedFiles.push(
       writeTracked(
         path.join(claudeDir, "skills", "team-setup", "SKILL.md"),
         wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+        "claude-code",
+      ),
+    );
+    installedFiles.push(
+      writeTracked(
+        path.join(claudeDir, "skills", "handoff", "SKILL.md"),
+        wrapGeneratedMarkdown(handoffParts.body, handoffParts.frontmatter),
         "claude-code",
       ),
     );
@@ -579,6 +656,10 @@ export function installGlobalSetupAgent(
       const copilotTools = mapCapabilitiesToCopilotVsCode([...setupCapabilities], {
         harness: "legacy-local",
       });
+      const copilotHandoffTools = mapCapabilitiesToCopilotVsCode(
+        [...handoffCapabilities],
+        { harness: "legacy-local" },
+      );
       const copilotFm = serializeFrontmatter({
         name: "Team Setup Agent",
         description:
@@ -589,6 +670,20 @@ export function installGlobalSetupAgent(
         writeTracked(
           path.join(promptsDir, "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
+          "copilot-vscode",
+          vscodeUserDir,
+        ),
+      );
+      const copilotHandoffFm = serializeFrontmatter({
+        name: "Handoff Dispatcher",
+        description:
+          "Dedicated read-only context handoff and task-split dispatcher that packs prefix-first continuation briefs via board handoff_pack and context_pool.",
+        tools: copilotHandoffTools,
+      });
+      installedFiles.push(
+        writeTracked(
+          path.join(promptsDir, "handoff-dispatcher.agent.md"),
+          wrapGeneratedMarkdown(handoffPrompt, copilotHandoffFm),
           "copilot-vscode",
           vscodeUserDir,
         ),
@@ -604,6 +699,14 @@ export function installGlobalSetupAgent(
                 "Global Agent Studio team onboarding workflow and CLI rules.",
             }),
           ),
+          "copilot-vscode",
+          vscodeUserDir,
+        ),
+      );
+      installedFiles.push(
+        writeTracked(
+          path.join(promptsDir, "handoff.prompt.md"),
+          renderCopilotHandoffPrompt(handoffParts.body, handoffParts.frontmatter),
           "copilot-vscode",
           vscodeUserDir,
         ),
@@ -628,6 +731,10 @@ export function installGlobalSetupAgent(
       const copilotTools = mapCapabilitiesToCopilotVsCode([...setupCapabilities], {
         harness: "copilot",
       });
+      const copilotHandoffTools = mapCapabilitiesToCopilotVsCode(
+        [...handoffCapabilities],
+        { harness: "copilot" },
+      );
       const copilotFm = serializeFrontmatter({
         name: "Team Setup Agent",
         description:
@@ -640,6 +747,22 @@ export function installGlobalSetupAgent(
         writeTracked(
           path.join(copilotHomeDir, "agents", "team-setup.agent.md"),
           wrapGeneratedMarkdown(setupPrompt, copilotFm),
+          "copilot-vscode",
+          copilotHomeDir,
+        ),
+      );
+      const copilotHandoffFm = serializeFrontmatter({
+        name: "Handoff Dispatcher",
+        description:
+          "Dedicated read-only context handoff and task-split dispatcher that packs prefix-first continuation briefs via board handoff_pack and context_pool.",
+        tools: copilotHandoffTools,
+        "user-invocable": true,
+        "disable-model-invocation": false,
+      });
+      installedFiles.push(
+        writeTracked(
+          path.join(copilotHomeDir, "agents", "handoff-dispatcher.agent.md"),
+          wrapGeneratedMarkdown(handoffPrompt, copilotHandoffFm),
           "copilot-vscode",
           copilotHomeDir,
         ),
@@ -667,6 +790,14 @@ export function installGlobalSetupAgent(
         writeTracked(
           path.join(copilotHomeDir, "skills", "team-setup", "SKILL.md"),
           wrapGeneratedMarkdown(skillParts.body, skillParts.frontmatter),
+          "copilot-vscode",
+          copilotHomeDir,
+        ),
+      );
+      installedFiles.push(
+        writeTracked(
+          path.join(copilotHomeDir, "skills", "handoff", "SKILL.md"),
+          wrapGeneratedMarkdown(handoffParts.body, handoffParts.frontmatter),
           "copilot-vscode",
           copilotHomeDir,
         ),
@@ -707,6 +838,8 @@ export function installGlobalSetupAgent(
       for (const legacyName of [
         "team-setup.agent.md",
         "team-setup.instructions.md",
+        "handoff-dispatcher.agent.md",
+        "handoff.prompt.md",
         "learn.prompt.md",
         "retro.prompt.md",
       ]) {

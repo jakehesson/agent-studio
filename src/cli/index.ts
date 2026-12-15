@@ -4,6 +4,7 @@ import {
   boardAdd,
   boardGate,
   boardHandoff,
+  boardHandoffPack,
   boardMove,
   boardNext,
   boardNote,
@@ -28,7 +29,9 @@ import type {
   BoardState,
   BugResolution,
   BugSeverity,
+  HandoffRecommendedTier,
 } from "../schema/board.js";
+import type { IdeSource } from "../schema/telemetry.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import { buildDoctorReport, runDoctor } from "./commands/doctor.js";
 import { runContextPoolCli } from "./commands/context-pool.js";
@@ -149,7 +152,7 @@ function printHelp(): void {
       "  serve [--port 8767] [--host 127.0.0.1] [--open]  Launch unified single-port Web Studio (Live, Board, Mockups, Doctor)",
       "  mcp [--project <id|path>]                        Run stdio MCP server (JSON-RPC 2.0)",
       "  hook-emit --ide <ide> --event <type> [--port N]  Fast IDE hook telemetry & PreToolUse guardrail bridge",
-      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|split|plan|gate|report)",
+      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|handoff-pack|split|plan|gate|report)",
       "  testrun <op> [--project <id|path>] [...]         QA Testruns (start|record|step|close|list)",
       "  context-pool <op> [--project <id|path>] [...]    Shared Worker Context Pool (stats|list|get|put|pack|invalidate|prune)",
       "  projects <list|register|info> [options]          Manage ~/.agent-studio/projects.json",
@@ -372,6 +375,12 @@ async function runBoardCli(args: string[]): Promise<void> {
         itemId,
         kind,
         actor,
+        targetRole: flagStr(flags, "target-role", "targetRole"),
+        recommendedTier: flagStr(flags, "recommended-tier", "recommendedTier") as
+          | HandoffRecommendedTier
+          | undefined,
+        rerouteReason: flagStr(flags, "reroute-reason", "rerouteReason"),
+        compactFocus: flagStr(flags, "compact-focus", "compactFocus"),
         objective: flagStr(flags, "objective"),
         summary,
         evidence: flagList(flags, "evidence"),
@@ -395,6 +404,21 @@ async function runBoardCli(args: string[]): Promise<void> {
         sessionId: flagStr(flags, "session-id", "sessionId"),
         agentId: flagStr(flags, "agent-id", "agentId"),
         keepOwner: flagBool(flags, "keep-owner", "keepOwner"),
+      });
+      break;
+    }
+    case "handoff-pack":
+    case "handoff_pack": {
+      const itemId = positionals[1] ?? flagStr(flags, "id", "item", "itemId");
+      const maxTokensRaw = flagStr(flags, "max-tokens", "maxTokens");
+      const ideRaw = flagStr(flags, "ide") as IdeSource | undefined;
+      res = await boardHandoffPack(ctx, {
+        itemId,
+        sprint: flagStr(flags, "sprint"),
+        ide: ideRaw,
+        maxTokens: maxTokensRaw ? Number.parseInt(maxTokensRaw, 10) : undefined,
+        includeContextPool: !flagBool(flags, "no-context-pool", "noContextPool"),
+        trackHit: false,
       });
       break;
     }

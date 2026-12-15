@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveRealWithMissingTail } from "../../compiler/shared.js";
-import { parseTeamYaml, type TeamManifest } from "../../schema/team.js";
+import { isHandoffRole, parseTeamYaml, type TeamManifest } from "../../schema/team.js";
 import type { EventKind, IdeSource } from "../../schema/telemetry.js";
 import { readRuntimeServerToken } from "../../server/runtime-token.js";
 import { redactJsonValue } from "../../telemetry/redact.js";
@@ -744,6 +744,35 @@ function targetsProtectedFile(
   return false;
 }
 
+function isHandoffDispatcherRole(
+  roleCandidates: ReadonlyArray<string>,
+  manifest: TeamManifest | null,
+): boolean {
+  const handoffKeys = new Set<string>([
+    "handoff-dispatcher",
+    "handoff dispatcher",
+    "handoff",
+  ]);
+  if (manifest?.roster) {
+    for (const entry of manifest.roster) {
+      if (isHandoffRole(entry)) {
+        if (entry.id.trim()) handoffKeys.add(entry.id.trim().toLowerCase());
+        if (entry.name.trim()) handoffKeys.add(entry.name.trim().toLowerCase());
+        if (entry.boardRole.trim()) {
+          handoffKeys.add(entry.boardRole.trim().toLowerCase());
+        }
+      }
+    }
+  }
+  for (const cand of roleCandidates) {
+    const norm = cand.trim().toLowerCase();
+    if (norm && handoffKeys.has(norm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isOrchestratorRole(
   roleCandidates: ReadonlyArray<string>,
   manifest: TeamManifest | null,
@@ -839,6 +868,13 @@ function evaluatePreToolUseGuardrail(params: {
     const lowTool = params.toolName.toLowerCase();
     if (isEditOrWriteToolCall(params.toolName, params.toolInput) || SHELL_TOOLS.has(lowTool)) {
       return `Orchestrator is read-only (orchestratorReadOnly=true). Tool "${params.toolName}" is denied; delegate edits and shell commands to a specialist subagent.`;
+    }
+  }
+
+  if (isHandoffDispatcherRole(params.roleCandidates, params.manifest)) {
+    const lowTool = params.toolName.toLowerCase();
+    if (isEditOrWriteToolCall(params.toolName, params.toolInput) || SHELL_TOOLS.has(lowTool)) {
+      return `Handoff Dispatcher is read-only. Tool "${params.toolName}" is denied; pack handoff state via board/context_pool and delegate edits or shell commands to a specialist subagent.`;
     }
   }
 
@@ -1576,6 +1612,7 @@ export async function runHookEmit(
             contextWindow: ctxWindow,
             handoffPercent,
             isPreCompact,
+            ide,
           }),
         };
       }

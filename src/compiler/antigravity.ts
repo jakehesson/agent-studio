@@ -4,7 +4,7 @@ import {
   DEFAULT_MODEL_INDEX,
   type ModelIndex,
 } from "../schema/model-index.js";
-import type { TeamManifest } from "../schema/team.js";
+import { isHandoffRole, type TeamManifest } from "../schema/team.js";
 import {
   mapCapabilitiesToAntigravity,
   resolveEffectiveCapabilities,
@@ -32,6 +32,7 @@ export function compileAntigravity(
   const files: ExpectedFile[] = [];
 
   const orchestrator = manifest.roster.find((r) => r.roleType === "orchestrator");
+  const handoff = manifest.roster.find((r) => isHandoffRole(r));
   const qa = manifest.roster.find((r) => r.roleType === "qa");
   const setup = manifest.roster.find((r) => r.roleType === "setup");
 
@@ -46,6 +47,11 @@ export function compileAntigravity(
       orchestrator
         ? `Use ${orchestrator.id} to inspect the ${manifest.project.id} Agile board and plan the next sprint item`
         : `Inspect the ${manifest.project.id} Agile board`,
+      ...(handoff
+        ? [
+            `Use ${handoff.id} to pack and resume any pending handoffs or splits on the ${manifest.project.id} board`,
+          ]
+        : []),
       qa
         ? `Run QA verification checkpoints with ${qa.id}`
         : `Run QA checkpoints for ${manifest.project.id}`,
@@ -88,8 +94,9 @@ export function compileAntigravity(
       manifest.workflow.enforcement,
     );
     const readOnly =
-      manifest.workflow.enforcement.orchestratorReadOnly &&
-      role.roleType === "orchestrator";
+      isHandoffRole(role) ||
+      (manifest.workflow.enforcement.orchestratorReadOnly &&
+        role.roleType === "orchestrator");
     const mapped = mapCapabilitiesToAntigravity(effectiveCaps, { readOnly });
     const resolvedModel = resolveRoleModel(
       manifest,
@@ -103,7 +110,10 @@ export function compileAntigravity(
       ...( !resolvedModel.omit && resolvedModel.frontmatterModel !== undefined
         ? { model: resolvedModel.frontmatterModel }
         : {}),
-      mainAgent: role.roleType === "orchestrator" || role.roleType === "setup",
+      mainAgent:
+        role.roleType === "orchestrator" ||
+        role.roleType === "setup" ||
+        isHandoffRole(role),
       subagent: true,
       inheritCustomizations: true,
       inheritMcp: mapped.inheritMcp,

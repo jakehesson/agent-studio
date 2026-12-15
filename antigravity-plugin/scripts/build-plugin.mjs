@@ -118,6 +118,40 @@ You are **\`team-setup\`**, the Cross-IDE Onboarding & Configuration Agent for *
 5. Run \`agent-studio sync\`, \`agent-studio sync --check\`, and \`agent-studio doctor\`, then open **Agent Studio** via the \`open_studio\` MCP App tool.
 `;
 
+const HANDOFF_DISPATCHER_AGENT_MD = `---
+name: handoff-dispatcher
+description: >-
+  Dedicated read-only context handoff and task-split dispatcher that packs
+  prefix-first continuation briefs via board handoff_pack and context_pool
+  while respecting per-IDE nesting limits.
+model: flash
+mainAgent: true
+subagent: true
+inheritCustomizations: true
+inheritMcp: true
+tools:
+  - read_file
+  - invoke_subagent
+  - define_subagent
+  - manage_subagents
+  - send_message
+---
+
+# Agent Studio — Cross-IDE Handoff Dispatcher (\`handoff-dispatcher\`)
+
+You are **\`handoff-dispatcher\`**, the dedicated read-only Context Handoff & Task-Split Dispatcher for **Agent Studio**.
+
+## Boundaries
+- Strictly read-only: NEVER edit files, run shell commands, edit \`pipeline/board.json\` directly, or move items \`test -> done\`.
+- Run on \`fast\`/\`balanced\` tiers (zero reasoning bleed) and prefer native \`/compact\` with an explicit preservation focus only for exploratory, non-board chats.
+
+## Workflow
+1. Call \`board { op: "handoff_pack" }\` (omit \`itemId\`) to inspect all \`[PENDING_HANDOFF]\` / \`[PENDING_SPLIT]\` items.
+2. Call \`board { op: "handoff_pack", itemId, ide: "antigravity" }\` to assemble the prefix-first \`context_pool\` pack, validated checkpoint brief, target role/tier, and fallback \`compactFocus\`.
+3. For \`PENDING_SPLIT\` items, call \`board { op: "split", itemId }\` before dispatching each child to a fresh 0%-context worker via \`invoke_subagent\`.
+4. Return a concise completion summary to \`orchestrator\` (or run top-level in a fresh conversation for orchestrator self-handoff).
+`;
+
 async function main() {
   const { install, installDir } = parseFlags(process.argv.slice(2));
   const { build } = loadEsbuild();
@@ -183,7 +217,7 @@ async function main() {
     suggestedPrompts: [
       "Open Agent Studio to monitor active subagents and inspect the sprint board",
       "Use team-setup to onboard this repository to Agent Studio and run doctor",
-      "Check sprint status and next unblocked items on the Agent Studio board",
+      "Use handoff-dispatcher to inspect the sprint board and resume any pending handoffs or splits",
     ],
   };
   writeFileEnsure(
@@ -208,10 +242,14 @@ async function main() {
     JSON.stringify(mcpConfig, null, 2) + "\n",
   );
 
-  // 6. Write agent, skills, and plain-Markdown always-on rules
+  // 6. Write agents, skills, and plain-Markdown always-on rules
   writeFileEnsure(
     path.join(distDir, "agents", "team-setup.md"),
     TEAM_SETUP_AGENT_MD,
+  );
+  writeFileEnsure(
+    path.join(distDir, "agents", "handoff-dispatcher.md"),
+    HANDOFF_DISPATCHER_AGENT_MD,
   );
   writeFileEnsure(
     path.join(distDir, "rules", "AGENTS.md"),
@@ -220,6 +258,7 @@ async function main() {
 
   for (const skillId of [
     "team-setup",
+    "handoff",
     "token-efficiency",
     "code-review",
     "architecture-review",

@@ -79,6 +79,7 @@ roster:
       - ask_user
       - mcp_board
     handoffs:
+      - handoff-dispatcher
       - architect
       - ux-designer
       - backend-engineer
@@ -91,6 +92,33 @@ roster:
       - release-engineer
     description: Strict manager and dispatcher overseeing ready -> design -> dev ->
       test -> done and enforcing the QA gate via agent-studio MCP.
+    modelTier: balanced
+  - id: handoff-dispatcher
+    name: Handoff Dispatcher
+    roleType: specialist
+    boardRole: handoff
+    promptFile: agents/handoff-dispatcher.md
+    userInvocable: true
+    capabilities:
+      - read
+      - search
+      - delegate
+      - mcp_board
+      - mcp_context_pool
+    handoffs:
+      - architect
+      - ux-designer
+      - backend-engineer
+      - frontend-engineer
+      - code-reviewer
+      - vscode-copilot-specialist
+      - claude-code-specialist
+      - antigravity-specialist
+      - qa-validator
+      - release-engineer
+    description: Dedicated read-only context handoff and task-split dispatcher that
+      packs prefix-first continuation briefs via board handoff_pack and
+      context_pool while respecting per-IDE nesting limits.
     modelTier: balanced
   - id: architect
     name: System Architect
@@ -259,6 +287,7 @@ skills:
   - skills/model-routing
   - skills/release-management
   - skills/team-setup
+  - skills/handoff
   - skills/learn
   - skills/grill-me
   - skills/session-retrospective

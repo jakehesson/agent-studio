@@ -1,9 +1,10 @@
 import type { ResolvedRoleModel } from "../models/resolve.js";
-import type {
-  Capability,
-  CopilotHarness,
-  RosterEntry,
-  WorkflowEnforcement,
+import {
+  isHandoffRole,
+  type Capability,
+  type CopilotHarness,
+  type RosterEntry,
+  type WorkflowEnforcement,
 } from "../schema/team.js";
 
 const ORCHESTRATOR_FORBIDDEN_CAPABILITIES = new Set<Capability>([
@@ -35,7 +36,10 @@ export function resolveEffectiveCapabilities(
   enforcement: WorkflowEnforcement,
 ): Capability[] {
   const caps = role.capabilities ?? [];
-  if (enforcement.orchestratorReadOnly && role.roleType === "orchestrator") {
+  if (
+    isHandoffRole(role) ||
+    (enforcement.orchestratorReadOnly && role.roleType === "orchestrator")
+  ) {
     return caps.filter((cap) => !ORCHESTRATOR_FORBIDDEN_CAPABILITIES.has(cap));
   }
   return [...caps];

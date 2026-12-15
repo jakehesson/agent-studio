@@ -50,6 +50,16 @@ export const SplitProposalSchema = z
   .passthrough();
 export type SplitProposal = z.infer<typeof SplitProposalSchema>;
 
+export const HANDOFF_RECOMMENDED_TIERS = [
+  "fast",
+  "balanced",
+  "reasoning",
+] as const;
+export const HandoffRecommendedTierSchema = z.enum(HANDOFF_RECOMMENDED_TIERS);
+export type HandoffRecommendedTier = z.infer<
+  typeof HandoffRecommendedTierSchema
+>;
+
 export const ContextHandoffSchema = z
   .object({
     status: HandoffStatusSchema,
@@ -61,6 +71,10 @@ export const ContextHandoffSchema = z
     context_percent: z.number().min(0).max(100).optional(),
     context_tokens: z.number().int().nonnegative().optional(),
     context_window: z.number().int().positive().optional(),
+    target_role: z.string().min(1).optional(),
+    recommended_tier: HandoffRecommendedTierSchema.optional(),
+    reroute_reason: z.string().min(1).optional(),
+    compact_focus: z.string().min(1).optional(),
     objective: z.string().min(1).optional(),
     summary: z.string().min(1),
     evidence: z.array(z.string()).optional(),

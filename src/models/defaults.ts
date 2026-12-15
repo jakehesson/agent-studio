@@ -108,7 +108,11 @@ export function defaultTierForRoleType(
   roleType: RoleType,
   roleId?: string,
 ): ModelTier {
-  if (roleType === "orchestrator" || roleType === "qa") {
+  if (
+    roleType === "orchestrator" ||
+    roleType === "handoff" ||
+    roleType === "qa"
+  ) {
     return "balanced";
   }
   const lowId = (roleId ?? "").trim().toLowerCase();
