@@ -6,7 +6,7 @@ import { PayloadInspector } from "../components/PayloadInspector.js";
 import { TimelineScrubber } from "../components/TimelineScrubber.js";
 import { TopologySvg } from "../components/TopologySvg.js";
 import { mountWorkspaceOnboardingBanner } from "../components/WorkspaceOnboardingCard.js";
-import { buildSnapshot } from "../state/snapshot.js";
+import { createSnapshotMemoizer } from "../state/snapshot.js";
 import { buildTopologyModel } from "../state/topologyGrouping.js";
 import {
   attachStudioWorkspaceResizers,
@@ -51,6 +51,9 @@ export class LiveStudioView {
   private onboardingSlotEl: HTMLElement;
 
   private snapshot: SessionSnapshot | null = null;
+  private snapshotMemoizer = createSnapshotMemoizer();
+  private pendingScrubRafId: number | null = null;
+  private pendingScrubAnimate = false;
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private dismissedBannerKey: string | null = null;
   private embedScope: EmbedScope = {
@@ -83,7 +86,7 @@ export class LiveStudioView {
         <div class="behind-drawer-backdrop" data-behind-backdrop hidden></div>
         <aside class="inspector-pane" id="behindResponseDrawer" data-behind-drawer hidden></aside>
       </div>
-      <div class="timeline-bar" data-timeline-bar role="region" aria-label="Session timeline scrubber"></div>
+      <section class="timeline-deck" data-timeline-bar role="region" aria-label="Enhanced session timeline"></section>
     `;
 
     this.onboardingSlotEl = this.root.querySelector("[data-studio-onboarding-slot]") as HTMLElement;
@@ -123,9 +126,13 @@ export class LiveStudioView {
           this.cb.onCoverSubPaneChange?.("feed");
         }
       },
-      onJumpToEvent: (eventId, agentId) => {
+      onJumpToEvent: (eventId, agentId, opts) => {
         if (this.behindDrawer.isOpen()) {
           this.behindDrawer.close(false);
+        }
+        this.scrubber.setHighlightedEvent(eventId);
+        if (opts?.scrub) {
+          this.scrubToEvent(eventId);
         }
         this.feed.jumpToEvent(eventId, agentId);
         if (this.isCoverScreen()) {
@@ -156,11 +163,13 @@ export class LiveStudioView {
         this.snapshot?.ide && this.snapshot.ide !== "unknown"
           ? this.snapshot.ide
           : undefined;
+      const lockedIde = this.embedScope.lockedIde || undefined;
+      const lockedWorkspace = this.embedScope.lockedWorkspace?.trim() || undefined;
       return {
         sessionId: this.snapshot?.sessionId || sp?.get("session") || undefined,
-        ide: snapIde || sp?.get("ide") || undefined,
+        ide: lockedIde || snapIde || sp?.get("ide") || undefined,
         project: this.snapshot?.projectId || sp?.get("project") || undefined,
-        workspace: this.snapshot?.workspacePath || sp?.get("workspace") || undefined,
+        workspace: lockedWorkspace || this.snapshot?.workspacePath || sp?.get("workspace") || undefined,
       };
     };
 
@@ -192,6 +201,10 @@ export class LiveStudioView {
       getSessionContext,
       onStepChange: (entry) => {
         this.feed.setInspectedEventId(entry.event.id);
+        this.scrubber.setHighlightedEvent(entry.event.id);
+      },
+      onScrubToEvent: (ev) => {
+        this.scrubToEvent(ev.id);
       },
       onClose: () => {
         this.workspaceEl.classList.remove("has-behind-drawer");
@@ -211,6 +224,7 @@ export class LiveStudioView {
           this.behindDrawer.close(false);
         }
         this.selectedEventId = ev.id;
+        this.scrubber.setHighlightedEvent(ev.id);
         if (this.feed.getFilter() === "messages") {
           this.inspector.closeModal();
           return;
@@ -221,6 +235,9 @@ export class LiveStudioView {
           labelMap: this.agentLabelMap,
         });
         this.syncInspectorVisibility();
+      },
+      onScrubToEvent: (ev) => {
+        this.scrubToEvent(ev.id);
       },
       onHighlightAgent: (agentId) => {
         if (this.behindDrawer.isOpen()) {
@@ -275,6 +292,7 @@ export class LiveStudioView {
         this.inspector.renderEmpty();
         this.workspaceEl.classList.add("has-behind-drawer");
         this.feed.setInspectedEventId(entry.event.id);
+        this.scrubber.setHighlightedEvent(entry.event.id);
         this.behindDrawer.open(entry, allWithBehind, triggerEl);
         this.syncInspectorVisibility();
         this.studioResizers.sync();
@@ -347,9 +365,14 @@ export class LiveStudioView {
     });
 
     this.inspector = new PayloadInspector(inspEl, {
+      getSessionContext,
+      onScrubToEvent: (ev) => {
+        this.scrubToEvent(ev.id);
+      },
       onClose: () => {
         this.allowInspectorInUsage = false;
         this.selectedEventId = null;
+        this.scrubber.setHighlightedEvent(null);
         this.feed.setSelectedEvent(null);
         if (this.selectedAgentId) {
           this.selectedAgentId = null;
@@ -367,8 +390,25 @@ export class LiveStudioView {
     });
 
     this.scrubber = new TimelineScrubber(tlEl, {
-      onCursorChange: () => {
-        this.renderFromCursor(true);
+      onCursorChange: (index, _liveTail, opts) => {
+        const curEv =
+          this.snapshot && index >= 0 ? this.snapshot.events[index] : undefined;
+        this.inspector.setCursorEventId(curEv?.id ?? null);
+        if (opts?.dragging) {
+          this.pendingScrubAnimate = Boolean(opts.animateHead);
+          if (this.pendingScrubRafId === null) {
+            this.pendingScrubRafId = window.requestAnimationFrame(() => {
+              this.pendingScrubRafId = null;
+              this.renderFromCursor(this.pendingScrubAnimate);
+            });
+          }
+          return;
+        }
+        if (this.pendingScrubRafId !== null) {
+          window.cancelAnimationFrame(this.pendingScrubRafId);
+          this.pendingScrubRafId = null;
+        }
+        this.renderFromCursor(opts?.animateHead ?? true);
       },
     });
 
@@ -394,6 +434,11 @@ export class LiveStudioView {
   }
 
   public dispose(): void {
+    if (this.pendingScrubRafId !== null) {
+      window.cancelAnimationFrame(this.pendingScrubRafId);
+      this.pendingScrubRafId = null;
+    }
+    this.snapshotMemoizer.clear();
     this.studioResizers.destroy();
     this.behindDrawer.dispose();
     this.feed.dispose();
@@ -403,9 +448,21 @@ export class LiveStudioView {
     this.scrubber.dispose();
   }
 
+  public scrubToEvent(eventId: string): void {
+    if (!eventId) return;
+    if (this.isCoverScreen() && this.behindDrawer.isOpen()) {
+      this.behindDrawer.close(false);
+    }
+    this.selectedAgentId = null;
+    this.selectedEventId = eventId;
+    this.feed.setSelectedEvent(eventId);
+    this.scrubber.scrubToEvent(eventId);
+  }
+
   public setRuntimeScope(scope: { embedMode?: boolean; mcpAppMode?: boolean }): void {
     this.behindDrawer.setRuntimeScope(scope);
     this.feed.setRuntimeScope(scope);
+    this.scrubber.setRuntimeScope(scope);
   }
 
   public setEmbedScope(scope: EmbedScope): void {
@@ -514,6 +571,11 @@ export class LiveStudioView {
     this.snapshot = next;
 
     if (prevSessionId && prevSessionId !== next.sessionId) {
+      if (this.pendingScrubRafId !== null) {
+        window.cancelAnimationFrame(this.pendingScrubRafId);
+        this.pendingScrubRafId = null;
+      }
+      this.snapshotMemoizer.clear();
       this.allowInspectorInUsage = false;
       this.selectedAgentId = null;
       this.selectedEventId = null;
@@ -523,16 +585,25 @@ export class LiveStudioView {
       this.feed.setAgentFilter(null);
       this.feed.setSelectedEvent(null);
       this.feed.resetScroll();
+      this.inspector.resetSession();
       this.inspector.renderEmpty();
-      this.scrubber.snapLive();
       this.syncInspectorVisibility();
     }
 
-    this.scrubber.updateEvents(next.events);
+    const baseLabelMap = this.buildLabelMap(next.agents, []);
+    this.scrubber.updateSnapshotState({
+      sessionId: next.sessionId,
+      events: next.events,
+      agents: next.agents,
+      eventWindow: next.eventWindow,
+      labelMap: baseLabelMap,
+    });
+    const curState = this.scrubber.getState();
+    this.inspector.setCursorEventId(curState.cursorEventId);
     this.renderFromCursor(false);
 
     // Animate newly arrived live event packet
-    const { liveTail } = this.scrubber.getState();
+    const { liveTail } = curState;
     const newest = next.events[next.events.length - 1];
     if (liveTail && newest && newest.id !== prevLastId && newest.id !== this.lastAnimatedEventId) {
       this.lastAnimatedEventId = newest.id;
@@ -562,7 +633,7 @@ export class LiveStudioView {
 
     if (!isHistory && snap.agents.length > 0) {
       // Live tail: treat server roster (snap.agents) as authoritative; hydrate recentActions/thinkingEpoch from replay
-      const reconstructed = buildSnapshot(events, events.length - 1, snap);
+      const reconstructed = this.snapshotMemoizer.resolve(events, events.length - 1, snap);
       const serverById = new Map(snap.agents.map((a) => [a.id, a]));
       const recById = new Map(reconstructed.agents.map((ra) => [ra.id, ra]));
       const mergedAgents = snap.agents.map((sa) => {
@@ -609,7 +680,7 @@ export class LiveStudioView {
       );
     } else {
       const idx = events.length > 0 ? Math.max(0, Math.min(cursor, events.length - 1)) : -1;
-      const reconstructed = buildSnapshot(events, idx, snap);
+      const reconstructed = this.snapshotMemoizer.resolve(events, idx, snap);
       this.agentLabelMap = this.buildLabelMap(reconstructed.agents, snap.agents);
       const slicedEvents: NormalizedEvent[] = idx >= 0 ? events.slice(0, idx + 1) : [];
       const topoMeta = {
@@ -681,8 +752,6 @@ export class LiveStudioView {
       (curFilter === "usage" && !this.allowInspectorInUsage)
     ) {
       this.inspector.closeModal();
-    } else if (this.selectedAgentId) {
-      this.inspectCurrentAgent(this.selectedAgentId, false);
     } else if (this.selectedEventId) {
       const selEv = snap.events.find((e) => e.id === this.selectedEventId);
       if (selEv) {
@@ -691,6 +760,8 @@ export class LiveStudioView {
           labelMap: this.agentLabelMap,
         });
       }
+    } else if (this.selectedAgentId) {
+      this.inspectCurrentAgent(this.selectedAgentId, false);
     }
     this.syncInspectorVisibility();
   }
@@ -714,7 +785,9 @@ export class LiveStudioView {
     if (!snap) return undefined;
     const { cursor, liveTail } = this.scrubber.getState();
     const isHistory = snap.events.length > 0 && (!liveTail || cursor < snap.events.length - 1);
-    const reconstructed = buildSnapshot(snap.events, cursor, snap);
+    const resolvedIdx =
+      !isHistory && snap.events.length > 0 ? snap.events.length - 1 : cursor;
+    const reconstructed = this.snapshotMemoizer.resolve(snap.events, resolvedIdx, snap);
     const recAgent = reconstructed.agents.find((a) => a.id === agentId);
     const srvAgent = snap.agents.find((a) => a.id === agentId);
     return !isHistory && snap.agents.length > 0

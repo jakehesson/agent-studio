@@ -3693,12 +3693,21 @@ export function createStudioServer(
         });
         return;
       }
+      const hasWorkspacePolicy =
+        Boolean(options.extraWorkspaces && options.extraWorkspaces.length > 0) ||
+        options.allowTempWorkspaces === false;
       const entry = await aggregator.getEventBody({
         sessionId: session,
         eventId,
         ide: url.searchParams.get("ide") ?? undefined,
         project: url.searchParams.get("project") ?? undefined,
         workspace: wsParam,
+        ...(!wsParam && hasWorkspacePolicy
+          ? {
+              isAuthorizedWorkspace: (wsPath: string) =>
+                isAuthorizedWorkspaceRoot(wsPath, wsAuthOpts),
+            }
+          : {}),
       });
       if (!entry) {
         sendJsonScoped(res, 404, {

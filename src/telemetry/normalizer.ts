@@ -17,7 +17,9 @@ import {
   type AgentBreakdownInput,
 } from "./breakdown.js";
 import {
+  MAX_EVENTS_PER_SESSION,
   PALETTE,
+  THINKING_INLINE_MAX,
   classifyExternalTool,
   classifyMessage,
   cleanHumanSummary,
@@ -38,6 +40,7 @@ import {
   type NodeType,
   type RichAgentNode,
   type RichSessionSnapshot,
+  type SessionEventWindow,
   type TelemetryChannel,
   type UsageDelta,
 } from "./types.js";
@@ -46,7 +49,7 @@ export const WORKING_FRESH_SEC = 12;
 export const EXTERNAL_ACTIVE_SEC = 15;
 export const ACTIVE_DECAY_SEC = 900;
 export const STALE_SESSION_SEC = 1800;
-export const THINKING_INLINE_MAX = 800;
+export { THINKING_INLINE_MAX };
 export const MAX_THINKING_INLINE_EVENTS = 200;
 
 const CHANNEL_FIDELITY_RANK: Record<TelemetryChannel, number> = {
@@ -386,6 +389,9 @@ export interface SnapshotBuildOptions {
   projectId?: string;
   workspacePath?: string;
   nowEpochSec?: number;
+  evictedBeforeSlice?: number;
+  /** True when caller already subtracted non-push coverage via computeEvictedBeforeSlice. */
+  evictedBeforeSliceResolved?: boolean;
   definitions?: Array<{
     id: string;
     model?: string;
@@ -1485,6 +1491,57 @@ function reconcileCopilotSubagents(rawEvents: EnrichedEvent[]): EnrichedEvent[] 
   return events;
 }
 
+/**
+ * Computes how many push-buffer evictions occurred before any retained
+ * non-push (passive/transcript) events in the same session, preventing
+ * double-counting when passive transcripts re-supply events that PushBus evicted.
+ */
+export function computeEvictedBeforeSlice(
+  nonPushEvents: readonly EnrichedEvent[],
+  pushEvents: readonly EnrichedEvent[],
+  pushEvictedCount: number,
+): number {
+  if (!Number.isFinite(pushEvictedCount) || pushEvictedCount <= 0) {
+    return 0;
+  }
+  const normalizedEvicted = Math.floor(pushEvictedCount);
+  if (nonPushEvents.length === 0 || pushEvents.length === 0) {
+    return normalizedEvicted;
+  }
+
+  let oldestPushEpoch = Infinity;
+  for (const ev of pushEvents) {
+    if (Number.isFinite(ev.epoch) && ev.epoch < oldestPushEpoch) {
+      oldestPushEpoch = ev.epoch;
+    }
+  }
+  if (!Number.isFinite(oldestPushEpoch)) {
+    return normalizedEvicted;
+  }
+
+  let preStrict = 0;
+  let nonPushAtBoundary = 0;
+  for (const ev of nonPushEvents) {
+    if (!Number.isFinite(ev.epoch)) continue;
+    if (ev.epoch < oldestPushEpoch) {
+      preStrict += 1;
+    } else if (ev.epoch === oldestPushEpoch) {
+      nonPushAtBoundary += 1;
+    }
+  }
+
+  let pushAtBoundary = 0;
+  for (const ev of pushEvents) {
+    if (ev.epoch === oldestPushEpoch) {
+      pushAtBoundary += 1;
+    }
+  }
+
+  const extraAtBoundary = Math.max(0, nonPushAtBoundary - pushAtBoundary);
+  const coveredByNonPush = preStrict + extraAtBoundary;
+  return Math.max(0, normalizedEvicted - coveredByNonPush);
+}
+
 export function buildSessionSnapshot(
   rawEvents: EnrichedEvent[],
   opts: SnapshotBuildOptions,
@@ -1495,7 +1552,7 @@ export function buildSessionSnapshot(
 
   // Enforce strict monotonic numeric epoch (+0.0001 tie-breaker epsilon)
   let prevEpoch = 0;
-  const events: EnrichedEvent[] = deduped.map((ev) => {
+  const allEvents: EnrichedEvent[] = deduped.map((ev) => {
     let ep = Number.isFinite(ev.epoch) ? ev.epoch : nowSec;
     if (prevEpoch > 0 && ep <= prevEpoch) {
       ep = prevEpoch + 0.0001;
@@ -1503,6 +1560,36 @@ export function buildSessionSnapshot(
     prevEpoch = ep;
     return { ...ev, epoch: ep };
   });
+
+  // Enforce MAX_EVENTS_PER_SESSION = 2000 tail window BEFORE inline thought-body stripping
+  const droppedFromSlice =
+    allEvents.length > MAX_EVENTS_PER_SESSION
+      ? allEvents.length - MAX_EVENTS_PER_SESSION
+      : 0;
+  const events: EnrichedEvent[] =
+    droppedFromSlice > 0
+      ? allEvents.slice(-MAX_EVENTS_PER_SESSION)
+      : allEvents;
+  const rawPriorEvicted =
+    typeof opts.evictedBeforeSlice === "number" &&
+    Number.isFinite(opts.evictedBeforeSlice) &&
+    opts.evictedBeforeSlice > 0
+      ? Math.floor(opts.evictedBeforeSlice)
+      : 0;
+  const priorEvicted =
+    rawPriorEvicted > 0 && !opts.evictedBeforeSliceResolved
+      ? computeEvictedBeforeSlice(
+          rawEvents.filter((e) => e.channel === "passive"),
+          rawEvents.filter((e) => e.channel !== "passive"),
+          rawPriorEvicted,
+        )
+      : rawPriorEvicted;
+  const eventWindow: SessionEventWindow = {
+    cap: MAX_EVENTS_PER_SESSION,
+    retainedCount: events.length,
+    evictedCount: priorEvicted + droppedFromSlice,
+    ...(events.length > 0 ? { oldestEventId: events[0]!.id } : {}),
+  };
 
   // Cap inline payload.body on older thinking_start events beyond the latest 200
   // while keeping summary, bodyLength, and bodyTruncated for lazy EventBodyStore hydration.
@@ -3134,6 +3221,7 @@ const COPILOT_GATED_APPROVAL_SEC = 4;
     agents: richAgents,
     edges: [...edgeMap.values()],
     events,
+    eventWindow,
     activity,
     edge_counts: edgeCounts,
     counters: {

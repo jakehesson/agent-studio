@@ -78,6 +78,7 @@ export interface FeedSessionContext {
 
 export interface ActivityFeedCallbacks {
   onSelectEvent: (event: NormalizedEvent) => void;
+  onScrubToEvent?: (event: NormalizedEvent) => void;
   onSelectAgent?: (agentId: string) => void;
   onHighlightAgent?: (agentId: string | null) => void;
   onHoverStepAgent?: (agentId: string | null) => void;
@@ -956,6 +957,19 @@ export class ActivityFeed {
         return;
       }
 
+      const scrubBtn = target.closest<HTMLButtonElement>("[data-scrub-ev]");
+      if (scrubBtn) {
+        e.stopPropagation();
+        const evId = scrubBtn.dataset.scrubEv;
+        const ev = evId ? this.events.find((x) => x.id === evId) : undefined;
+        if (ev) {
+          this.selectedEventId = ev.id;
+          this.syncSelectedHighlight();
+          this.cb.onScrubToEvent?.(ev);
+        }
+        return;
+      }
+
       const toolRow = target.closest<HTMLButtonElement>("[data-tool-ev-id]");
       if (toolRow) {
         const evId = toolRow.dataset.toolEvId;
@@ -963,7 +977,11 @@ export class ActivityFeed {
         if (ev) {
           this.selectedEventId = ev.id;
           this.syncSelectedHighlight();
-          this.cb.onSelectEvent(ev);
+          if (e instanceof MouseEvent && e.shiftKey) {
+            this.cb.onScrubToEvent?.(ev);
+          } else {
+            this.cb.onSelectEvent(ev);
+          }
         }
         return;
       }
@@ -2219,7 +2237,14 @@ export class ActivityFeed {
         ${showRouteBadge ? `<span class="bubble-route">${escHtml(m.routeLabel)}</span>` : ""}
         <div class="bubble-head">
           <span class="bubble-sender">${escHtml(m.fromLabel)} <span class="bubble-role">${escHtml(m.roleBadge)}</span></span>
-          <span>${escHtml(m.timeLabel)}</span>
+          <span class="bubble-head-right">
+            ${
+              this.cb.onScrubToEvent
+                ? `<button type="button" class="scrub-to-btn is-bubble" data-scrub-ev="${escHtml(m.event.id)}" aria-label="Scrub timeline to this message" title="Scrub timeline to here">${renderIcon("pin", { size: 11 })}<span>Scrub</span></button>`
+                : ""
+            }
+            <span>${escHtml(m.timeLabel)}</span>
+          </span>
         </div>
         ${replyQuoteHtml}
         <div class="bubble-body-container">
@@ -3039,6 +3064,11 @@ export class ActivityFeed {
                       ? `<button type="button" class="ev-read-btn" data-read-ev="${escHtml(ev.id)}" aria-label="Read formatted ${escHtml(row.badge)} from ${escHtml(actorName)}">Read</button>`
                       : ""
                   }
+                  ${
+                    this.cb.onScrubToEvent
+                      ? `<button type="button" class="scrub-to-btn ev-scrub-btn" data-scrub-ev="${escHtml(ev.id)}" aria-label="Scrub timeline to ${escHtml(row.badge)} from ${escHtml(actorName)}" title="Scrub timeline to here (Shift+Click row)">${renderIcon("pin", { size: 12 })}<span>Scrub to here</span></button>`
+                      : ""
+                  }
                 </div>
               `;
             })
@@ -3062,12 +3092,36 @@ export class ActivityFeed {
       const byId = new Map(visible.map((r) => [r.primaryEvent.id, r.primaryEvent]));
       listEl.querySelectorAll<HTMLElement>(".ev-item[data-ev-id]").forEach((item) => {
         const rowBtn = item.querySelector<HTMLButtonElement>(".ev-row-btn");
-        rowBtn?.addEventListener("click", () => {
+        rowBtn?.addEventListener("click", (e) => {
           const ev = item.dataset.evId ? byId.get(item.dataset.evId) : undefined;
           if (ev) {
             this.selectedEventId = ev.id;
             this.syncSelectedHighlight();
-            this.cb.onSelectEvent(ev);
+            if (e.shiftKey && this.cb.onScrubToEvent) {
+              this.cb.onScrubToEvent(ev);
+            } else {
+              this.cb.onSelectEvent(ev);
+            }
+          }
+        });
+        rowBtn?.addEventListener("dblclick", () => {
+          const ev = item.dataset.evId ? byId.get(item.dataset.evId) : undefined;
+          if (ev && this.cb.onScrubToEvent) {
+            this.selectedEventId = ev.id;
+            this.syncSelectedHighlight();
+            this.cb.onScrubToEvent(ev);
+          }
+        });
+      });
+
+      listEl.querySelectorAll<HTMLButtonElement>("[data-scrub-ev]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const ev = btn.dataset.scrubEv ? byId.get(btn.dataset.scrubEv) : undefined;
+          if (ev) {
+            this.selectedEventId = ev.id;
+            this.syncSelectedHighlight();
+            this.cb.onScrubToEvent?.(ev);
           }
         });
       });

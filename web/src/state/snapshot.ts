@@ -14,6 +14,7 @@ import type {
   PromptStatus,
   ReasoningSource,
   SessionCounters,
+  SessionEventWindow,
   SessionSnapshot,
   SessionUsageSummary,
 } from "../types.js";
@@ -540,58 +541,75 @@ function isHumanPromptTool(toolName?: string): boolean {
   );
 }
 
-/**
- * Deterministically reconstructs agent states, edges, and counters at any timeline cursor
- * (inclusive index into `events`). Supports live-tail parity and full historical scrubbing.
- */
-export function buildSnapshot(
-  events: NormalizedEvent[],
-  cursorIndex: number,
-  baseSnapshot?: SessionSnapshot | null
-): ReconstructedSnapshot {
-  const safeIdx =
-    events.length === 0 ? -1 : Math.max(0, Math.min(cursorIndex, events.length - 1));
-  const slice = safeIdx >= 0 ? events.slice(0, safeIdx + 1) : [];
+interface PendingSpawnSnapshotState {
+  childId: string;
+  parentId: string;
+  hadPriorActivity: boolean;
+  prevSummary?: string;
+  prevThinkingSince?: string;
+  prevThinkingEpoch?: number;
+  prevReportedDone: boolean;
+  prevHasBlocker: boolean;
+  prevMessagesReceived: number;
+}
 
-  const defaultIde: IdeSource = baseSnapshot?.ide ?? events[0]?.ide ?? "unknown";
-  const rootId =
-    baseSnapshot?.agents?.find(
-      (a) => (a as AgentNodeSnapshot & { isRoot?: boolean }).isRoot
-    )?.id ??
-    slice.find((e) => e.agentId === "root" && !e.parentAgentId)?.agentId ??
-    slice.find(
-      (e) =>
-        e.agentId &&
-        e.agentId !== "human" &&
-        e.agentId !== "ext:human" &&
-        !e.agentId.startsWith("ext:") &&
-        !e.parentAgentId
-    )?.agentId ??
-    "root";
-  const agentMap = new Map<string, AgentNodeSnapshot>();
-  const openTools = new Map<string, Map<string, string>>();
-  const activeChildren = new Map<string, Set<string>>();
-  const reportedDone = new Map<string, boolean>();
-  const hasBlocker = new Map<string, boolean>();
-  const waitingReason = new Map<string, string | null>();
-  const estTokenAcc = new Map<string, EstTokenAcc>();
-  const usageAccById = new Map<string, UsageAcc>();
-  const baseUsageById = new Map<string, AgentUsageMetrics>();
-  const edgeMap = new Map<string, AgentEdgeSnapshot>();
-  const pendingSpawnByCallId = new Map<
-    string,
-    {
-      childId: string;
-      parentId: string;
-      hadPriorActivity: boolean;
-      prevSummary?: string;
-      prevThinkingSince?: string;
-      prevThinkingEpoch?: number;
-      prevReportedDone: boolean;
-      prevHasBlocker: boolean;
-      prevMessagesReceived: number;
+interface ReplayState {
+  defaultIde: IdeSource;
+  rootId: string;
+  agentMap: Map<string, AgentNodeSnapshot>;
+  openTools: Map<string, Map<string, string>>;
+  activeChildren: Map<string, Set<string>>;
+  reportedDone: Map<string, boolean>;
+  hasBlocker: Map<string, boolean>;
+  waitingReason: Map<string, string | null>;
+  estTokenAcc: Map<string, EstTokenAcc>;
+  usageAccById: Map<string, UsageAcc>;
+  edgeMap: Map<string, AgentEdgeSnapshot>;
+  pendingSpawnByCallId: Map<string, PendingSpawnSnapshotState>;
+  totalToolCalls: number;
+  totalMessages: number;
+  totalBoardMutations: number;
+}
+
+function resolveSliceRootId(
+  events: ReadonlyArray<NormalizedEvent>,
+  safeIdx: number,
+  baseSnapshot?: SessionSnapshot | null
+): string {
+  const flaggedRoot = baseSnapshot?.agents?.find(
+    (a) => (a as AgentNodeSnapshot & { isRoot?: boolean }).isRoot
+  )?.id;
+  if (flaggedRoot) return flaggedRoot;
+
+  for (let i = 0; i <= safeIdx; i++) {
+    const e = events[i];
+    if (e && e.agentId === "root" && !e.parentAgentId) {
+      return e.agentId;
     }
-  >();
+  }
+  for (let i = 0; i <= safeIdx; i++) {
+    const e = events[i];
+    if (
+      e &&
+      e.agentId &&
+      e.agentId !== "human" &&
+      e.agentId !== "ext:human" &&
+      !e.agentId.startsWith("ext:") &&
+      !e.parentAgentId
+    ) {
+      return e.agentId;
+    }
+  }
+  return "root";
+}
+
+function seedBaseSnapshotRoster(
+  baseSnapshot: SessionSnapshot | null | undefined,
+  defaultIde: IdeSource,
+  rootId: string
+): { state: ReplayState; baseUsageById: Map<string, AgentUsageMetrics> } {
+  const agentMap = new Map<string, AgentNodeSnapshot>();
+  const baseUsageById = new Map<string, AgentUsageMetrics>();
 
   // Seed roster from baseSnapshot so idle/undispatched agents retain their identity
   // (stash final usage separately so historical scrubbing never freezes end-of-session totals)
@@ -602,7 +620,13 @@ export function buildSnapshot(
       }
       agentMap.set(a.id, {
         ...a,
-        nodeType: a.nodeType ?? (a.id === "ext:human" ? "human" : a.id.startsWith("ext:") ? "external" : "agent"),
+        nodeType:
+          a.nodeType ??
+          (a.id === "ext:human"
+            ? "human"
+            : a.id.startsWith("ext:")
+              ? "external"
+              : "agent"),
         status: "IDLE",
         usage: undefined,
         activeTool: undefined,
@@ -619,6 +643,182 @@ export function buildSnapshot(
     }
   }
 
+  return {
+    state: {
+      defaultIde,
+      rootId,
+      agentMap,
+      openTools: new Map<string, Map<string, string>>(),
+      activeChildren: new Map<string, Set<string>>(),
+      reportedDone: new Map<string, boolean>(),
+      hasBlocker: new Map<string, boolean>(),
+      waitingReason: new Map<string, string | null>(),
+      estTokenAcc: new Map<string, EstTokenAcc>(),
+      usageAccById: new Map<string, UsageAcc>(),
+      edgeMap: new Map<string, AgentEdgeSnapshot>(),
+      pendingSpawnByCallId: new Map<string, PendingSpawnSnapshotState>(),
+      totalToolCalls: 0,
+      totalMessages: 0,
+      totalBoardMutations: 0,
+    },
+    baseUsageById,
+  };
+}
+
+function cloneReplayState(src: ReplayState): ReplayState {
+  const agentMap = new Map<string, AgentNodeSnapshot>();
+  for (const [id, node] of src.agentMap.entries()) {
+    agentMap.set(id, {
+      ...node,
+      recentActions: node.recentActions ? node.recentActions.map((a) => ({ ...a })) : [],
+    });
+  }
+  const openTools = new Map<string, Map<string, string>>();
+  for (const [k, v] of src.openTools.entries()) {
+    openTools.set(k, new Map(v));
+  }
+  const activeChildren = new Map<string, Set<string>>();
+  for (const [k, v] of src.activeChildren.entries()) {
+    activeChildren.set(k, new Set(v));
+  }
+  const estTokenAcc = new Map<string, EstTokenAcc>();
+  for (const [k, v] of src.estTokenAcc.entries()) {
+    estTokenAcc.set(k, { ...v });
+  }
+  const usageAccById = new Map<string, UsageAcc>();
+  for (const [k, v] of src.usageAccById.entries()) {
+    usageAccById.set(k, { ...v });
+  }
+  const edgeMap = new Map<string, AgentEdgeSnapshot>();
+  for (const [k, v] of src.edgeMap.entries()) {
+    edgeMap.set(k, { ...v });
+  }
+  const pendingSpawnByCallId = new Map<string, PendingSpawnSnapshotState>();
+  for (const [k, v] of src.pendingSpawnByCallId.entries()) {
+    pendingSpawnByCallId.set(k, { ...v });
+  }
+  return {
+    defaultIde: src.defaultIde,
+    rootId: src.rootId,
+    agentMap,
+    openTools,
+    activeChildren,
+    reportedDone: new Map(src.reportedDone),
+    hasBlocker: new Map(src.hasBlocker),
+    waitingReason: new Map(src.waitingReason),
+    estTokenAcc,
+    usageAccById,
+    edgeMap,
+    pendingSpawnByCallId,
+    totalToolCalls: src.totalToolCalls,
+    totalMessages: src.totalMessages,
+    totalBoardMutations: src.totalBoardMutations,
+  };
+}
+
+function ensureReplayNode(
+  state: ReplayState,
+  id: string,
+  opts?: {
+    label?: string;
+    ide?: IdeSource;
+    parentAgentId?: string;
+    nodeType?: "agent" | "human" | "external";
+  }
+): AgentNodeSnapshot {
+  let existing = state.agentMap.get(id);
+  if (!existing) {
+    const inferredType =
+      opts?.nodeType ??
+      (id === "ext:human" || id === "human"
+        ? "human"
+        : id.startsWith("ext:")
+          ? "external"
+          : "agent");
+    existing = {
+      id,
+      label:
+        opts?.label ||
+        (id === "root"
+          ? "Coordinator"
+          : id === "ext:human" || id === "human"
+            ? "User"
+            : id.replace(/^ext:/, "")),
+      parentAgentId: opts?.parentAgentId,
+      nodeType: inferredType,
+      ide: opts?.ide ?? state.defaultIde,
+      status: "IDLE",
+      steps: 0,
+      toolCalls: 0,
+      messagesSent: 0,
+      messagesReceived: 0,
+      summary: "Standby",
+      recentActions: [],
+    };
+    state.agentMap.set(id, existing);
+  } else {
+    if (
+      opts?.label &&
+      (existing.label === existing.id ||
+        existing.label === "Coordinator" ||
+        existing.label === "subagent")
+    ) {
+      existing.label = opts.label;
+    }
+    if (opts?.parentAgentId && !existing.parentAgentId) {
+      existing.parentAgentId = opts.parentAgentId;
+    }
+  }
+  return existing;
+}
+
+function bumpReplayEdge(
+  state: ReplayState,
+  from: string,
+  to: string,
+  kind: NormalizedEvent["kind"],
+  ts: string
+): void {
+  if (!from || !to || from === to) return;
+  const key = [from, to].sort().join("|");
+  const prev = state.edgeMap.get(key);
+  if (prev) {
+    prev.count += 1;
+    prev.lastKind = kind;
+    prev.lastTs = ts;
+  } else {
+    state.edgeMap.set(key, { from, to, count: 1, lastKind: kind, lastTs: ts });
+  }
+}
+
+function pushReplayAction(node: AgentNodeSnapshot, ev: NormalizedEvent): void {
+  node.recentActions = node.recentActions ?? [];
+  node.recentActions.push({
+    ts: ev.ts,
+    text: ev.summary,
+    kind: ev.kind,
+    toolName: ev.toolName,
+    routineEnd: isRoutineToolEnd(ev),
+    isError: isErrorEvent(ev),
+  });
+  if (node.recentActions.length > 24) {
+    node.recentActions.shift();
+  }
+}
+
+function applyEventToReplayState(state: ReplayState, ev: NormalizedEvent): void {
+  const {
+    rootId,
+    agentMap,
+    openTools,
+    activeChildren,
+    reportedDone,
+    hasBlocker,
+    waitingReason,
+    estTokenAcc,
+    usageAccById,
+    pendingSpawnByCallId,
+  } = state;
   const ensureNode = (
     id: string,
     opts?: {
@@ -627,91 +827,16 @@ export function buildSnapshot(
       parentAgentId?: string;
       nodeType?: "agent" | "human" | "external";
     }
-  ): AgentNodeSnapshot => {
-    let existing = agentMap.get(id);
-    if (!existing) {
-      const inferredType =
-        opts?.nodeType ??
-        (id === "ext:human" || id === "human"
-          ? "human"
-          : id.startsWith("ext:")
-            ? "external"
-            : "agent");
-      existing = {
-        id,
-        label:
-          opts?.label ||
-          (id === "root"
-            ? "Coordinator"
-            : id === "ext:human" || id === "human"
-              ? "User"
-              : id.replace(/^ext:/, "")),
-        parentAgentId: opts?.parentAgentId,
-        nodeType: inferredType,
-        ide: opts?.ide ?? defaultIde,
-        status: "IDLE",
-        steps: 0,
-        toolCalls: 0,
-        messagesSent: 0,
-        messagesReceived: 0,
-        summary: "Standby",
-        recentActions: [],
-      };
-      agentMap.set(id, existing);
-    } else {
-      if (
-        opts?.label &&
-        (existing.label === existing.id ||
-          existing.label === "Coordinator" ||
-          existing.label === "subagent")
-      ) {
-        existing.label = opts.label;
-      }
-      if (opts?.parentAgentId && !existing.parentAgentId) {
-        existing.parentAgentId = opts.parentAgentId;
-      }
-    }
-    return existing;
-  };
-
+  ) => ensureReplayNode(state, id, opts);
   const bumpEdge = (
     from: string,
     to: string,
     kind: NormalizedEvent["kind"],
     ts: string
-  ): void => {
-    if (!from || !to || from === to) return;
-    const key = [from, to].sort().join("|");
-    const prev = edgeMap.get(key);
-    if (prev) {
-      prev.count += 1;
-      prev.lastKind = kind;
-      prev.lastTs = ts;
-    } else {
-      edgeMap.set(key, { from, to, count: 1, lastKind: kind, lastTs: ts });
-    }
-  };
+  ) => bumpReplayEdge(state, from, to, kind, ts);
+  const pushAction = pushReplayAction;
 
-  const pushAction = (node: AgentNodeSnapshot, ev: NormalizedEvent): void => {
-    node.recentActions = node.recentActions ?? [];
-    node.recentActions.push({
-      ts: ev.ts,
-      text: ev.summary,
-      kind: ev.kind,
-      toolName: ev.toolName,
-      routineEnd: isRoutineToolEnd(ev),
-      isError: isErrorEvent(ev),
-    });
-    if (node.recentActions.length > 24) {
-      node.recentActions.shift();
-    }
-  };
-
-  let totalToolCalls = 0;
-  let totalMessages = 0;
-  let totalBoardMutations = 0;
-
-  for (const ev of slice) {
+  if (true) {
     const actor = ensureNode(ev.agentId, {
       label: ev.agentLabel,
       ide: ev.ide,
@@ -883,7 +1008,7 @@ export function buildSnapshot(
 
           actor.messagesReceived += 1;
           bumpEdge("ext:human", actor.id, ev.kind, ev.ts);
-          totalMessages += 1;
+          state.totalMessages += 1;
         }
 
         actor.summary = `Prompt: ${ev.summary}`;
@@ -908,7 +1033,7 @@ export function buildSnapshot(
         reportedDone.set(actor.id, false);
         hasBlocker.set(actor.id, false);
         actor.toolCalls += 1;
-        totalToolCalls += 1;
+        state.totalToolCalls += 1;
         actor.summary = ev.summary || `Tool: ${ev.toolName ?? "exec"}`;
         pushAction(actor, ev);
 
@@ -1071,7 +1196,7 @@ export function buildSnapshot(
         kids.add(child.id);
         activeChildren.set(actor.id, kids);
         bumpEdge(actor.id, child.id, ev.kind, ev.ts);
-        totalMessages += 1;
+        state.totalMessages += 1;
         break;
       }
       case "subagent_done": {
@@ -1142,7 +1267,7 @@ export function buildSnapshot(
       }
       case "message": {
         actor.messagesSent += 1;
-        totalMessages += 1;
+        state.totalMessages += 1;
         actor.summary = ev.summary;
         if (isErrorEvent(ev)) hasBlocker.set(actor.id, true);
         pushAction(actor, ev);
@@ -1158,7 +1283,7 @@ export function buildSnapshot(
         break;
       }
       case "board_mutation": {
-        totalBoardMutations += 1;
+        state.totalBoardMutations += 1;
         actor.summary = ev.summary;
         pushAction(actor, ev);
         const boardExt = ensureNode("ext:board", {
@@ -1220,12 +1345,32 @@ export function buildSnapshot(
       }
     }
   }
+}
 
-  const headEvent = slice.length > 0 ? slice[slice.length - 1] ?? null : null;
+function finalizeReplayState(
+  state: ReplayState,
+  safeIdx: number,
+  totalEventsLen: number,
+  headEvent: NormalizedEvent | null,
+  baseSnapshot: SessionSnapshot | null | undefined,
+  baseUsageById: Map<string, AgentUsageMetrics>
+): ReconstructedSnapshot {
+  const {
+    agentMap,
+    openTools,
+    activeChildren,
+    reportedDone,
+    hasBlocker,
+    waitingReason,
+    estTokenAcc,
+    usageAccById,
+    edgeMap,
+  } = state;
   const refEpoch = headEvent?.epoch ?? 0;
 
   let activeAgents = 0;
   let completedAgents = 0;
+  const isAtLiveTail = safeIdx >= totalEventsLen - 1;
 
   for (const node of agentMap.values()) {
     if (node.nodeType === "human" || node.nodeType === "external") {
@@ -1272,7 +1417,6 @@ export function buildSnapshot(
     }
 
     // Reconstruct per-cursor usage from _usageDelta or char estimates; only fall back to baseUsage at live tail
-    const isAtLiveTail = safeIdx >= events.length - 1;
     const uAcc = usageAccById.get(node.id);
     const baseUsage = baseUsageById.get(node.id);
     if (uAcc?.hasExplicitUsage) {
@@ -1388,15 +1532,247 @@ export function buildSnapshot(
     agents: finalAgents,
     edges: Array.from(edgeMap.values()),
     counters: {
-      totalEvents: slice.length,
-      toolCalls: totalToolCalls,
-      messages: totalMessages,
-      boardMutations: totalBoardMutations,
+      totalEvents: safeIdx >= 0 ? safeIdx + 1 : 0,
+      toolCalls: state.totalToolCalls,
+      messages: state.totalMessages,
+      boardMutations: state.totalBoardMutations,
       activeAgents,
       completedAgents,
     },
     usage: synthesizeSessionUsage(finalAgents),
     activeEvent: headEvent,
+  };
+}
+
+/**
+ * Deterministically reconstructs agent states, edges, and counters at any timeline cursor
+ * (inclusive index into `events`). Supports live-tail parity and full historical scrubbing.
+ */
+export function buildSnapshot(
+  events: NormalizedEvent[],
+  cursorIndex: number,
+  baseSnapshot?: SessionSnapshot | null
+): ReconstructedSnapshot {
+  const safeIdx =
+    events.length === 0 ? -1 : Math.max(0, Math.min(cursorIndex, events.length - 1));
+  const defaultIde: IdeSource = baseSnapshot?.ide ?? events[0]?.ide ?? "unknown";
+  const rootId = resolveSliceRootId(events, safeIdx, baseSnapshot);
+  const { state, baseUsageById } = seedBaseSnapshotRoster(
+    baseSnapshot,
+    defaultIde,
+    rootId
+  );
+
+  for (let i = 0; i <= safeIdx; i++) {
+    const ev = events[i];
+    if (ev) applyEventToReplayState(state, ev);
+  }
+
+  const headEvent = safeIdx >= 0 ? events[safeIdx] ?? null : null;
+  return finalizeReplayState(
+    state,
+    safeIdx,
+    events.length,
+    headEvent,
+    baseSnapshot,
+    baseUsageById
+  );
+}
+
+export interface SnapshotMemoizer {
+  resolve(
+    events: NormalizedEvent[],
+    cursorIndex: number,
+    baseSnapshot?: SessionSnapshot | null
+  ): ReconstructedSnapshot;
+  clear(): void;
+}
+
+/**
+ * Creates a checkpointed, frame-deduplicated snapshot replay memoizer preserving
+ * identical output to `buildSnapshot()` while keeping 2,000-event scrubbing `<16ms/frame`.
+ * Assumes `events` prefixes (`events[0..prevLen-1]`) are immutable/append-only when
+ * `baseSnapshot` (e.g. `null`) and boundary IDs match; call `clear()` if mutating in place.
+ */
+export function createSnapshotMemoizer(options?: {
+  checkpointStride?: number;
+  maxCachedResults?: number;
+}): SnapshotMemoizer {
+  const stride = Math.max(16, Math.round(options?.checkpointStride ?? 128));
+  const maxCachedResults = Math.max(2, Math.round(options?.maxCachedResults ?? 16));
+
+  interface Checkpoint {
+    idx: number;
+    rootId: string;
+    state: ReplayState;
+  }
+
+  let prevEvents: NormalizedEvent[] | null = null;
+  let prevBase: SessionSnapshot | null | undefined = undefined;
+  let prevLen = -1;
+  let prevFirstId: string | undefined;
+  let prevLastId: string | undefined;
+  let cachedBaseUsage = new Map<string, AgentUsageMetrics>();
+  let checkpoints: Checkpoint[] = [];
+  let lastReplayed: Checkpoint | null = null;
+  const resultCache = new Map<number, ReconstructedSnapshot>();
+
+  const resetAll = (): void => {
+    checkpoints = [];
+    lastReplayed = null;
+    resultCache.clear();
+  };
+
+  const cacheResult = (safeIdx: number, snap: ReconstructedSnapshot): void => {
+    if (resultCache.has(safeIdx)) {
+      resultCache.delete(safeIdx);
+    }
+    resultCache.set(safeIdx, snap);
+    if (resultCache.size > maxCachedResults) {
+      const oldestKey = resultCache.keys().next().value;
+      if (oldestKey !== undefined) resultCache.delete(oldestKey);
+    }
+  };
+
+  return {
+    resolve(events, cursorIndex, baseSnapshot) {
+      const len = events.length;
+      const safeIdx = len === 0 ? -1 : Math.max(0, Math.min(cursorIndex, len - 1));
+      const firstId = len > 0 ? events[0]?.id : undefined;
+      const lastId = len > 0 ? events[len - 1]?.id : undefined;
+
+      const sameBase = prevBase === baseSnapshot;
+      const sameSequence =
+        prevEvents === events &&
+        prevLen === len &&
+        prevFirstId === firstId &&
+        prevLastId === lastId;
+
+      if (sameBase && sameSequence) {
+        const hit = resultCache.get(safeIdx);
+        if (hit) {
+          // Refresh LRU order
+          resultCache.delete(safeIdx);
+          resultCache.set(safeIdx, hit);
+          return hit;
+        }
+      } else {
+        const isPureAppend =
+          sameBase &&
+          prevLen > 0 &&
+          len > prevLen &&
+          firstId === prevFirstId &&
+          events[prevLen - 1]?.id === prevLastId;
+
+        if (isPureAppend) {
+          // Only prior tail index could differ due to `isAtLiveTail` toggling false
+          resultCache.delete(prevLen - 1);
+        } else {
+          resetAll();
+        }
+        prevEvents = events;
+        prevBase = baseSnapshot;
+        prevLen = len;
+        prevFirstId = firstId;
+        prevLastId = lastId;
+      }
+
+      const defaultIde: IdeSource = baseSnapshot?.ide ?? events[0]?.ide ?? "unknown";
+      const targetRootId = resolveSliceRootId(events, safeIdx, baseSnapshot);
+
+      if (safeIdx < 0) {
+        const { state, baseUsageById } = seedBaseSnapshotRoster(
+          baseSnapshot,
+          defaultIde,
+          targetRootId
+        );
+        cachedBaseUsage = baseUsageById;
+        const emptySnap = finalizeReplayState(
+          state,
+          -1,
+          len,
+          null,
+          baseSnapshot,
+          cachedBaseUsage
+        );
+        cacheResult(-1, emptySnap);
+        return emptySnap;
+      }
+
+      // Pick the closest valid prior state (`lastReplayed` or highest checkpoint <= safeIdx)
+      let startIdx = -1;
+      let workState: ReplayState | null = null;
+
+      if (
+        lastReplayed &&
+        lastReplayed.idx <= safeIdx &&
+        lastReplayed.rootId === targetRootId
+      ) {
+        startIdx = lastReplayed.idx;
+        workState = cloneReplayState(lastReplayed.state);
+      }
+
+      for (let c = checkpoints.length - 1; c >= 0; c--) {
+        const cp = checkpoints[c]!;
+        if (cp.idx <= safeIdx && cp.rootId === targetRootId) {
+          if (cp.idx > startIdx) {
+            startIdx = cp.idx;
+            workState = cloneReplayState(cp.state);
+          }
+          break;
+        }
+      }
+
+      if (!workState) {
+        const seeded = seedBaseSnapshotRoster(baseSnapshot, defaultIde, targetRootId);
+        workState = seeded.state;
+        cachedBaseUsage = seeded.baseUsageById;
+        startIdx = -1;
+      }
+
+      for (let i = startIdx + 1; i <= safeIdx; i++) {
+        const ev = events[i];
+        if (ev) applyEventToReplayState(workState, ev);
+        if ((i + 1) % stride === 0) {
+          const lastCpIdx =
+            checkpoints.length > 0 ? checkpoints[checkpoints.length - 1]!.idx : -1;
+          if (i > lastCpIdx) {
+            checkpoints.push({
+              idx: i,
+              rootId: targetRootId,
+              state: cloneReplayState(workState),
+            });
+          }
+        }
+      }
+
+      lastReplayed = {
+        idx: safeIdx,
+        rootId: targetRootId,
+        state: cloneReplayState(workState),
+      };
+
+      const headEvent = events[safeIdx] ?? null;
+      const snap = finalizeReplayState(
+        workState,
+        safeIdx,
+        len,
+        headEvent,
+        baseSnapshot,
+        cachedBaseUsage
+      );
+      cacheResult(safeIdx, snap);
+      return snap;
+    },
+    clear() {
+      prevEvents = null;
+      prevBase = undefined;
+      prevLen = -1;
+      prevFirstId = undefined;
+      prevLastId = undefined;
+      cachedBaseUsage = new Map();
+      resetAll();
+    },
   };
 }
 
@@ -1541,6 +1917,32 @@ export function normalizePendingHumanPrompt(raw: unknown): PendingHumanPrompt | 
   };
 }
 
+function normalizeEventWindow(raw: unknown): SessionEventWindow | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.cap !== "number" ||
+    !Number.isFinite(r.cap) ||
+    r.cap < 0 ||
+    typeof r.retainedCount !== "number" ||
+    !Number.isFinite(r.retainedCount) ||
+    r.retainedCount < 0 ||
+    typeof r.evictedCount !== "number" ||
+    !Number.isFinite(r.evictedCount) ||
+    r.evictedCount < 0
+  ) {
+    return undefined;
+  }
+  return {
+    cap: Math.trunc(r.cap),
+    retainedCount: Math.trunc(r.retainedCount),
+    evictedCount: Math.trunc(r.evictedCount),
+    ...(typeof r.oldestEventId === "string" && r.oldestEventId
+      ? { oldestEventId: r.oldestEventId }
+      : {}),
+  };
+}
+
 /**
  * Normalizes a raw `/api/state` or SSE payload so both canonical TS backend responses
  * and transitional payloads map cleanly into `SessionSnapshot`.
@@ -1616,6 +2018,7 @@ export function normalizeServerSnapshot(raw: unknown): SessionSnapshot {
     agents: rawAgents,
     edges: rawEdges,
     events,
+    eventWindow: normalizeEventWindow(obj.eventWindow),
     counters: {
       totalEvents: countersObj.totalEvents ?? events.length,
       toolCalls: countersObj.toolCalls ?? 0,

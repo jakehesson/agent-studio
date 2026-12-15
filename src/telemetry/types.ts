@@ -33,6 +33,9 @@ import type {
   WorkCategoryId,
 } from "../schema/telemetry.js";
 
+export const MAX_EVENTS_PER_SESSION = 2000;
+export const THINKING_INLINE_MAX = 800;
+
 export type {
   AgentBreakdownEntry,
   AgentEdgeSnapshot,
@@ -371,6 +374,13 @@ export interface ActivityItem {
   channel: TelemetryChannel;
 }
 
+export interface SessionEventWindow {
+  cap: number;
+  retainedCount: number;
+  evictedCount: number;
+  oldestEventId?: string;
+}
+
 export interface RichSessionSnapshot extends SessionSnapshot {
   session_id: string;
   server_time: string;
@@ -381,6 +391,7 @@ export interface RichSessionSnapshot extends SessionSnapshot {
   agents: RichAgentNode[];
   edges: AgentEdgeSnapshot[];
   events: EnrichedEvent[];
+  eventWindow?: SessionEventWindow;
   activity: ActivityItem[];
   edge_counts: Record<string, number>;
   counters: SessionCounters;

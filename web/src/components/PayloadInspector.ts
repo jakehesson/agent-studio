@@ -1,3 +1,4 @@
+import { fetchEventBody } from "../api.js";
 import type {
   AgentNodeSnapshot,
   NormalizedEvent,
@@ -22,10 +23,19 @@ import {
   truncateWords,
 } from "../utils.js";
 
+export interface InspectorSessionContext {
+  sessionId?: string;
+  ide?: string;
+  project?: string;
+  workspace?: string;
+}
+
 export interface PayloadInspectorCallbacks {
   onClose?: () => void;
   onOpenReader?: (event: NormalizedEvent) => void;
   onOpenWaiting?: (agentId: string) => void;
+  onScrubToEvent?: (event: NormalizedEvent) => void;
+  getSessionContext?: () => InspectorSessionContext;
 }
 
 export interface InspectRenderOptions {
@@ -36,15 +46,23 @@ export interface InspectRenderOptions {
   isLive?: boolean;
 }
 
-function extractFullNarrative(ev: NormalizedEvent): string {
+function extractInlineBodyText(ev: NormalizedEvent): string {
   const p = ev.payload;
-  const candidate =
+  return (
     (typeof p?.body === "string" && p.body.trim()) ||
     (typeof p?.message === "string" && p.message.trim()) ||
     (typeof p?.Message === "string" && p.Message.trim()) ||
     (typeof p?.prompt === "string" && p.prompt.trim()) ||
-    "";
+    ""
+  );
+}
+
+function extractFullNarrative(ev: NormalizedEvent, hydratedBody?: string): string {
   const cleanedSummary = cleanSummaryText(ev.summary);
+  if (hydratedBody && hydratedBody.trim().length > 0) {
+    return hydratedBody.trim();
+  }
+  const candidate = extractInlineBodyText(ev);
   if (candidate && candidate.length > cleanedSummary.length + 12) {
     return candidate.trim();
   }
@@ -58,15 +76,23 @@ interface CapturedViewState {
 }
 
 export class PayloadInspector {
+  private static readonly MAX_INSPECTOR_BODY_CACHE = 120;
   private container: HTMLElement;
   private cb: PayloadInspectorCallbacks;
   private dialog: HTMLDialogElement;
   private dlgReaderBtn: HTMLButtonElement | null = null;
+  private dlgScrubBtn: HTMLButtonElement | null = null;
   private dlgRespondBtn: HTMLButtonElement | null = null;
   private currentEvent: NormalizedEvent | null = null;
+  private currentRenderOpts: InspectRenderOptions = {};
+  private currentCursorEventId: string | null = null;
   private currentWaitingAgentId: string | null = null;
   private currentHasPendingPrompt = false;
   private currentTargetKey: string | null = null;
+  private currentSessionId = "";
+  private hydrationSeq = 0;
+  private bodyCache = new Map<string, { body?: string; unavailable?: boolean }>();
+  private loadingBodyKeys = new Set<string>();
   private lastCopyText = "";
   private lastMarkup: {
     headerTitleHtml: string;
@@ -101,6 +127,7 @@ export class PayloadInspector {
           <div class="insp-title-row" id="inspectorDialogTitle" data-dlg-title>Details</div>
           <div class="insp-head-actions">
             <button type="button" class="btn-primary btn-sm insp-respond-btn" data-dlg-respond hidden>${renderIcon("help", { size: 13 })}<span>View in Messages</span></button>
+            <button type="button" class="scrub-to-btn" data-dlg-scrub-here hidden>Scrub to here</button>
             <button type="button" class="copy-btn reader-launch-btn" data-open-reader hidden>Reader View</button>
             <button type="button" class="copy-btn" data-dlg-copy>Copy JSON</button>
             <button type="button" class="insp-icon-btn" data-dlg-close aria-label="Close details">${renderIcon("close", { size: 15 })}</button>
@@ -136,6 +163,13 @@ export class PayloadInspector {
       if (this.dialog.open) this.dialog.close();
       this.cb.onOpenReader?.(ev);
     });
+    this.dlgScrubBtn = dlg.querySelector<HTMLButtonElement>("[data-dlg-scrub-here]");
+    this.dlgScrubBtn?.addEventListener("click", () => {
+      const ev = this.currentEvent;
+      if (!ev) return;
+      if (this.dialog.open) this.dialog.close();
+      this.cb.onScrubToEvent?.(ev);
+    });
     this.dlgRespondBtn = dlg.querySelector<HTMLButtonElement>("[data-dlg-respond]");
     const handleOpenWaiting = () => {
       const aid = this.currentWaitingAgentId;
@@ -164,8 +198,25 @@ export class PayloadInspector {
   }
 
   public dispose(): void {
+    this.hydrationSeq += 1;
+    this.bodyCache.clear();
+    this.loadingBodyKeys.clear();
     if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
+  }
+
+  public resetSession(): void {
+    this.hydrationSeq += 1;
+    this.currentSessionId = "";
+    this.currentCursorEventId = null;
+    this.bodyCache.clear();
+    this.loadingBodyKeys.clear();
+  }
+
+  public setCursorEventId(eventId: string | null): void {
+    if (this.currentCursorEventId === eventId) return;
+    this.currentCursorEventId = eventId;
+    this.syncScrubButtonsVisibility();
   }
 
   public openModal(): void {
@@ -188,6 +239,7 @@ export class PayloadInspector {
     this.currentHasPendingPrompt = false;
     this.currentTargetKey = null;
     if (this.dlgReaderBtn) this.dlgReaderBtn.hidden = true;
+    if (this.dlgScrubBtn) this.dlgScrubBtn.hidden = true;
     if (this.dlgRespondBtn) this.dlgRespondBtn.hidden = true;
     this.lastCopyText = "";
     this.lastMarkup = null;
@@ -205,21 +257,139 @@ export class PayloadInspector {
     if (this.dialog.open) this.dialog.close();
   }
 
+  private canScrubCurrentEvent(): boolean {
+    return Boolean(
+      this.currentEvent &&
+        this.cb.onScrubToEvent &&
+        this.currentEvent.id !== this.currentCursorEventId
+    );
+  }
+
+  private syncScrubButtonsVisibility(): void {
+    const show = this.canScrubCurrentEvent();
+    if (this.dlgScrubBtn) this.dlgScrubBtn.hidden = !show;
+    const inlineBtn = this.container.querySelector<HTMLButtonElement>("[data-insp-scrub-here]");
+    if (inlineBtn) inlineBtn.hidden = !show;
+  }
+
+  private cacheBodyEntry(
+    cacheKey: string,
+    entry: { body?: string; unavailable?: boolean }
+  ): void {
+    if (this.bodyCache.has(cacheKey)) {
+      this.bodyCache.delete(cacheKey);
+    }
+    this.bodyCache.set(cacheKey, entry);
+    if (this.bodyCache.size > PayloadInspector.MAX_INSPECTOR_BODY_CACHE) {
+      const oldestKey = this.bodyCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.bodyCache.delete(oldestKey);
+      }
+    }
+  }
+
+  private async lazyFetchEventBody(ev: NormalizedEvent, sessionId: string): Promise<void> {
+    const cacheKey = `${sessionId}\0${ev.id}`;
+    if (this.bodyCache.has(cacheKey) || this.loadingBodyKeys.has(cacheKey)) return;
+
+    const reqSeq = this.hydrationSeq;
+    const ctx = this.cb.getSessionContext?.() ?? {};
+    this.loadingBodyKeys.add(cacheKey);
+
+    try {
+      const res = await fetchEventBody({
+        sessionId,
+        eventId: ev.id,
+        ide: ev.ide && ev.ide !== "unknown" ? ev.ide : ctx.ide,
+        project: ev.projectId || ctx.project,
+        workspace: ev.workspacePath || ctx.workspace,
+      });
+      if (reqSeq !== this.hydrationSeq) return;
+      if (res.ok && typeof res.body === "string" && res.body.trim()) {
+        this.cacheBodyEntry(cacheKey, { body: res.body.trim() });
+      } else {
+        this.cacheBodyEntry(cacheKey, { unavailable: true });
+      }
+    } catch {
+      if (reqSeq !== this.hydrationSeq) return;
+      this.cacheBodyEntry(cacheKey, { unavailable: true });
+    } finally {
+      if (reqSeq === this.hydrationSeq) {
+        this.loadingBodyKeys.delete(cacheKey);
+        if (this.currentEvent?.id === ev.id) {
+          this.renderEvent(this.currentEvent, {
+            ...this.currentRenderOpts,
+            openSheet: false,
+          });
+        }
+      }
+    }
+  }
+
   public renderEvent(ev: NormalizedEvent, opts: InspectRenderOptions = {}): void {
     const targetKey = `ev:${ev.id}`;
+    const ctx = this.cb.getSessionContext?.() ?? {};
+    const sessionId = ev.sessionId || ctx.sessionId || "";
+    if (this.currentSessionId && sessionId && this.currentSessionId !== sessionId) {
+      this.hydrationSeq += 1;
+      this.bodyCache.clear();
+      this.loadingBodyKeys.clear();
+    }
+    if (sessionId) {
+      this.currentSessionId = sessionId;
+    }
+
     this.currentEvent = ev;
+    this.currentRenderOpts = opts;
     this.currentWaitingAgentId = null;
     this.currentHasPendingPrompt = false;
     this.currentTargetKey = targetKey;
     if (this.dlgReaderBtn) this.dlgReaderBtn.hidden = false;
+    if (this.dlgScrubBtn) this.dlgScrubBtn.hidden = !this.canScrubCurrentEvent();
     if (this.dlgRespondBtn) this.dlgRespondBtn.hidden = true;
     const ide = getIdeMeta(ev.ide);
     const cls = classifyEventReadable(ev);
     const labelMap = opts.labelMap;
-    const payloadJson = ev.payload
-      ? JSON.stringify(ev.payload, null, 2)
+
+    const inlineBodyText = extractInlineBodyText(ev);
+    const cacheKey = `${sessionId}\0${ev.id}`;
+    const cached = sessionId ? this.bodyCache.get(cacheKey) : undefined;
+    if (cached) {
+      // Refresh LRU insertion order on read hit
+      this.bodyCache.delete(cacheKey);
+      this.bodyCache.set(cacheKey, cached);
+    }
+    const needsHydration =
+      Boolean(sessionId) &&
+      (ev.bodyTruncated === true ||
+        (typeof ev.bodyLength === "number" && ev.bodyLength > inlineBodyText.length));
+
+    let hydrationNoticeHtml = "";
+    if (needsHydration && !cached?.body) {
+      if (cached?.unavailable) {
+        hydrationNoticeHtml = `<div class="insp-hydrating-note is-unavailable">Full body unavailable (evicted from server cache)</div>`;
+      } else {
+        hydrationNoticeHtml = `<div class="insp-hydrating-note">Loading full body…</div>`;
+        if (!this.loadingBodyKeys.has(cacheKey)) {
+          void this.lazyFetchEventBody(ev, sessionId);
+        }
+      }
+    }
+
+    const effectivePayload =
+      cached?.body && ev.payload
+        ? { ...ev.payload, body: cached.body }
+        : cached?.body
+          ? { body: cached.body }
+          : ev.payload;
+    const payloadJson = effectivePayload
+      ? JSON.stringify(effectivePayload, null, 2)
       : "(no structured payload)";
-    this.lastCopyText = JSON.stringify(ev, null, 2);
+    this.lastCopyText = JSON.stringify(
+      cached?.body ? { ...ev, payload: effectivePayload } : ev,
+      null,
+      2
+    );
 
     const headerTitleHtml = `
       <span class="pill ${cls.cssClass}">${escHtml(cls.badge)}</span>
@@ -234,7 +404,7 @@ export class PayloadInspector {
         : "";
     const showToolMeta =
       Boolean(ev.toolName) && ev.toolName?.toLowerCase() !== "call_mcp_tool";
-    const narrative = extractFullNarrative(ev);
+    const narrative = extractFullNarrative(ev, cached?.body);
 
     const buildBody = (jsonOpenByDefault: boolean) => `
       <div class="insp-meta">
@@ -243,6 +413,7 @@ export class PayloadInspector {
         ${showToolMeta ? `<span><b>Tool:</b> <code>${escHtml(ev.toolName)}</code></span>` : ""}
         <span><b>Time:</b> ${escHtml(fmtClock(ev.ts || ev.epoch))}</span>
       </div>
+      ${hydrationNoticeHtml}
       <div class="insp-summary insp-narrative">${escHtml(narrative)}</div>
       <details class="insp-def-details" data-details-key="event-payload-json" ${jsonOpenByDefault ? "open" : ""}>
         <summary>Raw Telemetry Payload (JSON)</summary>
@@ -272,6 +443,7 @@ export class PayloadInspector {
     this.currentWaitingAgentId = this.currentHasPendingPrompt ? agent.id : null;
     this.currentTargetKey = targetKey;
     if (this.dlgReaderBtn) this.dlgReaderBtn.hidden = true;
+    if (this.dlgScrubBtn) this.dlgScrubBtn.hidden = true;
     if (this.dlgRespondBtn) this.dlgRespondBtn.hidden = !this.currentHasPendingPrompt;
     const ide = getIdeMeta(agent.ide);
     const st = getStatusStyle(agent.status);
@@ -502,6 +674,7 @@ export class PayloadInspector {
       prev.headerTitleHtml === headerTitleHtml &&
       prev.bodyHtml === bodyHtml
     ) {
+      this.syncScrubButtonsVisibility();
       return;
     }
 
@@ -541,6 +714,7 @@ export class PayloadInspector {
         hasEvent,
         hasPending,
       };
+      this.syncScrubButtonsVisibility();
       return;
     }
 
@@ -553,6 +727,7 @@ export class PayloadInspector {
         <div class="insp-title-row">${headerTitleHtml}</div>
         <div class="insp-head-actions">
           ${hasPending ? `<button type="button" class="btn-primary btn-sm insp-respond-btn" data-insp-respond>${renderIcon("help", { size: 13 })}<span>View in Messages</span></button>` : ""}
+          ${hasEvent ? `<button type="button" class="scrub-to-btn" data-insp-scrub-here ${this.canScrubCurrentEvent() ? "" : "hidden"}>Scrub to here</button>` : ""}
           ${hasEvent ? `<button type="button" class="copy-btn reader-launch-btn" data-open-reader>Reader View</button>` : ""}
           <button type="button" class="copy-btn" data-copy-payload>Copy JSON</button>
           <button type="button" class="insp-icon-btn" data-expand-payload title="Expand full payload viewer" aria-label="Expand payload viewer">${renderIcon("expand", { size: 15 })}</button>
@@ -567,6 +742,12 @@ export class PayloadInspector {
       if (aid) this.cb.onOpenWaiting?.(aid);
     };
     this.container.querySelector("[data-insp-respond]")?.addEventListener("click", triggerOpenWaiting);
+    this.container.querySelector("[data-insp-scrub-here]")?.addEventListener("click", () => {
+      const ev = this.currentEvent;
+      if (!ev) return;
+      if (this.dialog.open) this.dialog.close();
+      this.cb.onScrubToEvent?.(ev);
+    });
     this.container.querySelector("[data-open-reader]")?.addEventListener("click", () => {
       const ev = this.currentEvent;
       if (!ev) return;

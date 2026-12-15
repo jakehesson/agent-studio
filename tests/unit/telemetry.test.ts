@@ -7656,6 +7656,230 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("S1-145: PushBus and buildSessionSnapshot enforce MAX_EVENTS_PER_SESSION=2000 tail cap and emit eventWindow metadata", async () => {
+    const bus = new PushBus({ includeGlobalTelemetryFile: false });
+    const baseEp = 1_700_100_000;
+    const mkPushBatch = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const i = start + idx;
+        return {
+          id: `win-ev-${i}`,
+          epoch: baseEp + i,
+          ide: "claude-code",
+          sessionId: "s-win-1",
+          agentId: "root",
+          kind: "tool_start",
+          toolName: "read_file",
+          summary: `Read ${i}`,
+        };
+      });
+
+    bus.ingest(mkPushBatch(0, 1200));
+    assert.equal(bus.getSessionEvictionMeta("s-win-1").evictedCount, 0);
+    bus.ingest(mkPushBatch(1200, 850));
+    const retained = bus.getSessionEvents("s-win-1");
+    assert.equal(retained.length, 2000);
+    assert.equal(retained[0]?.id, "win-ev-50");
+    assert.equal(retained[1999]?.id, "win-ev-2049");
+    assert.equal(bus.getSessionEvictionMeta("s-win-1").evictedCount, 50);
+
+    // buildSessionSnapshot slices >2000 events BEFORE inline thinking_start stripping
+    const rawEvents: EnrichedEvent[] = Array.from({ length: 2060 }, (_, i) => ({
+      id: `raw-ev-${i}`,
+      mergeKey: `raw-ev-${i}`,
+      ts: toIsoTest(baseEp + i),
+      epoch: baseEp + i,
+      ide: "antigravity",
+      channel: "passive",
+      sessionId: "s-win-norm",
+      agentId: "root",
+      kind: i % 5 === 0 ? "thinking_start" : "tool_start",
+      summary: `Ev ${i}`,
+      ...(i % 5 === 0
+        ? { payload: { isThought: true, body: `Thought ${i} ` + "t".repeat(120) } }
+        : {}),
+    }));
+
+    const snap = buildSessionSnapshot(rawEvents, {
+      sessionId: "s-win-norm",
+      ide: "antigravity",
+      nowEpochSec: baseEp + 2100,
+    });
+    assert.equal(snap.events.length, 2000);
+    assert.equal(snap.events[0]?.id, "raw-ev-60");
+    assert.equal(snap.events[1999]?.id, "raw-ev-2059");
+    assert.deepEqual(snap.eventWindow, {
+      cap: 2000,
+      retainedCount: 2000,
+      evictedCount: 60,
+      oldestEventId: "raw-ev-60",
+    });
+    const retainedThoughts = snap.events.filter((e) => e.kind === "thinking_start");
+    assert.equal(retainedThoughts.length, 400);
+    assert.equal(retainedThoughts[0]?.payload?.body, undefined);
+    assert.equal(retainedThoughts[0]?.bodyTruncated, true);
+    assert.ok(typeof retainedThoughts[200]?.payload?.body === "string");
+
+    const emptySnap = buildSessionSnapshot([], {
+      sessionId: "s-win-empty",
+      ide: "antigravity",
+      nowEpochSec: baseEp,
+    });
+    assert.deepEqual(emptySnap.eventWindow, {
+      cap: 2000,
+      retainedCount: 0,
+      evictedCount: 0,
+    });
+
+    // TelemetryAggregator propagates PushBus eviction count into snapshot.eventWindow
+    const agg = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "no-brain-win"),
+      claudeDir: path.join(tmpDir, "no-claude-win"),
+      vscodeDir: path.join(tmpDir, "no-vsc-win"),
+      includeGlobalTelemetryFile: false,
+    });
+    agg.ingest(mkPushBatch(0, 2030));
+    const { snapshot: aggSnap } = await agg.getSessionSnapshot("s-win-1");
+    assert.equal(aggSnap.events.length, 2000);
+    assert.deepEqual(aggSnap.eventWindow, {
+      cap: 2000,
+      retainedCount: 2000,
+      evictedCount: 30,
+      oldestEventId: "win-ev-30",
+    });
+  });
+
+  it("S1-145: hybrid passive+push >2000-event session does not double-count evictedCount while pure push-only preserves eviction count", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agent-studio-hybrid-win-"));
+    try {
+      const k = 45;
+      const total = 2000 + k;
+      const baseEp = 1_700_200_000;
+      const claudeDir = path.join(tmpDir, "claude-projects");
+      const cFolder = path.join(claudeDir, "c--HybridWin");
+      await fs.mkdir(cFolder, { recursive: true });
+
+      const sessionId = "s-hybrid-win-1";
+      const ccRows: unknown[] = [];
+      const pushBatch: unknown[] = [];
+      for (let i = 0; i < total; i++) {
+        const ts = toIsoTest(baseEp + i);
+        const toolCallId = `tc-hyb-${i}`;
+        ccRows.push({
+          type: "assistant",
+          uuid: `cc-hyb-${i}`,
+          sessionId,
+          timestamp: ts,
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: toolCallId,
+                name: "Read",
+                input: { file_path: `/repo/file-${i}.ts` },
+              },
+            ],
+          },
+        });
+        pushBatch.push({
+          id: `push-hyb-${i}`,
+          epoch: baseEp + i,
+          ide: "claude-code",
+          sessionId,
+          agentId: "root",
+          kind: "tool_start",
+          toolCallId,
+          toolName: "Read",
+          summary: `Read file-${i}.ts`,
+        });
+      }
+      await fs.writeFile(
+        path.join(cFolder, `${sessionId}.jsonl`),
+        ccRows.map((r) => JSON.stringify(r)).join("\n") + "\n",
+        "utf8",
+      );
+
+      const agg = new TelemetryAggregator({
+        brainDir: path.join(tmpDir, "no-brain-hyb"),
+        claudeDir,
+        vscodeDir: path.join(tmpDir, "no-vsc-hyb"),
+        includeGlobalTelemetryFile: false,
+      });
+
+      // Mirror all 2045 events into PushBus -> PushBus caps at 2000 and records evictedCount = k (45)
+      agg.ingest(pushBatch);
+      // Also ingest a pure push-only session with 2045 events to verify pure push still reports k (45)
+      const purePushSessionId = "s-pure-push-win-1";
+      agg.ingest(
+        pushBatch.map((ev, i) => ({
+          ...(ev as Record<string, unknown>),
+          id: `pure-push-${i}`,
+          sessionId: purePushSessionId,
+          toolCallId: `tc-pure-${i}`,
+        })),
+      );
+
+      const { snapshot: hybridSnap } = await agg.getSessionSnapshot(sessionId, {
+        ide: "claude-code",
+      });
+      assert.equal(hybridSnap.events.length, 2000);
+      assert.equal(hybridSnap.eventWindow?.cap, 2000);
+      assert.equal(hybridSnap.eventWindow?.retainedCount, 2000);
+      assert.equal(
+        hybridSnap.eventWindow?.evictedCount,
+        k,
+        "hybrid passive+push session must report k evicted events, not 2k",
+      );
+
+      const { snapshot: pureSnap } = await agg.getSessionSnapshot(purePushSessionId);
+      assert.equal(pureSnap.events.length, 2000);
+      assert.equal(pureSnap.eventWindow?.evictedCount, k);
+
+      // Direct buildSessionSnapshot with passive + push + evictedBeforeSlice=k also must not double-count
+      const directPassive: EnrichedEvent[] = Array.from({ length: total }, (_, i) => ({
+        id: `dir-pas-${i}`,
+        mergeKey: `t1:s-dir:root:tool_start:tc-dir-${i}`,
+        ts: toIsoTest(baseEp + i),
+        epoch: baseEp + i,
+        ide: "claude-code",
+        channel: "passive",
+        sessionId: "s-dir",
+        agentId: "root",
+        kind: "tool_start",
+        toolCallId: `tc-dir-${i}`,
+        toolName: "Read",
+        summary: `Read ${i}`,
+      }));
+      const directPush: EnrichedEvent[] = directPassive.slice(k).map((ev, idx) => ({
+        ...ev,
+        id: `dir-push-${k + idx}`,
+        channel: "hook",
+      }));
+      const directSnap = buildSessionSnapshot([...directPassive, ...directPush], {
+        sessionId: "s-dir",
+        ide: "claude-code",
+        evictedBeforeSlice: k,
+        nowEpochSec: baseEp + total + 10,
+      });
+      assert.equal(directSnap.events.length, 2000);
+      assert.equal(directSnap.eventWindow?.evictedCount, k);
+
+      // Partial passive overlap: 2010 passive (starting at k-10) + 2000 push (starting at k) with k=45 -> 35 + 10 = 45
+      const partialPassive = directPassive.slice(k - 10);
+      const partialSnap = buildSessionSnapshot([...partialPassive, ...directPush], {
+        sessionId: "s-dir",
+        ide: "claude-code",
+        evictedBeforeSlice: k,
+        nowEpochSec: baseEp + total + 10,
+      });
+      assert.equal(partialSnap.events.length, 2000);
+      assert.equal(partialSnap.eventWindow?.evictedCount, k);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 function toIsoTest(epochSec: number): string {

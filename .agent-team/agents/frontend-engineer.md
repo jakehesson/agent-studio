@@ -21,3 +21,4 @@ You are the **Frontend Engineer** for **Agent Studio** (`agent-studio`).
 3. Summarize UI changes and responsive verification in a board note.
 4. Move the item to `test` for `qa-validator` verification and report back to `orchestrator`.
 5. **Context-Budget Handoff (`>= 55%` / `PreCompact`):** If context approaches Drift (`55%`) or `PreCompact` fires, pause new exploration, checkpoint via `board { op: "handoff", kind: "fresh_context" | "task_split", ... }`, and return `ITEM <ID> | HANDOFF_PENDING` (or `SPLIT_PENDING`).
+6. **Compiled Test & Mock-Stub Parity:** Always verify new/edited web unit tests via compiled `npx tsc -p tsconfig.test.json && node --test dist-test/tests/unit/<file>.test.js` (avoid `tsx`-only path assumptions like `import.meta.dirname` vs `process.cwd()`), and whenever adding new public methods to a component (e.g., `TimelineScrubber`, `PayloadInspector`), run `rg "Fake<ComponentName>" tests/unit/` to update any existing test stubs before handoff.

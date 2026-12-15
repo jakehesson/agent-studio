@@ -1557,7 +1557,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
             );
           } else {
             const mContent = /content=(.+)/s.exec(content);
-            const snippet = cleanHumanSummary(mContent?.[1] ?? content, 90);
+            const rawWakeBody = (mContent?.[1] ?? content).trim();
+            const snippet = cleanHumanSummary(rawWakeBody, 90);
+            const inlineWakeBody = rawWakeBody.slice(0, THINKING_INLINE_MAX);
             rawEvents.push(
               makeEvent({
                 epoch,
@@ -1566,7 +1568,14 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 summary: snippet
                   ? `Thinking: ${snippet}`
                   : "Thinking on incoming message",
-                payload: { source: rsource, conv: cid },
+                payload: {
+                  source: rsource,
+                  conv: cid,
+                  ...(inlineWakeBody ? { body: inlineWakeBody } : {}),
+                },
+                ...(rawWakeBody
+                  ? { fullBody: rawWakeBody, inlineBody: inlineWakeBody }
+                  : {}),
               }),
             );
           }

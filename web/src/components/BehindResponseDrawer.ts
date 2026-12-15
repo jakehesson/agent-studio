@@ -43,6 +43,8 @@ function formatDraftTimerLabel(draft: WorkingDraftItem, nowMs: number): {
   return { label: `${stateLabel} · ${formatDraftClock(elapsed)}`, isStillThinking: false };
 }
 
+import type { NormalizedEvent } from "../types.js";
+
 export interface BehindSessionContext {
   sessionId?: string;
   ide?: string;
@@ -57,6 +59,7 @@ export interface BehindResponseDrawerOptions {
   mcpAppMode?: boolean;
   getSessionContext?: () => BehindSessionContext;
   onStepChange?: (entry: SmsMessageItem) => void;
+  onScrubToEvent?: (event: NormalizedEvent) => void;
   onClose?: (restoreFocus: boolean, lastEventId: string | null) => void;
 }
 
@@ -165,6 +168,18 @@ export class BehindResponseDrawer {
             this.render();
             this.opts.onStepChange?.(next);
           }
+        }
+        return;
+      }
+
+      const scrubBtn = target.closest<HTMLButtonElement>("[data-behind-scrub]");
+      if (scrubBtn) {
+        const targetId = scrubBtn.dataset.behindScrub;
+        const match = targetId
+          ? this.entries.find((item) => item.event.id === targetId)
+          : undefined;
+        if (match) {
+          this.opts.onScrubToEvent?.(match.event);
         }
         return;
       }
@@ -727,6 +742,11 @@ export class BehindResponseDrawer {
         <div class="inspector-nav-row">
           <span class="inspector-route-label">${escHtml(entry.routeLabel)}</span>
           <div class="nav-step-group">
+            ${
+              this.opts.onScrubToEvent
+                ? `<button type="button" class="scrub-to-btn" data-behind-scrub="${escHtml(entry.event.id)}" title="Scrub timeline to this response">Scrub to here</button>`
+                : ""
+            }
             <button
               type="button"
               class="btn-ghost-sm"

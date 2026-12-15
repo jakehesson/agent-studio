@@ -86,7 +86,11 @@ export interface TopologyCallbacks {
     selection: ThreadSelection,
     opts?: { forceOpen?: boolean; promptAgentId?: string }
   ) => void;
-  onJumpToEvent?: (eventId: string, agentId?: string) => void;
+  onJumpToEvent?: (
+    eventId: string,
+    agentId?: string,
+    opts?: { scrub?: boolean }
+  ) => void;
 }
 
 interface MeshPositionedNode {
@@ -503,7 +507,13 @@ export class TopologySvg {
   }
 
   public animatePacket(ev: NormalizedEvent): void {
-    if (this.viewMode !== "mesh") return;
+    if (
+      this.viewMode !== "mesh" ||
+      (typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    ) {
+      return;
+    }
     const fromId = ev.kind === "user_input" ? "ext:human" : ev.agentId;
     const toId = ev.kind === "user_input" ? ev.agentId : ev.targetAgentId;
     if (!fromId || !toId || fromId === toId) return;
@@ -2080,8 +2090,9 @@ export class TopologySvg {
       if (jumpBtn?.dataset.jumpStepEv) {
         const evId = jumpBtn.dataset.jumpStepEv;
         const aid = jumpBtn.dataset.jumpStepAgent;
+        const scrub = e instanceof MouseEvent && e.shiftKey;
         this.closeChecklistOverlays();
-        this.cb.onJumpToEvent?.(evId, aid);
+        this.cb.onJumpToEvent?.(evId, aid, { scrub });
         return;
       }
       const openThreadBtn = target.closest<HTMLButtonElement>("[data-open-thread]");

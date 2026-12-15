@@ -1,0 +1,3116 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Enhanced Multi-Agent Timeline · Agent Studio UX Prototype</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        --bg: #090b0e;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171b22;
+        --surface-3: #1e242e;
+        --surface-elevated: #14181f;
+
+        --border-subtle: #1e242d;
+        --border: #28303d;
+        --border-strong: #626e82;
+
+        --text-primary: #edf1f7;
+        --text-secondary: #c3ccd9;
+        --text-muted: #8c96a6;
+
+        --accent: #10b981;
+        --accent-hover: #059669;
+        --accent-ink: #031a11;
+        --accent-text: #34d399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38bdf8;
+
+        --status-live-fg: #6ee7b7;
+        --status-live-bg: rgba(16, 185, 129, 0.14);
+        --status-live-border: rgba(16, 185, 129, 0.42);
+        --status-live-dot: #10b981;
+
+        --status-work-fg: #fde68a;
+        --status-work-bg: rgba(245, 158, 11, 0.16);
+        --status-work-border: rgba(245, 158, 11, 0.45);
+        --status-work-dot: #f59e0b;
+
+        --status-think-fg: #e9d5ff;
+        --status-think-bg: rgba(168, 85, 247, 0.18);
+        --status-think-border: rgba(192, 132, 252, 0.45);
+        --status-think-dot: #c084fc;
+
+        --status-wait-fg: #67e8f9;
+        --status-wait-bg: rgba(6, 182, 212, 0.16);
+        --status-wait-border: rgba(34, 211, 238, 0.45);
+        --status-wait-dot: #22d3ee;
+
+        --status-err-fg: #fda4af;
+        --status-err-bg: rgba(244, 63, 94, 0.18);
+        --status-err-border: rgba(251, 113, 133, 0.5);
+        --status-err-dot: #f43f5e;
+
+        --status-idle-fg: #9ba5b4;
+        --status-idle-bg: rgba(148, 163, 184, 0.12);
+        --status-idle-border: rgba(148, 163, 184, 0.28);
+        --status-idle-dot: #64748b;
+
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-pill: 9999px;
+
+        --drawer-h: 236px;
+        --rail-w: 146px;
+        --target-min: 30px;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f6f7f9;
+        --surface-sunken: #eceff4;
+        --surface-1: #ffffff;
+        --surface-2: #eff2f6;
+        --surface-3: #e4e8f0;
+        --surface-elevated: #ffffff;
+
+        --border-subtle: #e2e6ee;
+        --border: #cbd2de;
+        --border-strong: #7a8599;
+
+        --text-primary: #0f141c;
+        --text-secondary: #3b4454;
+        --text-muted: #5a6475;
+
+        --accent: #047857;
+        --accent-hover: #065f46;
+        --accent-ink: #ffffff;
+        --accent-text: #047857;
+        --accent-subtle: #ecfdf5;
+        --accent-border: #6ee7b7;
+        --focus-ring: #0369a1;
+
+        --status-live-fg: #065f46;
+        --status-live-bg: #ecfdf5;
+        --status-live-border: #6ee7b7;
+        --status-live-dot: #059669;
+
+        --status-work-fg: #92400e;
+        --status-work-bg: #fffbeb;
+        --status-work-border: #fcd34d;
+        --status-work-dot: #d97706;
+
+        --status-think-fg: #5b21b6;
+        --status-think-bg: #f5f3ff;
+        --status-think-border: #c4b5fd;
+        --status-think-dot: #7c3aed;
+
+        --status-wait-fg: #155e75;
+        --status-wait-bg: #ecfeff;
+        --status-wait-border: #67e8f9;
+        --status-wait-dot: #0891b2;
+
+        --status-err-fg: #9f1239;
+        --status-err-bg: #fff1f2;
+        --status-err-border: #fda4af;
+        --status-err-dot: #e11d48;
+
+        --status-idle-fg: #475569;
+        --status-idle-bg: #f1f5f9;
+        --status-idle-border: #cbd5e1;
+        --status-idle-dot: #64748b;
+
+        --shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.12);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      /* Outer Mockup Harness */
+      .harness-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+      }
+
+      .harness-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        padding: 8px 14px;
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        z-index: 60;
+      }
+
+      .harness-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .harness-title {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--text-primary);
+        margin-right: 4px;
+      }
+
+      .seg-group {
+        display: inline-flex;
+        align-items: center;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+        gap: 2px;
+      }
+
+      .seg-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .seg-btn:hover {
+        background: var(--surface-2);
+        color: var(--text-primary);
+      }
+
+      .seg-btn[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border-color: var(--accent-border);
+      }
+
+      .h-btn {
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+
+      .h-btn:hover {
+        background: var(--surface-2);
+        color: var(--text-primary);
+      }
+
+      .h-btn[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border-color: var(--accent-border);
+      }
+
+      .h-btn.warn {
+        border-color: var(--status-work-border);
+        color: var(--status-work-fg);
+        background: var(--status-work-bg);
+      }
+
+      .guide-banner {
+        padding: 8px 14px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-secondary);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        align-items: center;
+      }
+      .guide-banner[hidden] {
+        display: none;
+      }
+
+      .guide-tip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .q-mark {
+        display: inline-grid;
+        place-items: center;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        font-size: 10.5px;
+        font-weight: 700;
+        background: var(--surface-3);
+        border: 1px solid var(--border-strong);
+        color: var(--accent-text);
+        flex-shrink: 0;
+      }
+
+      /* Simulated Device Stage */
+      .stage-wrap {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        padding: 0;
+        background:
+          radial-gradient(circle at 1px 1px, rgba(140, 150, 166, 0.11) 1px, transparent 0)
+          0 0 / 20px 20px var(--bg);
+      }
+
+      .stage-wrap[data-mode="fold-open"],
+      .stage-wrap[data-mode="fold-cover"],
+      .stage-wrap[data-mode="embed"] {
+        padding: 14px;
+        align-items: center;
+      }
+
+      .studio-frame {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+        overflow: hidden;
+      }
+
+      .stage-wrap[data-mode="fold-open"] .studio-frame {
+        width: min(820px, 100%);
+        height: min(690px, calc(100dvh - 88px));
+        border: 2px solid var(--border-strong);
+        border-radius: 16px;
+        box-shadow: var(--shadow-popover);
+      }
+
+      .stage-wrap[data-mode="fold-cover"] .studio-frame {
+        width: 392px;
+        max-width: 100%;
+        height: min(730px, calc(100dvh - 88px));
+        border: 2px solid var(--border-strong);
+        border-radius: 22px;
+        box-shadow: var(--shadow-popover);
+        --target-min: 44px;
+        --rail-w: 102px;
+      }
+
+      .stage-wrap[data-mode="embed"] .studio-frame {
+        width: 430px;
+        max-width: 100%;
+        height: min(650px, calc(100dvh - 88px));
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        box-shadow: var(--shadow-popover);
+        --rail-w: 104px;
+      }
+
+      /* Physical Fold Hinge Crease Overlay (640-1020px Unfolded) */
+      .fold-hinge {
+        display: none;
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 12px;
+        transform: translateX(-50%);
+        pointer-events: none;
+        z-index: 45;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(0, 0, 0, 0.36) 40%,
+          rgba(255, 255, 255, 0.08) 50%,
+          rgba(0, 0, 0, 0.36) 60%,
+          transparent 100%
+        );
+        border-inline: 1px dashed rgba(148, 163, 184, 0.25);
+      }
+      .fold-hinge::after {
+        content: "HINGE";
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 8.5px;
+        font-family: var(--font-mono);
+        letter-spacing: 0.08em;
+        color: var(--text-muted);
+        background: var(--surface-sunken);
+        padding: 1px 4px;
+        border-radius: 3px;
+        border: 1px solid var(--border);
+      }
+      .studio-frame[data-mode="fold-open"] .fold-hinge {
+        display: block;
+      }
+
+      /* Top Context Bar */
+      .context-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 14px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        min-height: 44px;
+      }
+
+      .ctx-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .brand-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--accent);
+        flex-shrink: 0;
+      }
+
+      .ctx-title {
+        font-weight: 700;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      .ide-badge {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: var(--radius-pill);
+        background: rgba(168, 85, 247, 0.14);
+        border: 1px solid rgba(192, 132, 252, 0.36);
+        color: #d8b4fe;
+        white-space: nowrap;
+      }
+      :root[data-theme="light"] .ide-badge {
+        color: #5b21b6;
+      }
+
+      .ctx-session {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ctx-tabs {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .ctx-tab {
+        font-size: 11.5px;
+        padding: 4px 8px;
+        border-radius: var(--radius-xs);
+        color: var(--text-muted);
+        border: 1px solid transparent;
+        background: transparent;
+        cursor: pointer;
+      }
+      .ctx-tab.active {
+        color: var(--text-primary);
+        background: var(--surface-2);
+        border-color: var(--border);
+        font-weight: 600;
+      }
+
+      .studio-frame[data-mode="embed"] .ctx-project-switcher,
+      .studio-frame[data-mode="embed"] .ctx-tabs,
+      .studio-frame[data-mode="fold-cover"] .ctx-tabs,
+      .studio-frame[data-mode="fold-cover"] .ctx-project-switcher {
+        display: none;
+      }
+
+      /* Cover Sub-Pane Switcher */
+      .cover-subswitch {
+        display: none;
+        padding: 6px 10px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--border);
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .studio-frame[data-mode="fold-cover"] .cover-subswitch,
+      .studio-frame[data-mode="embed"] .cover-subswitch {
+        display: flex;
+      }
+      .cover-subswitch .seg-group {
+        width: 100%;
+      }
+      .cover-subswitch .seg-btn {
+        flex: 1;
+        min-height: 36px;
+      }
+
+      /* Main Live Studio Workspace */
+      .studio-workspace {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(220px, 1.15fr) minmax(280px, 1fr);
+        gap: 10px;
+        padding: 10px 12px;
+        overflow: hidden;
+      }
+
+      .studio-frame[data-mode="fold-open"] .studio-workspace {
+        grid-template-columns: calc(50% - 8px) calc(50% - 8px);
+        gap: 16px;
+        padding: 10px;
+      }
+
+      .studio-frame[data-mode="fold-cover"] .studio-workspace,
+      .studio-frame[data-mode="embed"] .studio-workspace {
+        grid-template-columns: 1fr;
+        padding: 8px;
+      }
+
+      .studio-frame[data-mode="fold-cover"][data-cover-pane="topology"] .pane-stream,
+      .studio-frame[data-mode="embed"][data-cover-pane="topology"] .pane-stream {
+        display: none;
+      }
+      .studio-frame[data-mode="fold-cover"][data-cover-pane="feed"] .pane-topology,
+      .studio-frame[data-mode="embed"][data-cover-pane="feed"] .pane-topology {
+        display: none;
+      }
+
+      .pane {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-2);
+        flex-shrink: 0;
+      }
+
+      .pane-title {
+        font-size: 12px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .replay-badge {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: var(--radius-pill);
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+        border: 1px solid var(--status-work-border);
+      }
+      .replay-badge.live {
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+        border-color: var(--status-live-border);
+      }
+
+      /* Topology Pane */
+      .topo-canvas {
+        flex: 1;
+        min-height: 0;
+        padding: 10px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 8px;
+        align-content: start;
+        overflow-y: auto;
+        background:
+          radial-gradient(circle at 1px 1px, rgba(140, 150, 166, 0.14) 1px, transparent 0)
+          0 0 / 16px 16px var(--surface-sunken);
+      }
+
+      .agent-card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        cursor: pointer;
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+      .agent-card:hover {
+        border-color: var(--border-strong);
+      }
+      .agent-card.active {
+        border-color: var(--focus-ring);
+        background: var(--surface-2);
+      }
+
+      .agent-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .agent-name {
+        font-weight: 700;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .status-pill {
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: var(--radius-pill);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .st-THINKING { background: var(--status-think-bg); color: var(--status-think-fg); border-color: var(--status-think-border); }
+      .st-WORKING { background: var(--status-work-bg); color: var(--status-work-fg); border-color: var(--status-work-border); }
+      .st-WAITING { background: var(--status-wait-bg); color: var(--status-wait-fg); border-color: var(--status-wait-border); }
+      .st-ERROR { background: var(--status-err-bg); color: var(--status-err-fg); border-color: var(--status-err-border); }
+      .st-DONE { background: var(--status-live-bg); color: var(--status-live-fg); border-color: var(--status-live-border); }
+      .st-IDLE { background: var(--status-idle-bg); color: var(--status-idle-fg); border-color: var(--status-idle-border); }
+
+      .agent-summary {
+        font-size: 11px;
+        color: var(--text-muted);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      .ctx-meter {
+        height: 4px;
+        border-radius: 3px;
+        background: var(--surface-3);
+        overflow: hidden;
+      }
+      .ctx-meter > i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+      }
+
+      /* Stream & Inspector Pane */
+      .pane-stream-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .feed-list {
+        flex: 1.25;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .feed-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-subtle);
+        background: var(--surface-2);
+      }
+      .feed-row:hover {
+        border-color: var(--border-strong);
+      }
+      .feed-row.is-passive {
+        border-color: var(--focus-ring);
+        box-shadow: inset 3px 0 0 var(--focus-ring);
+      }
+      .feed-row.is-cursor {
+        border-color: var(--status-work-dot);
+        background: var(--surface-3);
+      }
+      .feed-row.is-error {
+        border-color: var(--status-err-border);
+      }
+
+      .feed-main-btn {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        gap: 8px;
+        border: 0;
+        background: transparent;
+        padding: 3px 4px;
+        min-height: var(--target-min);
+        text-align: left;
+        cursor: pointer;
+        min-width: 0;
+      }
+
+      .feed-tc {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .feed-main {
+        min-width: 0;
+      }
+      .feed-agent {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-primary);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .feed-text {
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .scrub-to-btn {
+        min-height: var(--target-min);
+        padding: 3px 8px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--accent-text);
+        font-size: 10.5px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .scrub-to-btn:hover {
+        background: var(--accent-subtle);
+        border-color: var(--accent-border);
+      }
+
+      /* Inspector Box inside Stream Pane */
+      .inspector-box {
+        flex: 0.9;
+        min-height: 118px;
+        border-top: 1px solid var(--border);
+        background: var(--surface-sunken);
+        padding: 8px 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .insp-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .insp-body {
+        font-size: 12px;
+        color: var(--text-secondary);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 8px 10px;
+      }
+      .insp-code {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin: 4px 0 0;
+        color: var(--text-primary);
+      }
+
+      /* ================================================================
+         ENHANCED TIMELINE DECK (Docked Drawer + Compact Bar + Mini-Pill)
+         ================================================================ */
+      .timeline-deck {
+        position: relative;
+        flex-shrink: 0;
+        background: var(--surface-1);
+        border-top: 1px solid var(--border);
+        box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.35);
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* Eviction / History Anchor Banner */
+      .tl-notice-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 12px;
+        font-size: 11.5px;
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+        border-bottom: 1px solid var(--status-work-border);
+      }
+      .tl-notice-banner[hidden] {
+        display: none;
+      }
+
+      /* Expandable Swimlane Drawer */
+      .swimlane-drawer {
+        display: flex;
+        flex-direction: column;
+        height: var(--drawer-h);
+        min-height: 150px;
+        max-height: 55dvh;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-1);
+      }
+      .swimlane-drawer[hidden] {
+        display: none;
+      }
+
+      /* Cover (<640px) & Embed Bottom-Sheet Presentation for Expanded Drawer */
+      .studio-frame[data-mode="fold-cover"] .swimlane-drawer,
+      .studio-frame[data-mode="embed"] .swimlane-drawer {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 100%;
+        height: 64dvh;
+        max-height: 68dvh;
+        z-index: 50;
+        border-top: 2px solid var(--border-strong);
+        border-radius: 14px 14px 0 0;
+        box-shadow: var(--shadow-popover);
+      }
+      .studio-frame[data-mode="fold-cover"] .tl-chip,
+      .studio-frame[data-mode="fold-cover"] .drawer-toolbar .seg-btn,
+      .studio-frame[data-mode="fold-cover"] .lane-agent-btn,
+      .studio-frame[data-mode="fold-cover"] .tl-track-wrap {
+        min-height: 44px;
+      }
+      .studio-frame[data-mode="fold-cover"] .drawer-toolbar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: thin;
+      }
+      .studio-frame[data-mode="fold-cover"] .drawer-tools-left,
+      .studio-frame[data-mode="fold-cover"] .drawer-tools-right {
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+      }
+      .studio-frame[data-mode="fold-cover"] .swimlane-drawer[hidden],
+      .studio-frame[data-mode="embed"] .swimlane-drawer[hidden] {
+        display: none;
+      }
+
+      /* Centered Drag Grip Pill (Zero label noise) */
+      .drawer-resizer {
+        height: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: ns-resize;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--border-subtle);
+        flex-shrink: 0;
+        touch-action: none;
+      }
+      .drawer-resizer-pill {
+        width: 40px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--border-strong);
+        transition: background 120ms ease, width 120ms ease;
+      }
+      .drawer-resizer:hover .drawer-resizer-pill,
+      .drawer-resizer:focus-visible .drawer-resizer-pill {
+        background: var(--focus-ring);
+        width: 56px;
+      }
+
+      /* Drawer Controls Toolbar */
+      .drawer-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px 10px;
+        padding: 6px 12px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--border-subtle);
+        flex-shrink: 0;
+      }
+
+      .drawer-tools-left,
+      .drawer-tools-right {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .tl-chip {
+        min-height: 26px;
+        padding: 2px 8px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        color: var(--text-secondary);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      .tl-chip:hover {
+        background: var(--surface-3);
+        color: var(--text-primary);
+      }
+      .tl-chip[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        color: var(--accent-text);
+        border-color: var(--accent-border);
+      }
+      .tl-chip.err {
+        color: var(--status-err-fg);
+        border-color: var(--status-err-border);
+      }
+      .tl-chip.prompt {
+        color: var(--status-wait-fg);
+        border-color: var(--status-wait-border);
+      }
+
+      .tl-search {
+        min-height: 26px;
+        width: 165px;
+        max-width: 100%;
+        padding: 2px 8px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+        color: var(--text-primary);
+        font-size: 11.5px;
+      }
+
+      /* Minimap Overview + Brush Window */
+      .minimap-row {
+        display: grid;
+        grid-template-columns: var(--rail-w) 1fr auto;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--surface-sunken);
+        flex-shrink: 0;
+      }
+
+      .minimap-label {
+        font-size: 10.5px;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+      }
+
+      .minimap-track {
+        position: relative;
+        height: 20px;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        overflow: hidden;
+        cursor: pointer;
+        touch-action: none;
+      }
+
+      .minimap-density {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .mm-bar {
+        position: absolute;
+        bottom: 1px;
+        width: 3px;
+        background: var(--border-strong);
+        opacity: 0.45;
+        border-radius: 1px;
+      }
+      .mm-pin {
+        position: absolute;
+        top: 1px;
+        bottom: 1px;
+        width: 2.5px;
+        border-radius: 1px;
+      }
+
+      .mm-brush {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: rgba(56, 189, 248, 0.14);
+        border-inline: 2px solid var(--focus-ring);
+        cursor: grab;
+      }
+
+      .mm-handle {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 8px;
+        cursor: ew-resize;
+        background: rgba(56, 189, 248, 0.25);
+      }
+      .mm-handle.left { left: -4px; }
+      .mm-handle.right { right: -4px; }
+
+      .zoom-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+
+      /* Swimlane Rows Viewport */
+      .swimlanes-body {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 12px 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .lane-row {
+        display: grid;
+        grid-template-columns: var(--rail-w) 1fr;
+        align-items: center;
+        gap: 8px;
+        min-height: 28px;
+      }
+
+      .lane-row.collapsed .lane-track {
+        height: 12px;
+        opacity: 0.55;
+      }
+
+      .lane-agent-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        min-height: 26px;
+        padding: 2px 6px;
+        border-radius: var(--radius-xs);
+        border: 1px solid var(--border-subtle);
+        background: var(--surface-2);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        min-width: 0;
+      }
+      .lane-agent-btn:hover {
+        border-color: var(--border-strong);
+      }
+      .lane-agent-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lane-depth-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .lane-track {
+        position: relative;
+        height: 26px;
+        background: var(--surface-sunken);
+        border: 1px solid var(--border-subtle);
+        border-radius: 5px;
+        overflow: visible;
+      }
+
+      .lane-span {
+        position: absolute;
+        top: 5px;
+        bottom: 5px;
+        border-radius: 3px;
+        cursor: pointer;
+        transition: opacity 120ms ease, filter 120ms ease;
+      }
+      .lane-span:hover {
+        filter: brightness(1.18);
+      }
+      .lane-span.THINKING { background: var(--status-think-dot); opacity: 0.85; }
+      .lane-span.WORKING { background: var(--status-work-dot); opacity: 0.88; }
+      .lane-span.WAITING { background: var(--status-wait-dot); opacity: 0.85; }
+      .lane-span.ERROR { background: var(--status-err-dot); opacity: 0.95; }
+      .lane-span.DONE { background: var(--status-live-dot); opacity: 0.72; }
+      .lane-span.is-dim { opacity: 0.16; }
+
+      .lane-pin {
+        position: absolute;
+        top: 50%;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        transform: translate(-50%, -50%) rotate(45deg);
+        border: 1.5px solid var(--surface-1);
+        cursor: pointer;
+        z-index: 4;
+        padding: 0;
+      }
+      .lane-pin.error { background: var(--status-err-dot); width: 11px; height: 11px; }
+      .lane-pin.prompt { background: var(--status-wait-dot); border-radius: 50%; transform: translate(-50%, -50%); }
+      .lane-pin.handoff { background: var(--accent); }
+      .lane-pin.board { background: var(--status-think-dot); transform: translate(-50%, -50%); border-radius: 2px; }
+      .lane-pin.is-dim { opacity: 0.16; }
+      .lane-pin.is-passive {
+        box-shadow: 0 0 0 3px var(--focus-ring);
+        z-index: 6;
+      }
+
+      /* Handoff Arcs SVG & Global Overlay Guides */
+      .swimlanes-overlay {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .handoff-svg {
+        position: absolute;
+        top: 0;
+        left: calc(var(--rail-w) + 8px);
+        right: 0;
+        height: 100%;
+        width: calc(100% - var(--rail-w) - 8px);
+        pointer-events: none;
+        z-index: 3;
+      }
+
+      .idle-break-col {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        transform: translateX(-50%);
+        width: 44px;
+        pointer-events: none;
+        z-index: 2;
+        background: repeating-linear-gradient(
+          -45deg,
+          transparent,
+          transparent 4px,
+          rgba(148, 163, 184, 0.14) 4px,
+          rgba(148, 163, 184, 0.14) 8px
+        );
+        border-inline: 1px dashed var(--border-strong);
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+      }
+      .idle-break-badge {
+        margin-top: 2px;
+        padding: 0 4px;
+        border-radius: 3px;
+        font-family: var(--font-mono);
+        font-size: 9px;
+        font-weight: 700;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        border: 1px solid var(--border);
+        white-space: nowrap;
+      }
+
+      .playhead-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--accent);
+        pointer-events: none;
+        z-index: 8;
+      }
+      .playhead-line.history {
+        background: var(--status-work-dot);
+      }
+
+      .passive-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        border-left: 2px dashed var(--focus-ring);
+        pointer-events: none;
+        z-index: 7;
+      }
+
+      /* Fold-Open Crease Awareness: Push agent rail safely inside left segment */
+      .studio-frame[data-mode="fold-open"] .swimlanes-body,
+      .studio-frame[data-mode="fold-open"] .minimap-row {
+        --rail-w: 156px;
+      }
+
+      /* Compact Scrubber Bar */
+      .compact-bar {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 12px;
+        min-height: 62px;
+        background: var(--surface-1);
+      }
+
+      .compact-bar[hidden] {
+        display: none;
+      }
+
+      .tl-transport {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .tl-btn {
+        min-width: var(--target-min);
+        min-height: var(--target-min);
+        padding: 0 7px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .tl-btn:hover {
+        background: var(--surface-3);
+        border-color: var(--border-strong);
+      }
+      .tl-btn.play {
+        min-width: 36px;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .tl-btn.play:hover {
+        background: var(--accent-hover);
+      }
+      .tl-speed {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tl-center {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .tl-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+      .tl-now-label {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--text-secondary);
+        font-weight: 500;
+      }
+      .tl-hint {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        flex-shrink: 0;
+      }
+      .studio-frame[data-mode="fold-open"] .tl-hint,
+      .studio-frame[data-mode="fold-cover"] .tl-hint,
+      .studio-frame[data-mode="embed"] .tl-hint {
+        display: none;
+      }
+
+      .tl-track-wrap {
+        position: relative;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        touch-action: none;
+      }
+      .tl-track {
+        position: relative;
+        width: 100%;
+        height: 8px;
+        border-radius: var(--radius-pill);
+        background: var(--surface-sunken);
+        border: 1px solid var(--border);
+      }
+      .tl-fill {
+        position: absolute;
+        left: 0;
+        top: -1px;
+        bottom: -1px;
+        border-radius: var(--radius-pill);
+        background: var(--accent);
+        pointer-events: none;
+        transition: width 70ms linear;
+      }
+      .tl-fill.history {
+        background: var(--status-work-dot);
+      }
+      .tl-ticks {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .tl-band {
+        position: absolute;
+        top: 1px;
+        bottom: 1px;
+        background: rgba(148, 163, 184, 0.3);
+        border-radius: 2px;
+      }
+      .tl-tick-pin {
+        position: absolute;
+        top: -4px;
+        width: 3.5px;
+        height: 14px;
+        border-radius: 2px;
+        transform: translateX(-50%);
+      }
+      .tl-tick-pin.error { background: var(--status-err-dot); width: 4px; z-index: 3; }
+      .tl-tick-pin.prompt { background: var(--status-wait-dot); z-index: 2; }
+      .tl-tick-pin.handoff { background: var(--accent); z-index: 2; }
+      .tl-tick-pin.board { background: var(--status-think-dot); }
+
+      .tl-passive-tick {
+        position: absolute;
+        top: -6px;
+        width: 2px;
+        height: 18px;
+        background: var(--focus-ring);
+        transform: translateX(-50%);
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      .tl-thumb {
+        position: absolute;
+        top: 50%;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: var(--surface-1);
+        border: 3px solid var(--accent);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        transition: left 70ms linear;
+        z-index: 5;
+      }
+      .tl-thumb.history {
+        border-color: var(--status-work-dot);
+      }
+
+      .tl-hover {
+        position: absolute;
+        bottom: 28px;
+        transform: translateX(-50%);
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        padding: 4px 8px;
+        font-size: 11px;
+        white-space: nowrap;
+        box-shadow: var(--shadow-popover);
+        pointer-events: none;
+        z-index: 55;
+      }
+      .tl-hover[hidden] {
+        display: none;
+      }
+
+      .tl-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .tl-timecode {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        text-align: right;
+        line-height: 1.2;
+      }
+      .tl-timecode span {
+        display: block;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+
+      .live-pill {
+        min-height: var(--target-min);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: var(--radius-pill);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+        border: 1px solid var(--status-live-border);
+        background: var(--status-live-bg);
+        color: var(--status-live-fg);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .live-pill .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-live-dot);
+        animation: pulse-dot 1.6s infinite;
+      }
+      .live-pill.behind {
+        border-color: var(--status-work-border);
+        background: var(--status-work-bg);
+        color: var(--status-work-fg);
+      }
+      .live-pill.behind .dot {
+        background: var(--status-work-dot);
+        animation: pulse-dot 1.1s infinite;
+      }
+
+      @keyframes pulse-dot {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.8); }
+      }
+
+      /* Cover & Embed Compact Bar Overrides */
+      .studio-frame[data-mode="fold-cover"] .compact-bar,
+      .studio-frame[data-mode="embed"] .compact-bar {
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+        gap: 6px;
+        padding: 6px 10px;
+      }
+      .studio-frame[data-mode="fold-cover"] .tl-center,
+      .studio-frame[data-mode="embed"] .tl-center {
+        grid-column: 1 / -1;
+        grid-row: 1;
+      }
+      .studio-frame[data-mode="fold-cover"] .tl-transport,
+      .studio-frame[data-mode="embed"] .tl-transport {
+        grid-column: 1;
+        grid-row: 2;
+      }
+      .studio-frame[data-mode="fold-cover"] .tl-right,
+      .studio-frame[data-mode="embed"] .tl-right {
+        grid-column: 2;
+        grid-row: 2;
+      }
+      .studio-frame[data-mode="fold-cover"] .tl-timecode,
+      .studio-frame[data-mode="embed"] .tl-timecode,
+      .studio-frame[data-mode="fold-cover"] [data-tl="home"] {
+        display: none;
+      }
+
+      /* Single-Line Collapsible Mini-Pill (Cover <640px & Tight Embed) */
+      .mini-pill-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        min-height: 50px;
+        background: var(--surface-1);
+      }
+      .mini-pill-bar[hidden] {
+        display: none;
+      }
+
+      /* Simulated Bottom Nav for Fold Cover / Fold Open */
+      .cover-bottom-nav {
+        display: none;
+        grid-template-columns: repeat(5, 1fr);
+        border-top: 1px solid var(--border);
+        background: var(--surface-sunken);
+        height: 52px;
+        flex-shrink: 0;
+      }
+      .studio-frame[data-mode="fold-cover"] .cover-bottom-nav,
+      .studio-frame[data-mode="fold-open"] .cover-bottom-nav {
+        display: grid;
+      }
+      .nav-item {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .nav-item.active {
+        color: var(--accent-text);
+      }
+
+      /* Reduced Motion (Native + Simulated Toggle) */
+      @media (prefers-reduced-motion: reduce) {
+        .tl-fill,
+        .tl-thumb,
+        .lane-span,
+        .drawer-resizer-pill,
+        .agent-card {
+          transition: none !important;
+        }
+        .live-pill .dot {
+          animation: none !important;
+        }
+      }
+      html[data-sim-reduced-motion="true"] *,
+      html[data-sim-reduced-motion="true"] .live-pill .dot {
+        transition: none !important;
+        animation: none !important;
+      }
+
+      /* Forced Colors (Native + Simulated High-Contrast Preview) */
+      @media (forced-colors: active) {
+        .timeline-deck,
+        .swimlane-drawer,
+        .compact-bar,
+        .mini-pill-bar,
+        .tl-btn,
+        .tl-chip,
+        .tl-track,
+        .live-pill,
+        .lane-track,
+        .lane-agent-btn,
+        .minimap-track,
+        .feed-row,
+        .agent-card,
+        .pane {
+          border: 1px solid CanvasText !important;
+          background: Canvas !important;
+          color: CanvasText !important;
+        }
+        .tl-fill,
+        .tl-thumb,
+        .lane-span,
+        .lane-pin,
+        .tl-tick-pin,
+        .playhead-line {
+          background: Highlight !important;
+          border-color: CanvasText !important;
+        }
+        .tl-chip[aria-pressed="true"],
+        .seg-btn[aria-pressed="true"],
+        .feed-row.is-passive,
+        .agent-card.active {
+          outline: 2px solid Highlight !important;
+        }
+      }
+
+      html[data-sim-forced-colors="true"] {
+        --bg: #000000;
+        --surface-sunken: #000000;
+        --surface-1: #000000;
+        --surface-2: #000000;
+        --surface-3: #000000;
+        --surface-elevated: #000000;
+        --border: #ffffff;
+        --border-subtle: #ffffff;
+        --border-strong: #ffffff;
+        --text-primary: #ffffff;
+        --text-secondary: #ffffff;
+        --text-muted: #ffff00;
+        --accent: #1aebff;
+        --accent-ink: #000000;
+        --accent-text: #1aebff;
+        --focus-ring: #ffff00;
+        --status-live-fg: #1aebff;
+        --status-live-bg: #000000;
+        --status-live-border: #ffffff;
+        --status-live-dot: #1aebff;
+        --status-work-fg: #ffff00;
+        --status-work-bg: #000000;
+        --status-work-border: #ffffff;
+        --status-work-dot: #ffff00;
+        --status-err-fg: #ff66ff;
+        --status-err-bg: #000000;
+        --status-err-border: #ffffff;
+        --status-err-dot: #ff66ff;
+        --status-wait-fg: #1aebff;
+        --status-wait-bg: #000000;
+        --status-wait-border: #ffffff;
+        --status-wait-dot: #1aebff;
+        --status-think-dot: #ffff00;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="harness-shell">
+      <!-- Mockup Harness Bar -->
+      <header class="harness-bar" aria-label="Prototype harness controls">
+        <div class="harness-group">
+          <span class="harness-title">Timeline Enhancement Prototype</span>
+          <div class="seg-group" role="group" aria-label="Viewport tier simulation">
+            <button type="button" class="seg-btn" data-vp="desktop" aria-pressed="true">Desktop (&ge;1021px)</button>
+            <button type="button" class="seg-btn" data-vp="fold-open" aria-pressed="false">Z Fold 7 Open (640–1020px)</button>
+            <button type="button" class="seg-btn" data-vp="fold-cover" aria-pressed="false">Z Fold 7 Cover (&lt;640px)</button>
+            <button type="button" class="seg-btn" data-vp="embed" aria-pressed="false">IDE embed=1</button>
+          </div>
+        </div>
+        <div class="harness-group">
+          <button type="button" class="h-btn" id="simLiveBtn">+3 Live Events (w/ Error)</button>
+          <button type="button" class="h-btn" id="simEvictBtn" aria-pressed="false">&gt;2,000 Eviction</button>
+          <button type="button" class="h-btn" id="themeBtn" aria-pressed="false">Light Theme</button>
+          <button type="button" class="h-btn" id="fcBtn" aria-pressed="false">Forced Colors</button>
+          <button type="button" class="h-btn" id="rmBtn" aria-pressed="false">Reduced Motion</button>
+          <button type="button" class="h-btn" id="guideBtn" aria-pressed="false">Guide Notes</button>
+        </div>
+      </header>
+
+      <!-- Optional Guide Notes (Hidden by Default) -->
+      <div class="guide-banner" id="guideBanner" hidden>
+        <span class="guide-tip"><span class="q-mark">?</span><strong>Swimlanes:</strong> Click spans/pins to scrub; toggle Event-Index vs Wall-Clock (&gt;15s gaps collapse).</span>
+        <span class="guide-tip"><span class="q-mark">?</span><strong>Bidirectional:</strong> Click Feed row for passive crosshair; click <em>Scrub to here</em> (or Shift+Click) to replay.</span>
+        <span class="guide-tip"><span class="q-mark">?</span><strong>Keyboard:</strong> Space, &larr;/&rarr;, Home/End, [ / ] errors, L LIVE (never hijacks buttons/inputs).</span>
+      </div>
+
+      <!-- Simulated Studio Viewport -->
+      <main class="stage-wrap" id="stageWrap" data-mode="desktop">
+        <div class="studio-frame" id="studioFrame" data-mode="desktop" data-cover-pane="topology">
+          <div class="fold-hinge" aria-hidden="true"></div>
+
+          <!-- Studio Context Bar -->
+          <div class="context-bar">
+            <div class="ctx-left">
+              <span class="brand-dot" aria-hidden="true"></span>
+              <span class="ctx-title">Agent Studio</span>
+              <span class="ide-badge">Antigravity</span>
+              <span class="ctx-project-switcher ctx-session">agent-studio ·</span>
+              <span class="ctx-session" id="ctxSessionLabel">sess-timeline-01 · 36 events</span>
+            </div>
+            <div class="ctx-tabs" role="tablist" aria-label="Studio sections">
+              <button type="button" class="ctx-tab active" role="tab" aria-selected="true">Live Studio</button>
+              <button type="button" class="ctx-tab" role="tab" aria-selected="false">Usage</button>
+              <button type="button" class="ctx-tab" role="tab" aria-selected="false">Board</button>
+              <button type="button" class="ctx-tab" role="tab" aria-selected="false">Mockups</button>
+            </div>
+          </div>
+
+          <!-- Cover / Embed Segmented Switcher -->
+          <div class="cover-subswitch">
+            <div class="seg-group" role="group" aria-label="Compact pane view">
+              <button type="button" class="seg-btn" data-cover-tab="topology" aria-pressed="true">Topology</button>
+              <button type="button" class="seg-btn" data-cover-tab="feed" aria-pressed="false">Feed &amp; Inspector</button>
+            </div>
+          </div>
+
+          <!-- Live Studio Panes -->
+          <div class="studio-workspace" id="studioWorkspace" tabindex="-1">
+            <section class="pane pane-topology" aria-label="Topology mesh">
+              <div class="pane-head">
+                <span class="pane-title">Multi-Agent Topology</span>
+                <span class="replay-badge live" id="topoBadge">LIVE · 5 agents</span>
+              </div>
+              <div class="topo-canvas" id="topoCanvas"></div>
+            </section>
+
+            <section class="pane pane-stream" aria-label="Activity stream and payload inspector">
+              <div class="pane-head">
+                <span class="pane-title">Activity Feed &amp; Inspector</span>
+                <span class="feed-tc" id="feedCountLabel">36 events</span>
+              </div>
+              <div class="pane-stream-body">
+                <div class="feed-list" id="feedList"></div>
+                <div class="inspector-box" id="inspectorBox">
+                  <div class="insp-hdr">
+                    <span>Payload Inspector</span>
+                    <span id="inspMeta">Select or scrub an event</span>
+                  </div>
+                  <div class="insp-body" id="inspBody"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ENHANCED TIMELINE DECK -->
+          <section class="timeline-deck" id="timelineDeck" role="region" aria-label="Enhanced session timeline">
+            <!-- Live Drift / Ring-Buffer Notice -->
+            <div class="tl-notice-banner" id="noticeBanner" hidden>
+              <span id="noticeText"></span>
+              <div class="harness-group">
+                <button type="button" class="tl-chip err" id="jumpNewErrBtn" hidden>Jump to new error</button>
+                <button type="button" class="tl-chip" id="dismissNoticeBtn">Dismiss</button>
+              </div>
+            </div>
+
+            <!-- Expandable Swimlane Drawer -->
+            <div class="swimlane-drawer" id="swimlaneDrawer">
+              <div
+                class="drawer-resizer"
+                id="drawerResizer"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize swimlane drawer height"
+                tabindex="0"
+              >
+                <span class="drawer-resizer-pill" aria-hidden="true"></span>
+              </div>
+
+              <!-- Drawer Toolbar -->
+              <div class="drawer-toolbar">
+                <div class="drawer-tools-left">
+                  <div class="seg-group" role="group" aria-label="Time axis mode">
+                    <button type="button" class="seg-btn" data-axis="index" aria-pressed="true">Event-Index</button>
+                    <button type="button" class="seg-btn" data-axis="wall" aria-pressed="false">Wall-Clock</button>
+                  </div>
+                  <button type="button" class="tl-chip" id="compressGapBtn" aria-pressed="true" hidden title="Collapse silent idle gaps >15s">
+                    Compress &gt;15s
+                  </button>
+                  <button type="button" class="tl-chip err" id="prevErrBtn" title="Previous error ([)">&lsaquo; Err</button>
+                  <button type="button" class="tl-chip err" id="nextErrBtn" title="Next error (])">Err &rsaquo;</button>
+                  <button type="button" class="tl-chip prompt" id="nextPromptBtn" title="Jump to next human prompt">Prompt</button>
+                  <button type="button" class="tl-chip" id="nextHandoffBtn" title="Jump to next subagent handoff">Handoff</button>
+                </div>
+                <div class="drawer-tools-right">
+                  <div class="seg-group" role="group" aria-label="Marker filter">
+                    <button type="button" class="seg-btn" data-kind="all" aria-pressed="true">All</button>
+                    <button type="button" class="seg-btn" data-kind="error" aria-pressed="false">Errors</button>
+                    <button type="button" class="seg-btn" data-kind="prompt" aria-pressed="false">Prompts</button>
+                    <button type="button" class="seg-btn" data-kind="handoff" aria-pressed="false">Handoffs</button>
+                    <button type="button" class="seg-btn" data-kind="tools" aria-pressed="false">Tools</button>
+                  </div>
+                  <input
+                    type="search"
+                    class="tl-search"
+                    id="tlSearchInput"
+                    placeholder="Search events (Enter)…"
+                    aria-label="Search timeline events"
+                  />
+                  <button type="button" class="tl-chip" id="drawerCloseBtn" title="Collapse swimlane drawer">Hide</button>
+                </div>
+              </div>
+
+              <!-- Minimap Overview Brush -->
+              <div class="minimap-row">
+                <div class="minimap-label">
+                  <span>Overview</span>
+                  <span id="zoomLabel">1.0×</span>
+                </div>
+                <div class="minimap-track" id="minimapTrack" aria-label="Timeline zoom and pan minimap">
+                  <div class="minimap-density" id="minimapDensity"></div>
+                  <div class="mm-brush" id="mmBrush">
+                    <span class="mm-handle left" data-brush="left"></span>
+                    <span class="mm-handle right" data-brush="right"></span>
+                  </div>
+                </div>
+                <div class="zoom-controls">
+                  <button type="button" class="tl-chip" id="zoomOutBtn" aria-label="Zoom out">-</button>
+                  <button type="button" class="tl-chip" id="zoomInBtn" aria-label="Zoom in">+</button>
+                  <button type="button" class="tl-chip" id="zoomFitBtn">Fit</button>
+                </div>
+              </div>
+
+              <!-- Multi-Agent Swimlanes -->
+              <div class="swimlanes-body" id="swimlanesBody"></div>
+            </div>
+
+            <!-- Collapsible Single-Line Mini-Pill (Cover <640px & Tight Embed) -->
+            <div class="mini-pill-bar" id="miniPillBar" hidden>
+              <div class="tl-transport">
+                <button type="button" class="tl-btn play" data-tl="play" aria-label="Play or pause">&#9654;</button>
+                <button type="button" class="live-pill" id="miniLiveBtn" data-tl="live">
+                  <span class="dot" aria-hidden="true"></span>
+                  <span data-live-label>LIVE</span>
+                </button>
+              </div>
+              <span class="tl-now-label" id="miniSummaryLabel" style="flex:1;min-width:0;font-size:11.5px;"></span>
+              <button type="button" class="tl-chip" id="miniExpandBtn" aria-expanded="false">Expand</button>
+            </div>
+
+            <!-- Compact Scrubber Bar -->
+            <div class="compact-bar" id="compactBar">
+              <div class="tl-transport" role="group" aria-label="Timeline playback controls">
+                <button type="button" class="tl-btn" data-tl="home" title="Jump to start (Home)" aria-label="Jump to start">|&lsaquo;</button>
+                <button type="button" class="tl-btn" data-tl="prev" title="Previous event (Left arrow)" aria-label="Previous event">&lsaquo;</button>
+                <button type="button" class="tl-btn play" data-tl="play" id="playBtn" title="Play / Pause (Space)" aria-label="Play playback">&#9654;</button>
+                <button type="button" class="tl-btn" data-tl="next" title="Next event (Right arrow)" aria-label="Next event">&rsaquo;</button>
+                <button type="button" class="tl-btn tl-speed" data-tl="speed" id="speedBtn" title="Playback speed">1×</button>
+              </div>
+
+              <div class="tl-center">
+                <div class="tl-meta">
+                  <span class="tl-now-label" id="tlNowLabel">Waiting…</span>
+                  <span class="tl-hint">Space · &larr;/&rarr; · Home/End · [/] Err · L</span>
+                </div>
+                <div
+                  class="tl-track-wrap"
+                  id="tlTrackWrap"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Session timeline scrubber"
+                  aria-valuemin="0"
+                  aria-valuemax="0"
+                  aria-valuenow="0"
+                  aria-valuetext=""
+                >
+                  <div class="tl-track">
+                    <div class="tl-fill" id="tlFill"></div>
+                    <div class="tl-ticks" id="tlTicks"></div>
+                    <div class="tl-passive-tick" id="tlPassiveTick" hidden></div>
+                    <div class="tl-thumb" id="tlThumb"></div>
+                  </div>
+                  <div class="tl-hover" id="tlHover" role="tooltip" hidden></div>
+                </div>
+              </div>
+
+              <div class="tl-right">
+                <div class="tl-timecode">
+                  <strong id="tlTimecode">00:00 / 00:00</strong>
+                  <span id="tlEventCount">0 / 0 events</span>
+                </div>
+                <button type="button" class="live-pill" id="liveBtn" data-tl="live" title="Snap to live tail (L)">
+                  <span class="dot" aria-hidden="true"></span>
+                  <span data-live-label>LIVE</span>
+                </button>
+                <button type="button" class="tl-chip" id="toggleDrawerBtn" aria-expanded="true" title="Toggle multi-agent swimlanes">
+                  Lanes
+                </button>
+                <button type="button" class="tl-chip" id="collapseMiniBtn" hidden title="Minimize to single-line pill">
+                  Mini
+                </button>
+              </div>
+            </div>
+
+            <div class="sr-only" aria-live="polite" id="srStatus"></div>
+          </section>
+
+          <!-- Mobile / Fold Bottom Nav -->
+          <nav class="cover-bottom-nav" aria-label="Studio navigation">
+            <button type="button" class="nav-item active">Studio</button>
+            <button type="button" class="nav-item">Usage</button>
+            <button type="button" class="nav-item">Team</button>
+            <button type="button" class="nav-item">Board</button>
+            <button type="button" class="nav-item">Mockups</button>
+          </nav>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      (() => {
+        const AGENTS = [
+          { id: "orchestrator", label: "Orchestrator", role: "Coordinator", color: "#10b981" },
+          { id: "architect", label: "Architect", role: "Spec & Schema", color: "#a855f7" },
+          { id: "frontend-engineer", label: "Frontend Eng", role: "Web Studio UI", color: "#38bdf8" },
+          { id: "backend-engineer", label: "Backend Eng", role: "Server & Bus", color: "#f59e0b" },
+          { id: "qa-validator", label: "QA Validator", role: "CP0 / CP1 Gate", color: "#22d3ee" },
+        ];
+
+        const baseEpoch = 1765770000; // deterministic session start
+        const rawSeed = [
+          [0, "orchestrator", "session_start", "IDLE", "Session started for S1-143 timeline upgrade", ""],
+          [2, "orchestrator", "user_input", "WORKING", "User: Enhance timeline with swimlanes & sync", ""],
+          [4, "orchestrator", "thinking_start", "THINKING", "Planning multi-agent spec & UI decomposition", "Detailed reasoning trace (older than 200 events): evaluating EventBodyStore lazy fetch contract so scrubbed older thinking_start events hydrate cleanly without inflating initial SSE snapshot.", true],
+          [7, "orchestrator", "board_mutation", "WORKING", "Moved S1-143 -> design", ""],
+          [9, "orchestrator", "subagent_spawn", "WAITING", "Spawned architect for timeline data spec", "architect"],
+          [11, "architect", "thinking_start", "THINKING", "Auditing snapshot.ts O(N) replay & RingBuffer", "Checking MAX_EVENTS_PER_SESSION=2000 anchor invariance across cursor IDs."],
+          [14, "architect", "tool_start", "WORKING", "read_file src/telemetry/push-bus.ts", ""],
+          [17, "architect", "tool_end", "WORKING", "Verified /api/event-body endpoint contract", ""],
+          [20, "architect", "subagent_done", "DONE", "Published timeline-spec to context_pool", ""],
+          [22, "orchestrator", "subagent_spawn", "WAITING", "Spawned frontend-engineer + backend-engineer", "frontend-engineer"],
+          [23, "orchestrator", "subagent_spawn", "WAITING", "Parallel dispatch backend-engineer", "backend-engineer"],
+          [25, "frontend-engineer", "thinking_start", "THINKING", "Designing SwimlaneDrawer + Minimap brush", ""],
+          [26, "backend-engineer", "tool_start", "WORKING", "edit_file src/telemetry/body-store.ts", ""],
+          [29, "frontend-engineer", "tool_start", "WORKING", "edit_file web/src/components/TimelineScrubber.ts", ""],
+          [32, "backend-engineer", "tool_end", "ERROR", "ERR: Unit test body-store eviction race failed", "AssertionError: expected anchored event.id ev-014 to return evicted=true metadata"],
+          [35, "backend-engineer", "thinking_start", "THINKING", "Fixing boundary off-by-one in eviction window", ""],
+          [39, "frontend-engineer", "tool_end", "WORKING", "Added priority non-drop pins & Z Fold hinge CSS", ""],
+          [42, "backend-engineer", "tool_end", "WORKING", "All 18 body-store tests passing", ""],
+          [45, "frontend-engineer", "tool_end", "ERROR", "ERR: Typecheck failed on TimelineState props", "TS2345: Property 'anchorId' missing in LiveStudio.ts:531"],
+          [48, "frontend-engineer", "tool_start", "WORKING", "Patched LiveStudio.ts & responsive.css", ""],
+          [52, "frontend-engineer", "subagent_done", "DONE", "Frontend swimlanes & Fold breakpoints ready", ""],
+          [54, "backend-engineer", "subagent_done", "DONE", "Backend cursor anchor & batch body API ready", ""],
+          [56, "orchestrator", "message", "WAITING", "ask_human: Confirm Wall-Clock gap threshold?", ""],
+          // 4m 12s silent human wait gap (+252s)
+          [308, "orchestrator", "user_input", "WORKING", "Human approved 15s idle break threshold", ""],
+          [311, "orchestrator", "subagent_spawn", "WAITING", "Dispatched qa-validator for CP0 & CP1", "qa-validator"],
+          [314, "qa-validator", "tool_start", "WORKING", "Running npm run check && npm test", ""],
+          [320, "qa-validator", "tool_end", "WORKING", "CP0 passed: 448/448 tests green", ""],
+          [323, "qa-validator", "tool_start", "WORKING", "Running web vite build & forced-colors check", ""],
+          [328, "qa-validator", "tool_end", "WORKING", "CP1 passed: 0 CSS minify warnings", ""],
+          [331, "qa-validator", "subagent_done", "DONE", "Recorded formal testrun TR-142 (PASS)", ""],
+          [334, "orchestrator", "board_mutation", "WORKING", "Moved S1-143 -> done", ""],
+          [337, "orchestrator", "assistant_turn_end", "DONE", "Delivered enhanced multi-agent timeline", ""],
+        ];
+
+        let events = rawSeed.map((row, idx) => ({
+          id: `ev-${String(idx + 1).padStart(3, "0")}`,
+          seq: idx,
+          epoch: baseEpoch + row[0],
+          agentId: row[1],
+          kind: row[2],
+          status: row[3],
+          summary: row[4],
+          detail: row[5] || "",
+          bodyStripped: Boolean(row[6]),
+          hydratedBody: "",
+          isError: row[3] === "ERROR",
+          isPrompt: row[2] === "message" || row[2] === "user_input",
+          isHandoff: row[2] === "subagent_spawn" || row[2] === "subagent_done",
+          isBoard: row[2] === "board_mutation",
+        }));
+
+        const state = {
+          mode: "desktop",
+          coverPane: "topology",
+          drawerOpen: true,
+          miniCollapsed: false,
+          axis: "index", // "index" | "wall"
+          compressGaps: true,
+          kindFilter: "all",
+          searchQuery: "",
+          collapsedAgents: new Set(),
+          anchorId: events[events.length - 1].id,
+          liveTail: true,
+          playing: false,
+          speedIdx: 0,
+          playTimer: null,
+          passiveEventId: null,
+          zoomStart: 0, // 0..1
+          zoomEnd: 1,   // 0..1
+          evictedSimulated: false,
+          evictedNotice: "",
+          newErrorId: null,
+          seenLatestCount: events.length,
+          bodyCache: new Map(),
+          hydratingIds: new Set(),
+        };
+
+        const SPEEDS = [1, 2, 4];
+
+        // DOM refs
+        const stageWrap = document.getElementById("stageWrap");
+        const studioFrame = document.getElementById("studioFrame");
+        const topoCanvas = document.getElementById("topoCanvas");
+        const topoBadge = document.getElementById("topoBadge");
+        const feedList = document.getElementById("feedList");
+        const feedCountLabel = document.getElementById("feedCountLabel");
+        const inspMeta = document.getElementById("inspMeta");
+        const inspBody = document.getElementById("inspBody");
+        const ctxSessionLabel = document.getElementById("ctxSessionLabel");
+        const swimlaneDrawer = document.getElementById("swimlaneDrawer");
+        const swimlanesBody = document.getElementById("swimlanesBody");
+        const compactBar = document.getElementById("compactBar");
+        const miniPillBar = document.getElementById("miniPillBar");
+        const miniSummaryLabel = document.getElementById("miniSummaryLabel");
+        const tlNowLabel = document.getElementById("tlNowLabel");
+        const tlTimecode = document.getElementById("tlTimecode");
+        const tlEventCount = document.getElementById("tlEventCount");
+        const tlTrackWrap = document.getElementById("tlTrackWrap");
+        const tlFill = document.getElementById("tlFill");
+        const tlThumb = document.getElementById("tlThumb");
+        const tlTicks = document.getElementById("tlTicks");
+        const tlPassiveTick = document.getElementById("tlPassiveTick");
+        const tlHover = document.getElementById("tlHover");
+        const playBtn = document.getElementById("playBtn");
+        const speedBtn = document.getElementById("speedBtn");
+        const liveBtn = document.getElementById("liveBtn");
+        const miniLiveBtn = document.getElementById("miniLiveBtn");
+        const toggleDrawerBtn = document.getElementById("toggleDrawerBtn");
+        const collapseMiniBtn = document.getElementById("collapseMiniBtn");
+        const miniExpandBtn = document.getElementById("miniExpandBtn");
+        const compressGapBtn = document.getElementById("compressGapBtn");
+        const minimapTrack = document.getElementById("minimapTrack");
+        const minimapDensity = document.getElementById("minimapDensity");
+        const mmBrush = document.getElementById("mmBrush");
+        const zoomLabel = document.getElementById("zoomLabel");
+        const noticeBanner = document.getElementById("noticeBanner");
+        const noticeText = document.getElementById("noticeText");
+        const jumpNewErrBtn = document.getElementById("jumpNewErrBtn");
+        const srStatus = document.getElementById("srStatus");
+
+        function esc(s) {
+          return String(s ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function fmtTc(sec) {
+          const s = Math.max(0, Math.round(sec));
+          const m = Math.floor(s / 60);
+          const rem = s % 60;
+          return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+        }
+
+        function getCursorIdx() {
+          if (events.length === 0) return -1;
+          if (state.liveTail) return events.length - 1;
+          const idx = events.findIndex((e) => e.id === state.anchorId);
+          return idx >= 0 ? idx : 0;
+        }
+
+        function buildTimeMapping() {
+          const n = events.length;
+          if (n === 0) return { norm: [], breaks: [], totalSpan: 0 };
+          if (state.axis === "index") {
+            const norm = events.map((_, i) => (n > 1 ? i / (n - 1) : 1));
+            return { norm, breaks: [], totalSpan: Math.max(1, n - 1) };
+          }
+          // Wall-clock with optional >15s idle compression
+          const breaks = [];
+          const mapped = [0];
+          for (let i = 1; i < n; i++) {
+            const dt = Math.max(0.2, events[i].epoch - events[i - 1].epoch);
+            if (state.compressGaps && dt > 15) {
+              const compressed = 8; // visual compressed gap weight
+              breaks.push({
+                afterIdx: i - 1,
+                rawSec: dt,
+                midMapped: mapped[i - 1] + compressed / 2,
+              });
+              mapped.push(mapped[i - 1] + compressed);
+            } else {
+              mapped.push(mapped[i - 1] + dt);
+            }
+          }
+          const maxM = Math.max(1, mapped[mapped.length - 1]);
+          return {
+            norm: mapped.map((v) => v / maxM),
+            breaks: breaks.map((b) => ({ ...b, normPos: b.midMapped / maxM })),
+            totalSpan: maxM,
+          };
+        }
+
+        function toZoomPct(normPos) {
+          const span = Math.max(0.05, state.zoomEnd - state.zoomStart);
+          return ((normPos - state.zoomStart) / span) * 100;
+        }
+
+        function matchesFilters(ev) {
+          if (state.kindFilter === "error" && !ev.isError) return false;
+          if (state.kindFilter === "prompt" && !ev.isPrompt) return false;
+          if (state.kindFilter === "handoff" && !ev.isHandoff) return false;
+          if (state.kindFilter === "tools" && ev.kind !== "tool_start" && ev.kind !== "tool_end") return false;
+          const q = state.searchQuery.trim().toLowerCase();
+          if (q) {
+            const hay = `${ev.agentId} ${ev.kind} ${ev.summary} ${ev.detail}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        }
+
+        function hasActiveFilterOrSearch() {
+          return state.kindFilter !== "all" || state.searchQuery.trim().length > 0;
+        }
+
+        function seekByIndex(idx, pinLive = false) {
+          if (events.length === 0) return;
+          const clamped = Math.max(0, Math.min(idx, events.length - 1));
+          const ev = events[clamped];
+          state.anchorId = ev.id;
+          state.liveTail = pinLive || clamped >= events.length - 1;
+          if (state.liveTail) {
+            stopPlay();
+            state.newErrorId = null;
+          }
+          if (ev.bodyStripped && !state.bodyCache.has(ev.id) && !state.hydratingIds.has(ev.id)) {
+            triggerLazyHydration(ev);
+          }
+          render();
+        }
+
+        function snapLive() {
+          stopPlay();
+          state.liveTail = true;
+          state.newErrorId = null;
+          state.evictedNotice = "";
+          if (events.length > 0) state.anchorId = events[events.length - 1].id;
+          render();
+        }
+
+        function triggerLazyHydration(ev) {
+          state.hydratingIds.add(ev.id);
+          renderInspector(events[getCursorIdx()]);
+          window.setTimeout(() => {
+            state.hydratingIds.delete(ev.id);
+            state.bodyCache.set(ev.id, ev.detail);
+            render();
+          }, 320);
+        }
+
+        function stopPlay() {
+          state.playing = false;
+          if (state.playTimer != null) {
+            window.clearTimeout(state.playTimer);
+            state.playTimer = null;
+          }
+        }
+
+        function schedulePlayTick() {
+          if (!state.playing) return;
+          const idx = getCursorIdx();
+          if (idx + 1 >= events.length) {
+            snapLive();
+            return;
+          }
+          const cur = events[idx];
+          const next = events[idx + 1];
+          const dt = Math.max(1, next.epoch - cur.epoch);
+          const speed = SPEEDS[state.speedIdx];
+          // Dwell-capped playback: silent >15s idle waits fast-forward <= 380ms
+          const baseDelay = dt > 15 ? 360 : Math.min(820, Math.max(240, dt * 150));
+          const delay = Math.max(110, Math.round(baseDelay / speed));
+          state.playTimer = window.setTimeout(() => {
+            if (!state.playing) return;
+            seekByIndex(idx + 1, idx + 1 >= events.length - 1);
+            if (state.playing) schedulePlayTick();
+          }, delay);
+        }
+
+        function togglePlay() {
+          const idx = getCursorIdx();
+          if (state.playing) {
+            stopPlay();
+            render();
+            return;
+          }
+          if (idx >= events.length - 1) {
+            seekByIndex(0, false);
+          }
+          state.playing = true;
+          schedulePlayTick();
+          render();
+        }
+
+        function jumpError(dir) {
+          const cur = getCursorIdx();
+          const errIndices = events
+            .map((e, i) => (e.isError ? i : -1))
+            .filter((i) => i >= 0);
+          if (errIndices.length === 0) return;
+          let target;
+          if (dir > 0) {
+            target = errIndices.find((i) => i > cur) ?? errIndices[0];
+          } else {
+            target = [...errIndices].reverse().find((i) => i < cur) ?? errIndices[errIndices.length - 1];
+          }
+          seekByIndex(target, target >= events.length - 1);
+        }
+
+        function jumpKind(kindProp) {
+          const cur = getCursorIdx();
+          const list = events
+            .map((e, i) => (e[kindProp] ? i : -1))
+            .filter((i) => i >= 0);
+          if (list.length === 0) return;
+          const target = list.find((i) => i > cur) ?? list[0];
+          seekByIndex(target, target >= events.length - 1);
+        }
+
+        function renderTopology(cursorIdx) {
+          const slice = cursorIdx >= 0 ? events.slice(0, cursorIdx + 1) : [];
+          const agentState = new Map();
+          for (const a of AGENTS) {
+            agentState.set(a.id, { ...a, status: "IDLE", summary: "Standby", pct: 8 });
+          }
+          slice.forEach((ev, idx) => {
+            const st = agentState.get(ev.agentId);
+            if (!st) return;
+            st.status = ev.status;
+            st.summary = ev.summary;
+            st.pct = Math.min(92, 14 + Math.round(((idx + 1) / Math.max(1, events.length)) * 55));
+          });
+
+          const activeEv = cursorIdx >= 0 ? events[cursorIdx] : null;
+          topoBadge.textContent = state.liveTail
+            ? `LIVE · ${AGENTS.length} agents`
+            : `REPLAY @ #${cursorIdx + 1}`;
+          topoBadge.className = `replay-badge ${state.liveTail ? "live" : ""}`;
+
+          topoCanvas.innerHTML = Array.from(agentState.values())
+            .map((a) => {
+              const isAct = activeEv && activeEv.agentId === a.id;
+              return `
+                <div class="agent-card ${isAct ? "active" : ""}" data-agent-card="${a.id}">
+                  <div class="agent-card-top">
+                    <span class="agent-name">${esc(a.label)}</span>
+                    <span class="status-pill st-${a.status}">${a.status}</span>
+                  </div>
+                  <div class="agent-summary">${esc(a.summary)}</div>
+                  <div class="ctx-meter" title="Context ${a.pct}%"><i style="width:${a.pct}%"></i></div>
+                </div>
+              `;
+            })
+            .join("");
+        }
+
+        function renderFeed(cursorIdx) {
+          const slice = cursorIdx >= 0 ? events.slice(0, cursorIdx + 1) : [];
+          const firstEpoch = events[0]?.epoch ?? baseEpoch;
+          feedCountLabel.textContent = `${slice.length} / ${events.length} events`;
+
+          const rows = [...slice].reverse();
+          feedList.innerHTML = rows
+            .map((ev) => {
+              const isCursor = cursorIdx >= 0 && events[cursorIdx]?.id === ev.id;
+              const isPassive = state.passiveEventId === ev.id;
+              return `
+                <div class="feed-row ${isCursor ? "is-cursor" : ""} ${isPassive ? "is-passive" : ""} ${ev.isError ? "is-error" : ""}">
+                  <button
+                    type="button"
+                    class="feed-main-btn"
+                    data-feed-ev="${ev.id}"
+                    aria-pressed="${isPassive ? "true" : "false"}"
+                    aria-label="Highlight ${esc(ev.summary)} on timeline"
+                  >
+                    <span class="feed-tc">${fmtTc(ev.epoch - firstEpoch)}</span>
+                    <div class="feed-main">
+                      <div class="feed-agent">
+                        <span>${esc(ev.agentId)}</span>
+                        <span class="status-pill st-${ev.status}">${ev.kind}</span>
+                      </div>
+                      <div class="feed-text">${esc(ev.summary)}</div>
+                    </div>
+                  </button>
+                  <button type="button" class="scrub-to-btn" data-scrub-ev="${ev.id}" title="Scrub timeline to this moment (Shift+Click row)">
+                    Scrub to here
+                  </button>
+                </div>
+              `;
+            })
+            .join("");
+        }
+
+        function renderInspector(ev) {
+          if (!ev) {
+            inspMeta.textContent = "No event";
+            inspBody.innerHTML = "Waiting for session telemetry…";
+            return;
+          }
+          const firstEpoch = events[0]?.epoch ?? baseEpoch;
+          inspMeta.textContent = `${ev.id} · ${fmtTc(ev.epoch - firstEpoch)} · ${ev.agentId}`;
+          let bodyBlock = "";
+          if (ev.bodyStripped) {
+            if (state.hydratingIds.has(ev.id)) {
+              bodyBlock = `<p class="insp-code">Lazy-fetching stripped thinking body via /api/event-body?id=${esc(ev.id)}…</p>`;
+            } else if (state.bodyCache.has(ev.id)) {
+              bodyBlock = `<p class="insp-code">[Hydrated from /api/event-body] ${esc(state.bodyCache.get(ev.id))}</p>`;
+            } else {
+              bodyBlock = `<p class="insp-code">[Stripped >200 events ago — click Scrub/Select to fetch body]</p>`;
+            }
+          } else if (ev.detail) {
+            bodyBlock = `<p class="insp-code">${esc(ev.detail)}</p>`;
+          }
+          inspBody.innerHTML = `
+            <div><strong>${esc(ev.summary)}</strong></div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px">Kind: <code>${esc(ev.kind)}</code> · Status: <code>${esc(ev.status)}</code></div>
+            ${bodyBlock}
+          `;
+        }
+
+        function renderMinimap(mapping, cursorIdx) {
+          const n = events.length;
+          const parts = [];
+          for (let i = 0; i < n; i++) {
+            const ev = events[i];
+            const pos = mapping.norm[i] * 100;
+            const h = ev.isError || ev.isPrompt ? 90 : ev.isHandoff ? 70 : 45;
+            if (ev.isError || ev.isPrompt || ev.isHandoff) {
+              const col = ev.isError
+                ? "var(--status-err-dot)"
+                : ev.isPrompt
+                ? "var(--status-wait-dot)"
+                : "var(--accent)";
+              parts.push(`<span class="mm-pin" style="left:${pos.toFixed(2)}%;background:${col}"></span>`);
+            } else {
+              parts.push(`<span class="mm-bar" style="left:${pos.toFixed(2)}%;height:${h}%"></span>`);
+            }
+          }
+          minimapDensity.innerHTML = parts.join("");
+          mmBrush.style.left = `${(state.zoomStart * 100).toFixed(2)}%`;
+          mmBrush.style.width = `${((state.zoomEnd - state.zoomStart) * 100).toFixed(2)}%`;
+          const zoomFactor = 1 / Math.max(0.05, state.zoomEnd - state.zoomStart);
+          zoomLabel.textContent = `${zoomFactor.toFixed(1)}×`;
+        }
+
+        function renderSwimlanes(mapping, cursorIdx) {
+          if (swimlaneDrawer.hidden) return;
+          const firstEpoch = events[0]?.epoch ?? baseEpoch;
+          const filtering = hasActiveFilterOrSearch();
+
+          // Build agent spans
+          const spansByAgent = new Map(AGENTS.map((a) => [a.id, []]));
+          const pinsByAgent = new Map(AGENTS.map((a) => [a.id, []]));
+
+          for (const agent of AGENTS) {
+            const agentEvs = events
+              .map((ev, idx) => ({ ev, idx }))
+              .filter((x) => x.ev.agentId === agent.id);
+
+            for (let k = 0; k < agentEvs.length; k++) {
+              const { ev, idx } = agentEvs[k];
+              const startNorm = mapping.norm[idx];
+              const nextItem = agentEvs[k + 1];
+              const endNorm = nextItem
+                ? mapping.norm[nextItem.idx]
+                : Math.min(1, startNorm + 0.045);
+
+              const match = matchesFilters(ev);
+              spansByAgent.get(agent.id).push({
+                ev,
+                idx,
+                startNorm,
+                endNorm: Math.max(startNorm + 0.014, endNorm),
+                dim: filtering && !match,
+              });
+
+              if (ev.isError || ev.isPrompt || ev.isHandoff || ev.isBoard) {
+                const pinType = ev.isError
+                  ? "error"
+                  : ev.isPrompt
+                  ? "prompt"
+                  : ev.isHandoff
+                  ? "handoff"
+                  : "board";
+                pinsByAgent.get(agent.id).push({
+                  ev,
+                  idx,
+                  posNorm: startNorm,
+                  pinType,
+                  dim: filtering && !match,
+                });
+              }
+            }
+          }
+
+          // Compute handoff arcs (orchestrator -> child spawn)
+          const agentRowIndex = new Map(AGENTS.map((a, i) => [a.id, i]));
+          const arcs = [];
+          events.forEach((ev, idx) => {
+            if (ev.kind === "subagent_spawn" && ev.detail && agentRowIndex.has(ev.detail)) {
+              const fromRow = agentRowIndex.get(ev.agentId) ?? 0;
+              const toRow = agentRowIndex.get(ev.detail);
+              const xPct = toZoomPct(mapping.norm[idx]);
+              if (xPct >= -5 && xPct <= 105) {
+                arcs.push({ fromRow, toRow, xPct, dim: filtering && !matchesFilters(ev) });
+              }
+            }
+          });
+
+          const curNorm = cursorIdx >= 0 ? mapping.norm[cursorIdx] : 1;
+          const curPct = toZoomPct(curNorm);
+          const passiveIdx = state.passiveEventId
+            ? events.findIndex((e) => e.id === state.passiveEventId)
+            : -1;
+          const passivePct = passiveIdx >= 0 ? toZoomPct(mapping.norm[passiveIdx]) : -1;
+
+          // Idle break overlays
+          const breaksHtml = mapping.breaks
+            .map((b) => {
+              const p = toZoomPct(b.normPos);
+              if (p < -4 || p > 104) return "";
+              const mins = Math.floor(b.rawSec / 60);
+              const secs = Math.round(b.rawSec % 60);
+              const txt = mins > 0 ? `|| ${mins}m ${secs}s` : `|| ${secs}s`;
+              return `<div class="idle-break-col" style="left:calc(var(--rail-w) + 8px + (100% - var(--rail-w) - 8px) * ${(p / 100).toFixed(4)})"><span class="idle-break-badge">${txt}</span></div>`;
+            })
+            .join("");
+
+          // SVG Handoff Arcs
+          const rowHeight = 30;
+          const svgHeight = AGENTS.length * rowHeight;
+          const arcPaths = arcs
+            .map((a) => {
+              const y1 = a.fromRow * rowHeight + 13;
+              const y2 = a.toRow * rowHeight + 13;
+              const x = a.xPct * 10; // viewBox 0..1000
+              const cx = Math.min(990, x + 28);
+              return `<path d="M ${x.toFixed(1)} ${y1} C ${cx.toFixed(1)} ${y1}, ${cx.toFixed(1)} ${y2}, ${x.toFixed(1)} ${y2}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="3 2" opacity="${a.dim ? 0.15 : 0.72}" />`;
+            })
+            .join("");
+
+          const rowsHtml = AGENTS.map((agent) => {
+            const isCol = state.collapsedAgents.has(agent.id);
+            const spans = spansByAgent.get(agent.id) || [];
+            const pins = pinsByAgent.get(agent.id) || [];
+
+            const spansHtml = spans
+              .map((s) => {
+                const l = toZoomPct(s.startNorm);
+                const r = toZoomPct(s.endNorm);
+                if (r < 0 || l > 100) return "";
+                const cl = Math.max(0, l);
+                const cr = Math.min(100, r);
+                const w = Math.max(1.2, cr - cl);
+                return `<span class="lane-span ${s.ev.status} ${s.dim ? "is-dim" : ""}" data-seek-idx="${s.idx}" style="left:${cl.toFixed(2)}%;width:${w.toFixed(2)}%" title="${esc(s.ev.summary)} (${fmtTc(s.ev.epoch - firstEpoch)})"></span>`;
+              })
+              .join("");
+
+            const pinsHtml = pins
+              .map((p) => {
+                const left = toZoomPct(p.posNorm);
+                if (left < 0 || left > 100) return "";
+                const isPassive = state.passiveEventId === p.ev.id;
+                return `<button type="button" class="lane-pin ${p.pinType} ${p.dim ? "is-dim" : ""} ${isPassive ? "is-passive" : ""}" data-seek-idx="${p.idx}" style="left:${left.toFixed(2)}%" aria-label="${esc(p.ev.agentId)}: ${esc(p.ev.summary)} at ${fmtTc(p.ev.epoch - firstEpoch)}" title="${esc(p.ev.summary)}"></button>`;
+              })
+              .join("");
+
+            return `
+              <div class="lane-row ${isCol ? "collapsed" : ""}">
+                <button type="button" class="lane-agent-btn" data-toggle-lane="${agent.id}" aria-expanded="${!isCol}">
+                  <span class="lane-depth-dot" style="background:${agent.color}" aria-hidden="true"></span>
+                  <span class="lane-agent-name">${esc(agent.label)}</span>
+                </button>
+                <div class="lane-track">
+                  ${spansHtml}
+                  ${pinsHtml}
+                </div>
+              </div>
+            `;
+          }).join("");
+
+          const playheadGuide =
+            curPct >= 0 && curPct <= 100
+              ? `<div class="playhead-line ${state.liveTail ? "" : "history"}" style="left:calc(var(--rail-w) + 8px + (100% - var(--rail-w) - 8px) * ${(curPct / 100).toFixed(4)})"></div>`
+              : "";
+
+          const passiveGuide =
+            passivePct >= 0 && passivePct <= 100
+              ? `<div class="passive-line" style="left:calc(var(--rail-w) + 8px + (100% - var(--rail-w) - 8px) * ${(passivePct / 100).toFixed(4)})"></div>`
+              : "";
+
+          swimlanesBody.innerHTML = `
+            <div class="swimlanes-overlay">
+              ${breaksHtml}
+              <svg class="handoff-svg" viewBox="0 0 1000 ${svgHeight}" preserveAspectRatio="none" aria-hidden="true">${arcPaths}</svg>
+              ${passiveGuide}
+              ${playheadGuide}
+              ${rowsHtml}
+            </div>
+          `;
+        }
+
+        function renderCompactBar(mapping, cursorIdx) {
+          const total = events.length;
+          const pct = cursorIdx >= 0 ? mapping.norm[cursorIdx] * 100 : 0;
+          const behind = !state.liveTail && cursorIdx >= 0 ? total - 1 - cursorIdx : 0;
+          const isHistory = behind > 0 || !state.liveTail;
+
+          tlFill.style.width = `${pct.toFixed(2)}%`;
+          tlFill.classList.toggle("history", isHistory);
+          tlThumb.style.left = `${pct.toFixed(2)}%`;
+          tlThumb.classList.toggle("history", isHistory);
+
+          const curEv = cursorIdx >= 0 ? events[cursorIdx] : null;
+          const firstEpoch = events[0]?.epoch ?? baseEpoch;
+          const lastEpoch = events[total - 1]?.epoch ?? firstEpoch;
+          const curEpoch = curEv?.epoch ?? firstEpoch;
+
+          tlNowLabel.textContent = curEv
+            ? `${curEv.agentId} · ${curEv.summary}`
+            : "Waiting for telemetry…";
+          miniSummaryLabel.textContent = curEv
+            ? `${isHistory ? "REPLAY" : "LIVE"} · ${curEv.summary}`
+            : "LIVE";
+          tlTimecode.textContent = `${fmtTc(curEpoch - firstEpoch)} / ${fmtTc(lastEpoch - firstEpoch)}`;
+          tlEventCount.textContent = `${cursorIdx + 1} / ${total} events`;
+
+          tlTrackWrap.setAttribute("aria-valuemax", String(Math.max(0, total - 1)));
+          tlTrackWrap.setAttribute("aria-valuenow", String(Math.max(0, cursorIdx)));
+          tlTrackWrap.setAttribute(
+            "aria-valuetext",
+            curEv ? `Event ${cursorIdx + 1} of ${total}: ${curEv.agentId}, ${curEv.summary}` : "Empty"
+          );
+
+          // Priority non-drop pins + coalesced density bands
+          const tickHtml = [];
+          for (let i = 0; i < total; i++) {
+            const ev = events[i];
+            const pos = (mapping.norm[i] * 100).toFixed(2);
+            if (ev.isError || ev.isPrompt || ev.isHandoff || ev.isBoard) {
+              const cls = ev.isError
+                ? "error"
+                : ev.isPrompt
+                ? "prompt"
+                : ev.isHandoff
+                ? "handoff"
+                : "board";
+              tickHtml.push(`<span class="tl-tick-pin ${cls}" style="left:${pos}%"></span>`);
+            } else if (i % Math.max(1, Math.floor(total / 48)) === 0) {
+              tickHtml.push(`<span class="tl-band" style="left:${pos}%;width:2px"></span>`);
+            }
+          }
+          tlTicks.innerHTML = tickHtml.join("");
+
+          if (state.passiveEventId) {
+            const pIdx = events.findIndex((e) => e.id === state.passiveEventId);
+            if (pIdx >= 0) {
+              tlPassiveTick.hidden = false;
+              tlPassiveTick.style.left = `${(mapping.norm[pIdx] * 100).toFixed(2)}%`;
+            } else {
+              tlPassiveTick.hidden = true;
+            }
+          } else {
+            tlPassiveTick.hidden = true;
+          }
+
+          [playBtn, miniPillBar.querySelector('[data-tl="play"]')].forEach((b) => {
+            if (!b) return;
+            b.innerHTML = state.playing ? "&#10074;&#10074;" : "&#9654;";
+            b.setAttribute("aria-label", state.playing ? "Pause playback" : "Play playback");
+          });
+          speedBtn.textContent = `${SPEEDS[state.speedIdx]}×`;
+
+          [liveBtn, miniLiveBtn].forEach((btn) => {
+            if (!btn) return;
+            btn.classList.toggle("behind", isHistory);
+            const lbl = btn.querySelector("[data-live-label]");
+            if (lbl) {
+              lbl.textContent = isHistory ? `LIVE (-${behind})` : "LIVE";
+            }
+          });
+        }
+
+        function syncResponsiveChrome() {
+          const isTight = state.mode === "fold-cover" || state.mode === "embed";
+          collapseMiniBtn.hidden = !isTight;
+          if (!isTight) {
+            state.miniCollapsed = false;
+          }
+          compactBar.hidden = isTight && state.miniCollapsed;
+          miniPillBar.hidden = !(isTight && state.miniCollapsed);
+          swimlaneDrawer.hidden = !state.drawerOpen;
+          toggleDrawerBtn.setAttribute("aria-expanded", String(state.drawerOpen));
+          miniExpandBtn.setAttribute("aria-expanded", String(state.drawerOpen));
+          compressGapBtn.hidden = state.axis !== "wall";
+          compressGapBtn.setAttribute("aria-pressed", String(state.compressGaps));
+        }
+
+        function renderNotice() {
+          if (state.evictedNotice) {
+            noticeBanner.hidden = false;
+            noticeText.textContent = state.evictedNotice;
+            jumpNewErrBtn.hidden = !state.newErrorId;
+          } else if (state.newErrorId && !state.liveTail) {
+            noticeBanner.hidden = false;
+            noticeText.textContent = `Paused on ${state.anchorId} · New error arrived in LIVE stream`;
+            jumpNewErrBtn.hidden = false;
+          } else {
+            noticeBanner.hidden = true;
+          }
+        }
+
+        function render() {
+          syncResponsiveChrome();
+          const cursorIdx = getCursorIdx();
+          const mapping = buildTimeMapping();
+          const totalDisplay = state.evictedSimulated ? 2000 : events.length;
+          ctxSessionLabel.textContent = `sess-timeline-01 · ${totalDisplay} events${state.evictedSimulated ? " (ring buffer)" : ""}`;
+
+          renderTopology(cursorIdx);
+          renderFeed(cursorIdx);
+          renderInspector(cursorIdx >= 0 ? events[cursorIdx] : null);
+          renderMinimap(mapping, cursorIdx);
+          renderSwimlanes(mapping, cursorIdx);
+          renderCompactBar(mapping, cursorIdx);
+          renderNotice();
+        }
+
+        // Harness Controls
+        document.querySelectorAll("[data-vp]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const vp = btn.getAttribute("data-vp");
+            state.mode = vp;
+            stageWrap.setAttribute("data-mode", vp);
+            studioFrame.setAttribute("data-mode", vp);
+            if (vp === "fold-cover" || vp === "embed") {
+              state.drawerOpen = false;
+              state.miniCollapsed = true;
+            } else {
+              state.drawerOpen = true;
+              state.miniCollapsed = false;
+            }
+            document.querySelectorAll("[data-vp]").forEach((b) =>
+              b.setAttribute("aria-pressed", String(b === btn))
+            );
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-cover-tab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const pane = btn.getAttribute("data-cover-tab");
+            state.coverPane = pane;
+            studioFrame.setAttribute("data-cover-pane", pane);
+            document.querySelectorAll("[data-cover-tab]").forEach((b) =>
+              b.setAttribute("aria-pressed", String(b === btn))
+            );
+          });
+        });
+
+        document.getElementById("themeBtn").addEventListener("click", (e) => {
+          const root = document.documentElement;
+          const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+          root.setAttribute("data-theme", next);
+          e.currentTarget.setAttribute("aria-pressed", String(next === "light"));
+        });
+
+        document.getElementById("fcBtn").addEventListener("click", (e) => {
+          const root = document.documentElement;
+          const next = root.getAttribute("data-sim-forced-colors") === "true" ? "false" : "true";
+          root.setAttribute("data-sim-forced-colors", next);
+          e.currentTarget.setAttribute("aria-pressed", next);
+        });
+
+        document.getElementById("rmBtn").addEventListener("click", (e) => {
+          const root = document.documentElement;
+          const next = root.getAttribute("data-sim-reduced-motion") === "true" ? "false" : "true";
+          root.setAttribute("data-sim-reduced-motion", next);
+          e.currentTarget.setAttribute("aria-pressed", next);
+        });
+
+        document.getElementById("guideBtn").addEventListener("click", (e) => {
+          const banner = document.getElementById("guideBanner");
+          const show = banner.hidden;
+          banner.hidden = !show;
+          e.currentTarget.setAttribute("aria-pressed", String(show));
+        });
+
+        // Simulate Live Arrival While Paused
+        document.getElementById("simLiveBtn").addEventListener("click", () => {
+          // If currently live, pause at an earlier event first so user sees ID anchoring
+          if (state.liveTail && events.length > 10) {
+            seekByIndex(9, false);
+          }
+          const lastEpoch = events[events.length - 1].epoch;
+          const baseIdx = events.length;
+          const additions = [
+            [2, "backend-engineer", "tool_start", "WORKING", "Live SSE: validating schema migration", ""],
+            [5, "backend-engineer", "tool_end", "ERROR", "ERR: Live SSE validation failed on token cap", "Error: Token budget exceeded 4096"],
+            [8, "orchestrator", "thinking_start", "THINKING", "Live SSE: triaging new token cap failure", ""],
+          ];
+          additions.forEach((row, offset) => {
+            const evId = `ev-${String(baseIdx + offset + 1).padStart(3, "0")}`;
+            events.push({
+              id: evId,
+              seq: baseIdx + offset,
+              epoch: lastEpoch + row[0],
+              agentId: row[1],
+              kind: row[2],
+              status: row[3],
+              summary: row[4],
+              detail: row[5],
+              bodyStripped: false,
+              isError: row[3] === "ERROR",
+              isPrompt: false,
+              isHandoff: false,
+              isBoard: false,
+            });
+            if (row[3] === "ERROR") state.newErrorId = evId;
+          });
+          srStatus.textContent = "3 new live events arrived while paused.";
+          render();
+        });
+
+        document.getElementById("simEvictBtn").addEventListener("click", (e) => {
+          state.evictedSimulated = !state.evictedSimulated;
+          e.currentTarget.setAttribute("aria-pressed", String(state.evictedSimulated));
+          if (state.evictedSimulated) {
+            if (state.liveTail) seekByIndex(0, false);
+            state.evictedNotice =
+              "2,000-event ring buffer trimmed oldest span; paused event evicted -> snapped safely to oldest available.";
+          } else {
+            state.evictedNotice = "";
+          }
+          render();
+        });
+
+        document.getElementById("dismissNoticeBtn").addEventListener("click", () => {
+          state.evictedNotice = "";
+          state.newErrorId = null;
+          renderNotice();
+        });
+
+        jumpNewErrBtn.addEventListener("click", () => {
+          if (!state.newErrorId) return;
+          const idx = events.findIndex((e) => e.id === state.newErrorId);
+          if (idx >= 0) {
+            state.newErrorId = null;
+            seekByIndex(idx, idx >= events.length - 1);
+          }
+        });
+
+        // Axis, Filter, Search, Zoom
+        document.querySelectorAll("[data-axis]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.axis = btn.getAttribute("data-axis");
+            document.querySelectorAll("[data-axis]").forEach((b) =>
+              b.setAttribute("aria-pressed", String(b === btn))
+            );
+            render();
+          });
+        });
+
+        compressGapBtn.addEventListener("click", () => {
+          state.compressGaps = !state.compressGaps;
+          render();
+        });
+
+        document.querySelectorAll("[data-kind]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.kindFilter = btn.getAttribute("data-kind");
+            document.querySelectorAll("[data-kind]").forEach((b) =>
+              b.setAttribute("aria-pressed", String(b === btn))
+            );
+            render();
+          });
+        });
+
+        const tlSearchInput = document.getElementById("tlSearchInput");
+        tlSearchInput.addEventListener("input", () => {
+          state.searchQuery = tlSearchInput.value;
+          render();
+        });
+        tlSearchInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const cur = getCursorIdx();
+            const matches = events
+              .map((ev, i) => (matchesFilters(ev) ? i : -1))
+              .filter((i) => i >= 0);
+            if (matches.length > 0) {
+              const next = matches.find((i) => i > cur) ?? matches[0];
+              seekByIndex(next, next >= events.length - 1);
+            }
+          }
+        });
+
+        document.getElementById("prevErrBtn").addEventListener("click", () => jumpError(-1));
+        document.getElementById("nextErrBtn").addEventListener("click", () => jumpError(1));
+        document.getElementById("nextPromptBtn").addEventListener("click", () => jumpKind("isPrompt"));
+        document.getElementById("nextHandoffBtn").addEventListener("click", () => jumpKind("isHandoff"));
+
+        function setZoom(center, factor) {
+          const span = Math.max(0.08, Math.min(1, (state.zoomEnd - state.zoomStart) * factor));
+          let s = center - span / 2;
+          let e = center + span / 2;
+          if (s < 0) {
+            e = Math.min(1, e - s);
+            s = 0;
+          }
+          if (e > 1) {
+            s = Math.max(0, s - (e - 1));
+            e = 1;
+          }
+          state.zoomStart = s;
+          state.zoomEnd = e;
+          render();
+        }
+        document.getElementById("zoomInBtn").addEventListener("click", () =>
+          setZoom((state.zoomStart + state.zoomEnd) / 2, 0.65)
+        );
+        document.getElementById("zoomOutBtn").addEventListener("click", () =>
+          setZoom((state.zoomStart + state.zoomEnd) / 2, 1.45)
+        );
+        document.getElementById("zoomFitBtn").addEventListener("click", () => {
+          state.zoomStart = 0;
+          state.zoomEnd = 1;
+          render();
+        });
+
+        swimlanesBody.addEventListener(
+          "wheel",
+          (e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              setZoom((state.zoomStart + state.zoomEnd) / 2, e.deltaY < 0 ? 0.8 : 1.25);
+            }
+          },
+          { passive: false }
+        );
+
+        // Minimap Drag Brush
+        let brushMode = null;
+        let brushOriginX = 0;
+        let brushStart0 = 0;
+        let brushEnd0 = 1;
+        minimapTrack.addEventListener("pointerdown", (e) => {
+          const handle = e.target.closest("[data-brush]");
+          const rect = minimapTrack.getBoundingClientRect();
+          brushOriginX = e.clientX;
+          brushStart0 = state.zoomStart;
+          brushEnd0 = state.zoomEnd;
+          if (handle) {
+            brushMode = handle.getAttribute("data-brush");
+          } else if (e.target.closest("#mmBrush")) {
+            brushMode = "pan";
+          } else {
+            const clickFrac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+            const half = (state.zoomEnd - state.zoomStart) / 2;
+            state.zoomStart = Math.max(0, Math.min(1 - half * 2, clickFrac - half));
+            state.zoomEnd = state.zoomStart + half * 2;
+            brushMode = "pan";
+            brushStart0 = state.zoomStart;
+            brushEnd0 = state.zoomEnd;
+            render();
+          }
+          minimapTrack.setPointerCapture(e.pointerId);
+        });
+        minimapTrack.addEventListener("pointermove", (e) => {
+          if (!brushMode) return;
+          const rect = minimapTrack.getBoundingClientRect();
+          const dx = (e.clientX - brushOriginX) / Math.max(1, rect.width);
+          if (brushMode === "pan") {
+            const span = brushEnd0 - brushStart0;
+            const ns = Math.max(0, Math.min(1 - span, brushStart0 + dx));
+            state.zoomStart = ns;
+            state.zoomEnd = ns + span;
+          } else if (brushMode === "left") {
+            state.zoomStart = Math.max(0, Math.min(state.zoomEnd - 0.08, brushStart0 + dx));
+          } else if (brushMode === "right") {
+            state.zoomEnd = Math.min(1, Math.max(state.zoomStart + 0.08, brushEnd0 + dx));
+          }
+          render();
+        });
+        const stopBrush = () => {
+          brushMode = null;
+        };
+        minimapTrack.addEventListener("pointerup", stopBrush);
+        minimapTrack.addEventListener("pointercancel", stopBrush);
+
+        // Drawer Resize Handle (Pointer + Keyboard)
+        const drawerResizer = document.getElementById("drawerResizer");
+        let resizing = false;
+        let resizeY0 = 0;
+        let resizeH0 = 236;
+        drawerResizer.addEventListener("pointerdown", (e) => {
+          resizing = true;
+          resizeY0 = e.clientY;
+          resizeH0 = swimlaneDrawer.getBoundingClientRect().height;
+          drawerResizer.setPointerCapture(e.pointerId);
+        });
+        drawerResizer.addEventListener("pointermove", (e) => {
+          if (!resizing) return;
+          const nextH = Math.max(150, Math.min(420, resizeH0 + (resizeY0 - e.clientY)));
+          document.documentElement.style.setProperty("--drawer-h", `${Math.round(nextH)}px`);
+        });
+        drawerResizer.addEventListener("pointerup", () => {
+          resizing = false;
+        });
+        drawerResizer.addEventListener("keydown", (e) => {
+          const cur = swimlaneDrawer.getBoundingClientRect().height;
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            document.documentElement.style.setProperty("--drawer-h", `${Math.min(420, Math.round(cur + 24))}px`);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            document.documentElement.style.setProperty("--drawer-h", `${Math.max(150, Math.round(cur - 24))}px`);
+          }
+        });
+
+        // Transport & Toggle Buttons
+        document.querySelectorAll("[data-tl]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const act = btn.getAttribute("data-tl");
+            if (act === "home") seekByIndex(0, false);
+            else if (act === "prev") seekByIndex(getCursorIdx() - 1, false);
+            else if (act === "next") seekByIndex(getCursorIdx() + 1, getCursorIdx() + 1 >= events.length - 1);
+            else if (act === "play") togglePlay();
+            else if (act === "live") snapLive();
+            else if (act === "speed") {
+              state.speedIdx = (state.speedIdx + 1) % SPEEDS.length;
+              render();
+            }
+          });
+        });
+
+        toggleDrawerBtn.addEventListener("click", () => {
+          state.drawerOpen = !state.drawerOpen;
+          render();
+        });
+        document.getElementById("drawerCloseBtn").addEventListener("click", () => {
+          state.drawerOpen = false;
+          render();
+        });
+        collapseMiniBtn.addEventListener("click", () => {
+          state.miniCollapsed = true;
+          state.drawerOpen = false;
+          render();
+        });
+        miniExpandBtn.addEventListener("click", () => {
+          state.miniCollapsed = false;
+          state.drawerOpen = true;
+          render();
+        });
+
+        // Scrubber Track Drag + Hover
+        let scrubbing = false;
+        function seekFromPointerX(clientX) {
+          const rect = tlTrackWrap.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+          const mapping = buildTimeMapping();
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          mapping.norm.forEach((v, i) => {
+            const d = Math.abs(v - frac);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          });
+          seekByIndex(bestIdx, bestIdx >= events.length - 1);
+        }
+        tlTrackWrap.addEventListener("pointerdown", (e) => {
+          scrubbing = true;
+          stopPlay();
+          tlTrackWrap.setPointerCapture(e.pointerId);
+          seekFromPointerX(e.clientX);
+        });
+        tlTrackWrap.addEventListener("pointermove", (e) => {
+          const rect = tlTrackWrap.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+          const mapping = buildTimeMapping();
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          mapping.norm.forEach((v, i) => {
+            const d = Math.abs(v - frac);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          });
+          const ev = events[bestIdx];
+          if (ev) {
+            const firstEpoch = events[0]?.epoch ?? baseEpoch;
+            tlHover.hidden = false;
+            tlHover.style.left = `${Math.max(10, Math.min(90, frac * 100))}%`;
+            tlHover.textContent = `${fmtTc(ev.epoch - firstEpoch)} · ${ev.agentId} · ${ev.summary}`;
+          }
+          if (scrubbing) seekFromPointerX(e.clientX);
+        });
+        const stopScrub = () => {
+          scrubbing = false;
+        };
+        tlTrackWrap.addEventListener("pointerup", stopScrub);
+        tlTrackWrap.addEventListener("pointercancel", stopScrub);
+        tlTrackWrap.addEventListener("pointerleave", () => {
+          tlHover.hidden = true;
+        });
+
+        // Delegated Clicks in Swimlanes & Feed
+        swimlanesBody.addEventListener("click", (e) => {
+          const laneBtn = e.target.closest("[data-toggle-lane]");
+          if (laneBtn) {
+            const id = laneBtn.getAttribute("data-toggle-lane");
+            if (state.collapsedAgents.has(id)) state.collapsedAgents.delete(id);
+            else state.collapsedAgents.add(id);
+            render();
+            return;
+          }
+          const seekEl = e.target.closest("[data-seek-idx]");
+          if (seekEl) {
+            const idx = Number(seekEl.getAttribute("data-seek-idx"));
+            seekByIndex(idx, idx >= events.length - 1);
+          }
+        });
+
+        feedList.addEventListener("click", (e) => {
+          const scrubBtn = e.target.closest("[data-scrub-ev]");
+          if (scrubBtn) {
+            const id = scrubBtn.getAttribute("data-scrub-ev");
+            const idx = events.findIndex((ev) => ev.id === id);
+            if (idx >= 0) {
+              state.passiveEventId = id;
+              seekByIndex(idx, idx >= events.length - 1);
+            }
+            return;
+          }
+          const row = e.target.closest("[data-feed-ev]");
+          if (!row) return;
+          const id = row.getAttribute("data-feed-ev");
+          if (e.shiftKey) {
+            const idx = events.findIndex((ev) => ev.id === id);
+            if (idx >= 0) {
+              state.passiveEventId = id;
+              seekByIndex(idx, idx >= events.length - 1);
+            }
+          } else {
+            // Passive highlight only: does NOT hijack LIVE tail
+            state.passiveEventId = state.passiveEventId === id ? null : id;
+            render();
+          }
+        });
+
+        feedList.addEventListener("dblclick", (e) => {
+          const row = e.target.closest("[data-feed-ev]");
+          if (!row) return;
+          const id = row.getAttribute("data-feed-ev");
+          const idx = events.findIndex((ev) => ev.id === id);
+          if (idx >= 0) {
+            state.passiveEventId = id;
+            seekByIndex(idx, idx >= events.length - 1);
+          }
+        });
+
+        // Scoped Keyboard Navigation (NEVER hijacks buttons, inputs, tabs, or interactive elements!)
+        document.addEventListener("keydown", (e) => {
+          const target = e.target;
+          if (target instanceof HTMLElement) {
+            const interactive = target.closest(
+              'button, a, input, textarea, select, [role="tab"], [role="button"], [role="separator"]'
+            );
+            const inSlider = Boolean(target.closest("#tlTrackWrap"));
+            if (interactive && !inSlider) return;
+          }
+          if (e.code === "Space") {
+            e.preventDefault();
+            togglePlay();
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            seekByIndex(getCursorIdx() - 1, false);
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            const next = getCursorIdx() + 1;
+            seekByIndex(next, next >= events.length - 1);
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            seekByIndex(0, false);
+          } else if (e.key === "End") {
+            e.preventDefault();
+            snapLive();
+          } else if (e.key === "[") {
+            e.preventDefault();
+            jumpError(-1);
+          } else if (e.key === "]") {
+            e.preventDefault();
+            jumpError(1);
+          } else if (e.key === "l" || e.key === "L") {
+            e.preventDefault();
+            snapLive();
+          }
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

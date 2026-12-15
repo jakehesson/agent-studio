@@ -40,7 +40,11 @@ import {
   computeUsageInsightsReport,
   listRetrospectiveRecords,
 } from "./insights.js";
-import { STALE_SESSION_SEC, buildSessionSnapshot } from "./normalizer.js";
+import {
+  STALE_SESSION_SEC,
+  buildSessionSnapshot,
+  computeEvictedBeforeSlice,
+} from "./normalizer.js";
 import {
   ACTIVE_SESSION_ATTRIBUTION_WINDOW_MS,
   PromptBridge,
@@ -997,11 +1001,21 @@ export class TelemetryAggregator {
           resolvedFilterProjectRoot,
         15_000,
       ).catch(() => null);
+      const { evictedCount } = sessionId
+        ? this.pushBus.getSessionEvictionMeta(sessionId)
+        : { evictedCount: 0 };
+      const evictedBeforeSlice = computeEvictedBeforeSlice(
+        transcriptEvents,
+        pushEvents,
+        evictedCount,
+      );
       const snap = buildSessionSnapshot([...transcriptEvents, ...pushEvents], {
         sessionId: sessionId ?? "",
         ide: pushIde,
         projectId: pushProj,
         workspacePath: pushWs,
+        evictedBeforeSlice,
+        evictedBeforeSliceResolved: true,
         definitions: team?.definitions,
         modelContextWindows: team?.modelContextWindows,
       });
@@ -1073,13 +1087,22 @@ export class TelemetryAggregator {
       15_000,
     ).catch(() => null);
 
+    const { evictedCount } = this.pushBus.getSessionEvictionMeta(target.sessionId);
+    const nonPushEvents = [...passiveEvents, ...pushTranscriptEvents];
+    const evictedBeforeSlice = computeEvictedBeforeSlice(
+      nonPushEvents,
+      pushEvents,
+      evictedCount,
+    );
     const snapshot = buildSessionSnapshot(
-      [...passiveEvents, ...pushTranscriptEvents, ...pushEvents],
+      [...nonPushEvents, ...pushEvents],
       {
         sessionId: target.sessionId,
         ide: target.ide,
         projectId: target.projectId,
         workspacePath: target.workspacePath,
+        evictedBeforeSlice,
+        evictedBeforeSliceResolved: true,
         definitions: team?.definitions,
         modelContextWindows: team?.modelContextWindows,
       },
@@ -1444,24 +1467,81 @@ export class TelemetryAggregator {
     ide?: string;
     project?: string;
     workspace?: string;
+    isAuthorizedWorkspace?: (workspacePath: string) => boolean;
   }): Promise<EventBodyEntry | null> {
     const { sessionId, eventId } = params;
     if (!sessionId || !eventId) return null;
 
-    const cached = this.bodyStore.get(sessionId, eventId);
-    if (cached) return cached;
+    const workspaceFilter = params.workspace?.trim() || undefined;
+    const ideFilter =
+      params.ide?.trim() && params.ide.trim().toLowerCase() !== "all"
+        ? params.ide.trim()
+        : undefined;
+    const projectFilter =
+      params.project?.trim() && params.project.trim().toLowerCase() !== "all"
+        ? params.project.trim()
+        : undefined;
+    const hasScopeConstraint = Boolean(
+      workspaceFilter || ideFilter || projectFilter,
+    );
+    const wsAuthCheck = params.isAuthorizedWorkspace;
+
+    if (!hasScopeConstraint && !wsAuthCheck) {
+      const cached = this.bodyStore.get(sessionId, eventId);
+      if (cached) return cached;
+    }
 
     const sessions = await this.discoverSessions({
-      ide: params.ide,
-      project: params.project,
-      workspace: params.workspace,
+      ide: ideFilter,
+      project: projectFilter,
+      workspace: workspaceFilter,
       limit: 200,
     });
 
+    let target = sessions.find((s) => s.sessionId === sessionId);
+    if (
+      !target &&
+      ideFilter &&
+      workspaceFilter &&
+      ideFilter.toLowerCase() !== "mcp"
+    ) {
+      const mcpScoped = await this.discoverSessions({
+        project: projectFilter,
+        workspace: workspaceFilter,
+        limit: 200,
+      });
+      target = mcpScoped.find(
+        (s) => s.sessionId === sessionId && s.ide === "mcp",
+      );
+    }
+
+    if (hasScopeConstraint && !target) {
+      return null;
+    }
+
+    if (wsAuthCheck) {
+      const pushEvs = this.pushBus.getSessionEvents(sessionId);
+      const cachedSnap = this.latestSnapshots.get(sessionId)?.snapshot;
+      const targetWorkspaces = [
+        ...new Set([
+          ...(target?.workspacePath ? [target.workspacePath] : []),
+          ...(target?.workspaces ?? []),
+          ...(cachedSnap?.workspacePath ? [cachedSnap.workspacePath] : []),
+          ...pushEvs
+            .map((e) => e.workspacePath)
+            .filter((w): w is string => Boolean(w)),
+        ]),
+      ];
+      if (
+        targetWorkspaces.length > 0 &&
+        !targetWorkspaces.every((w) => wsAuthCheck(w))
+      ) {
+        return null;
+      }
+    }
+
     const afterPoll = this.bodyStore.get(sessionId, eventId);
     if (afterPoll) return afterPoll;
-
-    const target = sessions.find((s) => s.sessionId === sessionId);
 
     if (target && target.filePath) {
       const adapter = this.adapters.find((a) => a.ide === target.ide);

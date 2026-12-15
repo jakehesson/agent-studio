@@ -5,6 +5,28 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-14
+
+### Added
+- **Enhanced Multi-Agent Swimlane Timeline & Bidirectional Sync (`S1-143`–`S1-148`):**
+  - Added an expandable, vertically resizable **Multi-Agent Swimlane Drawer** (`web/src/components/TimelineSwimlaneDrawer.ts`, `web/src/state/timelineModel.ts`), upgraded compact scrubber bar, and collapsible mini-pill (`web/src/components/TimelineScrubber.ts`).
+  - Added **Event-Index** (default) and toggleable **Wall-Clock** coordinate modes with `>15s` compressed hatched idle-break dividers and dwell-capped playback (`1×` / `2×` / `4×`), non-drop priority pins (`error`, `prompt`, `handoff`, `board`) + 160-bin coalesced density bands + SVG parent-to-child handoff arcs, Prev/Next priority jump chips, kind filters, and a `1×..20×` interactive minimap zoom/pan brush with inline dim-to-match search.
+  - Added passive crosshair highlight + explicit `"Scrub to here"` (`Shift+Click` / double-click) bidirectional sync across `ActivityFeed`, `PayloadInspector`, `BehindResponseDrawer`, and `TopologySvg`, plus lazy `/api/event-body` 120-entry LRU hydration in `PayloadInspector`.
+  - Added `event.id` + optimistic spawn cursor anchoring with `LIVE (+N)` / eviction notices and `eventWindow` (`MAX_EVENTS_PER_SESSION = 2000`) metadata across `PushBus` and `buildSessionSnapshot()` (`src/telemetry/{push-bus,normalizer,types}.ts`, `web/src/types.ts`).
+  - Added full Galaxy Z Fold 7 three-tier responsive support (`horizontal-viewport-segments: 2`, Cover mini-pill + bottom sheet, `44px` coarse-pointer targets), `embed=1` layout clearing, MCP App Light Mode, `prefers-reduced-motion`, and `forced-colors` support (`web/src/styles/{studio,responsive,mcp-app-theme}.css`).
+
+### Changed
+- **Replay Performance, Thinking Capture & Workflow Prompts:**
+  - Added `createSnapshotMemoizer()` checkpointed replay and `requestAnimationFrame` scrub coalescing in `LiveStudioView` (`web/src/state/snapshot.ts`, `web/src/views/LiveStudio.ts`) to eliminate duplicate `buildSnapshot()` evaluations during rapid scrubbing.
+  - Guaranteed `EventBodyStore` capture for `thinking_start` bodies across adapters (`src/telemetry/adapters/antigravity.ts`, `src/telemetry/normalizer.ts`, `src/telemetry/push-bus.ts`).
+  - Added scoped non-hijacking keyboard shortcuts (`Space`, `ArrowLeft`/`ArrowRight`, `Home`/`End`, `[`/`]`, `L`) and updated `ux-designer`, `qa-validator`, and `frontend-engineer` prompts (plus compiled IDE adapters).
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.31.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.31.x`), and refreshed `docs/media/*` Live Studio & foldable visuals.
+
+### Security
+- **Scoped `/api/event-body` Cache Authorization (`TelemetryAggregator.getEventBody`):**
+  - Hardened `TelemetryAggregator.getEventBody()` (`src/telemetry/index.ts`) and `GET /api/event-body` (`src/server/http-server.ts`) to validate `workspace`, `ide`, and `project` ownership and `isAuthorizedWorkspaceRoot` unconditionally before returning warm `EventBodyStore` cache hits (`tests/unit/event-body.test.ts`).
+
 ## [0.30.1] - 2026-12-14
 
 ### Fixed

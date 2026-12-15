@@ -415,9 +415,167 @@ body {
   color: var(--text);
 }
 
-:root[data-theme="light"] .timeline-bar {
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.96) 0%, #f1f5f9 100%);
+:root[data-theme="light"] .timeline-deck,
+:root[data-theme="light"] .compact-bar,
+:root[data-theme="light"] .mini-pill-bar {
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.98) 0%, #f1f5f9 100%);
+  border-color: var(--border);
   box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .swimlane-drawer {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .drawer-resizer,
+:root[data-theme="light"] .drawer-toolbar {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .minimap-row {
+  background: #f8fafc;
+  border-color: var(--border);
+}
+
+:root[data-theme="light"] .minimap-track,
+:root[data-theme="light"] .lane-track {
+  background: #eceff4;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .mm-brush {
+  background: rgba(2, 132, 199, 0.14);
+  border-inline-color: #0369a1;
+}
+
+:root[data-theme="light"] .mm-handle {
+  background: rgba(2, 132, 199, 0.28);
+}
+
+:root[data-theme="light"] .lane-agent-btn,
+:root[data-theme="light"] .tl-chip,
+:root[data-theme="light"] .tl-btn {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .lane-agent-btn:hover,
+:root[data-theme="light"] .tl-chip:hover:not(:disabled),
+:root[data-theme="light"] .tl-btn:hover:not(:disabled) {
+  background: var(--panel-2);
+  border-color: #0284c7;
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .tl-btn.play {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+:root[data-theme="light"] .tl-btn.play:hover:not(:disabled),
+:root[data-theme="light"] .tl-btn.play.playing {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+:root[data-theme="light"] .tl-chip[aria-pressed="true"] {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #059669;
+}
+
+:root[data-theme="light"] .tl-chip.err {
+  color: #9f1239;
+  border-color: #f43f5e;
+  background: #fff1f2;
+}
+
+:root[data-theme="light"] .tl-chip.err:hover:not(:disabled) {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #881337;
+}
+
+:root[data-theme="light"] .tl-chip.prompt {
+  color: #0e7490;
+  border-color: #06b6d4;
+  background: #ecfeff;
+}
+
+:root[data-theme="light"] .tl-chip.prompt:hover:not(:disabled) {
+  background: #cffafe;
+  border-color: #0891b2;
+  color: #155e75;
+}
+
+:root[data-theme="light"] .tl-search {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .tl-notice-banner {
+  background: #fffbeb;
+  color: #78350f;
+  border-color: #f59e0b;
+}
+
+:root[data-theme="light"] .idle-break-col {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    rgba(100, 116, 139, 0.16) 4px,
+    rgba(100, 116, 139, 0.16) 8px
+  );
+  border-inline-color: #64748b;
+}
+
+:root[data-theme="light"] .idle-break-badge {
+  background: var(--panel);
+  color: #334155;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .tl-hover {
+  background: var(--panel);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .tl-hover b {
+  color: #047857;
+}
+
+:root[data-theme="light"] .scrub-to-btn {
+  background: var(--panel);
+  color: #047857;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .scrub-to-btn:hover {
+  background: #ecfdf5;
+  border-color: #059669;
+}
+
+:root[data-theme="light"] .insp-hydrating-note {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #6ee7b7;
+}
+
+:root[data-theme="light"] .insp-hydrating-note.is-unavailable {
+  background: var(--panel-2);
+  color: #475569;
+  border-color: var(--border-strong);
 }
 
 :root[data-theme="light"] .tl-now-label,
@@ -426,8 +584,8 @@ body {
 }
 
 :root[data-theme="light"] .tl-track {
-  background: #cbd5e1;
-  border-color: #94a3b8;
+  background: #eceff4;
+  border-color: var(--border-strong);
 }
 
 :root[data-theme="light"] .cover-bottom-nav {

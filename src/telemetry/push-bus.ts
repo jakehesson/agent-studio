@@ -10,6 +10,8 @@ import {
   redactSecrets,
 } from "./redact.js";
 import {
+  MAX_EVENTS_PER_SESSION,
+  THINKING_INLINE_MAX,
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -28,7 +30,7 @@ import {
   type UsageDelta,
 } from "./types.js";
 
-export const MAX_EVENTS_PER_SESSION = 2000;
+export { MAX_EVENTS_PER_SESSION };
 export const MAX_TRANSCRIPT_BYTES = MAX_TELEMETRY_TRANSCRIPT_BYTES;
 export const MAX_TRANSCRIPT_PATHS_PER_SESSION = 64;
 export const MAX_CONTEXT_TRACKERS = 2000;
@@ -154,12 +156,33 @@ function extractRawBodyText(raw: unknown): string | undefined {
     if (typeof payload.body === "string" && payload.body.length > 0) {
       return payload.body;
     }
+    if (
+      typeof payload.reasoningText === "string" &&
+      payload.reasoningText.trim().length > 0
+    ) {
+      return payload.reasoningText;
+    }
+    if (
+      typeof payload.thinking === "string" &&
+      payload.thinking.trim().length > 0
+    ) {
+      return payload.thinking;
+    }
     if (typeof payload.prompt === "string" && payload.prompt.length > 0) {
       return payload.prompt;
     }
   }
   if (typeof obj.body === "string" && obj.body.length > 0) {
     return obj.body;
+  }
+  if (
+    typeof obj.reasoningText === "string" &&
+    obj.reasoningText.trim().length > 0
+  ) {
+    return obj.reasoningText;
+  }
+  if (typeof obj.thinking === "string" && obj.thinking.trim().length > 0) {
+    return obj.thinking;
   }
   return undefined;
 }
@@ -239,6 +262,24 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
         computedBodyLength ??= full.length;
         computedBodyTruncated ??= full.length > inline.length;
       }
+    } else if (
+      typeof rawPayload.reasoningText === "string" &&
+      rawPayload.reasoningText.trim().length > 0
+    ) {
+      const full = rawPayload.reasoningText;
+      const inline = full.slice(0, THINKING_INLINE_MAX);
+      sanitizedPayload = { ...rawPayload, body: inline };
+      computedBodyLength ??= full.length;
+      computedBodyTruncated ??= full.length > inline.length;
+    } else if (
+      typeof rawPayload.thinking === "string" &&
+      rawPayload.thinking.trim().length > 0
+    ) {
+      const full = rawPayload.thinking;
+      const inline = full.slice(0, THINKING_INLINE_MAX);
+      sanitizedPayload = { ...rawPayload, body: inline };
+      computedBodyLength ??= full.length;
+      computedBodyTruncated ??= full.length > inline.length;
     } else if (typeof rawPayload.prompt === "string") {
       const full = rawPayload.prompt;
       const inline = full.slice(0, 1000);
@@ -250,6 +291,24 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
         computedBodyTruncated ??= full.length > inline.length;
       }
     }
+  } else if (
+    typeof obj.reasoningText === "string" &&
+    obj.reasoningText.trim().length > 0
+  ) {
+    const full = obj.reasoningText;
+    const inline = full.slice(0, THINKING_INLINE_MAX);
+    sanitizedPayload = { body: inline };
+    computedBodyLength ??= full.length;
+    computedBodyTruncated ??= full.length > inline.length;
+  } else if (
+    typeof obj.thinking === "string" &&
+    obj.thinking.trim().length > 0
+  ) {
+    const full = obj.thinking;
+    const inline = full.slice(0, THINKING_INLINE_MAX);
+    sanitizedPayload = { body: inline };
+    computedBodyLength ??= full.length;
+    computedBodyTruncated ??= full.length > inline.length;
   }
 
   const validated = NormalizedEventSchema.parse({
@@ -532,6 +591,7 @@ export class PushBus extends EventEmitter {
   private readonly agentTranscriptPaths = new Map<string, Map<string, string>>();
   private readonly agentLabels = new Map<string, Map<string, string>>();
   private readonly contextTrackers = new Map<string, AgentContextTrackerState>();
+  private readonly evictedCounts = new Map<string, number>();
   private readonly extraWorkspaces: string[];
   private readonly includeGlobalFile: boolean;
   private readonly bodyStore: EventBodyStore;
@@ -706,11 +766,20 @@ export class PushBus extends EventEmitter {
       }
 
       parentList.sort((a, b) => a.epoch - b.epoch);
+      let evictedFromMigrate = this.evictedCounts.get(orphanSessionId) ?? 0;
       while (parentList.length > MAX_EVENTS_PER_SESSION) {
         const evicted = parentList.shift();
         if (evicted) {
           parentIds.delete(evicted.id);
+          evictedFromMigrate += 1;
         }
+      }
+      if (evictedFromMigrate > 0) {
+        this.evictedCounts.set(
+          mapping.parentSessionId,
+          (this.evictedCounts.get(mapping.parentSessionId) ?? 0) +
+            evictedFromMigrate,
+        );
       }
     }
 
@@ -737,6 +806,7 @@ export class PushBus extends EventEmitter {
 
     this.sessions.delete(orphanSessionId);
     this.seenIds.delete(orphanSessionId);
+    this.evictedCounts.delete(orphanSessionId);
     this.sessionTranscriptPaths.delete(orphanSessionId);
     this.agentTranscriptPaths.delete(orphanSessionId);
     this.agentLabels.delete(orphanSessionId);
@@ -1500,6 +1570,10 @@ export class PushBus extends EventEmitter {
         const evicted = list.shift();
         if (evicted) {
           ids.delete(evicted.id);
+          this.evictedCounts.set(
+            ev.sessionId,
+            (this.evictedCounts.get(ev.sessionId) ?? 0) + 1,
+          );
         }
       }
 
@@ -1513,6 +1587,12 @@ export class PushBus extends EventEmitter {
     }
 
     return { accepted, deduped, events: acceptedEvents };
+  }
+
+  getSessionEvictionMeta(sessionId: string): { evictedCount: number } {
+    return {
+      evictedCount: this.evictedCounts.get(sessionId) ?? 0,
+    };
   }
 
   getSessionEvents(sessionId: string): EnrichedEvent[] {

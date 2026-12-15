@@ -1160,4 +1160,339 @@ describe("S1-45: EventBodyStore, Adapter Full-Body Capture, /api/event-body & fi
     });
     assert.equal(hydrated?.body, longFinal);
   });
+
+  it("S1-145 (1): getEventBody and GET /api/event-body enforce workspace, IDE, project, and extraWorkspaces scope before warm bodyStore hits", async () => {
+    const wsA = path.join(tmpDir, "s145-ws-a");
+    const wsB = path.join(tmpDir, "s145-ws-b");
+    const unauthWs = path.join(tmpDir, "s145-ws-unauth");
+    await fs.mkdir(path.join(wsA, ".agent-team"), { recursive: true });
+    await fs.mkdir(path.join(wsB, ".agent-team"), { recursive: true });
+    await fs.mkdir(unauthWs, { recursive: true });
+    await fs.writeFile(
+      path.join(wsA, ".agent-team", "team.yaml"),
+      "schemaVersion: 1\nproject:\n  id: proj-a\n  title: Project A\ntargets:\n  - claude-code\nroster: []\n",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(wsB, ".agent-team", "team.yaml"),
+      "schemaVersion: 1\nproject:\n  id: proj-b\n  title: Project B\ntargets:\n  - antigravity\nroster: []\n",
+      "utf8",
+    );
+
+    const aggregator = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "no-brain-s145"),
+      claudeDir: path.join(tmpDir, "no-claude-s145"),
+      vscodeDir: path.join(tmpDir, "no-vsc-s145"),
+      extraWorkspaces: [wsA, wsB],
+      includeGlobalTelemetryFile: false,
+      bodyStore: new EventBodyStore(),
+    });
+
+    const bodyA = "SECRET_A_" + "A".repeat(2000);
+    const bodyB = "SECRET_B_" + "B".repeat(2000);
+    const bodyMcpA = "MCP_SCOPED_BODY_" + "M".repeat(200);
+    const bodyUnauth = "UNAUTH_SECRET_" + "U".repeat(200);
+
+    aggregator.ingest([
+      {
+        id: "ev-a",
+        sessionId: "sess-a",
+        ide: "claude-code",
+        workspacePath: wsA,
+        projectId: "proj-a",
+        agentId: "root",
+        kind: "message",
+        summary: "Msg A",
+        payload: { body: bodyA },
+      },
+      {
+        id: "ev-b",
+        sessionId: "sess-b",
+        ide: "antigravity",
+        workspacePath: wsB,
+        projectId: "proj-b",
+        agentId: "root",
+        kind: "message",
+        summary: "Msg B",
+        payload: { body: bodyB },
+      },
+      {
+        id: "ev-mcp-a",
+        sessionId: "sess-mcp-a",
+        ide: "mcp",
+        workspacePath: wsA,
+        projectId: "proj-a",
+        agentId: "root",
+        kind: "message",
+        summary: "MCP A",
+        payload: { body: bodyMcpA },
+      },
+      {
+        id: "ev-unauth",
+        sessionId: "sess-unauth",
+        ide: "claude-code",
+        workspacePath: unauthWs,
+        agentId: "root",
+        kind: "message",
+        summary: "Unauth",
+        payload: { body: bodyUnauth },
+      },
+    ]);
+
+    assert.equal(aggregator.bodyStore.has("sess-a", "ev-a"), true);
+    assert.equal(aggregator.bodyStore.has("sess-b", "ev-b"), true);
+    assert.equal(aggregator.bodyStore.has("sess-mcp-a", "ev-mcp-a"), true);
+    assert.equal(aggregator.bodyStore.has("sess-unauth", "ev-unauth"), true);
+
+    // Cross-scope queries must return null even though bodyStore is warm
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-a",
+        eventId: "ev-a",
+        workspace: wsB,
+      }),
+      null,
+    );
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-a",
+        eventId: "ev-a",
+        ide: "antigravity",
+      }),
+      null,
+    );
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-a",
+        eventId: "ev-a",
+        project: "proj-b",
+      }),
+      null,
+    );
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-mcp-a",
+        eventId: "ev-mcp-a",
+        ide: "antigravity",
+        workspace: wsB,
+      }),
+      null,
+    );
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-mcp-a",
+        eventId: "ev-mcp-a",
+        ide: "antigravity",
+      }),
+      null,
+    );
+
+    // Same-scope & "mcp" paired with matching workspace succeed
+    assert.equal(
+      (
+        await aggregator.getEventBody({
+          sessionId: "sess-a",
+          eventId: "ev-a",
+          workspace: wsA,
+          ide: "claude-code",
+          project: "proj-a",
+        })
+      )?.body,
+      bodyA,
+    );
+    assert.equal(
+      (
+        await aggregator.getEventBody({
+          sessionId: "sess-mcp-a",
+          eventId: "ev-mcp-a",
+          ide: "antigravity",
+          workspace: wsA,
+        })
+      )?.body,
+      bodyMcpA,
+    );
+    assert.equal(
+      (
+        await aggregator.getEventBody({
+          sessionId: "sess-a",
+          eventId: "ev-a",
+          ide: "all",
+          project: "all",
+        })
+      )?.body,
+      bodyA,
+    );
+
+    const handle = createStudioServer({
+      host: "127.0.0.1",
+      port: 0,
+      aggregator,
+      extraWorkspaces: [wsA, wsB],
+    });
+    const { port } = await handle.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${port}`;
+    const authHeaders = { Authorization: `Bearer ${handle.authToken}` };
+    try {
+      const crossWsResp = await fetch(
+        `${base}/api/event-body?session=sess-a&event=ev-a&workspace=${encodeURIComponent(wsB)}`,
+        { headers: authHeaders },
+      );
+      assert.equal(crossWsResp.status, 404);
+
+      const crossIdeResp = await fetch(
+        `${base}/api/event-body?session=sess-a&event=ev-a&ide=antigravity`,
+        { headers: authHeaders },
+      );
+      assert.equal(crossIdeResp.status, 404);
+
+      const crossProjResp = await fetch(
+        `${base}/api/event-body?session=sess-a&event=ev-a&project=proj-b`,
+        { headers: authHeaders },
+      );
+      assert.equal(crossProjResp.status, 404);
+
+      const sameScopeResp = await fetch(
+        `${base}/api/event-body?session=sess-a&event=ev-a&workspace=${encodeURIComponent(wsA)}&ide=claude-code&project=proj-a`,
+        { headers: authHeaders },
+      );
+      assert.equal(sameScopeResp.status, 200);
+      assert.equal(
+        ((await sameScopeResp.json()) as { body: string }).body,
+        bodyA,
+      );
+
+      // Omitted workspace on server with extraWorkspaces still rejects unauthorized session workspace
+      const unauthOmittedResp = await fetch(
+        `${base}/api/event-body?session=sess-unauth&event=ev-unauth`,
+        { headers: authHeaders },
+      );
+      assert.equal(unauthOmittedResp.status, 404);
+
+      // Explicit unauthorized workspace returns 403
+      const unauthExplicitResp = await fetch(
+        `${base}/api/event-body?session=sess-unauth&event=ev-unauth&workspace=${encodeURIComponent(unauthWs)}`,
+        { headers: authHeaders },
+      );
+      assert.equal(unauthExplicitResp.status, 403);
+    } finally {
+      await handle.close();
+    }
+
+    // Unconditional wsAuthCheck: even when target.workspacePath (wsA) is authorized,
+    // an unauthorized secondary workspace on push events must cause getEventBody to reject.
+    aggregator.ingest([
+      {
+        id: "ev-a-2",
+        sessionId: "sess-a",
+        ide: "claude-code",
+        workspacePath: unauthWs,
+        agentId: "root",
+        kind: "message",
+        summary: "Msg A secondary unauth",
+        payload: { body: "SECOND_UNAUTH_" + "X".repeat(200) },
+      },
+    ]);
+    assert.equal(
+      await aggregator.getEventBody({
+        sessionId: "sess-a",
+        eventId: "ev-a",
+        isAuthorizedWorkspace: (ws) => ws === wsA || ws === wsB,
+      }),
+      null,
+    );
+  });
+
+  it("S1-145 (2): adapters and PushBus capture thinking_start bodies (including short <=800 & reasoningText) so >200 stripped thoughts hydrate cleanly", async () => {
+    const claudeDir = path.join(tmpDir, "claude-think-205");
+    const cFolder = path.join(claudeDir, "c--Think205");
+    await fs.mkdir(cFolder, { recursive: true });
+
+    const ccRows: unknown[] = [];
+    const baseMs = Date.parse("2026-12-01T10:00:00Z");
+    for (let i = 0; i < 205; i++) {
+      const thinkBody = `CC_THOUGHT_${i}_` + "x".repeat(160);
+      ccRows.push({
+        type: "assistant",
+        uuid: `cc-th-${i}`,
+        sessionId: "cc-think-sess",
+        timestamp: new Date(baseMs + i * 1000).toISOString(),
+        message: {
+          role: "assistant",
+          content: [{ type: "thinking", thinking: thinkBody }],
+        },
+      });
+    }
+    await fs.writeFile(
+      path.join(cFolder, "cc-think-sess.jsonl"),
+      ccRows.map((r) => JSON.stringify(r)).join("\n") + "\n",
+      "utf8",
+    );
+
+    const aggregator = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "no-brain-think"),
+      claudeDir,
+      vscodeDir: path.join(tmpDir, "no-vsc-think"),
+      includeGlobalTelemetryFile: false,
+      bodyStore: new EventBodyStore(),
+    });
+
+    const { snapshot: ccSnap } = await aggregator.getSessionSnapshot("cc-think-sess", {
+      ide: "claude-code",
+    });
+    const ccThoughts = ccSnap.events.filter((e) => e.kind === "thinking_start");
+    assert.equal(ccThoughts.length, 205);
+    const oldestCcThought = ccThoughts[0]!;
+    assert.equal(oldestCcThought.payload?.body, undefined);
+    assert.equal(oldestCcThought.bodyTruncated, true);
+
+    // Clear bodyStore to verify cold passive transcript re-parse ALSO restores short <=800 thinking_start body
+    aggregator.bodyStore.clear();
+    const mcpHydrated = await dispatchToolCall(
+      "app_get_event_body",
+      {
+        session: "cc-think-sess",
+        event: oldestCcThought.id,
+        ide: "claude-code",
+      },
+      { aggregator },
+    );
+    assert.notEqual(mcpHydrated.isError, true);
+    assert.equal(
+      (mcpHydrated.structuredContent as { body?: string }).body,
+      `CC_THOUGHT_0_` + "x".repeat(160),
+    );
+
+    // PushBus: 205 thinking_start events with reasoningText (short <=800) strip oldest 5 and hydrate from bodyStore
+    const pushEvents: unknown[] = [];
+    for (let i = 0; i < 205; i++) {
+      pushEvents.push({
+        id: `push-th-${i}`,
+        epoch: 1_700_000_000 + i,
+        ide: "copilot-vscode",
+        sessionId: "push-think-sess",
+        agentId: "root",
+        kind: "thinking_start",
+        summary: `Push thought ${i}`,
+        payload: {
+          reasoningText: `PUSH_REASONING_${i}_` + "r".repeat(140),
+        },
+      });
+    }
+    aggregator.ingest(pushEvents);
+    const { snapshot: pushSnap } = await aggregator.getSessionSnapshot("push-think-sess");
+    const oldestPushThought = pushSnap.events[0]!;
+    assert.equal(oldestPushThought.id, "push-th-0");
+    assert.equal(oldestPushThought.payload?.body, undefined);
+    assert.equal(oldestPushThought.bodyTruncated, true);
+    assert.equal(
+      (
+        await aggregator.getEventBody({
+          sessionId: "push-think-sess",
+          eventId: "push-th-0",
+          ide: "copilot-vscode",
+        })
+      )?.body,
+      `PUSH_REASONING_0_` + "r".repeat(140),
+    );
+  });
 });

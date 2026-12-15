@@ -425,6 +425,13 @@ export interface TeamRosterRef {
   role?: string;
 }
 
+export interface SessionEventWindow {
+  cap: number;
+  retainedCount: number;
+  evictedCount: number;
+  oldestEventId?: string;
+}
+
 export interface SessionSnapshot {
   sessionId: string;
   ide: IdeSource;
@@ -440,6 +447,7 @@ export interface SessionSnapshot {
   agents: AgentNodeSnapshot[];
   edges: AgentEdgeSnapshot[];
   events: NormalizedEvent[];
+  eventWindow?: SessionEventWindow;
   counters: SessionCounters;
   usage?: SessionUsageSummary;
   sessions?: DiscoveredSessionSummary[];

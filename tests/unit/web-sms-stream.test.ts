@@ -800,6 +800,7 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
       setSelectedEvent() {}
       setInspectedEventId() {}
       setRuntimeScope() {}
+      jumpToEvent() {}
       getBehindInspectableMessages() {
         return [];
       }
@@ -850,6 +851,8 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
       renderEmpty() {
         inspectorCalls.renderEmpty += 1;
       }
+      resetSession() {}
+      setCursorEventId(_eventId: string | null) {}
       dispose() {}
     }
 
@@ -858,6 +861,7 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
         topoCb = cb;
       }
       setSelectedAgent() {}
+      setHighlightedAgent(_agentId: string | null) {}
       setActiveThreadKey() {}
       render() {}
       animatePacket() {}
@@ -873,9 +877,21 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
 
     class FakeTimelineScrubber {
       getState() {
-        return { cursor: 0, liveTail: true };
+        return {
+          cursor: 0,
+          liveTail: true,
+          cursorEventId: null as string | null,
+          highlightedEventId: null as string | null,
+          dragging: false,
+        };
       }
       updateEvents() {}
+      updateSnapshotState(_snapshot?: unknown): void {}
+      setRuntimeScope(_scope?: unknown): void {}
+      setHighlightedEvent(_eventId: string | null): void {}
+      scrubToEvent(_eventId: string): boolean {
+        return false;
+      }
       snapLive() {}
       dispose() {}
     }

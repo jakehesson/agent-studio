@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.30.1-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.31.0-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -21,7 +21,7 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 1. **CLI & Cross-IDE Compiler (`init`, `sync`, `upgrade`, `uninstall`, `doctor`, `models`, `board`, `serve`, `mcp`):** Compiles a single canonical `.agent-team/` manifest into native plugin, subagent, skill, rule, MCP, and hook files for **Antigravity**, **Claude Code**, and **GitHub Copilot / VS Code** with non-destructive merging, safe customization-preserving upgrades (`upgrade`), provenance-tracked safe uninstall (`uninstall`, preserving pre-existing AI artifacts), opt-in solo-use `.gitignore` / `.git/info/exclude` isolation (`doctor --gitignore`), friendly unconfigured-workspace onboarding guards, and CI drift checks (`sync --check`).
 2. **3-Layer Updatable Model Index & Per-Role Model Routing:** Routes `fast` / `balanced` / `reasoning` tiers and `defer-to-host` / `prefer-fallback` / `pinned` policies across Antigravity (`/swarm`), Claude Code (`/model`), and VS Code Copilot (Fusion / Auto + live `vscode.lm` catalog sync) via `.agent-team/model-index.json` and `agent-studio models`.
 3. **QA-Gated Agile DevOps Board MCP:** Manages `ready -> design -> dev -> test -> done` workflows in `pipeline/board.json` with atomic file locking (`board.json.lock`), `PreToolUse` edit guardrails, and a server-enforced `testrun` gate that blocks `test -> done` transitions until checkpoints pass.
-4. **Unified Web Studio + Precision Obsidian & Light Paper Dual-Theme UI:** Single-port local studio (`8767`) built with a Precision Obsidian (dark-first) + Light Paper dual-theme design system (`data-theme` toggle, Signal Emerald accents, unified `20×20` SVG icon system) across a redesigned `ContextBar` and all 6 main views: **Live Studio** (non-overlapping SVG topology mesh, timeline scrubber with `● LIVE` pinning + historical replay, activity stream, and vertically resizable **Waiting on you** prompt dock), **Usage Insights**, **Agent Team** (calm 3-tab workbench + Smart-Zone ruler), **Agile Board** (Linear-grade cards, sticky Inspector, and Testrun Matrix), **Mockups Studio** (3-pane resizers, gallery search/filters, and DOM Inspect pinning), and **Doctor & Guides** (Health Matrix, filterable Check Ledger, and Usage Guides tablist)—engineered for Galaxy Z Fold 7 Cover (`< 640px`), Unfolded Dual-Pane (`640px–1020px` with `@media (horizontal-viewport-segments: 2)` hinge alignment), and Desktop (`>= 1021px`).
+4. **Unified Web Studio + Precision Obsidian & Light Paper Dual-Theme UI:** Single-port local studio (`8767`) built with a Precision Obsidian (dark-first) + Light Paper dual-theme design system (`data-theme` toggle, Signal Emerald accents, unified `20×20` SVG icon system) across a redesigned `ContextBar` and all 6 main views: **Live Studio** (non-overlapping SVG topology mesh, expandable Multi-Agent Swimlane Timeline drawer + compact scrubber + collapsible mini-pill with Event-Index/Wall-Clock modes, `>15s` break compression, priority pins, handoff arcs, `1×..20×` minimap zoom/pan, bidirectional feed/inspector sync, `● LIVE` pinning + `event.id`-anchored replay, activity stream, and vertically resizable **Waiting on you** prompt dock), **Usage Insights**, **Agent Team** (calm 3-tab workbench + Smart-Zone ruler), **Agile Board** (Linear-grade cards, sticky Inspector, and Testrun Matrix), **Mockups Studio** (3-pane resizers, gallery search/filters, and DOM Inspect pinning), and **Doctor & Guides** (Health Matrix, filterable Check Ledger, and Usage Guides tablist)—engineered for Galaxy Z Fold 7 Cover (`< 640px`), Unfolded Dual-Pane (`640px–1020px` with `@media (horizontal-viewport-segments: 2)` hinge alignment), and Desktop (`>= 1021px`).
 5. **VS Code & Antigravity `.vsix` Extension:** Embedded Activity Bar sidebar, Status Bar telemetry pill, Command Palette onboarding, live `vscode.lm` model discovery, and full-bleed Webview Studio panel with automatic host-IDE and workspace scoping (`?embed=1`) plus daemon-friendly coexistence.
 6. **Native Antigravity MCP App Plugin (SEP-1865):** Zero-HTTP-server native plugin supporting Antigravity's auxiliary side pane (`aux_pane`), left sidebar (`global`), and inline `open_studio` tool rendering over `postMessage` JSON-RPC with live theme sync.
 7. **Usage Insights Tab, Smart Zone Telemetry & Session Retrospective (`/session-retrospective`):** Split architecture pairing session-only Smart Zone context pressure meters and live breakdowns in Live Studio (with deep links) with the top-level **Usage** tab (`24h`/`7d`/`30d`/`all` windows, Credits/Tokens toggle, cache savings & missed-cache potential charts placed above Context Pool, **Executive Efficiency Digest**, **Efficiency Playbook**, progressive hidden-by-default `Guide Notes` / `?` toggletips, role & model-tier leaderboard, tool churn & 2-strike violations, context & delegation health, standalone IDE comparison, and peer-baseline `/session-retrospective` packets + retrospective history drawer).
@@ -34,7 +34,7 @@ Author your team roster, skills, workflow guardrails, and verification checkpoin
 
 ## Visual Walkthrough & Screenshots
 
-### Live Studio — Topology Mesh, Timeline Scrubber & Activity Stream
+### Live Studio — Topology Mesh, Multi-Agent Swimlane Timeline & Activity Stream
 
 ![Live Studio Topology and Activity Stream](docs/media/live-studio.png)
 
@@ -210,6 +210,7 @@ flowchart LR
 | [Native Antigravity MCP App Plugin](docs/ANTIGRAVITY_APP_PLUGIN.md) | Building and installing the zero-server SEP-1865 plugin (`aux_pane`, `global`, `open_studio`). |
 | [AI Setup Agent & Customization Guide](docs/SETUP_AGENT.md) | Global/project onboarding and existing-team Re-evaluation / Audit Mode with `team-setup` (brownfield, greenfield, and multi-tool pipelines), customizing `.agent-team/team.yaml`, drift checks, and `doctor`. |
 | [Telemetry & API Specification](docs/TELEMETRY_SPEC.md) | `NormalizedEvent` schema, passive IDE adapters, deduplication, 6-state machine, and HTTP/SSE API contracts. |
+| [Enhanced Multi-Agent Timeline Spec](docs/specs/enhanced-multi-agent-timeline.md) | Multi-agent swimlane timeline, Event-Index/Wall-Clock mapping, priority pins, handoff arcs, `rAF` replay memoizer, and lazy body hydration. |
 | [Model Routing & Index Spec](docs/specs/model-routing-and-index.md) | Technical specification for 3-layer `model-index.json`, per-role model policies, and host compatibility. |
 | [Usage Insights & Session Retrospective Spec](docs/specs/usage-insights-and-retrospective.md) | Top-level `Usage` tab metrics, anomaly rules, peer-baseline retrospective packets, and `/session-retrospective` workflow. |
 | [Workspace Guard & Safe Uninstall Spec](docs/specs/workspace-guard-and-uninstall.md) | Unconfigured-workspace onboarding guard, install provenance manifests, and two-phase safe uninstall. |
@@ -219,7 +220,7 @@ flowchart LR
 | [Mockup Session Chat API Spec](docs/specs/mockup-session-chat-api.md) | Technical specification for `CHAT.jsonl`, bidirectional `FEEDBACK.md` sync, `ask_human` `mockupId` binding, and scoped SSE mockup reload. |
 | [Mockup Session Chat UX Spec](docs/specs/mockup-session-chat-ux.md) | Three-pane Mockups workspace, inline `QuestionCard`s, iframe element pinning, deep-links, and Galaxy Z Fold 7 responsive spec. |
 | [Security Hardening Spec](docs/specs/security-hardening.md) | Five-boundary defense-in-depth security specification (Bearer auth, isolated mockup sandbox, containment, Workspace Trust, launcher/hooks). |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.30.1`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.31.0`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |
