@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added passive crosshair highlight + explicit `"Scrub to here"` (`Shift+Click` / double-click) bidirectional sync across `ActivityFeed`, `PayloadInspector`, `BehindResponseDrawer`, and `TopologySvg`, plus lazy `/api/event-body` 120-entry LRU hydration in `PayloadInspector`.
   - Added `event.id` + optimistic spawn cursor anchoring with `LIVE (+N)` / eviction notices and `eventWindow` (`MAX_EVENTS_PER_SESSION = 2000`) metadata across `PushBus` and `buildSessionSnapshot()` (`src/telemetry/{push-bus,normalizer,types}.ts`, `web/src/types.ts`).
   - Added full Galaxy Z Fold 7 three-tier responsive support (`horizontal-viewport-segments: 2`, Cover mini-pill + bottom sheet, `44px` coarse-pointer targets), `embed=1` layout clearing, MCP App Light Mode, `prefers-reduced-motion`, and `forced-colors` support (`web/src/styles/{studio,responsive,mcp-app-theme}.css`).
+- **Group Lanes by Role (`S1-149`):**
+  - Added a persisted **`By Role`** toggle in the Swimlane Drawer toolbar (`web/src/components/TimelineSwimlaneDrawer.ts`, `web/src/state/timelineModel.ts`) that merges multi-instance subagents (aligned with Topology role grouping, keeping `root` isolated) into role swimlanes with `×N` badges, keyboard-accessible expand/collapse disclosure chevrons revealing indented per-instance sub-lanes, and remapped SVG handoff arcs across Desktop, Galaxy Z Fold 7 Open/Cover, `embed=1`, Light Mode, and Forced Colors (`web/src/styles/{studio,responsive,mcp-app-theme}.css`).
 
 ### Changed
 - **Replay Performance, Thinking Capture & Workflow Prompts:**

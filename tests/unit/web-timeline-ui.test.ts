@@ -281,6 +281,10 @@ class FakeElement {
     return this._innerHTML;
   }
   set innerHTML(html: string) {
+    const doc = (globalThis as { document?: { activeElement?: FakeElement | null; body?: FakeElement } }).document;
+    const prevActive = doc?.activeElement ?? null;
+    const activeWasInside = Boolean(prevActive && prevActive !== this && this.contains(prevActive));
+
     this._innerHTML = html;
     this.children = [];
     const stack: FakeElement[] = [this];
@@ -306,6 +310,27 @@ class FakeElement {
           stack.push(child);
         }
       }
+    }
+
+    // Mimic real browser DOM: replacing innerHTML detaches focused children and drops focus to document.body
+    if (activeWasInside && doc && doc.body) {
+      doc.activeElement = doc.body;
+    }
+  }
+
+  contains(other: FakeElement | null): boolean {
+    let cur: FakeElement | null = other;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  focus(_opts?: { preventScroll?: boolean }): void {
+    const doc = (globalThis as { document?: { activeElement?: FakeElement | null } }).document;
+    if (doc) {
+      doc.activeElement = this;
     }
   }
 
@@ -449,6 +474,7 @@ function installFakeBrowserEnv(opts?: { innerWidth?: number; coarsePointer?: boo
 
   const fakeDoc = {
     body: bodyEl,
+    activeElement: bodyEl as FakeElement | null,
     documentElement: new FakeElement("html"),
     createElement(tag: string) {
       return new FakeElement(tag);
@@ -616,8 +642,9 @@ const webIcons = loadTranspiledTsModule<Record<string, unknown>>("web/src/utils/
 const webTimelineModel = loadTranspiledTsModule<{
   buildTimelineModel(
     events: NormalizedEvent[],
-    opts: { axis: TimelineAxisMode; compressGaps: boolean }
+    opts: { axis: TimelineAxisMode; compressGaps: boolean; agents?: AgentNodeSnapshot[] }
   ): TimelineModel;
+  buildRoleGroupedLanes: (...args: unknown[]) => unknown;
   MIN_ZOOM_SPAN: number;
 }>("web/src/state/timelineModel.ts", (s) => {
   if (s === "../utils.js") return webUtils;
@@ -645,6 +672,7 @@ const webDrawerMod = loadTranspiledTsModule<{
   ) => {
     setOpen(open: boolean): void;
     isOpen(): boolean;
+    resetSession(): void;
     render(input: {
       model: TimelineModel;
       filterResult: TimelineFilterResult;
@@ -779,8 +807,19 @@ describe("Enhanced multi-agent timeline UI & responsive contracts (S1-147)", () 
       "cover and narrow embed/mcp-app swimlane drawer bound max-height with top clearance"
     );
     assert.ok(responsiveCss.includes("min-height: 44px") && responsiveCss.includes(".lane-pin::after"));
+    assert.ok(responsiveCss.includes(".lane-role-toggle") && responsiveCss.includes("[data-tl-group-role]"));
+    assert.ok(responsiveCss.includes("--rail-w: 134px"), "raises coarse narrow --rail-w to 134px");
+    assert.ok(studioCss.includes(".lane-role-btn") && studioCss.includes("overflow: hidden"));
+    assert.ok(
+      responsiveCss.includes(".lane-row.is-role-group.is-expanded .lane-role-toggle") &&
+        responsiveCss.includes("color: HighlightText"),
+      "forced-colors expanded role toggle uses Highlight fill/text without resting outline"
+    );
     assert.ok(responsiveCss.includes(".timeline-deck") && responsiveCss.includes("@media (forced-colors: active)"));
     assert.ok(lightCss.includes(':root[data-theme="light"] .swimlane-drawer'));
+    assert.ok(lightCss.includes(':root[data-theme="light"] .lane-role-toggle'));
+    assert.ok(lightCss.includes(':root[data-theme="light"] .lane-role-count'));
+    assert.ok(lightCss.includes("border: 1px solid var(--border)"), "light-mode .lane-role-count defines 1px border");
     assert.ok(lightCss.includes(':root[data-theme="light"] .tl-notice-banner'));
     assert.ok(lightCss.includes(':root[data-theme="light"] .scrub-to-btn'));
     assert.ok(lightCss.includes(':root[data-theme="light"] .tl-btn.play'));
@@ -1006,6 +1045,289 @@ describe("Enhanced multi-agent timeline UI & responsive contracts (S1-147)", () 
     resizer.dispatchEvent({ type: "keydown", key: "ArrowUp" });
     assert.equal(root.style.getPropertyValue("--drawer-h"), heightBefore, "bottom-sheet skips ArrowUp height mutation");
 
+    drawer.dispose();
+  });
+
+  it("TimelineSwimlaneDrawer By Role toggle persists to localStorage, collapses multi-instance lanes, and expands/collapses member sub-lanes (S1-149)", () => {
+    const env = installFakeBrowserEnv({ innerWidth: 1280 });
+    envCleanup = env.restore;
+
+    const root = new FakeElement("div");
+    const drawer = new webDrawerMod.TimelineSwimlaneDrawer(root, {
+      onSeekIndex: () => {},
+      onAxisChange: () => {},
+      onCompressGapsChange: () => {},
+      onJumpTarget: () => {},
+      onFilterChange: () => {},
+      onSearchCycle: () => {},
+      onHide: () => {},
+    });
+    drawer.setOpen(true);
+
+    const agents: AgentNodeSnapshot[] = [
+      {
+        id: "root",
+        label: "Coordinator",
+        ide: "antigravity",
+        status: "WORKING",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "frontend-engineer-1",
+        label: "Frontend Engineer #1",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "WORKING",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "frontend-engineer-2",
+        label: "Frontend Engineer #2",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "ag-opaque-deadbeef",
+        label: "Frontend Engineer #3",
+        role: "frontend-engineer",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "qa-validator-1",
+        label: "QA Validator",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+    ];
+
+    const evs = [
+      makeTestEvent(0, { agentId: "root", kind: "thinking_start", epoch: 1000 }),
+      makeTestEvent(1, {
+        agentId: "root",
+        targetAgentId: "frontend-engineer-1",
+        kind: "subagent_spawn",
+        epoch: 2000,
+      }),
+      makeTestEvent(2, {
+        agentId: "frontend-engineer-1",
+        parentAgentId: "root",
+        kind: "tool_start",
+        epoch: 3000,
+      }),
+      makeTestEvent(3, {
+        agentId: "root",
+        targetAgentId: "frontend-engineer-2",
+        kind: "subagent_spawn",
+        epoch: 4000,
+      }),
+      makeTestEvent(4, {
+        agentId: "frontend-engineer-2",
+        parentAgentId: "root",
+        kind: "subagent_done",
+        epoch: 5000,
+      }),
+      makeTestEvent(5, {
+        agentId: "ag-opaque-deadbeef",
+        parentAgentId: "root",
+        kind: "tool_end",
+        epoch: 5500,
+        summary: "Opaque FE error",
+        payload: { isError: true },
+      }),
+      makeTestEvent(6, {
+        agentId: "root",
+        targetAgentId: "qa-validator-1",
+        kind: "subagent_spawn",
+        epoch: 6000,
+      }),
+    ];
+
+    const model = webTimelineModel.buildTimelineModel(evs, {
+      axis: "index",
+      compressGaps: true,
+      agents,
+    });
+    const filterResult: TimelineFilterResult = {
+      active: false,
+      matchedSet: new Set<number>(),
+      orderedMatches: [],
+    };
+    const renderInput = {
+      model,
+      filterResult,
+      axis: "index" as TimelineAxisMode,
+      compressGaps: true,
+      kindFilter: "all" as TimelineKindFilter,
+      searchQuery: "",
+      cursorIndex: 6,
+      liveTail: true,
+      highlightedEventId: null,
+      labelMap: new Map<string, string>(),
+    };
+
+    drawer.render(renderInput);
+
+    const byRoleBtn = root.querySelector("[data-tl-group-role]")!;
+    const swimlanesBody = root.querySelector("[data-tl-swimlanes]")!;
+    assert.equal(byRoleBtn.getAttribute("aria-pressed"), "false");
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row").length, 5, "flat mode shows all 5 lanes");
+
+    // Toggle By Role ON -> persists to localStorage and collapses 3 frontend instances into 1 role row
+    byRoleBtn.dispatchEvent({ type: "click" });
+    assert.equal(byRoleBtn.getAttribute("aria-pressed"), "true");
+    assert.equal(
+      (
+        globalThis as unknown as {
+          window: { localStorage: { getItem(k: string): string | null } };
+        }
+      ).window.localStorage.getItem("agent-studio:timeline-group-role:v1"),
+      "true"
+    );
+
+    const groupedRows = swimlanesBody.querySelectorAll(".lane-row");
+    assert.equal(groupedRows.length, 3, "collapsed role mode shows root + frontend group + qa singleton");
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row.is-role-group").length, 1);
+    assert.equal(swimlanesBody.querySelectorAll(".lane-role-count").length, 1);
+    assert.ok(swimlanesBody.innerHTML.includes("×3"), "shows ×3 instance pill");
+    const roleBtn = swimlanesBody.querySelector(".lane-role-btn")!;
+    assert.equal(roleBtn.getAttribute("aria-label"), "Toggle Frontend Engineer track (3 instances)");
+    // Collapsed role-group span/pin tooltips fall back to member lane label ("Frontend Engineer #3")
+    assert.ok(
+      swimlanesBody.innerHTML.includes("Frontend Engineer #3 · BLOCKED"),
+      "collapsed role-group span title uses member lane label fallback"
+    );
+    assert.ok(
+      swimlanesBody.innerHTML.includes('aria-label="Frontend Engineer #3 error:'),
+      "collapsed role-group pin aria-label uses member lane label fallback"
+    );
+    assert.equal(
+      swimlanesBody.querySelectorAll("[data-tl-role-toggle]").length,
+      1,
+      "single-instance roles do not emit redundant expand chevron"
+    );
+    assert.ok(swimlanesBody.innerHTML.includes('viewBox="0 0 1000 96"'), "SVG height matches 3 collapsed rows");
+
+    // Filter/search .is-dim assertions in grouped mode (matching only event index 5)
+    drawer.render({
+      ...renderInput,
+      kindFilter: "error",
+      filterResult: {
+        active: true,
+        matchedSet: new Set([5]),
+        orderedMatches: [5],
+      },
+    });
+    const allSpans = swimlanesBody.querySelectorAll(".lane-span");
+    const allPins = swimlanesBody.querySelectorAll(".lane-pin");
+    assert.ok(allSpans.some((el) => el.classList.contains("is-dim")), "dims non-matching spans in grouped mode");
+    assert.ok(allSpans.some((el) => !el.classList.contains("is-dim")), "keeps matching span un-dimmed in grouped mode");
+    assert.ok(allPins.some((el) => el.classList.contains("is-dim")), "dims non-matching pins in grouped mode");
+    assert.equal(
+      allPins.filter((el) => !el.classList.contains("is-dim")).length,
+      1,
+      "keeps matching error pin un-dimmed in grouped mode"
+    );
+    drawer.render(renderInput);
+
+    // Keyboard focus restoration on role disclosure toggle AND lane collapse toggle
+    const fakeDoc = (globalThis as unknown as { document: { activeElement: unknown } }).document;
+    const roleToggle = swimlanesBody.querySelector('[data-tl-role-toggle="frontend-engineer"]')! as unknown as FakeElement;
+    assert.equal(roleToggle.getAttribute("aria-expanded"), "false");
+    roleToggle.focus();
+    assert.equal(fakeDoc.activeElement, roleToggle);
+    swimlanesBody.dispatchEvent({ type: "click", target: roleToggle });
+
+    const expandedToggle = swimlanesBody.querySelector('[data-tl-role-toggle="frontend-engineer"]')! as unknown as FakeElement;
+    assert.notEqual(expandedToggle, roleToggle, "innerHTML rebuild produced a new toggle button");
+    assert.equal(fakeDoc.activeElement, expandedToggle, "restores focus onto re-rendered role toggle button");
+    assert.equal(expandedToggle.getAttribute("aria-expanded"), "true");
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row").length, 6);
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row.is-role-member").length, 3);
+    assert.ok(swimlanesBody.innerHTML.includes('viewBox="0 0 1000 192"'), "SVG height matches 6 expanded rows");
+
+    // Focus restoration on [data-toggle-lane] collapse toggle
+    const groupLaneBtn = swimlanesBody.querySelector('[data-toggle-lane="role:frontend-engineer"]')! as unknown as FakeElement;
+    groupLaneBtn.focus();
+    swimlanesBody.dispatchEvent({ type: "click", target: groupLaneBtn });
+    const reRenderedLaneBtn = swimlanesBody.querySelector('[data-toggle-lane="role:frontend-engineer"]')! as unknown as FakeElement;
+    assert.notEqual(reRenderedLaneBtn, groupLaneBtn);
+    assert.equal(fakeDoc.activeElement, reRenderedLaneBtn, "restores focus onto re-rendered lane toggle button");
+    assert.equal(reRenderedLaneBtn.getAttribute("aria-expanded"), "false");
+
+    // resetSession clears expandedRoleKeys while keeping By Role preference
+    drawer.resetSession();
+    drawer.render(renderInput);
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row").length, 3);
+    assert.equal(swimlanesBody.querySelectorAll(".lane-row.is-role-member").length, 0);
+
+    // New drawer instance restores By Role state from localStorage
+    const root2 = new FakeElement("div");
+    const drawer2 = new webDrawerMod.TimelineSwimlaneDrawer(root2, {
+      onSeekIndex: () => {},
+      onAxisChange: () => {},
+      onCompressGapsChange: () => {},
+      onJumpTarget: () => {},
+      onFilterChange: () => {},
+      onSearchCycle: () => {},
+      onHide: () => {},
+    });
+    assert.equal(root2.querySelector("[data-tl-group-role]")!.getAttribute("aria-pressed"), "true");
+
+    // Throwing localStorage fallback (SecurityError on getItem/setItem)
+    const winObj = (globalThis as unknown as { window: { localStorage: unknown } }).window;
+    const origStorage = winObj.localStorage;
+    winObj.localStorage = {
+      getItem: () => {
+        throw new Error("SecurityError: storage disabled");
+      },
+      setItem: () => {
+        throw new Error("SecurityError: storage disabled");
+      },
+      removeItem: () => {
+        throw new Error("SecurityError: storage disabled");
+      },
+    };
+    try {
+      const root3 = new FakeElement("div");
+      const drawer3 = new webDrawerMod.TimelineSwimlaneDrawer(root3, {
+        onSeekIndex: () => {},
+        onAxisChange: () => {},
+        onCompressGapsChange: () => {},
+        onJumpTarget: () => {},
+        onFilterChange: () => {},
+        onSearchCycle: () => {},
+        onHide: () => {},
+      });
+      drawer3.setOpen(true);
+      drawer3.render(renderInput);
+      const btn3 = root3.querySelector("[data-tl-group-role]")!;
+      assert.equal(btn3.getAttribute("aria-pressed"), "false");
+      btn3.dispatchEvent({ type: "click" });
+      assert.equal(btn3.getAttribute("aria-pressed"), "true");
+      assert.equal(root3.querySelectorAll("[data-tl-swimlanes] .lane-row").length, 3);
+      drawer3.dispose();
+    } finally {
+      winObj.localStorage = origStorage;
+    }
+
+    drawer2.dispose();
     drawer.dispose();
   });
 

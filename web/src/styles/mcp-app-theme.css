@@ -458,6 +458,7 @@ body {
 }
 
 :root[data-theme="light"] .lane-agent-btn,
+:root[data-theme="light"] .lane-role-toggle,
 :root[data-theme="light"] .tl-chip,
 :root[data-theme="light"] .tl-btn {
   background: var(--panel);
@@ -466,11 +467,34 @@ body {
 }
 
 :root[data-theme="light"] .lane-agent-btn:hover,
+:root[data-theme="light"] .lane-role-toggle:hover,
 :root[data-theme="light"] .tl-chip:hover:not(:disabled),
 :root[data-theme="light"] .tl-btn:hover:not(:disabled) {
   background: var(--panel-2);
   border-color: #0284c7;
   color: var(--text-strong);
+}
+
+:root[data-theme="light"] .lane-row.is-role-group .lane-agent-btn {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .lane-row.is-role-group.is-expanded .lane-role-toggle {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #059669;
+}
+
+:root[data-theme="light"] .lane-role-count {
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .lane-row.is-role-member .lane-agent-btn {
+  background: var(--panel);
+  border-left-color: #0284c7;
 }
 
 :root[data-theme="light"] .tl-btn.play {

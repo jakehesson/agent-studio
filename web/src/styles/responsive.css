@@ -812,6 +812,15 @@
     content: none;
   }
 
+  .lane-role-btn {
+    padding: 2px 4px;
+    gap: 3px;
+  }
+
+  .lane-role-btn .lane-depth-dot {
+    display: none;
+  }
+
   .drawer-toolbar {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1247,6 +1256,15 @@
   .app-shell[data-mcp-app="1"] .timeline-deck {
     --rail-w: 104px;
   }
+  .app-shell[data-embed="1"] .lane-role-btn,
+  .app-shell[data-mcp-app="1"] .lane-role-btn {
+    padding: 2px 4px;
+    gap: 3px;
+  }
+  .app-shell[data-embed="1"] .lane-role-btn .lane-depth-dot,
+  .app-shell[data-mcp-app="1"] .lane-role-btn .lane-depth-dot {
+    display: none;
+  }
   .app-shell[data-embed="1"] .swimlane-drawer,
   .app-shell[data-mcp-app="1"] .swimlane-drawer {
     position: absolute;
@@ -1397,11 +1415,16 @@
   }
   .tl-btn,
   .tl-chip,
+  [data-tl-group-role],
   .timeline-deck .seg-btn,
   .lane-agent-btn,
+  .lane-role-toggle,
   .scrub-to-btn {
     min-height: 44px;
     min-width: 44px;
+  }
+  .lane-role-btn {
+    min-width: 0;
   }
   .tl-btn.play {
     min-width: 46px;
@@ -1667,6 +1690,19 @@
   }
   .msc-textarea {
     font-size: max(1rem, 1em);
+  }
+}
+
+@media (max-width: 639px) and (pointer: coarse) {
+  .timeline-deck {
+    --rail-w: 134px;
+  }
+}
+
+@media (max-width: 560px) and (pointer: coarse) {
+  .app-shell[data-embed="1"] .timeline-deck,
+  .app-shell[data-mcp-app="1"] .timeline-deck {
+    --rail-w: 134px;
   }
 }
 
@@ -2010,6 +2046,8 @@
   .minimap-track,
   .lane-track,
   .lane-agent-btn,
+  .lane-role-toggle,
+  .lane-role-count,
   .idle-break-badge,
   .live-pill,
   .scrub-to-btn,
@@ -2054,6 +2092,12 @@
     border-inline: 1px dashed CanvasText;
   }
 
+  .lane-row.is-role-group.is-expanded .lane-role-toggle {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
   .tl-chip[aria-pressed="true"],
   .timeline-deck .seg-btn[aria-pressed="true"],
   .lane-pin.is-passive {
@@ -2067,6 +2111,7 @@
   .tl-track-wrap:focus-visible,
   .drawer-resizer:focus-visible,
   .lane-agent-btn:focus-visible,
+  .lane-role-toggle:focus-visible,
   .lane-pin:focus-visible,
   .live-pill:focus-visible,
   .scrub-to-btn:focus-visible {

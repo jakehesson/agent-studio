@@ -26,6 +26,8 @@ export type TimelineSpanStatus =
 export interface TimelineAgentLane {
   agentId: string;
   label: string;
+  roleKey: string;
+  roleLabel: string;
   parentAgentId?: string;
   depth: number;
   colorIndex: number;
@@ -33,6 +35,33 @@ export interface TimelineAgentLane {
   lastIdx: number;
   spans: TimelineStateSpan[];
   pins: TimelinePin[];
+}
+
+export interface TimelineRoleGroupRow {
+  isRoleGroup: true;
+  isRoleMember?: false;
+  roleKey: string;
+  roleLabel: string;
+  memberAgentIds: string[];
+  memberCount: number;
+  expanded: boolean;
+  depth: number;
+  lane: TimelineAgentLane;
+}
+
+export interface TimelineRoleMemberRow {
+  isRoleGroup?: false;
+  isRoleMember: true;
+  parentRoleKey: string;
+  depth: 1;
+  lane: TimelineAgentLane;
+}
+
+export type TimelineDisplayRow = TimelineRoleGroupRow | TimelineRoleMemberRow;
+
+export interface TimelineGroupedView {
+  rows: TimelineDisplayRow[];
+  arcs: TimelineHandoffArc[];
 }
 
 export interface TimelineStateSpan {
@@ -363,6 +392,7 @@ export function indexFromNormalizedPos(
 interface MutableLaneState {
   agentId: string;
   label: string;
+  explicitRole?: string;
   parentAgentId?: string;
   firstIdx: number;
   lastIdx: number;
@@ -374,6 +404,151 @@ interface MutableLaneState {
   waitingReason: string | null;
   reportedDone: boolean;
   lastBreakCount: number;
+}
+
+const GENERIC_ROLE_SLUGS = new Set([
+  "specialist-subagent",
+  "specialist",
+  "specialist-agent",
+  "sub-agent",
+  "subagent",
+  "assistant",
+  "task",
+  "runsubagent",
+  "agent",
+  "worker",
+  "adhoc",
+  "ad-hoc",
+  "explore",
+  "general-purpose",
+  "general",
+]);
+
+const IDE_PREFIX_TOKENS = new Set(["ag", "cc", "gh", "vsc", "av", "vs", "mc"]);
+
+function normRoleSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function stripRoleIdePrefix(slug: string): string {
+  return slug.replace(/^(?:ag|cc|gh|vsc|av|vs|mc)-/, "");
+}
+
+function stripTimelineInstanceSuffix(raw: string): string {
+  let s = raw.trim();
+  for (let i = 0; i < 3; i++) {
+    const next = s
+      .replace(
+        /(?:\s+#?\d+|\s*\(\d+\)|[-_:](?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?=[0-9a-f]*\d)[0-9a-f]{6,}|[0-9a-f]{8,}|run[-_:]?\d+|\d+)|#\d+)$/i,
+        ""
+      )
+      .trim();
+    if (next === s || !next) break;
+    s = next;
+  }
+  return s;
+}
+
+function isOpaqueTimelineActorId(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
+    return true;
+  }
+  // Strip IDE prefix before stripping instance suffixes so `ag-a1b2c3d4` and `cc-12345` stay opaque
+  const withoutIde = stripRoleIdePrefix(normRoleSlug(s));
+  if (!withoutIde) return true;
+  const stripped = stripTimelineInstanceSuffix(withoutIde);
+  if (!stripped) return true;
+  if (/^(?:agent-|subagent-|run-|task-)?(?:(?=[0-9a-f]*\d)[0-9a-f]{6,}|[0-9a-f]{8,})$/i.test(stripped)) {
+    return true;
+  }
+  return /^\d+$/.test(stripped);
+}
+
+function isGenericRolePlaceholder(raw: string | undefined | null): boolean {
+  if (!raw) return false;
+  const s = stripRoleIdePrefix(normRoleSlug(stripTimelineInstanceSuffix(raw)));
+  return !s || GENERIC_ROLE_SLUGS.has(s);
+}
+
+function formatRoleLabel(raw: string, slug: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return formatActorName(slug);
+  if (/[-_]/.test(trimmed) || trimmed === trimmed.toLowerCase()) {
+    return formatActorName(slug);
+  }
+  return trimmed;
+}
+
+function resolveTimelineLaneRole(
+  agentId: string,
+  rootId: string,
+  laneLabel: string,
+  explicitRole?: string,
+  agentSnapshot?: AgentNodeSnapshot,
+  labelMap?: Map<string, string>
+): { roleKey: string; roleLabel: string } {
+  if (agentId === rootId) {
+    return {
+      roleKey: "root",
+      roleLabel: laneLabel || formatActorName(agentId, labelMap, agentSnapshot?.label),
+    };
+  }
+
+  const guardNonRootKey = (slug: string): string =>
+    slug === "root" ? "sub:root" : slug;
+
+  const tryCandidate = (
+    raw: string | undefined | null,
+    rejectGeneric: boolean
+  ): { roleKey: string; roleLabel: string } | null => {
+    const text = raw?.trim() ?? "";
+    if (!text) return null;
+    if (isOpaqueTimelineActorId(text)) return null;
+    const stripped = stripTimelineInstanceSuffix(text);
+    if (!stripped || isOpaqueTimelineActorId(stripped)) return null;
+    if (rejectGeneric && isGenericRolePlaceholder(stripped)) return null;
+    const slug = stripRoleIdePrefix(normRoleSlug(stripped));
+    if (!slug || IDE_PREFIX_TOKENS.has(slug)) return null;
+    const safeKey = guardNonRootKey(slug);
+    return {
+      roleKey: safeKey,
+      roleLabel: formatRoleLabel(stripped, slug),
+    };
+  };
+
+  // 1. Explicit role metadata from AgentNodeSnapshot or subagent_spawn payload
+  const roleCand =
+    tryCandidate(agentSnapshot?.role, true) ?? tryCandidate(explicitRole, true);
+  if (roleCand) return roleCand;
+
+  // 2. Normalized agentId (stripping trailing -1, -2, _3, #2, UUID/hex suffixes)
+  const idCand = tryCandidate(agentId, true);
+  if (idCand) return idCand;
+
+  // 3. Explicit label from AgentNodeSnapshot / labelMap / event label
+  const labelCand =
+    tryCandidate(agentSnapshot?.label, true) ??
+    tryCandidate(labelMap?.get(agentId), true) ??
+    tryCandidate(laneLabel, true);
+  if (labelCand) return labelCand;
+
+  // 4. Generic non-opaque fallback (e.g. worker-1 / worker-2 when no role metadata exists)
+  const genericFallback =
+    tryCandidate(agentId, false) ??
+    tryCandidate(agentSnapshot?.label, false) ??
+    tryCandidate(laneLabel, false);
+  if (genericFallback) return genericFallback;
+
+  const fallbackSlug = guardNonRootKey(normRoleSlug(agentId) || agentId);
+  return {
+    roleKey: fallbackSlug,
+    roleLabel: laneLabel || formatActorName(agentId, labelMap),
+  };
 }
 
 function resolveRootAgentId(
@@ -460,8 +635,10 @@ export function buildTimelineModel(
   const rootId = resolveRootAgentId(events, options);
   const labelMap = new Map<string, string>();
   const parentSeedMap = new Map<string, string>();
+  const agentSnapshotMap = new Map<string, AgentNodeSnapshot>();
   if (options?.agents) {
     for (const a of options.agents) {
+      agentSnapshotMap.set(a.id, a);
       if (a.label) labelMap.set(a.id, a.label);
       if (a.parentAgentId) parentSeedMap.set(a.id, a.parentAgentId);
     }
@@ -485,7 +662,8 @@ export function buildTimelineModel(
     agentId: string,
     idx: number,
     explicitLabel?: string,
-    parentAgentId?: string
+    parentAgentId?: string,
+    explicitRole?: string
   ): MutableLaneState => {
     let lane = laneById.get(agentId);
     if (!lane) {
@@ -494,6 +672,7 @@ export function buildTimelineModel(
       lane = {
         agentId,
         label,
+        ...(explicitRole ? { explicitRole } : {}),
         parentAgentId: resolvedParent && resolvedParent !== agentId ? resolvedParent : undefined,
         firstIdx: idx,
         lastIdx: idx,
@@ -510,6 +689,9 @@ export function buildTimelineModel(
     } else {
       if (explicitLabel && (lane.label === lane.agentId || lane.label === "Subagent")) {
         lane.label = formatActorName(agentId, labelMap, explicitLabel);
+      }
+      if (explicitRole && !lane.explicitRole) {
+        lane.explicitRole = explicitRole;
       }
       if (parentAgentId && !lane.parentAgentId && parentAgentId !== agentId) {
         lane.parentAgentId = parentAgentId;
@@ -671,12 +853,15 @@ export function buildTimelineModel(
           ev.targetAgentId ||
           (typeof ev.payload?.targetAgentId === "string" && ev.payload.targetAgentId) ||
           "subagent";
+        const childRole =
+          (typeof ev.payload?.role === "string" && ev.payload.role.trim()) ||
+          (typeof ev.payload?.agentType === "string" && ev.payload.agentType.trim()) ||
+          undefined;
         const childLabel =
           (typeof ev.payload?.agentLabel === "string" && ev.payload.agentLabel.trim()) ||
-          (typeof ev.payload?.agentType === "string" && ev.payload.agentType.trim()) ||
-          (typeof ev.payload?.role === "string" && ev.payload.role.trim()) ||
+          childRole ||
           undefined;
-        const childLane = ensureLane(childId, i, childLabel, actorId);
+        const childLane = ensureLane(childId, i, childLabel, actorId, childRole);
         childLane.reportedDone = false;
         childLane.hasBlocker = err;
         pushSpan(
@@ -806,9 +991,19 @@ export function buildTimelineModel(
     laneIndexByAgentId.set(lane.agentId, idx);
     const depth = computeAgentDepth(lane.agentId, rootId, laneById);
     const colorIndex = lane.agentId === rootId ? 0 : 1 + ((idx > 0 ? idx - 1 : 0) % 7);
+    const roleMeta = resolveTimelineLaneRole(
+      lane.agentId,
+      rootId,
+      lane.label,
+      lane.explicitRole,
+      agentSnapshotMap.get(lane.agentId),
+      labelMap
+    );
     return {
       agentId: lane.agentId,
       label: lane.label,
+      roleKey: roleMeta.roleKey,
+      roleLabel: roleMeta.roleLabel,
       ...(lane.parentAgentId ? { parentAgentId: lane.parentAgentId } : {}),
       depth,
       colorIndex,
@@ -857,6 +1052,142 @@ export function buildTimelineModel(
     densityBuckets,
     arcs,
     indexByEventId,
+  };
+}
+
+/**
+ * Collapses multi-instance agent lanes by normalized `roleKey` while preserving
+ * 100% of pins, ordering merged spans, optionally expanding individual member
+ * sub-lanes, and remapping SVG handoff arcs to visible row indices.
+ */
+export function buildRoleGroupedLanes(
+  lanes: ReadonlyArray<TimelineAgentLane>,
+  arcs: ReadonlyArray<TimelineHandoffArc>,
+  expandedRoleKeys?: ReadonlySet<string>
+): TimelineGroupedView {
+  if (lanes.length === 0) {
+    return { rows: [], arcs: [] };
+  }
+
+  const groupOrder: string[] = [];
+  const membersByRole = new Map<string, TimelineAgentLane[]>();
+
+  for (const lane of lanes) {
+    const key = lane.roleKey || lane.agentId;
+    let bucket = membersByRole.get(key);
+    if (!bucket) {
+      bucket = [];
+      membersByRole.set(key, bucket);
+      groupOrder.push(key);
+    }
+    bucket.push(lane);
+  }
+
+  const rows: TimelineDisplayRow[] = [];
+  const rowIndexByAgentId = new Map<string, number>();
+
+  for (const roleKey of groupOrder) {
+    const members = membersByRole.get(roleKey)!;
+    const first = members[0]!;
+    const memberCount = members.length;
+
+    if (memberCount === 1) {
+      const rowIdx = rows.length;
+      rows.push({
+        isRoleGroup: true,
+        roleKey,
+        roleLabel: first.roleLabel || first.label,
+        memberAgentIds: [first.agentId],
+        memberCount: 1,
+        expanded: false,
+        depth: first.depth,
+        lane: first,
+      });
+      rowIndexByAgentId.set(first.agentId, rowIdx);
+      continue;
+    }
+
+    const expanded = Boolean(expandedRoleKeys?.has(roleKey));
+    const mergedSpans: TimelineStateSpan[] = [];
+    const mergedPins: TimelinePin[] = [];
+    let firstIdx = first.firstIdx;
+    let lastIdx = first.lastIdx;
+
+    for (const m of members) {
+      if (m.firstIdx < firstIdx) firstIdx = m.firstIdx;
+      if (m.lastIdx > lastIdx) lastIdx = m.lastIdx;
+      for (const s of m.spans) mergedSpans.push(s);
+      for (const p of m.pins) mergedPins.push(p);
+    }
+
+    mergedSpans.sort(
+      (a, b) =>
+        a.startIdx - b.startIdx ||
+        a.endIdx - b.endIdx ||
+        a.agentId.localeCompare(b.agentId)
+    );
+    mergedPins.sort(
+      (a, b) => a.index - b.index || a.eventId.localeCompare(b.eventId)
+    );
+
+    const roleLabel = first.roleLabel || first.label;
+    const groupRowIdx = rows.length;
+    rows.push({
+      isRoleGroup: true,
+      roleKey,
+      roleLabel,
+      memberAgentIds: members.map((m) => m.agentId),
+      memberCount,
+      expanded,
+      depth: first.depth,
+      lane: {
+        agentId: `role:${roleKey}`,
+        label: roleLabel,
+        roleKey,
+        roleLabel,
+        depth: first.depth,
+        colorIndex: first.colorIndex,
+        firstIdx,
+        lastIdx,
+        spans: mergedSpans,
+        pins: mergedPins,
+      },
+    });
+
+    if (expanded) {
+      for (const member of members) {
+        const memberRowIdx = rows.length;
+        rows.push({
+          isRoleMember: true,
+          parentRoleKey: roleKey,
+          depth: 1,
+          lane: member,
+        });
+        rowIndexByAgentId.set(member.agentId, memberRowIdx);
+      }
+    } else {
+      for (const member of members) {
+        rowIndexByAgentId.set(member.agentId, groupRowIdx);
+      }
+    }
+  }
+
+  const remappedArcs: TimelineHandoffArc[] = [];
+  for (const arc of arcs) {
+    const fromLaneIdx = rowIndexByAgentId.get(arc.fromAgentId);
+    const toLaneIdx = rowIndexByAgentId.get(arc.toAgentId);
+    if (fromLaneIdx === undefined || toLaneIdx === undefined) continue;
+    if (fromLaneIdx === toLaneIdx) continue;
+    remappedArcs.push({
+      ...arc,
+      fromLaneIdx,
+      toLaneIdx,
+    });
+  }
+
+  return {
+    rows,
+    arcs: remappedArcs,
   };
 }
 

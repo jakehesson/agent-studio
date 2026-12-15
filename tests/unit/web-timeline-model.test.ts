@@ -44,6 +44,8 @@ interface TimelinePin {
 interface TimelineAgentLane {
   agentId: string;
   label: string;
+  roleKey: string;
+  roleLabel: string;
   parentAgentId?: string;
   depth: number;
   colorIndex: number;
@@ -51,6 +53,33 @@ interface TimelineAgentLane {
   lastIdx: number;
   spans: TimelineStateSpan[];
   pins: TimelinePin[];
+}
+
+interface TimelineRoleGroupRow {
+  isRoleGroup: true;
+  isRoleMember?: false;
+  roleKey: string;
+  roleLabel: string;
+  memberAgentIds: string[];
+  memberCount: number;
+  expanded: boolean;
+  depth: number;
+  lane: TimelineAgentLane;
+}
+
+interface TimelineRoleMemberRow {
+  isRoleGroup?: false;
+  isRoleMember: true;
+  parentRoleKey: string;
+  depth: 1;
+  lane: TimelineAgentLane;
+}
+
+type TimelineDisplayRow = TimelineRoleGroupRow | TimelineRoleMemberRow;
+
+interface TimelineGroupedView {
+  rows: TimelineDisplayRow[];
+  arcs: TimelineHandoffArc[];
 }
 
 interface TimelineHandoffArc {
@@ -141,6 +170,11 @@ interface TimelineModelModule {
       rootAgentId?: string;
     }
   ): TimelineModel;
+  buildRoleGroupedLanes(
+    lanes: ReadonlyArray<TimelineAgentLane>,
+    arcs: ReadonlyArray<TimelineHandoffArc>,
+    expandedRoleKeys?: ReadonlySet<string>
+  ): TimelineGroupedView;
   createTimelineModelMemoizer(): {
     get(
       events: ReadonlyArray<NormalizedEvent>,
@@ -592,6 +626,320 @@ describe("timelineModel.ts pure engine", () => {
     assert.equal(model.projection.breaks.length, 1);
     assert.equal(model.projection.breaks[0]?.afterIdx, 4);
     assert.equal(model.projection.breaks[0]?.label, "|| 31s");
+  });
+
+  it("normalizes lane roleKey/roleLabel and groups multi-instance lanes via buildRoleGroupedLanes (S1-149)", () => {
+    const base = 1797308000;
+    const agents: AgentNodeSnapshot[] = [
+      {
+        id: "root",
+        label: "Coordinator",
+        ide: "antigravity",
+        status: "WORKING",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "frontend-engineer-1",
+        label: "Frontend Engineer #1",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "WORKING",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "frontend-engineer_2",
+        label: "Frontend Engineer #2",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "ag-opaque-deadbeef",
+        label: "Frontend Engineer #3",
+        role: "frontend-engineer",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "qa-validator#1",
+        label: "QA Validator",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "sub-root-1",
+        label: "Root Helper",
+        role: "root",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+    ];
+
+    const events: NormalizedEvent[] = [
+      makeEvent({ id: "g0", agentId: "root", kind: "user_input", epoch: base, summary: "Kickoff" }),
+      makeEvent({
+        id: "g1",
+        agentId: "root",
+        targetAgentId: "frontend-engineer-1",
+        kind: "subagent_spawn",
+        epoch: base + 1,
+        summary: "Spawn FE 1",
+      }),
+      makeEvent({
+        id: "g2",
+        agentId: "frontend-engineer-1",
+        parentAgentId: "root",
+        kind: "tool_start",
+        toolName: "edit_file",
+        epoch: base + 2,
+        summary: "Edit styles",
+      }),
+      makeEvent({
+        id: "g3",
+        agentId: "root",
+        targetAgentId: "frontend-engineer_2",
+        kind: "subagent_spawn",
+        epoch: base + 3,
+        summary: "Spawn FE 2",
+      }),
+      makeEvent({
+        id: "g4",
+        agentId: "frontend-engineer_2",
+        parentAgentId: "root",
+        kind: "tool_end",
+        toolName: "run_command",
+        epoch: base + 4,
+        summary: "Build failed",
+        payload: { isError: true },
+      }),
+      makeEvent({
+        id: "g5",
+        agentId: "frontend-engineer-1",
+        targetAgentId: "ag-opaque-deadbeef",
+        kind: "subagent_spawn",
+        epoch: base + 5,
+        summary: "Intra-role handoff to FE 3",
+      }),
+      makeEvent({
+        id: "g6",
+        agentId: "root",
+        targetAgentId: "qa-validator#1",
+        kind: "subagent_spawn",
+        epoch: base + 6,
+        summary: "Spawn QA",
+      }),
+      makeEvent({
+        id: "g7",
+        agentId: "root",
+        targetAgentId: "sub-root-1",
+        kind: "subagent_spawn",
+        epoch: base + 7,
+        summary: "Spawn sub-root helper",
+      }),
+    ];
+
+    const model = timelineModelMod.buildTimelineModel(events, {
+      axis: "index",
+      compressGaps: false,
+      agents,
+      rootAgentId: "root",
+    });
+
+    assert.equal(model.lanes.length, 6);
+    assert.equal(model.lanes[0]?.roleKey, "root");
+    assert.equal(model.lanes[1]?.roleKey, "frontend-engineer");
+    assert.equal(model.lanes[1]?.roleLabel, "Frontend Engineer");
+    assert.equal(model.lanes[2]?.roleKey, "frontend-engineer");
+    assert.equal(model.lanes[3]?.roleKey, "frontend-engineer");
+    assert.equal(model.lanes[4]?.roleKey, "qa-validator");
+    assert.equal(model.lanes[4]?.roleLabel, "QA Validator");
+    // Root keeps dedicated "root" key separate from any subagent
+    assert.notEqual(model.lanes[5]?.roleKey, "root");
+
+    // Collapsed view: 4 rows (root, frontend-engineer x3, qa-validator x1, sub:root x1)
+    const collapsed = timelineModelMod.buildRoleGroupedLanes(model.lanes, model.arcs);
+    assert.equal(collapsed.rows.length, 4);
+
+    const feGroup = collapsed.rows[1]!;
+    assert.equal(feGroup.isRoleGroup, true);
+    if (feGroup.isRoleGroup) {
+      assert.equal(feGroup.roleKey, "frontend-engineer");
+      assert.equal(feGroup.memberCount, 3);
+      assert.deepEqual(feGroup.memberAgentIds, [
+        "frontend-engineer-1",
+        "frontend-engineer_2",
+        "ag-opaque-deadbeef",
+      ]);
+      assert.equal(feGroup.expanded, false);
+      assert.equal(feGroup.lane.colorIndex, model.lanes[1]!.colorIndex);
+      // 100% non-drop pins retained across all 3 members (g4 error + g5 intra-role spawn)
+      assert.deepEqual(
+        feGroup.lane.pins.map((p) => p.eventId),
+        ["g4", "g5"]
+      );
+      assert.ok(feGroup.lane.spans.length >= 4);
+    }
+
+    // Intra-role self-arc g5 (FE1 -> FE3) is omitted when collapsed; cross-row arcs remap cleanly
+    assert.equal(
+      collapsed.arcs.some((a) => a.eventId === "g5"),
+      false,
+      "omits degenerate collapsed intra-role self-arc"
+    );
+    assert.deepEqual(
+      collapsed.arcs.map((a) => ({ id: a.eventId, from: a.fromLaneIdx, to: a.toLaneIdx })),
+      [
+        { id: "g1", from: 0, to: 1 },
+        { id: "g3", from: 0, to: 1 },
+        { id: "g6", from: 0, to: 2 },
+        { id: "g7", from: 0, to: 3 },
+      ]
+    );
+
+    // Expanded view for frontend-engineer + qa-validator (singleton should NOT emit child row!)
+    const expanded = timelineModelMod.buildRoleGroupedLanes(
+      model.lanes,
+      model.arcs,
+      new Set(["frontend-engineer", "qa-validator"])
+    );
+    // Rows: 0:root, 1:FE group, 2:FE1, 3:FE2, 4:FE3, 5:QA singleton, 6:sub-root singleton
+    assert.equal(expanded.rows.length, 7);
+    assert.equal(expanded.rows[1]?.isRoleGroup, true);
+    if (expanded.rows[1]?.isRoleGroup) {
+      assert.equal(expanded.rows[1].expanded, true);
+    }
+    assert.equal(expanded.rows[2]?.isRoleMember, true);
+    assert.equal(expanded.rows[3]?.isRoleMember, true);
+    assert.equal(expanded.rows[4]?.isRoleMember, true);
+    if (expanded.rows[2]?.isRoleMember) {
+      assert.equal(expanded.rows[2].parentRoleKey, "frontend-engineer");
+      assert.equal(expanded.rows[2].depth, 1);
+      assert.equal(expanded.rows[2].lane.agentId, "frontend-engineer-1");
+    }
+    assert.equal(expanded.rows[5]?.isRoleGroup, true);
+    if (expanded.rows[5]?.isRoleGroup) {
+      assert.equal(expanded.rows[5].memberCount, 1);
+      assert.equal(expanded.rows[5].expanded, false);
+    }
+
+    // Arcs remap to exact member row indices and intra-role arc g5 (FE1@2 -> FE3@4) reappears!
+    assert.deepEqual(
+      expanded.arcs.map((a) => ({ id: a.eventId, from: a.fromLaneIdx, to: a.toLaneIdx })),
+      [
+        { id: "g1", from: 0, to: 2 },
+        { id: "g3", from: 0, to: 3 },
+        { id: "g5", from: 2, to: 4 },
+        { id: "g6", from: 0, to: 5 },
+        { id: "g7", from: 0, to: 6 },
+      ]
+    );
+  });
+
+  it("does not collapse IDE-prefixed opaque IDs (ag-a1b2c3d4, cc-12345) into bare 'ag' or 'cc' (S1-149)", () => {
+    const base = 1797308500;
+    const agents: AgentNodeSnapshot[] = [
+      {
+        id: "root",
+        label: "Coordinator",
+        ide: "antigravity",
+        status: "WORKING",
+        toolCalls: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "ag-a1b2c3d4",
+        label: "Frontend Engineer",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "ag-99887766",
+        label: "Frontend Engineer #2",
+        parentAgentId: "root",
+        ide: "antigravity",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "cc-12345",
+        label: "Backend Engineer",
+        parentAgentId: "root",
+        ide: "claude-code",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+      {
+        id: "cc-67890",
+        label: "cc-67890",
+        parentAgentId: "root",
+        ide: "claude-code",
+        status: "DONE",
+        toolCalls: 1,
+        messagesSent: 0,
+        messagesReceived: 0,
+      },
+    ];
+
+    const events: NormalizedEvent[] = [
+      makeEvent({ id: "op0", agentId: "root", kind: "user_input", epoch: base }),
+      makeEvent({ id: "op1", agentId: "ag-a1b2c3d4", parentAgentId: "root", kind: "tool_start", epoch: base + 1 }),
+      makeEvent({ id: "op2", agentId: "ag-99887766", parentAgentId: "root", kind: "tool_start", epoch: base + 2 }),
+      makeEvent({ id: "op3", agentId: "cc-12345", parentAgentId: "root", kind: "tool_start", epoch: base + 3 }),
+      makeEvent({ id: "op4", agentId: "cc-67890", parentAgentId: "root", kind: "tool_start", epoch: base + 4 }),
+      makeEvent({ id: "op5", agentId: "ag-deadbeef", parentAgentId: "root", kind: "tool_start", epoch: base + 5 }),
+    ];
+
+    const model = timelineModelMod.buildTimelineModel(events, {
+      axis: "index",
+      compressGaps: false,
+      agents,
+      rootAgentId: "root",
+    });
+
+    const byId = new Map(model.lanes.map((l) => [l.agentId, l]));
+    assert.equal(byId.get("ag-a1b2c3d4")?.roleKey, "frontend-engineer");
+    assert.equal(byId.get("ag-99887766")?.roleKey, "frontend-engineer");
+    assert.equal(byId.get("cc-12345")?.roleKey, "backend-engineer");
+    assert.notEqual(byId.get("ag-a1b2c3d4")?.roleKey, "ag");
+    assert.notEqual(byId.get("cc-12345")?.roleKey, "cc");
+    // Unlabeled opaque IDs retain distinct fallback roleKeys rather than collapsing into "ag" / "cc"
+    assert.equal(byId.get("cc-67890")?.roleKey, "cc-67890");
+    assert.equal(byId.get("ag-deadbeef")?.roleKey, "ag-deadbeef");
+
+    const grouped = timelineModelMod.buildRoleGroupedLanes(model.lanes, model.arcs);
+    // Rows: root, frontend-engineer (x2), backend-engineer (x1), cc-67890 (x1), ag-deadbeef (x1)
+    assert.equal(grouped.rows.length, 5);
+    const feGroup = grouped.rows.find((r) => r.isRoleGroup && r.roleKey === "frontend-engineer");
+    assert.ok(feGroup && feGroup.isRoleGroup);
+    assert.equal(feGroup.memberCount, 2);
   });
 
   it("matches O(log N) indexFromNormalizedPos with brute-force across index, compressed wall, and linear wall", () => {

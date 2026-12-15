@@ -1,7 +1,11 @@
 import {
+  buildRoleGroupedLanes,
   MIN_ZOOM_SPAN,
+  type TimelineAgentLane,
   type TimelineAxisMode,
+  type TimelineDisplayRow,
   type TimelineFilterResult,
+  type TimelineHandoffArc,
   type TimelineJumpTarget,
   type TimelineKindFilter,
   type TimelineModel,
@@ -9,6 +13,7 @@ import {
 import { escHtml, fmtTimecode, formatActorName, trunc } from "../utils.js";
 
 const DRAWER_HEIGHT_STORAGE_KEY = "agentStudio.timeline.drawerHeight";
+const GROUP_ROLE_STORAGE_KEY = "agent-studio:timeline-group-role:v1";
 const MIN_DRAWER_HEIGHT = 150;
 const MAX_DRAWER_HEIGHT = 420;
 const DEFAULT_DRAWER_HEIGHT = 236;
@@ -76,12 +81,33 @@ function saveDrawerHeight(heightPx: number): void {
   }
 }
 
+function loadSavedGroupByRole(): boolean {
+  try {
+    return window.localStorage.getItem(GROUP_ROLE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveGroupByRole(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(GROUP_ROLE_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function escapeAttrSelector(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 export class TimelineSwimlaneDrawer {
   private root: HTMLElement;
   private cb: SwimlaneDrawerCallbacks;
 
   private resizerEl!: HTMLElement;
   private compressBtn!: HTMLButtonElement;
+  private groupRoleBtn!: HTMLButtonElement;
   private searchInput!: HTMLInputElement;
   private searchCountEl!: HTMLElement;
   private minimapTrackEl!: HTMLElement;
@@ -92,9 +118,11 @@ export class TimelineSwimlaneDrawer {
 
   private open = false;
   private drawerHeightPx = loadSavedDrawerHeight();
+  private groupByRole = loadSavedGroupByRole();
   private zoomStart = 0;
   private zoomEnd = 1;
   private collapsedAgents = new Set<string>();
+  private expandedRoleKeys = new Set<string>();
 
   private lastRenderedModelRef: TimelineModel | null = null;
   private lastMinimapModelRef: TimelineModel | null = null;
@@ -145,6 +173,13 @@ export class TimelineSwimlaneDrawer {
             hidden
             title="Collapse silent idle gaps >15s"
           >Compress &gt;15s</button>
+          <button
+            type="button"
+            class="tl-chip"
+            data-tl-group-role
+            aria-pressed="${String(this.groupByRole)}"
+            title="Group subagent lanes by role"
+          >By Role</button>
           <button type="button" class="tl-chip err" data-tl-jump="prev-error" title="Previous error ([)">&lsaquo; Err</button>
           <button type="button" class="tl-chip err" data-tl-jump="next-error" title="Next error (])">Err &rsaquo;</button>
           <button type="button" class="tl-chip prompt" data-tl-jump="next-prompt" title="Jump to next human prompt">Prompt</button>
@@ -203,6 +238,7 @@ export class TimelineSwimlaneDrawer {
 
     this.resizerEl = this.root.querySelector("[data-tl-resizer]") as HTMLElement;
     this.compressBtn = this.root.querySelector("[data-tl-compress]") as HTMLButtonElement;
+    this.groupRoleBtn = this.root.querySelector("[data-tl-group-role]") as HTMLButtonElement;
     this.searchInput = this.root.querySelector("[data-tl-search]") as HTMLInputElement;
     this.searchCountEl = this.root.querySelector("[data-tl-search-count]") as HTMLElement;
     this.minimapTrackEl = this.root.querySelector("[data-tl-minimap]") as HTMLElement;
@@ -272,6 +308,7 @@ export class TimelineSwimlaneDrawer {
     this.zoomStart = 0;
     this.zoomEnd = 1;
     this.collapsedAgents.clear();
+    this.expandedRoleKeys.clear();
     this.lastRenderedModelRef = null;
     this.lastMinimapModelRef = null;
     this.lastOverlaySignature = "";
@@ -420,6 +457,15 @@ export class TimelineSwimlaneDrawer {
       this.cb.onCompressGapsChange(!cur);
     });
 
+    this.groupRoleBtn.addEventListener("click", () => {
+      this.groupByRole = !this.groupByRole;
+      saveGroupByRole(this.groupByRole);
+      this.groupRoleBtn.setAttribute("aria-pressed", String(this.groupByRole));
+      if (this.lastInput) {
+        this.renderSwimlanes(this.lastInput);
+      }
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>("[data-tl-jump]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const jump = btn.dataset.tlJump;
@@ -566,6 +612,19 @@ export class TimelineSwimlaneDrawer {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
+      const roleToggleBtn = target.closest<HTMLButtonElement>("[data-tl-role-toggle]");
+      if (roleToggleBtn) {
+        const roleKey = roleToggleBtn.dataset.tlRoleToggle;
+        if (roleKey) {
+          if (this.expandedRoleKeys.has(roleKey)) this.expandedRoleKeys.delete(roleKey);
+          else this.expandedRoleKeys.add(roleKey);
+          if (this.lastInput) {
+            this.renderSwimlanes(this.lastInput);
+          }
+        }
+        return;
+      }
+
       const laneBtn = target.closest<HTMLButtonElement>("[data-toggle-lane]");
       if (laneBtn) {
         const id = laneBtn.dataset.toggleLane;
@@ -597,6 +656,7 @@ export class TimelineSwimlaneDrawer {
 
     this.compressBtn.hidden = input.axis !== "wall";
     this.compressBtn.setAttribute("aria-pressed", String(input.compressGaps));
+    this.groupRoleBtn.setAttribute("aria-pressed", String(this.groupByRole));
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-tl-kind]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.tlKind === input.kindFilter));
@@ -690,11 +750,14 @@ export class TimelineSwimlaneDrawer {
     const rowCenterOffset = isCoarse ? 22 : 14;
 
     const collapsedKey = Array.from(this.collapsedAgents).sort().join(",");
+    const expandedKey = this.groupByRole
+      ? Array.from(this.expandedRoleKeys).sort().join(",")
+      : "";
     const filterKey = `${input.kindFilter}|${input.searchQuery.trim()}|${filterResult.orderedMatches.length}`;
     const labelKey = Array.from(labelMap.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join(";");
-    const sig = `${model.eventCount}:${model.projection.axis}:${model.projection.compressGaps}:${model.lanes.length}:${model.pins.length}:${model.projection.firstEpoch}:${model.projection.lastEpoch}:${this.zoomStart.toFixed(4)}:${this.zoomEnd.toFixed(4)}:${isCoarse ? 1 : 0}:${collapsedKey}:${filterKey}:${labelKey}`;
+    const sig = `${model.eventCount}:${model.projection.axis}:${model.projection.compressGaps}:${model.lanes.length}:${model.pins.length}:${model.projection.firstEpoch}:${model.projection.lastEpoch}:${this.zoomStart.toFixed(4)}:${this.zoomEnd.toFixed(4)}:${isCoarse ? 1 : 0}:${this.groupByRole ? 1 : 0}:${expandedKey}:${collapsedKey}:${filterKey}:${labelKey}`;
 
     if (sig === this.lastOverlaySignature && this.lastRenderedModelRef === model) {
       this.applyPlayheadStyle(model, input.cursorIndex, input.liveTail);
@@ -707,9 +770,36 @@ export class TimelineSwimlaneDrawer {
     const prevScrollTop = this.swimlanesBodyEl.scrollTop;
     const prevScrollLeft = this.swimlanesBodyEl.scrollLeft;
 
+    let restoreFocusSelector: string | null = null;
+    if (typeof document !== "undefined") {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== this.swimlanesBodyEl && this.swimlanesBodyEl.contains(active)) {
+        const roleKey = active.getAttribute("data-tl-role-toggle");
+        const laneId = active.getAttribute("data-toggle-lane");
+        const pinEvId = active.getAttribute("data-pin-ev-id");
+        if (roleKey !== null) {
+          restoreFocusSelector = `[data-tl-role-toggle="${escapeAttrSelector(roleKey)}"]`;
+        } else if (laneId !== null) {
+          restoreFocusSelector = `[data-toggle-lane="${escapeAttrSelector(laneId)}"]`;
+        } else if (pinEvId !== null) {
+          restoreFocusSelector = `[data-pin-ev-id="${escapeAttrSelector(pinEvId)}"]`;
+        }
+      }
+    }
+
     const firstEpoch = model.projection.firstEpoch;
     const filtering = filterResult.active;
     const matched = filterResult.matchedSet;
+    const laneLabelById = new Map<string, string>();
+    for (const l of model.lanes) {
+      if (l.label) laneLabelById.set(l.agentId, l.label);
+    }
+
+    const grouped = this.groupByRole
+      ? buildRoleGroupedLanes(model.lanes, model.arcs, this.expandedRoleKeys)
+      : null;
+    const visibleRowCount = grouped ? grouped.rows.length : model.lanes.length;
+    const visibleArcs: ReadonlyArray<TimelineHandoffArc> = grouped ? grouped.arcs : model.arcs;
 
     const breaksHtml = model.projection.breaks
       .map((b) => {
@@ -720,8 +810,8 @@ export class TimelineSwimlaneDrawer {
       })
       .join("");
 
-    const svgHeight = Math.max(rowStridePx, model.lanes.length * rowStridePx);
-    const arcPaths = model.arcs
+    const svgHeight = Math.max(rowStridePx, visibleRowCount * rowStridePx);
+    const arcPaths = visibleArcs
       .map((a) => {
         if (a.fromLaneIdx === a.toLaneIdx) return "";
         const xPct = this.toZoomPct(a.posNorm);
@@ -735,70 +825,33 @@ export class TimelineSwimlaneDrawer {
       })
       .join("");
 
-    const rowsHtml = model.lanes
-      .map((lane) => {
-        const isCol = this.collapsedAgents.has(lane.agentId);
-        const displayName = formatActorName(lane.agentId, labelMap, lane.label);
-        const dotColor = LANE_COLORS[lane.colorIndex % LANE_COLORS.length] ?? LANE_COLORS[0];
-        const indentPx = Math.min(20, lane.depth * 8);
-
-        const spansHtml = lane.spans
-          .map((s) => {
-            const l = this.toZoomPct(s.startNorm);
-            const r = this.toZoomPct(s.endNorm);
-            if (r < 0 || l > 100) return "";
-            const clRaw = Math.max(0, l);
-            const cr = Math.min(100, r);
-            const w = Math.min(100, Math.max(1.2, cr - clRaw));
-            const cl = Math.min(100 - w, Math.max(0, clRaw));
-            let spanMatched = !filtering;
-            if (filtering) {
-              for (let idx = s.startIdx; idx <= s.endIdx; idx++) {
-                if (matched.has(idx)) {
-                  spanMatched = true;
-                  break;
-                }
-              }
-            }
-            const statusClass = s.status === "BLOCKED" ? "BLOCKED" : s.status;
-            const tc = fmtTimecode(s.startEpoch - firstEpoch);
-            return `<span class="lane-span ${statusClass}${spanMatched ? "" : " is-dim"}" data-seek-idx="${s.startIdx}" style="left:${cl.toFixed(2)}%;width:${w.toFixed(2)}%" title="${escHtml(displayName)} · ${escHtml(s.status)}: ${escHtml(trunc(s.summary, 64))} (${tc})"></span>`;
-          })
+    const rowsHtml = grouped
+      ? grouped.rows
+          .map((row) =>
+            this.renderGroupedRowHtml(
+              row,
+              firstEpoch,
+              filtering,
+              matched,
+              input.highlightedEventId,
+              labelMap,
+              laneLabelById
+            )
+          )
+          .join("")
+      : model.lanes
+          .map((lane) =>
+            this.renderFlatLaneRowHtml(
+              lane,
+              firstEpoch,
+              filtering,
+              matched,
+              input.highlightedEventId,
+              labelMap,
+              laneLabelById
+            )
+          )
           .join("");
-
-        const pinsHtml = lane.pins
-          .map((p) => {
-            const left = this.toZoomPct(p.posNorm);
-            if (left < 0 || left > 100) return "";
-            const isDim = filtering && !matched.has(p.index);
-            const isPassive = input.highlightedEventId === p.eventId;
-            const tc = fmtTimecode(p.epoch - firstEpoch);
-            const ariaLabel = `${displayName} ${p.pinType}: ${trunc(p.summary, 80)} at ${tc}`;
-            return `<button type="button" class="lane-pin ${p.pinType}${isDim ? " is-dim" : ""}${isPassive ? " is-passive" : ""}" data-pin-ev-id="${escHtml(p.eventId)}" data-seek-idx="${p.index}" style="left:${left.toFixed(2)}%" aria-label="${escHtml(ariaLabel)}" title="${escHtml(trunc(p.summary, 72))} (${tc})"></button>`;
-          })
-          .join("");
-
-        return `
-          <div class="lane-row ${isCol ? "collapsed" : ""}">
-            <button
-              type="button"
-              class="lane-agent-btn"
-              data-toggle-lane="${escHtml(lane.agentId)}"
-              aria-expanded="${String(!isCol)}"
-              title="${escHtml(displayName)}"
-              style="${indentPx > 0 ? `padding-left:${6 + indentPx}px;` : ""}"
-            >
-              <span class="lane-depth-dot" style="background:${dotColor}" aria-hidden="true"></span>
-              <span class="lane-agent-name">${escHtml(displayName)}</span>
-            </button>
-            <div class="lane-track">
-              ${spansHtml}
-              ${pinsHtml}
-            </div>
-          </div>
-        `;
-      })
-      .join("");
 
     this.swimlanesBodyEl.innerHTML = `
       <div class="swimlanes-overlay">
@@ -815,6 +868,246 @@ export class TimelineSwimlaneDrawer {
 
     if (prevScrollTop > 0) this.swimlanesBodyEl.scrollTop = prevScrollTop;
     if (prevScrollLeft > 0) this.swimlanesBodyEl.scrollLeft = prevScrollLeft;
+    if (restoreFocusSelector) {
+      const target = this.swimlanesBodyEl.querySelector<HTMLElement>(restoreFocusSelector);
+      target?.focus?.({ preventScroll: true });
+    }
+  }
+
+  private renderFlatLaneRowHtml(
+    lane: TimelineAgentLane,
+    firstEpoch: number,
+    filtering: boolean,
+    matched: Set<number>,
+    highlightedEventId: string | null,
+    labelMap: Map<string, string>,
+    laneLabelById: Map<string, string>
+  ): string {
+    const isCol = this.collapsedAgents.has(lane.agentId);
+    const displayName = formatActorName(lane.agentId, labelMap, lane.label);
+    const dotColor = LANE_COLORS[lane.colorIndex % LANE_COLORS.length] ?? LANE_COLORS[0];
+    const indentPx = Math.min(20, lane.depth * 8);
+
+    const railHtml = `
+      <button
+        type="button"
+        class="lane-agent-btn"
+        data-toggle-lane="${escHtml(lane.agentId)}"
+        aria-expanded="${String(!isCol)}"
+        title="${escHtml(displayName)}"
+        style="${indentPx > 0 ? `padding-left:${6 + indentPx}px;` : ""}"
+      >
+        <span class="lane-depth-dot" style="background:${dotColor}" aria-hidden="true"></span>
+        <span class="lane-agent-name">${escHtml(displayName)}</span>
+      </button>
+    `;
+
+    return this.renderLaneRowWithTrack({
+      lane,
+      rowClass: `lane-row${isCol ? " collapsed" : ""}`,
+      railHtml,
+      displayName,
+      firstEpoch,
+      filtering,
+      matched,
+      highlightedEventId,
+      labelMap,
+      laneLabelById,
+    });
+  }
+
+  private renderGroupedRowHtml(
+    row: TimelineDisplayRow,
+    firstEpoch: number,
+    filtering: boolean,
+    matched: Set<number>,
+    highlightedEventId: string | null,
+    labelMap: Map<string, string>,
+    laneLabelById: Map<string, string>
+  ): string {
+    const lane = row.lane;
+    const isCol = this.collapsedAgents.has(lane.agentId);
+    const dotColor = LANE_COLORS[lane.colorIndex % LANE_COLORS.length] ?? LANE_COLORS[0];
+
+    if (row.isRoleGroup && row.memberCount > 1) {
+      const displayName = row.roleLabel || lane.label;
+      const toggleAria = `${row.expanded ? "Collapse" : "Expand"} ${displayName} instances (${row.memberCount})`;
+      const roleTitle = `${displayName} (${row.memberCount} instances)`;
+      const laneAria = `Toggle ${displayName} track (${row.memberCount} instances)`;
+      const railHtml = `
+        <div class="lane-role-rail">
+          <button
+            type="button"
+            class="lane-role-toggle"
+            data-tl-role-toggle="${escHtml(row.roleKey)}"
+            aria-expanded="${String(row.expanded)}"
+            aria-label="${escHtml(toggleAria)}"
+            title="${escHtml(toggleAria)}"
+          >${row.expanded ? "▾" : "▸"}</button>
+          <button
+            type="button"
+            class="lane-agent-btn lane-role-btn"
+            data-toggle-lane="${escHtml(lane.agentId)}"
+            aria-expanded="${String(!isCol)}"
+            aria-label="${escHtml(laneAria)}"
+            title="${escHtml(roleTitle)}"
+          >
+            <span class="lane-depth-dot" style="background:${dotColor}" aria-hidden="true"></span>
+            <span class="lane-agent-name">${escHtml(displayName)}</span>
+            <span class="lane-role-count">×${row.memberCount}</span>
+          </button>
+        </div>
+      `;
+      return this.renderLaneRowWithTrack({
+        lane,
+        rowClass: `lane-row is-role-group${row.expanded ? " is-expanded" : ""}${isCol ? " collapsed" : ""}`,
+        railHtml,
+        displayName,
+        firstEpoch,
+        filtering,
+        matched,
+        highlightedEventId,
+        labelMap,
+        laneLabelById,
+      });
+    }
+
+    if (row.isRoleGroup) {
+      const displayName =
+        row.roleKey === "root"
+          ? formatActorName(lane.agentId, labelMap, lane.label)
+          : row.roleLabel || formatActorName(lane.agentId, labelMap, lane.label);
+      const railHtml = `
+        <button
+          type="button"
+          class="lane-agent-btn"
+          data-toggle-lane="${escHtml(lane.agentId)}"
+          aria-expanded="${String(!isCol)}"
+          title="${escHtml(displayName)}"
+        >
+          <span class="lane-depth-dot" style="background:${dotColor}" aria-hidden="true"></span>
+          <span class="lane-agent-name">${escHtml(displayName)}</span>
+        </button>
+      `;
+      return this.renderLaneRowWithTrack({
+        lane,
+        rowClass: `lane-row${isCol ? " collapsed" : ""}`,
+        railHtml,
+        displayName,
+        firstEpoch,
+        filtering,
+        matched,
+        highlightedEventId,
+        labelMap,
+        laneLabelById,
+      });
+    }
+
+    const displayName = formatActorName(lane.agentId, labelMap, lane.label);
+    const railHtml = `
+      <button
+        type="button"
+        class="lane-agent-btn"
+        data-toggle-lane="${escHtml(lane.agentId)}"
+        aria-expanded="${String(!isCol)}"
+        title="${escHtml(displayName)}"
+      >
+        <span class="lane-depth-dot" style="background:${dotColor}" aria-hidden="true"></span>
+        <span class="lane-agent-name">${escHtml(displayName)}</span>
+      </button>
+    `;
+    return this.renderLaneRowWithTrack({
+      lane,
+      rowClass: `lane-row is-role-member${isCol ? " collapsed" : ""}`,
+      railHtml,
+      displayName,
+      firstEpoch,
+      filtering,
+      matched,
+      highlightedEventId,
+      labelMap,
+      laneLabelById,
+    });
+  }
+
+  private renderLaneRowWithTrack(opts: {
+    lane: TimelineAgentLane;
+    rowClass: string;
+    railHtml: string;
+    displayName: string;
+    firstEpoch: number;
+    filtering: boolean;
+    matched: Set<number>;
+    highlightedEventId: string | null;
+    labelMap: Map<string, string>;
+    laneLabelById: Map<string, string>;
+  }): string {
+    const {
+      lane,
+      rowClass,
+      railHtml,
+      displayName,
+      firstEpoch,
+      filtering,
+      matched,
+      highlightedEventId,
+      labelMap,
+      laneLabelById,
+    } = opts;
+
+    const spansHtml = lane.spans
+      .map((s) => {
+        const l = this.toZoomPct(s.startNorm);
+        const r = this.toZoomPct(s.endNorm);
+        if (r < 0 || l > 100) return "";
+        const clRaw = Math.max(0, l);
+        const cr = Math.min(100, r);
+        const w = Math.min(100, Math.max(1.2, cr - clRaw));
+        const cl = Math.min(100 - w, Math.max(0, clRaw));
+        let spanMatched = !filtering;
+        if (filtering) {
+          for (let idx = s.startIdx; idx <= s.endIdx; idx++) {
+            if (matched.has(idx)) {
+              spanMatched = true;
+              break;
+            }
+          }
+        }
+        const statusClass = s.status === "BLOCKED" ? "BLOCKED" : s.status;
+        const tc = fmtTimecode(s.startEpoch - firstEpoch);
+        const spanActor =
+          s.agentId && s.agentId !== lane.agentId
+            ? formatActorName(s.agentId, labelMap, labelMap.get(s.agentId) ?? laneLabelById.get(s.agentId))
+            : displayName;
+        return `<span class="lane-span ${statusClass}${spanMatched ? "" : " is-dim"}" data-seek-idx="${s.startIdx}" style="left:${cl.toFixed(2)}%;width:${w.toFixed(2)}%" title="${escHtml(spanActor)} · ${escHtml(s.status)}: ${escHtml(trunc(s.summary, 64))} (${tc})"></span>`;
+      })
+      .join("");
+
+    const pinsHtml = lane.pins
+      .map((p) => {
+        const left = this.toZoomPct(p.posNorm);
+        if (left < 0 || left > 100) return "";
+        const isDim = filtering && !matched.has(p.index);
+        const isPassive = highlightedEventId === p.eventId;
+        const tc = fmtTimecode(p.epoch - firstEpoch);
+        const pinActor =
+          p.agentId && p.agentId !== lane.agentId
+            ? formatActorName(p.agentId, labelMap, labelMap.get(p.agentId) ?? laneLabelById.get(p.agentId))
+            : displayName;
+        const ariaLabel = `${pinActor} ${p.pinType}: ${trunc(p.summary, 80)} at ${tc}`;
+        return `<button type="button" class="lane-pin ${p.pinType}${isDim ? " is-dim" : ""}${isPassive ? " is-passive" : ""}" data-pin-ev-id="${escHtml(p.eventId)}" data-seek-idx="${p.index}" style="left:${left.toFixed(2)}%" aria-label="${escHtml(ariaLabel)}" title="${escHtml(trunc(p.summary, 72))} (${tc})"></button>`;
+      })
+      .join("");
+
+    return `
+      <div class="${rowClass}">
+        ${railHtml}
+        <div class="lane-track">
+          ${spansHtml}
+          ${pinsHtml}
+        </div>
+      </div>
+    `;
   }
 
   private applyPlayheadStyle(model: TimelineModel, cursorIndex: number, liveTail: boolean): void {
