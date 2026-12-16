@@ -37,6 +37,11 @@ Guides the `team-setup` AI agent (or human developer) through safe, deterministi
    - **When Blocked / Fallbacks:** Concrete fallbacks and explicit `ask_human` pause conditions instead of fabricating geometry, measurements, or missing data.
 5. **Shared Pipeline Contracts:** For multi-artifact pipelines, author `.agent-team/skills/pipeline-contracts/SKILL.md`, register `"skills/pipeline-contracts"` in `.agent-team/team.yaml`, and reference it from `orchestrator` and `qa-validator`.
 
+## Architecture & Process Preset Wizard + Brownfield Standards Discovery
+1. **Preset Selection Wizard (`ask_human`):** Offer the 6 Architecture presets (`idesign`, `clean-hexagonal`, `modular-monolith`, `layered`, `vertical-slice`, `custom`), 5 Process presets (`idesign-project-design`, `agile-scrum`, `shape-up`, `spec-lite`, `custom`), and default rigor tier (`trivial | standard | architectural`) via `ask_human`, then apply with `agent-studio methodology apply-preset --arch <id> --process <id> --sync` (or `--confirm` when overwriting custom rules).
+2. **Curated Brownfield Standards Discovery (`process.standardsDiscovery.discoveredStandards`):** Capture short, high-signal repo convention pointers (e.g. `docs/specs/*.md`, `docs/adr/`, error/lock patterns) rather than copying whole files into system prompts.
+3. **Fitness Linter & AppMap Confirmation:** Recommend stack-native static boundary linters (`dependency-cruiser`, `eslint-plugin-boundaries`, `import-linter`, `ArchUnit`, `NetArchTest` — starting in `warn` mode + `baselineFile` for brownfield repos) and optional AppMap runtime verification when `appmap.yml` or `appmap-*` skills are present.
+
 ## Quick Commands
 > **CLI Fallback:** If `agent-studio` is not yet on `PATH`, the VS Code/Antigravity extension auto-shims it into `~/.agent-studio/bin` (or run `node ~/.agent-studio/bin/studio-cli.mjs ...`).
 - Global bootstrap (`team-setup` in all IDEs): `agent-studio init --global`

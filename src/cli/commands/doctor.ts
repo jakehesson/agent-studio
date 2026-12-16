@@ -55,12 +55,36 @@ import type {
   ModelRoutingPolicy,
 } from "../../schema/model-index.js";
 import {
+  computeCompanionContextTax,
   resolveCopilotHarness,
+  validateCoreUseCaseCallChains,
+  type ArchitecturePresetId,
+  type CompanionContextTaxReport,
   type CopilotHarness,
+  type FitnessLinterId,
+  type FitnessMode,
   type IdeModelOverride,
   type IdeTarget,
+  type ProcessPresetId,
   type TeamManifest,
 } from "../../schema/team.js";
+import {
+  detectAppMapAvailability,
+  detectFitnessEcosystem,
+  evaluateFitnessStatus,
+  type FitnessEcosystem,
+  type FitnessRecommendation,
+} from "../../templates/fitness.js";
+import {
+  DEFAULT_GLOSSARY_MAX_BYTES,
+  DEFAULT_GLOSSARY_PATH,
+  inspectGlossaryStatus,
+  type GlossaryStatus,
+} from "../../templates/glossary.js";
+import {
+  scanArchitectureLayers,
+  type LayerScanReport,
+} from "../../templates/layer-scanner.js";
 
 const ALL_IDES: IdeTarget[] = ["antigravity", "claude-code", "copilot-vscode"];
 
@@ -128,6 +152,39 @@ export interface ArchitectureReviewHealthInfo {
   customized: boolean;
 }
 
+export interface BuildDoctorOptions {
+  homeDir?: string;
+}
+
+export interface MethodologyHealthInfo {
+  configured: boolean;
+  architecturePreset: ArchitecturePresetId | null;
+  processPreset: ProcessPresetId | null;
+  invariantsCount: number;
+  selfCheckIssues: string[];
+  fitness: {
+    stack: FitnessEcosystem;
+    mode: FitnessMode;
+    linter: FitnessLinterId;
+    resolvedLinter: FitnessLinterId;
+    installed: boolean;
+    configPresent: boolean;
+    baselinePresent: boolean;
+    recommendations: FitnessRecommendation[];
+  };
+  appmap: {
+    enabled: boolean;
+    mode: "off" | "advisory" | "gate";
+    configPresent: boolean;
+    goldTracesPresent: boolean;
+    skillsInstalled: string[];
+    missingSkills: string[];
+  };
+  builtinLayerScan?: LayerScanReport | null;
+  companions?: CompanionContextTaxReport;
+  glossary?: GlossaryStatus | null;
+}
+
 export interface DoctorMigrationWarning {
   id?: string;
   ide?: IdeTarget | string;
@@ -153,6 +210,7 @@ export interface DoctorReport {
   hooksStatus: HooksStatusReport;
   modelIndex: ModelIndexHealthInfo;
   architectureReview: ArchitectureReviewHealthInfo;
+  methodology?: MethodologyHealthInfo;
   migrationWarnings: DoctorMigrationWarning[];
   telemetryFallbackPath: string;
   telemetryFallbackExists: boolean;
@@ -362,7 +420,10 @@ function extractCopilotOverrideIds(override: IdeModelOverride | undefined): stri
   return out;
 }
 
-export function buildDoctorReport(projectRoot: string): DoctorReport {
+export function buildDoctorReport(
+  projectRoot: string,
+  options?: BuildDoctorOptions,
+): DoctorReport {
   const root = path.resolve(projectRoot);
   const workspaceStatus = inspectWorkspaceSetup(root);
   const nodeVersion = checkNodeVersion();
@@ -804,13 +865,183 @@ export function buildDoctorReport(projectRoot: string): DoctorReport {
 
   const gitignore = buildDoctorGitignoreReport(root);
 
+  const fitnessEcosystem = detectFitnessEcosystem(root);
+  const fitnessConfig = manifest?.architecture?.fitnessFunctions ?? {
+    mode: "off" as const,
+    linter: "auto" as const,
+  };
+  const fitnessEval = evaluateFitnessStatus(root, fitnessConfig, undefined, {
+    archLayersCount: manifest?.architecture?.layers.length ?? 0,
+  });
+  const fitnessConfigured = fitnessEval.configured!;
+
+  let builtinLayerScan: LayerScanReport | null = null;
+  let baselineScanError = false;
+  if (
+    manifest?.architecture &&
+    fitnessConfigured.resolvedLinter === "builtin-ts" &&
+    fitnessConfigured.mode !== "off"
+  ) {
+    try {
+      builtinLayerScan = scanArchitectureLayers(root, manifest.architecture);
+    } catch (err) {
+      baselineScanError = true;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      migrationWarnings.push({
+        id: "builtin-layer-scan-error",
+        severity: fitnessConfigured.mode === "error" ? "error" : "warn",
+        ...(manifest.architecture.fitnessFunctions?.baselineFile
+          ? { path: manifest.architecture.fitnessFunctions.baselineFile }
+          : {}),
+        title: "Built-in layer import scan failed",
+        message: errMsg,
+        fixHint: "agent-studio methodology scan-layers --write-baseline",
+      });
+    }
+  }
+
+  if (builtinLayerScan && builtinLayerScan.violations.length > 0) {
+    migrationWarnings.push({
+      id: "builtin-layer-scan-violations",
+      severity: builtinLayerScan.mode === "error" ? "error" : "warn",
+      title: "Built-in layer import scan violations",
+      message: `Found ${builtinLayerScan.violations.length} cross-layer import violation(s) (${builtinLayerScan.baselineSuppressed} baseline-suppressed).`,
+      fixHint: "agent-studio methodology scan-layers",
+    });
+  }
+
+  const builtinScanBlocking =
+    Boolean(
+      builtinLayerScan &&
+        builtinLayerScan.mode === "error" &&
+        builtinLayerScan.violations.length > 0,
+    ) ||
+    (baselineScanError && fitnessConfigured.mode === "error");
+  const fitnessBlockingError =
+    (fitnessConfigured.mode === "error" &&
+      (fitnessConfigured.resolvedLinter === "none" ||
+        !fitnessConfigured.installed ||
+        !fitnessConfigured.configPresent)) ||
+    builtinScanBlocking;
+
+  const companionsTax = computeCompanionContextTax(
+    manifest?.architecture?.companions,
+  );
+  if (companionsTax.level === "amber" || companionsTax.level === "red") {
+    migrationWarnings.push({
+      id: "companion-context-tax",
+      severity: "warn",
+      title: "MCP companion context tax",
+      message:
+        companionsTax.warnings[0] ??
+        `Companion MCP context tax is ${companionsTax.level} (~${companionsTax.totalEstTokens} tokens/turn).`,
+      fixHint: "agent-studio methodology companions",
+    });
+  }
+
+  let glossaryStatus: GlossaryStatus | null = null;
+  let glossarySecurityError = false;
+  if (manifest?.architecture?.glossary?.enabled === true) {
+    try {
+      glossaryStatus = inspectGlossaryStatus(
+        root,
+        manifest.architecture.glossary,
+      );
+      if (
+        glossaryStatus.status === "missing" ||
+        glossaryStatus.status === "oversized"
+      ) {
+        migrationWarnings.push({
+          id:
+            glossaryStatus.status === "missing"
+              ? "glossary-missing"
+              : "glossary-oversized",
+          severity: "warn",
+          path: glossaryStatus.path,
+          title:
+            glossaryStatus.status === "missing"
+              ? "Domain glossary missing"
+              : "Domain glossary exceeds size cap",
+          message:
+            glossaryStatus.warnings[0] ??
+            `Domain glossary "${glossaryStatus.path}" status is ${glossaryStatus.status}.`,
+          fixHint:
+            glossaryStatus.status === "missing"
+              ? "agent-studio methodology set --scaffold-glossary"
+              : `Trim ${glossaryStatus.path} to <= ${glossaryStatus.maxBytes} B`,
+        });
+      }
+    } catch (err) {
+      glossarySecurityError = true;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      glossaryStatus = {
+        enabled: true,
+        path: manifest.architecture.glossary.path ?? DEFAULT_GLOSSARY_PATH,
+        exists: false,
+        bytes: 0,
+        maxBytes:
+          manifest.architecture.glossary.maxBytes ?? DEFAULT_GLOSSARY_MAX_BYTES,
+        status: "missing",
+        warnings: [errMsg],
+      };
+      migrationWarnings.push({
+        id: "glossary-unsafe-path",
+        severity: "error",
+        path: glossaryStatus.path,
+        title: "Unsafe domain glossary path",
+        message: errMsg,
+      });
+    }
+  }
+
+  const appmapCfg = manifest?.architecture?.runtimeVerification?.appmap;
+  const appmapReport = detectAppMapAvailability(root, {
+    configPath: appmapCfg?.configPath,
+    goldTracesDir: appmapCfg?.goldTracesDir,
+    requiredSkills: appmapCfg?.skills,
+    homeDir: options?.homeDir,
+  });
+
+  const methodology: MethodologyHealthInfo = {
+    configured: Boolean(manifest?.architecture || manifest?.process),
+    architecturePreset: manifest?.architecture?.preset ?? null,
+    processPreset: manifest?.process?.preset ?? null,
+    invariantsCount: manifest?.architecture?.invariants.length ?? 0,
+    selfCheckIssues: manifest?.architecture
+      ? validateCoreUseCaseCallChains(manifest.architecture)
+      : [],
+    fitness: {
+      stack: fitnessEcosystem,
+      mode: fitnessConfigured.mode,
+      linter: fitnessConfigured.linter,
+      resolvedLinter: fitnessConfigured.resolvedLinter,
+      installed: fitnessConfigured.installed,
+      configPresent: fitnessConfigured.configPresent,
+      baselinePresent: fitnessConfigured.baselinePresent,
+      recommendations: fitnessEval.recommendations,
+    },
+    appmap: {
+      enabled: Boolean(appmapCfg?.enabled),
+      mode: appmapCfg?.mode ?? "off",
+      configPresent: appmapReport.configPresent,
+      goldTracesPresent: appmapReport.goldTracesPresent,
+      skillsInstalled: [...appmapReport.skillsInstalled],
+      missingSkills: [...appmapReport.missingSkills],
+    },
+    builtinLayerScan,
+    companions: companionsTax,
+    glossary: glossaryStatus,
+  };
+
   const ok =
     nodeVersion.ok &&
     manifestValid &&
     modelIndex.valid &&
     drift.ok &&
     mcpStatus.ok &&
-    hooksStatus.ok;
+    hooksStatus.ok &&
+    !fitnessBlockingError &&
+    !glossarySecurityError;
 
   return {
     ok,
@@ -827,6 +1058,7 @@ export function buildDoctorReport(projectRoot: string): DoctorReport {
     hooksStatus,
     modelIndex,
     architectureReview,
+    methodology,
     migrationWarnings,
     telemetryFallbackPath,
     telemetryFallbackExists,
@@ -1021,6 +1253,44 @@ export function formatDoctorText(report: DoctorReport): string {
     lines.push(
       "  Team Audit:   Run 'agent-studio upgrade --dry-run' then invoke team-setup (Re-evaluation / Audit Mode) to audit roles, tools, modalities & contracts.",
     );
+  }
+
+  if (
+    report.methodology &&
+    (report.methodology.configured ||
+      report.methodology.fitness.mode !== "off" ||
+      report.methodology.appmap.enabled ||
+      Boolean(report.methodology.companions?.enabledIds.length) ||
+      Boolean(report.methodology.glossary?.enabled))
+  ) {
+    const m = report.methodology;
+    const fitnessStatusLabel =
+      m.fitness.mode === "error" &&
+      (m.fitness.resolvedLinter === "none" ||
+        !m.fitness.installed ||
+        !m.fitness.configPresent)
+        ? "ERROR (missing linter/config)"
+        : `${m.fitness.mode} (linter=${m.fitness.resolvedLinter}, installed=${m.fitness.installed}, config=${m.fitness.configPresent}${m.fitness.baselinePresent ? ", baseline=present" : ""})`;
+    lines.push(
+      `  Methodology:  arch=${m.architecturePreset ?? "none"}, process=${m.processPreset ?? "none"}, invariants=${m.invariantsCount}, callChainIssues=${m.selfCheckIssues.length}`,
+      `  Fitness:      stack=${m.fitness.stack}, ${fitnessStatusLabel}`,
+      `  AppMap:       enabled=${m.appmap.enabled}, mode=${m.appmap.mode}, config=${m.appmap.configPresent}, goldTraces=${m.appmap.goldTracesPresent}, skills=${m.appmap.skillsInstalled.length}/${m.appmap.skillsInstalled.length + m.appmap.missingSkills.length}`,
+    );
+    if (m.builtinLayerScan) {
+      lines.push(
+        `  Layer Scan:   status=${m.builtinLayerScan.status}, files=${m.builtinLayerScan.scannedFiles}, edges=${m.builtinLayerScan.scannedEdges}, violations=${m.builtinLayerScan.violations.length}, suppressed=${m.builtinLayerScan.baselineSuppressed}`,
+      );
+    }
+    if (m.companions && m.companions.enabledIds.length > 0) {
+      lines.push(
+        `  Companions:   enabled=[${m.companions.enabledIds.join(", ")}], mcp=${m.companions.enabledMcpCount}, estTokens=${m.companions.totalEstTokens} (${m.companions.level})`,
+      );
+    }
+    if (m.glossary && m.glossary.enabled) {
+      lines.push(
+        `  Glossary:     path=${m.glossary.path}, status=${m.glossary.status}, size=${m.glossary.bytes}/${m.glossary.maxBytes}B`,
+      );
+    }
   }
 
   return lines.join("\n") + "\n";

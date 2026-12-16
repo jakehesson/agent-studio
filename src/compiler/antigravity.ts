@@ -10,6 +10,7 @@ import {
   resolveEffectiveCapabilities,
 } from "./capabilities.js";
 import { buildPortableMcpSpec } from "./launcher.js";
+import { resolveManagedMcpCompanions } from "./mcp-companions.js";
 import { type ExpectedFile, wrapGeneratedMarkdown } from "./merge.js";
 import {
   loadManifestSkills,
@@ -68,9 +69,11 @@ export function compileAntigravity(
     content: JSON.stringify(pluginJson, null, 2) + "\n",
   });
 
+  const companions = resolveManagedMcpCompanions(manifest, false);
   const mcpConfig = {
     mcpServers: {
       "agent-studio": buildPortableMcpSpec(),
+      ...companions.addMcpServers,
     },
   };
 

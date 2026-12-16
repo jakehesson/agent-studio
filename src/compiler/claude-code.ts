@@ -16,6 +16,7 @@ import {
   buildPortableHookCommand,
   buildPortableMcpSpec,
 } from "./launcher.js";
+import { resolveManagedMcpCompanions } from "./mcp-companions.js";
 import {
   type ClaudeHookRule,
   type ExpectedFile,
@@ -124,6 +125,10 @@ export function compileClaudeCode(
   const includeCopilotMcpTools =
     manifest.targets.includes("copilot-vscode") &&
     resolveCopilotHarness(manifest) === "copilot";
+  const companions = resolveManagedMcpCompanions(
+    manifest,
+    includeCopilotMcpTools,
+  );
 
   files.push({
     relPath: ".mcp.json",
@@ -136,7 +141,11 @@ export function compileClaudeCode(
           ...buildPortableMcpSpec(),
           ...(includeCopilotMcpTools ? { tools: ["*"] } : {}),
         },
+        ...companions.addMcpServers,
       },
+      ...(Object.keys(companions.removeMcpServerCandidates).length > 0
+        ? { removeMcpServersIfMatch: companions.removeMcpServerCandidates }
+        : {}),
     },
   });
 

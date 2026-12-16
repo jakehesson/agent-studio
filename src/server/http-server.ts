@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
   WorkspaceNotConfiguredError,
+  boardCriticalPath,
   boardGate,
   boardStatus,
   inspectWorkspaceSetup,
@@ -41,6 +42,36 @@ import {
   removeDoctorGitignore,
   type CompileResult,
 } from "../compiler/index.js";
+import {
+  assertContainedPath,
+  isSymlinkEscapingBase,
+  renderMethodologyRulesSection,
+} from "../compiler/shared.js";
+import {
+  detectAppMapAvailability,
+  evaluateFitnessStatus,
+} from "../templates/fitness.js";
+import {
+  FitnessConfigOverwriteError,
+  UnsupportedCodegenStackError,
+  writeFitnessConfig,
+} from "../templates/fitness-codegen.js";
+import {
+  DEFAULT_GLOSSARY_MAX_BYTES,
+  DEFAULT_GLOSSARY_PATH,
+  inspectGlossaryStatus,
+  scaffoldGlossaryIfMissing,
+  type GlossaryStatus,
+} from "../templates/glossary.js";
+import {
+  scanArchitectureLayers,
+  writeLayerBaseline,
+  type LayerScanReport,
+} from "../templates/layer-scanner.js";
+import {
+  renderAdrSkillTemplate,
+  renderVolatilityAuditSkillTemplate,
+} from "../templates/skills.js";
 import {
   applyDiscoveredModels,
   buildWorkflowRoutingSummary,
@@ -86,10 +117,51 @@ import {
   type ModelIndex,
 } from "../schema/model-index.js";
 import {
+  AdrConfigSchema,
+  AdrStatusSchema,
+  AppMapRuntimeVerificationSchema,
+  AppMapSkillIdSchema,
+  ArchitectureCallRuleSchema,
+  ArchitectureCompanionsSchema,
+  ArchitectureGlossarySchema,
+  ArchitectureInvariantSchema,
+  ArchitectureLayerSchema,
+  ArchitecturePresetIdSchema,
+  ArchitectureProfileSchema,
+  COMPANION_CATALOG,
+  CeremonyPolicySchema,
+  CeremonyTierRuleSchema,
+  CompanionToggleSchema,
+  CoreUseCaseChainSchema,
+  DecompositionStrategySchema,
+  FitnessFunctionsConfigSchema,
+  FitnessLinterIdSchema,
+  FitnessModeSchema,
   HumanQuestionsModeSchema,
   IdeModelOverrideSchema,
   IdeTargetSchema,
+  ProcessPhaseSchema,
+  ProcessPresetIdSchema,
+  ProcessProfileSchema,
+  ProcessProjectDesignSchema,
+  RigorTierSchema,
+  SafeRelativePosixPathSchema,
+  SafeSlugSchema,
+  StandardsDiscoveryConfigSchema,
+  TeamManifestSchema,
+  VolatilityAuditConfigSchema,
+  VolatilityAxisSchema,
+  applyArchitecturePresetToManifest,
+  applyProcessPresetToManifest,
+  computeCompanionContextTax,
+  getArchitecturePreset,
+  getProcessPreset,
+  listArchitecturePresets,
+  listProcessPresets,
+  validateCoreUseCaseCallChains,
+  type ArchitectureProfile,
   type IdeTarget,
+  type ProcessProfile,
   type TeamManifest,
 } from "../schema/team.js";
 import {
@@ -282,6 +354,200 @@ const PatchTeamRoutingSchema = z.object({
         .optional(),
     })
     .optional(),
+});
+
+const FitnessFunctionsPatchSchema = z
+  .object({
+    mode: FitnessModeSchema.optional(),
+    linter: FitnessLinterIdSchema.optional(),
+    command: z.string().min(1).max(240).nullable().optional(),
+    baselineFile: SafeRelativePosixPathSchema.nullable().optional(),
+    wireIntoCheckpoint: SafeSlugSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const AppMapRuntimeVerificationPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    mode: z.enum(["off", "advisory", "gate"]).optional(),
+    goldTracesDir: SafeRelativePosixPathSchema.optional(),
+    configPath: SafeRelativePosixPathSchema.optional(),
+    skills: z.array(AppMapSkillIdSchema).max(5).optional(),
+  })
+  .passthrough();
+
+const RuntimeVerificationPatchSchema = z
+  .object({
+    appmap: AppMapRuntimeVerificationPatchSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const CompanionTogglePatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    command: CompanionToggleSchema.shape.command,
+    args: CompanionToggleSchema.shape.args,
+  })
+  .passthrough();
+
+const ArchitectureCompanionsPatchSchema = z
+  .object({
+    appmap: CompanionTogglePatchSchema.nullable().optional(),
+    d2: CompanionTogglePatchSchema.nullable().optional(),
+    serena: CompanionTogglePatchSchema.nullable().optional(),
+    excalidraw: CompanionTogglePatchSchema.nullable().optional(),
+    codescene: CompanionTogglePatchSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const ArchitectureGlossaryPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    path: SafeRelativePosixPathSchema.optional(),
+    maxBytes: z.number().int().min(512).max(32768).optional(),
+  })
+  .passthrough();
+
+const ArchitectureProfilePatchSchema = z
+  .object({
+    preset: ArchitecturePresetIdSchema.optional(),
+    summary: z.string().max(500).nullable().optional(),
+    decompositionStrategy: DecompositionStrategySchema.optional(),
+    closedLayers: z.boolean().optional(),
+    callChainValidation: z.boolean().optional(),
+    defaultCallPolicy: z.enum(["forbidden", "allowed"]).optional(),
+    layers: z.array(ArchitectureLayerSchema).max(16).optional(),
+    callRules: z.array(ArchitectureCallRuleSchema).max(128).optional(),
+    volatilityAxes: z.array(VolatilityAxisSchema).max(20).optional(),
+    coreUseCases: z.array(CoreUseCaseChainSchema).max(16).optional(),
+    invariants: z.array(ArchitectureInvariantSchema).max(24).optional(),
+    fitnessFunctions: FitnessFunctionsPatchSchema.nullable().optional(),
+    runtimeVerification: RuntimeVerificationPatchSchema.nullable().optional(),
+    companions: ArchitectureCompanionsPatchSchema.nullable().optional(),
+    glossary: ArchitectureGlossaryPatchSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const CeremonyPolicyPatchSchema = z
+  .object({
+    defaultTier: RigorTierSchema.optional(),
+    skipInterviewWhenSpecExists: z.boolean().optional(),
+    intentLevelPlansOnly: z.boolean().optional(),
+    reverseConsistencyCheck: z.boolean().optional(),
+    advisoryStageGates: z.boolean().optional(),
+    tiers: z
+      .object({
+        trivial: CeremonyTierRuleSchema.nullable().optional(),
+        standard: CeremonyTierRuleSchema.nullable().optional(),
+        architectural: CeremonyTierRuleSchema.nullable().optional(),
+      })
+      .optional(),
+  })
+  .passthrough();
+
+const AdrConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    directory: SafeRelativePosixPathSchema.optional(),
+    statuses: z.array(AdrStatusSchema).min(1).optional(),
+    requireForRigorTiers: z.array(RigorTierSchema).optional(),
+  })
+  .passthrough();
+
+const VolatilityAuditPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    reportMode: z.enum(["ephemeral-html", "markdown"]).optional(),
+    handoffToGrillMe: z.boolean().optional(),
+    includeGitChurnAnalysis: z.boolean().optional(),
+  })
+  .passthrough();
+
+const StandardsDiscoveryPatchSchema = z
+  .object({
+    mode: z
+      .enum(["curated-brownfield", "greenfield-interview", "manual"])
+      .optional(),
+    discoveredStandards: z.array(z.string().min(1).max(120)).max(24).optional(),
+    specDirectory: SafeRelativePosixPathSchema.optional(),
+  })
+  .passthrough();
+
+const ProcessProjectDesignPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    showCriticalPath: z.boolean().optional(),
+    earnedValue: z.boolean().optional(),
+    bottleneckThreshold: z.number().int().min(2).max(20).optional(),
+  })
+  .passthrough();
+
+const ProcessProfilePatchSchema = z
+  .object({
+    preset: ProcessPresetIdSchema.optional(),
+    summary: z.string().max(500).nullable().optional(),
+    phases: z.array(ProcessPhaseSchema).max(12).optional(),
+    ceremonyPolicy: CeremonyPolicyPatchSchema.optional(),
+    adr: AdrConfigPatchSchema.nullable().optional(),
+    volatilityAudit: VolatilityAuditPatchSchema.nullable().optional(),
+    standardsDiscovery: StandardsDiscoveryPatchSchema.nullable().optional(),
+    projectDesign: ProcessProjectDesignPatchSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const GenerateFitnessRequestSchema = z.object({
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  format: z
+    .enum([
+      "auto",
+      "dependency-cruiser",
+      "import-linter",
+      "archunit",
+      "netarchtest",
+    ])
+    .default("auto"),
+  outPath: z.string().min(1).max(260).optional(),
+  dryRun: z.boolean().default(false),
+  force: z.boolean().default(false),
+  confirmOverwrite: z.boolean().optional(),
+});
+
+const ScanLayersRequestSchema = z.object({
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  baselineFile: z.string().min(1).max(260).optional(),
+  writeBaseline: z.boolean().default(false),
+  mode: FitnessModeSchema.optional(),
+});
+
+const ScaffoldGlossaryRequestSchema = z.object({
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  force: z.boolean().default(false),
+  path: z.string().min(1).max(260).optional(),
+});
+
+const PatchTeamMethodologySchema = z.object({
+  project: z.string().optional(),
+  workspace: z.string().optional(),
+  sync: z.boolean().default(true),
+  applyArchitecturePreset: z
+    .object({
+      preset: ArchitecturePresetIdSchema,
+      confirmOverwrite: z.boolean().default(false),
+      resetAll: z.boolean().default(false),
+    })
+    .optional(),
+  applyProcessPreset: z
+    .object({
+      preset: ProcessPresetIdSchema,
+      confirmOverwrite: z.boolean().default(false),
+      resetAll: z.boolean().default(false),
+    })
+    .optional(),
+  architecture: ArchitectureProfilePatchSchema.nullable().optional(),
+  process: ProcessProfilePatchSchema.nullable().optional(),
 });
 
 const WorkspaceInitRequestSchema = z.object({
@@ -1367,6 +1633,523 @@ function buildModelIndexSnapshot(
       ...summary,
       resolvedRoles,
     },
+  };
+}
+
+const METHODOLOGY_PREVIEW_MAX_CHARS = 1800;
+
+class PresetOverwriteConflictError extends Error {
+  readonly conflicts: string[];
+  constructor(conflicts: string[]) {
+    super(
+      `Preset change would overwrite customized rules: ${conflicts.join("; ")}`,
+    );
+    this.name = "PresetOverwriteConflictError";
+    this.conflicts = conflicts;
+  }
+}
+
+const FORBIDDEN_MERGE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeJsonValue<T>(value: T): T {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeJsonValue(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_MERGE_KEYS.has(k) || v === undefined) continue;
+    out[k] = sanitizeJsonValue(v);
+  }
+  return out as T;
+}
+
+function clonePlainJson<T>(value: T): T {
+  return sanitizeJsonValue(JSON.parse(JSON.stringify(value)) as T);
+}
+
+function resolveMethodologyProjectContext(params: {
+  rawProject?: string;
+  rawWorkspace?: string;
+  embedFlag: boolean;
+  extraWorkspaces?: string[];
+  allowTempWorkspaces?: boolean;
+}): { projectId: string | null; projectRoot: string } {
+  const trimmedProject = params.rawProject?.trim();
+  const normalizedProject =
+    trimmedProject && trimmedProject.toLowerCase() !== "all"
+      ? trimmedProject
+      : undefined;
+  const trimmedWorkspace = params.rawWorkspace?.trim() || undefined;
+
+  const embedPrimary =
+    params.embedFlag && params.extraWorkspaces?.[0]
+      ? path.resolve(params.extraWorkspaces[0])
+      : undefined;
+
+  const effectiveWorkspace =
+    trimmedWorkspace ??
+    (embedPrimary && !normalizedProject ? embedPrimary : undefined);
+
+  const ctx = resolveModelProjectContext(
+    normalizedProject,
+    effectiveWorkspace,
+    params.extraWorkspaces,
+    params.allowTempWorkspaces,
+  );
+
+  if (normalizedProject && trimmedWorkspace) {
+    let matchedRegistered = false;
+    try {
+      const proj = resolveProject(normalizedProject, undefined, {
+        allowDefaultFallback: false,
+        requireBoard: false,
+      });
+      matchedRegistered = true;
+      if (
+        !pathMatchesRoot(
+          resolveRealSafe(path.resolve(trimmedWorkspace)),
+          resolveRealSafe(proj.root),
+        )
+      ) {
+        throw new WorkspaceUnauthorizedError(
+          `Workspace path "${trimmedWorkspace}" escapes project "${proj.id}".`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof WorkspaceUnauthorizedError) throw err;
+      if (!matchedRegistered) {
+        const asDir = path.resolve(normalizedProject);
+        if (
+          fsSync.existsSync(asDir) &&
+          fsSync.statSync(asDir).isDirectory() &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(trimmedWorkspace)),
+            resolveRealSafe(asDir),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace path "${trimmedWorkspace}" escapes project "${normalizedProject}".`,
+          );
+        }
+      }
+    }
+  }
+
+  if (
+    embedPrimary &&
+    !pathMatchesRoot(
+      resolveRealSafe(path.resolve(ctx.projectRoot)),
+      resolveRealSafe(embedPrimary),
+    )
+  ) {
+    throw new WorkspaceUnauthorizedError(
+      `Workspace "${ctx.projectRoot}" is outside embedded workspace scope.`,
+    );
+  }
+
+  return ctx;
+}
+
+function mergeArchitectureProfilePatch(
+  current: ArchitectureProfile | undefined,
+  patch: z.infer<typeof ArchitectureProfilePatchSchema>,
+): ArchitectureProfile {
+  const base: Record<string, unknown> = current
+    ? clonePlainJson(current as Record<string, unknown>)
+    : clonePlainJson(
+        getArchitecturePreset(patch.preset ?? "custom")
+          .profile as Record<string, unknown>,
+      );
+
+  for (const [k, v] of Object.entries(patch)) {
+    if (FORBIDDEN_MERGE_KEYS.has(k) || v === undefined) continue;
+    if (k === "summary") {
+      if (v === null) {
+        delete base.summary;
+      } else {
+        base.summary = v;
+      }
+      continue;
+    }
+    if (k === "fitnessFunctions") {
+      if (v === null) {
+        delete base.fitnessFunctions;
+      } else {
+        const prevFit =
+          base.fitnessFunctions && typeof base.fitnessFunctions === "object"
+            ? (base.fitnessFunctions as Record<string, unknown>)
+            : {};
+        const nextFit: Record<string, unknown> = { ...prevFit };
+        for (const [fk, fv] of Object.entries(v as Record<string, unknown>)) {
+          if (FORBIDDEN_MERGE_KEYS.has(fk) || fv === undefined) continue;
+          if (fv === null) {
+            delete nextFit[fk];
+          } else {
+            nextFit[fk] = clonePlainJson(fv);
+          }
+        }
+        base.fitnessFunctions = nextFit;
+      }
+      continue;
+    }
+    if (k === "runtimeVerification") {
+      if (v === null) {
+        delete base.runtimeVerification;
+      } else {
+        const prevRv =
+          base.runtimeVerification && typeof base.runtimeVerification === "object"
+            ? (base.runtimeVerification as Record<string, unknown>)
+            : {};
+        const nextRv: Record<string, unknown> = { ...prevRv };
+        for (const [rk, rvVal] of Object.entries(v as Record<string, unknown>)) {
+          if (FORBIDDEN_MERGE_KEYS.has(rk) || rvVal === undefined) continue;
+          if (rk === "appmap") {
+            if (rvVal === null) {
+              delete nextRv.appmap;
+            } else {
+              const prevAm =
+                nextRv.appmap && typeof nextRv.appmap === "object"
+                  ? (nextRv.appmap as Record<string, unknown>)
+                  : {};
+              nextRv.appmap = {
+                ...prevAm,
+                ...clonePlainJson(rvVal as Record<string, unknown>),
+              };
+            }
+          } else {
+            nextRv[rk] = clonePlainJson(rvVal);
+          }
+        }
+        base.runtimeVerification = nextRv;
+      }
+      continue;
+    }
+    if (k === "companions") {
+      if (v === null) {
+        delete base.companions;
+      } else {
+        const prevComp =
+          base.companions && typeof base.companions === "object"
+            ? (base.companions as Record<string, unknown>)
+            : {};
+        const nextComp: Record<string, unknown> = { ...prevComp };
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+          if (FORBIDDEN_MERGE_KEYS.has(ck) || cv === undefined) continue;
+          if (cv === null) {
+            delete nextComp[ck];
+          } else if (typeof cv === "object" && !Array.isArray(cv)) {
+            const prevEntry =
+              nextComp[ck] && typeof nextComp[ck] === "object"
+                ? (nextComp[ck] as Record<string, unknown>)
+                : {};
+            nextComp[ck] = {
+              ...prevEntry,
+              ...clonePlainJson(cv as Record<string, unknown>),
+            };
+          } else {
+            nextComp[ck] = clonePlainJson(cv);
+          }
+        }
+        base.companions = ArchitectureCompanionsSchema.parse(nextComp);
+      }
+      continue;
+    }
+    if (k === "glossary") {
+      if (v === null) {
+        delete base.glossary;
+      } else {
+        const prevGlossary =
+          base.glossary && typeof base.glossary === "object"
+            ? (base.glossary as Record<string, unknown>)
+            : {};
+        const nextGlossary = {
+          ...prevGlossary,
+          ...clonePlainJson(v as Record<string, unknown>),
+        };
+        base.glossary = ArchitectureGlossarySchema.parse(nextGlossary);
+      }
+      continue;
+    }
+    base[k] = clonePlainJson(v);
+  }
+
+  return ArchitectureProfileSchema.parse(base);
+}
+
+function mergeProcessProfilePatch(
+  current: ProcessProfile | undefined,
+  patch: z.infer<typeof ProcessProfilePatchSchema>,
+): ProcessProfile {
+  const base: Record<string, unknown> = current
+    ? clonePlainJson(current as Record<string, unknown>)
+    : clonePlainJson(
+        getProcessPreset(patch.preset ?? "agile-scrum")
+          .profile as Record<string, unknown>,
+      );
+
+  for (const [k, v] of Object.entries(patch)) {
+    if (FORBIDDEN_MERGE_KEYS.has(k) || v === undefined) continue;
+    if (k === "summary") {
+      if (v === null) {
+        delete base.summary;
+      } else {
+        base.summary = v;
+      }
+      continue;
+    }
+    if (k === "ceremonyPolicy") {
+      const prevCp =
+        base.ceremonyPolicy && typeof base.ceremonyPolicy === "object"
+          ? (base.ceremonyPolicy as Record<string, unknown>)
+          : {};
+      const nextCp: Record<string, unknown> = { ...prevCp };
+      for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+        if (FORBIDDEN_MERGE_KEYS.has(ck) || cv === undefined) continue;
+        if (ck === "tiers" && cv && typeof cv === "object") {
+          const prevTiers =
+            nextCp.tiers && typeof nextCp.tiers === "object"
+              ? (nextCp.tiers as Record<string, unknown>)
+              : {};
+          const nextTiers: Record<string, unknown> = { ...prevTiers };
+          for (const [tk, tv] of Object.entries(cv as Record<string, unknown>)) {
+            if (FORBIDDEN_MERGE_KEYS.has(tk) || tv === undefined) continue;
+            if (tv === null) {
+              delete nextTiers[tk];
+            } else {
+              nextTiers[tk] = clonePlainJson(tv);
+            }
+          }
+          if (Object.keys(nextTiers).length > 0) {
+            nextCp.tiers = nextTiers;
+          } else {
+            delete nextCp.tiers;
+          }
+        } else {
+          nextCp[ck] = clonePlainJson(cv);
+        }
+      }
+      base.ceremonyPolicy = nextCp;
+      continue;
+    }
+    if (
+      k === "adr" ||
+      k === "volatilityAudit" ||
+      k === "standardsDiscovery" ||
+      k === "projectDesign"
+    ) {
+      if (v === null) {
+        delete base[k];
+      } else {
+        const prevSub =
+          base[k] && typeof base[k] === "object"
+            ? (base[k] as Record<string, unknown>)
+            : {};
+        const merged = {
+          ...prevSub,
+          ...clonePlainJson(v as Record<string, unknown>),
+        };
+        base[k] =
+          k === "projectDesign"
+            ? ProcessProjectDesignSchema.parse(merged)
+            : merged;
+      }
+      continue;
+    }
+    base[k] = clonePlainJson(v);
+  }
+
+  return ProcessProfileSchema.parse(base);
+}
+
+function syncMethodologySkillsInManifest(
+  projectRoot: string,
+  manifest: TeamManifest,
+  processCleared: boolean,
+): void {
+  const skillsSet = new Set(manifest.skills);
+
+  if (manifest.process) {
+    const adrEnabled = manifest.process.adr?.enabled !== false;
+    if (adrEnabled) {
+      skillsSet.add("skills/adr");
+    } else {
+      skillsSet.delete("skills/adr");
+    }
+
+    const volatilityEnabled = manifest.process.volatilityAudit?.enabled === true;
+    if (volatilityEnabled) {
+      skillsSet.add("skills/volatility-audit");
+    } else {
+      skillsSet.delete("skills/volatility-audit");
+    }
+  } else if (processCleared) {
+    skillsSet.delete("skills/volatility-audit");
+  }
+
+  manifest.skills = Array.from(skillsSet);
+  // Validate complete manifest atomically before scaffolding any missing stock skill files
+  TeamManifestSchema.parse(manifest);
+
+  if (skillsSet.has("skills/adr")) {
+    const adrSkillPath = assertContainedPath(
+      projectRoot,
+      ".agent-team/skills/adr/SKILL.md",
+      "adr skill",
+    );
+    if (!fsSync.existsSync(adrSkillPath)) {
+      fsSync.mkdirSync(path.dirname(adrSkillPath), { recursive: true });
+      fsSync.writeFileSync(
+        adrSkillPath,
+        renderAdrSkillTemplate(manifest),
+        "utf8",
+      );
+    }
+  }
+
+  if (skillsSet.has("skills/volatility-audit")) {
+    const volSkillPath = assertContainedPath(
+      projectRoot,
+      ".agent-team/skills/volatility-audit/SKILL.md",
+      "volatility-audit skill",
+    );
+    if (!fsSync.existsSync(volSkillPath)) {
+      fsSync.mkdirSync(path.dirname(volSkillPath), { recursive: true });
+      fsSync.writeFileSync(
+        volSkillPath,
+        renderVolatilityAuditSkillTemplate(manifest),
+        "utf8",
+      );
+    }
+  }
+}
+
+function buildMethodologySnapshot(
+  projectId: string | null,
+  projectRoot: string,
+  preloadedManifest?: TeamManifest | null,
+) {
+  const normalizedRoot = projectRoot.replace(/\\/g, "/");
+  const teamYamlPath = assertContainedPath(
+    projectRoot,
+    ".agent-team/team.yaml",
+    "team.yaml",
+  );
+  let manifest: TeamManifest | null = preloadedManifest ?? null;
+  let configured = false;
+
+  if (manifest) {
+    configured = true;
+  } else if (fsSync.existsSync(teamYamlPath)) {
+    manifest = loadTeamManifest(projectRoot);
+    configured = true;
+  }
+
+  const architecture = manifest?.architecture ?? null;
+  const processProfile = manifest?.process ?? null;
+  const fitness = evaluateFitnessStatus(
+    projectRoot,
+    architecture?.fitnessFunctions,
+    undefined,
+    { archLayersCount: architecture?.layers.length ?? 0 },
+  );
+  const appmapCfg = architecture?.runtimeVerification?.appmap;
+  const appmap = detectAppMapAvailability(
+    projectRoot,
+    appmapCfg
+      ? {
+          configPath: appmapCfg.configPath,
+          goldTracesDir: appmapCfg.goldTracesDir,
+          requiredSkills: appmapCfg.skills,
+        }
+      : undefined,
+  );
+
+  const companions = {
+    catalog: COMPANION_CATALOG,
+    configured: architecture?.companions ?? {},
+    contextTax: computeCompanionContextTax(architecture?.companions),
+  };
+
+  let glossaryStatus: GlossaryStatus;
+  try {
+    glossaryStatus = inspectGlossaryStatus(projectRoot, architecture?.glossary);
+  } catch (err) {
+    glossaryStatus = {
+      enabled: Boolean(architecture?.glossary?.enabled),
+      path: architecture?.glossary?.path ?? DEFAULT_GLOSSARY_PATH,
+      exists: false,
+      bytes: 0,
+      maxBytes:
+        architecture?.glossary?.maxBytes ?? DEFAULT_GLOSSARY_MAX_BYTES,
+      status: "missing",
+      warnings: [err instanceof Error ? err.message : String(err)],
+    };
+  }
+
+  let builtinLayerScan: LayerScanReport | null = null;
+  let builtinLayerScanError: string | null = null;
+  if (
+    architecture &&
+    fitness.configured?.resolvedLinter === "builtin-ts" &&
+    fitness.configured.mode !== "off"
+  ) {
+    try {
+      builtinLayerScan = scanArchitectureLayers(projectRoot, architecture);
+    } catch (err) {
+      builtinLayerScan = null;
+      builtinLayerScanError =
+        err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  const callChainIssues = architecture
+    ? validateCoreUseCaseCallChains(architecture)
+    : [];
+  const callChainValidation = {
+    ok: callChainIssues.length === 0,
+    enabled: Boolean(architecture?.callChainValidation),
+    issues: callChainIssues,
+  };
+
+  const previewMarkdown = manifest
+    ? renderMethodologyRulesSection(manifest)
+    : "";
+  const previewChars = previewMarkdown.length;
+  const compiledPreview = {
+    markdown: previewMarkdown,
+    chars: previewChars,
+    estTokens: previewChars > 0 ? Math.max(1, Math.ceil(previewChars / 4)) : 0,
+    maxChars: METHODOLOGY_PREVIEW_MAX_CHARS,
+  };
+
+  return {
+    ok: true as const,
+    projectId: manifest?.project.id ?? projectId,
+    projectRoot: normalizedRoot,
+    workspaceRoot: normalizedRoot,
+    configured,
+    architecture,
+    process: processProfile,
+    presets: {
+      architecture: listArchitecturePresets(),
+      process: listProcessPresets(),
+    },
+    fitness,
+    appmap,
+    companions,
+    glossaryStatus,
+    builtinLayerScan,
+    builtinLayerScanError,
+    recommendations: {
+      stack: fitness.stack,
+      fitness: fitness.recommendations,
+      appmap,
+    },
+    callChainValidation,
+    compiledPreview,
   };
 }
 
@@ -4286,6 +5069,155 @@ export function createStudioServer(
       return;
     }
 
+    // 6.1 GET /api/board/critical-path
+    if (method === "GET" && pathname === "/api/board/critical-path") {
+      try {
+        const embedFlag = url.searchParams.get("embed") === "1";
+        const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
+        const projectParam = url.searchParams.get("project")?.trim() || undefined;
+        const sprintParam = url.searchParams.get("sprint")?.trim() || undefined;
+        const includeDone = parseBoolParam(url.searchParams.get("includeDone"));
+        const thresholdRaw =
+          url.searchParams.get("bottleneckThreshold") ??
+          url.searchParams.get("threshold");
+        let bottleneckThreshold: number | undefined;
+        if (thresholdRaw !== null && thresholdRaw.trim() !== "") {
+          const trimmedThreshold = thresholdRaw.trim();
+          if (!/^\d+$/.test(trimmedThreshold)) {
+            sendJsonScoped(res, 400, {
+              ok: false,
+              errorCode: "VALIDATION_ERROR",
+              error:
+                "Invalid bottleneckThreshold: expected integer between 2 and 20.",
+            });
+            return;
+          }
+          const n = Number(trimmedThreshold);
+          if (!Number.isInteger(n) || n < 2 || n > 20) {
+            sendJsonScoped(res, 400, {
+              ok: false,
+              errorCode: "VALIDATION_ERROR",
+              error:
+                "Invalid bottleneckThreshold: expected integer between 2 and 20.",
+            });
+            return;
+          }
+          bottleneckThreshold = n;
+        }
+
+        if (
+          workspaceParam &&
+          !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)
+        ) {
+          sendJsonScoped(res, 403, {
+            ok: false,
+            error: "Forbidden workspace root",
+          });
+          return;
+        }
+
+        const embedPrimary =
+          embedFlag && options.extraWorkspaces?.[0]
+            ? path.resolve(options.extraWorkspaces[0])
+            : undefined;
+
+        if (
+          embedPrimary &&
+          workspaceParam &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(workspaceParam)),
+            resolveRealSafe(embedPrimary),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace "${workspaceParam}" is outside embedded workspace scope.`,
+          );
+        }
+
+        const effectiveWorkspace =
+          workspaceParam ??
+          (embedPrimary &&
+          (!projectParam || projectParam.toLowerCase() === "all")
+            ? embedPrimary
+            : undefined);
+
+        const ref =
+          projectParam && projectParam.toLowerCase() !== "all"
+            ? projectParam
+            : effectiveWorkspace;
+        const allowDefaultFallback =
+          !effectiveWorkspace &&
+          (!projectParam || projectParam.toLowerCase() === "all");
+
+        const project = resolveProject(ref, effectiveWorkspace, {
+          allowDefaultFallback,
+          requireBoard: true,
+        });
+        assertAuthorizedWorkspaceRoot(project.root, wsAuthOpts);
+
+        if (
+          workspaceParam &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(workspaceParam)),
+            resolveRealSafe(project.root),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace path "${workspaceParam}" does not match project "${project.id}".`,
+          );
+        }
+        if (
+          embedPrimary &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(project.root)),
+            resolveRealSafe(embedPrimary),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace "${project.root}" is outside embedded workspace scope.`,
+          );
+        }
+
+        const cpmRes = await boardCriticalPath(
+          { project },
+          {
+            sprint: sprintParam,
+            includeDone,
+            ...(bottleneckThreshold !== undefined
+              ? { bottleneckThreshold }
+              : {}),
+          },
+        );
+        const projectDesignEnabled = Boolean(
+          project.teamManifest?.process?.projectDesign?.enabled,
+        );
+        sendJsonScoped(res, 200, {
+          ok: true,
+          projectId: project.id,
+          sprint: cpmRes.data.sprint,
+          projectDesignEnabled,
+          report: cpmRes.data,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+        } else if (err instanceof WorkspaceNotConfiguredError) {
+          sendJsonScoped(res, 404, {
+            ok: false,
+            errorCode: err.code,
+            error: err.status.friendlyMessage,
+            workspaceStatus: err.status,
+          });
+        } else {
+          sendJsonScoped(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return;
+    }
+
     // 6a. Context Pool REST API (GET /api/context-pool, POST /api/context-pool/pack, POST /api/context-pool/invalidate)
     const resolveContextPoolHttpProject = (
       projectRaw?: string | null,
@@ -4561,6 +5493,7 @@ export function createStudioServer(
 
     // 6b. GET /api/team
     if (method === "GET" && pathname === "/api/team") {
+      const embedFlag = url.searchParams.get("embed") === "1";
       const projectParam = url.searchParams.get("project") ?? undefined;
       const workspaceParam = url.searchParams.get("workspace") ?? undefined;
       if (workspaceParam && !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)) {
@@ -4578,13 +5511,17 @@ export function createStudioServer(
           resolvedRoot = undefined;
         }
       } else if (!workspaceParam) {
-        try {
-          resolvedRoot = resolveProject(undefined, undefined, {
-            allowDefaultFallback: true,
-            requireBoard: false,
-          }).root;
-        } catch {
-          resolvedRoot = options.extraWorkspaces?.[0] ?? process.cwd();
+        if (embedFlag && options.extraWorkspaces?.[0]) {
+          resolvedRoot = options.extraWorkspaces[0];
+        } else {
+          try {
+            resolvedRoot = resolveProject(undefined, undefined, {
+              allowDefaultFallback: true,
+              requireBoard: false,
+            }).root;
+          } catch {
+            resolvedRoot = options.extraWorkspaces?.[0] ?? process.cwd();
+          }
         }
       }
       const hasExplicitScope = Boolean(
@@ -5023,6 +5960,718 @@ export function createStudioServer(
         layers: snapshot.layers,
         ...(compileResult ? { compileResult } : {}),
       });
+      return;
+    }
+
+    // 6g. GET /api/team/methodology
+    if (method === "GET" && pathname === "/api/team/methodology") {
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project") ?? undefined;
+      const queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: queryProject,
+          rawWorkspace: queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      try {
+        const snapshot = buildMethodologySnapshot(
+          ctx.projectId,
+          ctx.projectRoot,
+        );
+        sendJsonScoped(res, 200, snapshot);
+      } catch (err) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "INVALID_TEAM_MANIFEST",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // 6h. PATCH /api/team/methodology
+    if (method === "PATCH" && pathname === "/api/team/methodology") {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds 512 KB limit"
+              : "Invalid JSON payload",
+        });
+        return;
+      }
+
+      const parsedBody = PatchTeamMethodologySchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "VALIDATION_ERROR",
+          error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          issues: parsedBody.error.issues,
+        });
+        return;
+      }
+      const input = parsedBody.data;
+
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project") ?? undefined;
+      const queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: input.project ?? queryProject,
+          rawWorkspace: input.workspace ?? queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      let teamYamlPath: string;
+      try {
+        teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+      } catch (err) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        sendJsonScoped(res, 404, {
+          ok: false,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
+        });
+        return;
+      }
+
+      let updatedManifest: TeamManifest;
+      const warnings: string[] = [];
+      try {
+        updatedManifest = await withTeamYamlLock(teamYamlPath, (manifest) => {
+          const allConflicts: string[] = [];
+          const archApply = input.applyArchitecturePreset
+            ? applyArchitecturePresetToManifest(
+                manifest.architecture,
+                input.applyArchitecturePreset.preset,
+                {
+                  confirmOverwrite:
+                    input.applyArchitecturePreset.confirmOverwrite,
+                  resetAll: input.applyArchitecturePreset.resetAll,
+                },
+              )
+            : null;
+          if (archApply && !archApply.ok) {
+            allConflicts.push(...archApply.conflicts);
+          }
+
+          const procApply = input.applyProcessPreset
+            ? applyProcessPresetToManifest(
+                manifest.process,
+                input.applyProcessPreset.preset,
+                {
+                  confirmOverwrite: input.applyProcessPreset.confirmOverwrite,
+                  resetAll: input.applyProcessPreset.resetAll,
+                },
+              )
+            : null;
+          if (procApply && !procApply.ok) {
+            allConflicts.push(...procApply.conflicts);
+          }
+
+          if (allConflicts.length > 0) {
+            throw new PresetOverwriteConflictError(allConflicts);
+          }
+
+          if (archApply && archApply.ok) {
+            manifest.architecture = archApply.profile;
+            warnings.push(...archApply.warnings);
+          }
+          if (procApply && procApply.ok) {
+            manifest.process = procApply.profile;
+            warnings.push(...procApply.warnings);
+          }
+
+          if (input.architecture !== undefined) {
+            if (input.architecture === null) {
+              delete manifest.architecture;
+            } else {
+              manifest.architecture = mergeArchitectureProfilePatch(
+                manifest.architecture,
+                input.architecture,
+              );
+            }
+          }
+
+          let processCleared = false;
+          if (input.process !== undefined) {
+            if (input.process === null) {
+              delete manifest.process;
+              processCleared = true;
+            } else {
+              manifest.process = mergeProcessProfilePatch(
+                manifest.process,
+                input.process,
+              );
+            }
+          }
+
+          syncMethodologySkillsInManifest(
+            ctx.projectRoot,
+            manifest,
+            processCleared,
+          );
+          return clonePlainJson(manifest);
+        });
+      } catch (err) {
+        if (err instanceof PresetOverwriteConflictError) {
+          sendJsonScoped(res, 409, {
+            ok: false,
+            errorCode: "CUSTOM_RULES_OVERWRITE_REQUIRED",
+            error: err.message,
+            conflicts: err.conflicts,
+          });
+          return;
+        }
+        if (err instanceof z.ZodError) {
+          sendJsonScoped(res, 422, {
+            ok: false,
+            errorCode: "VALIDATION_ERROR",
+            error: err.issues.map((i) => i.message).join("; "),
+            issues: err.issues,
+          });
+          return;
+        }
+        if (
+          err instanceof Error &&
+          (err.name === "YAMLParseError" ||
+            err.name === "YAMLSemanticError" ||
+            err.name === "YAMLError")
+        ) {
+          sendJsonScoped(res, 422, {
+            ok: false,
+            errorCode: "INVALID_TEAM_MANIFEST",
+            error: err.message,
+          });
+          return;
+        }
+        throw err;
+      }
+
+      const compileResult = input.sync
+        ? compileTeam(ctx.projectRoot)
+        : undefined;
+      clearTeamDetailsCache();
+      const snapshot = buildMethodologySnapshot(
+        ctx.projectId,
+        ctx.projectRoot,
+        updatedManifest,
+      );
+
+      sendJsonScoped(res, 200, {
+        ok: true,
+        projectId: snapshot.projectId,
+        projectRoot: snapshot.projectRoot,
+        workspaceRoot: snapshot.workspaceRoot,
+        configured: snapshot.configured,
+        architecture: snapshot.architecture,
+        process: snapshot.process,
+        warnings,
+        fitness: snapshot.fitness,
+        appmap: snapshot.appmap,
+        companions: snapshot.companions,
+        glossaryStatus: snapshot.glossaryStatus,
+        builtinLayerScan: snapshot.builtinLayerScan,
+        builtinLayerScanError: snapshot.builtinLayerScanError,
+        callChainValidation: snapshot.callChainValidation,
+        compiledPreview: snapshot.compiledPreview,
+        ...(compileResult ? { compileResult } : {}),
+      });
+      return;
+    }
+
+    // 6i. POST /api/team/methodology/generate-fitness
+    if (
+      method === "POST" &&
+      pathname === "/api/team/methodology/generate-fitness"
+    ) {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds 512 KB limit"
+              : "Invalid JSON payload",
+        });
+        return;
+      }
+
+      const parsedBody = GenerateFitnessRequestSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "VALIDATION_ERROR",
+          error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          issues: parsedBody.error.issues,
+        });
+        return;
+      }
+      const input = parsedBody.data;
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project") ?? undefined;
+      const queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: input.project ?? queryProject,
+          rawWorkspace: input.workspace ?? queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      let teamYamlPath: string;
+      try {
+        teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+      } catch (err) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        sendJsonScoped(res, 404, {
+          ok: false,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
+        });
+        return;
+      }
+
+      let manifest: TeamManifest;
+      try {
+        manifest = loadTeamManifest(ctx.projectRoot);
+      } catch (err) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "INVALID_TEAM_MANIFEST",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!manifest.architecture) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "ARCHITECTURE_NOT_CONFIGURED",
+          error: "No architecture profile configured in .agent-team/team.yaml.",
+        });
+        return;
+      }
+
+      try {
+        const result = writeFitnessConfig({
+          projectRoot: ctx.projectRoot,
+          architecture: manifest.architecture,
+          format: input.format,
+          ...(input.outPath !== undefined ? { outPath: input.outPath } : {}),
+          dryRun: input.dryRun,
+          force: input.force || Boolean(input.confirmOverwrite),
+        });
+        sendJsonScoped(res, 200, result);
+      } catch (err) {
+        if (err instanceof FitnessConfigOverwriteError) {
+          sendJsonScoped(res, 409, {
+            ok: false,
+            errorCode: err.errorCode,
+            path: err.path,
+            reason: err.reason,
+            error: err.message,
+          });
+          return;
+        }
+        if (err instanceof UnsupportedCodegenStackError) {
+          sendJsonScoped(res, 422, {
+            ok: false,
+            errorCode: err.code,
+            ecosystem: err.ecosystem,
+            error: err.message,
+          });
+          return;
+        }
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "INVALID_PATH",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // 6j. POST /api/team/methodology/scan-layers
+    if (method === "POST" && pathname === "/api/team/methodology/scan-layers") {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds 512 KB limit"
+              : "Invalid JSON payload",
+        });
+        return;
+      }
+
+      const parsedBody = ScanLayersRequestSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "VALIDATION_ERROR",
+          error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          issues: parsedBody.error.issues,
+        });
+        return;
+      }
+      const input = parsedBody.data;
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project") ?? undefined;
+      const queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: input.project ?? queryProject,
+          rawWorkspace: input.workspace ?? queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      let teamYamlPath: string;
+      try {
+        teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+      } catch (err) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        sendJsonScoped(res, 404, {
+          ok: false,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
+        });
+        return;
+      }
+
+      let manifest: TeamManifest;
+      try {
+        manifest = loadTeamManifest(ctx.projectRoot);
+      } catch (err) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "INVALID_TEAM_MANIFEST",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!manifest.architecture) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "ARCHITECTURE_NOT_CONFIGURED",
+          error: "No architecture profile configured in .agent-team/team.yaml.",
+        });
+        return;
+      }
+
+      let safeBaselineFile: string | undefined;
+      if (input.baselineFile !== undefined) {
+        const parsedRel = SafeRelativePosixPathSchema.safeParse(
+          input.baselineFile,
+        );
+        if (!parsedRel.success) {
+          sendJsonScoped(res, 400, {
+            ok: false,
+            errorCode: "INVALID_PATH",
+            error: `Invalid baselineFile "${input.baselineFile}": ${parsedRel.error.issues[0]?.message ?? "invalid path"}`,
+          });
+          return;
+        }
+        try {
+          const abs = assertContainedPath(
+            ctx.projectRoot,
+            parsedRel.data,
+            "layer baseline",
+          );
+          if (isSymlinkEscapingBase(ctx.projectRoot, abs, "layer baseline")) {
+            throw new Error(
+              `Symlink escape blocked for layer baseline: "${parsedRel.data}"`,
+            );
+          }
+        } catch (err) {
+          sendJsonScoped(res, 400, {
+            ok: false,
+            errorCode: "INVALID_PATH",
+            error: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
+        safeBaselineFile = parsedRel.data;
+      }
+
+      try {
+        if (input.writeBaseline) {
+          const rawScan = scanArchitectureLayers(
+            ctx.projectRoot,
+            manifest.architecture,
+            {
+              ignoreBaseline: true,
+              ...(input.mode ? { mode: input.mode } : {}),
+            },
+          );
+          const baselineWritten = writeLayerBaseline(
+            ctx.projectRoot,
+            rawScan,
+            safeBaselineFile ??
+              manifest.architecture.fitnessFunctions?.baselineFile,
+          );
+          const scan = scanArchitectureLayers(
+            ctx.projectRoot,
+            manifest.architecture,
+            {
+              baselineFile: baselineWritten.baselineFile,
+              ...(input.mode ? { mode: input.mode } : {}),
+            },
+          );
+          sendJsonScoped(res, 200, { ok: true, scan, baselineWritten });
+          return;
+        }
+
+        const scan = scanArchitectureLayers(
+          ctx.projectRoot,
+          manifest.architecture,
+          {
+            ...(safeBaselineFile ? { baselineFile: safeBaselineFile } : {}),
+            ...(input.mode ? { mode: input.mode } : {}),
+          },
+        );
+        sendJsonScoped(res, 200, { ok: true, scan });
+      } catch (err) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "INVALID_PATH",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // 6k. POST /api/team/methodology/scaffold-glossary
+    if (
+      method === "POST" &&
+      pathname === "/api/team/methodology/scaffold-glossary"
+    ) {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds 512 KB limit"
+              : "Invalid JSON payload",
+        });
+        return;
+      }
+
+      const parsedBody = ScaffoldGlossaryRequestSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "VALIDATION_ERROR",
+          error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          issues: parsedBody.error.issues,
+        });
+        return;
+      }
+      const input = parsedBody.data;
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project") ?? undefined;
+      const queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: input.project ?? queryProject,
+          rawWorkspace: input.workspace ?? queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      let teamYamlPath: string;
+      try {
+        teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+      } catch (err) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        sendJsonScoped(res, 404, {
+          ok: false,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
+        });
+        return;
+      }
+
+      let manifest: TeamManifest;
+      try {
+        manifest = loadTeamManifest(ctx.projectRoot);
+      } catch (err) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "INVALID_TEAM_MANIFEST",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      try {
+        const result = scaffoldGlossaryIfMissing(ctx.projectRoot, manifest, {
+          force: input.force,
+          ...(input.path !== undefined ? { path: input.path } : {}),
+        });
+        const glossaryStatus = inspectGlossaryStatus(ctx.projectRoot, {
+          enabled: manifest.architecture?.glossary?.enabled ?? true,
+          path:
+            input.path ??
+            manifest.architecture?.glossary?.path ??
+            DEFAULT_GLOSSARY_PATH,
+          maxBytes:
+            manifest.architecture?.glossary?.maxBytes ??
+            DEFAULT_GLOSSARY_MAX_BYTES,
+        });
+        sendJsonScoped(res, 200, { ok: true, result, glossaryStatus });
+      } catch (err) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "INVALID_PATH",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return;
     }
 

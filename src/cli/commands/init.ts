@@ -18,7 +18,16 @@ import {
   sha256FileBytes,
   writeInstallManifestSync,
 } from "../../schema/install-manifest.js";
-import { IdeTargetSchema, type IdeTarget } from "../../schema/team.js";
+import {
+  ArchitecturePresetIdSchema,
+  IdeTargetSchema,
+  ProcessPresetIdSchema,
+  RigorTierSchema,
+  type ArchitecturePresetId,
+  type IdeTarget,
+  type ProcessPresetId,
+  type RigorTier,
+} from "../../schema/team.js";
 import { isProtectedWorkspaceRoot } from "../../server/mockups.js";
 import {
   ensureWorkspaceGitignore,
@@ -56,6 +65,43 @@ function parseIdeList(raw: string): IdeTarget[] {
   return tokens.map((token) => IdeTargetSchema.parse(token));
 }
 
+function parseArchitecturePreset(raw: string): ArchitecturePresetId {
+  const parsed = ArchitecturePresetIdSchema.safeParse(raw.trim());
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid --arch-preset "${raw}". Expected one of: ${ArchitecturePresetIdSchema.options.join(", ")}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function parseProcessPreset(raw: string): ProcessPresetId {
+  const parsed = ProcessPresetIdSchema.safeParse(raw.trim());
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid --process-preset "${raw}". Expected one of: ${ProcessPresetIdSchema.options.join(", ")}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function parseRigorTier(raw: string): RigorTier {
+  const parsed = RigorTierSchema.safeParse(raw.trim());
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid --rigor "${raw}". Expected one of: ${RigorTierSchema.options.join(", ")}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function requireFlagValue(flag: string, next: string | undefined): string {
+  if (!next || next.startsWith("--")) {
+    throw new Error(`Missing value for ${flag}.`);
+  }
+  return next;
+}
+
 function parseInitArgs(args: string[]): {
   projectDir?: string;
   ides?: IdeTarget[];
@@ -64,6 +110,9 @@ function parseInitArgs(args: string[]): {
   force: boolean;
   id?: string;
   title?: string;
+  archPreset?: ArchitecturePresetId;
+  processPreset?: ProcessPresetId;
+  rigorTier?: RigorTier;
   json: boolean;
   quiet: boolean;
 } {
@@ -74,6 +123,9 @@ function parseInitArgs(args: string[]): {
   let force = false;
   let id: string | undefined;
   let title: string | undefined;
+  let archPreset: ArchitecturePresetId | undefined;
+  let processPreset: ProcessPresetId | undefined;
+  let rigorTier: RigorTier | undefined;
   let json = false;
   let quiet = false;
 
@@ -106,6 +158,18 @@ function parseInitArgs(args: string[]): {
       title = args[++i];
     } else if (token.startsWith("--title=")) {
       title = token.slice("--title=".length);
+    } else if (token === "--arch-preset") {
+      archPreset = parseArchitecturePreset(requireFlagValue("--arch-preset", args[++i]));
+    } else if (token.startsWith("--arch-preset=")) {
+      archPreset = parseArchitecturePreset(token.slice("--arch-preset=".length));
+    } else if (token === "--process-preset") {
+      processPreset = parseProcessPreset(requireFlagValue("--process-preset", args[++i]));
+    } else if (token.startsWith("--process-preset=")) {
+      processPreset = parseProcessPreset(token.slice("--process-preset=".length));
+    } else if (token === "--rigor") {
+      rigorTier = parseRigorTier(requireFlagValue("--rigor", args[++i]));
+    } else if (token.startsWith("--rigor=")) {
+      rigorTier = parseRigorTier(token.slice("--rigor=".length));
     }
   }
 
@@ -117,6 +181,9 @@ function parseInitArgs(args: string[]): {
     force,
     id,
     title,
+    archPreset,
+    processPreset,
+    rigorTier,
     json,
     quiet,
   };
@@ -175,6 +242,9 @@ export async function runInit(
     projectTitle: parsed.title,
     targets,
     force: parsed.force,
+    ...(parsed.archPreset ? { archPreset: parsed.archPreset } : {}),
+    ...(parsed.processPreset ? { processPreset: parsed.processPreset } : {}),
+    ...(parsed.rigorTier ? { rigorTier: parsed.rigorTier } : {}),
   });
 
   const boardRelPath = assertSafeRelativeKey(scaffold.manifest.workflow.boardPath);
@@ -313,11 +383,18 @@ export async function runInit(
       const archSummary =
         (archParts.length > 0 ? archParts.join(" · ") : "unknown") +
         " (run team-setup for deep architectural research)";
+      const profileSummary =
+        scaffold.manifest.architecture || scaffold.manifest.process
+          ? [
+              `  Profile:  arch=${scaffold.manifest.architecture?.preset ?? "none"} process=${scaffold.manifest.process?.preset ?? "none"} rigor=${scaffold.manifest.process?.ceremonyPolicy?.defaultTier ?? "standard"}`,
+            ]
+          : [];
       process.stdout.write(
         [
           `[agent-studio] Initialized ${scaffold.manifest.project.title} (${scaffold.manifest.project.id})`,
           `  Stack:    ${scaffold.detected.stack}`,
           `  Arch:     ${archSummary}`,
+          ...profileSummary,
           `  Targets:  ${compileResult.targets.join(", ")}`,
           `  Board:    ${boardSummary}`,
           `  Scaffold: ${scaffold.created.length} created, ${scaffold.skipped.length} preserved`,

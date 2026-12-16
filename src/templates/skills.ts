@@ -1,4 +1,7 @@
+import { sanitizeManagedMarkdownField } from "../compiler/shared.js";
+import type { TeamManifest } from "../schema/team.js";
 import type { DetectedRepoInfo } from "./detect.js";
+import { formatGlossarySummaryMeta } from "./glossary.js";
 
 export interface SkillTemplate {
   id: string;
@@ -6,14 +9,26 @@ export interface SkillTemplate {
   content: string;
 }
 
+const INVARIANT_SEVERITY_ORDER: Record<"P0" | "P1" | "P2", number> = {
+  P0: 0,
+  P1: 1,
+  P2: 2,
+};
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function renderArchitectureReviewSkillTemplate(
   detected?: DetectedRepoInfo,
+  manifest?: TeamManifest,
 ): string {
-  const arch = detected?.architecture;
+  const detectedArch = detected?.architecture;
+  const profileArch = manifest?.architecture;
   const formatList = (items: string[] | undefined, fallback: string) =>
     items && items.length > 0 ? items.map((i) => `\`${i}\``).join(", ") : fallback;
 
-  return [
+  const lines: string[] = [
     "---",
     "name: architecture-review",
     "description: Repository-specific architecture profile, module boundaries, state/concurrency contracts, invariants, and P0/P1/P2 conformance rubric.",
@@ -26,36 +41,541 @@ export function renderArchitectureReviewSkillTemplate(
     "",
     "## 1. Detected Architecture Pre-Scan",
     `- **Stack:** \`${detected?.stack ?? "generic"}\``,
-    `- **Topology Hints:** ${formatList(arch?.topologyHints, "_run team-setup to classify_")}`,
-    `- **Frameworks:** ${formatList(arch?.frameworks, "_none detected_")}`,
-    `- **State Management:** ${formatList(arch?.stateManagement, "_none detected_")}`,
-    `- **Concurrency Signals:** ${formatList(arch?.concurrencySignals, "_none detected_")}`,
-    `- **API Boundaries:** ${formatList(arch?.apiBoundaries, "_none detected_")}`,
-    `- **Storage Signals:** ${formatList(arch?.storageSignals, "_none detected_")}`,
-    `- **Top-Level Directories:** ${formatList(arch?.topLevelDirs, "_none_")}`,
-    `- **Monorepo Workspaces:** ${formatList(arch?.monorepoWorkspaces, "_none_")}`,
-    `- **CI Workflows:** ${formatList(arch?.ciWorkflows, "_none_")}`,
+    `- **Topology Hints:** ${formatList(detectedArch?.topologyHints, "_run team-setup to classify_")}`,
+    `- **Frameworks:** ${formatList(detectedArch?.frameworks, "_none detected_")}`,
+    `- **State Management:** ${formatList(detectedArch?.stateManagement, "_none detected_")}`,
+    `- **Concurrency Signals:** ${formatList(detectedArch?.concurrencySignals, "_none detected_")}`,
+    `- **API Boundaries:** ${formatList(detectedArch?.apiBoundaries, "_none detected_")}`,
+    `- **Storage Signals:** ${formatList(detectedArch?.storageSignals, "_none detected_")}`,
+    `- **Top-Level Directories:** ${formatList(detectedArch?.topLevelDirs, "_none_")}`,
+    `- **Monorepo Workspaces:** ${formatList(detectedArch?.monorepoWorkspaces, "_none_")}`,
+    `- **CI Workflows:** ${formatList(detectedArch?.ciWorkflows, "_none_")}`,
     "",
     "## 2. Architectural Style & Module Boundaries",
-    "- _TODO (`team-setup`):_ Document the primary architectural style (modular monolith, monorepo, microservices, layered/hexagonal, event-driven, full-stack).",
-    "- _TODO (`team-setup`):_ Define allowed dependency directions and forbidden cross-layer imports.",
+  ];
+
+  if (profileArch) {
+    const safePreset = sanitizeManagedMarkdownField(profileArch.preset, {
+      inlineCode: true,
+    });
+    const safeStrategy = sanitizeManagedMarkdownField(
+      profileArch.decompositionStrategy,
+      { inlineCode: true },
+    );
+    const safeDefaultPolicy = sanitizeManagedMarkdownField(
+      profileArch.defaultCallPolicy,
+      { inlineCode: true },
+    );
+    lines.push(
+      `- **Declared Preset:** \`${safePreset}\` (decomposition strategy: \`${safeStrategy}\`, closedLayers: \`${profileArch.closedLayers}\`, callChainValidation: \`${profileArch.callChainValidation}\`, defaultCallPolicy: \`${safeDefaultPolicy}\`)`,
+    );
+    if (profileArch.summary) {
+      lines.push(
+        `- **Summary:** ${sanitizeManagedMarkdownField(profileArch.summary)}`,
+      );
+    }
+
+    if (profileArch.layers.length > 0) {
+      const sortedLayers = [...profileArch.layers].sort((a, b) => {
+        if (a.isCrossCutting !== b.isCrossCutting) {
+          return a.isCrossCutting ? 1 : -1;
+        }
+        const rankDiff = (a.rank ?? 50) - (b.rank ?? 50);
+        return rankDiff !== 0 ? rankDiff : compareCodeUnits(a.id, b.id);
+      });
+      lines.push(
+        "",
+        "### Declared Layers",
+        "| ID | Label | Role | Rank | Cross-Cutting | Path Patterns |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+      );
+      for (const layer of sortedLayers) {
+        const id = sanitizeManagedMarkdownField(layer.id, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const label = sanitizeManagedMarkdownField(layer.label, {
+          tableCell: true,
+        });
+        const role = sanitizeManagedMarkdownField(layer.role, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const rank = layer.rank !== undefined ? String(layer.rank) : "-";
+        const patterns =
+          layer.pathPatterns.length > 0
+            ? layer.pathPatterns
+                .map(
+                  (p) =>
+                    `\`${sanitizeManagedMarkdownField(p, { inlineCode: true, tableCell: true })}\``,
+                )
+                .join(", ")
+            : "_none_";
+        lines.push(
+          `| \`${id}\` | ${label} | \`${role}\` | ${rank} | ${layer.isCrossCutting ? "yes" : "no"} | ${patterns} |`,
+        );
+      }
+    }
+
+    if (profileArch.callRules.length > 0) {
+      const sortedRules = [...profileArch.callRules].sort((a, b) => {
+        const fromCmp = compareCodeUnits(a.from, b.from);
+        if (fromCmp !== 0) return fromCmp;
+        const toCmp = compareCodeUnits(a.to, b.to);
+        return toCmp !== 0 ? toCmp : compareCodeUnits(a.mode, b.mode);
+      });
+      lines.push(
+        "",
+        "### Call-Rule Matrix",
+        "| From | To | Mode | Note |",
+        "| :--- | :--- | :--- | :--- |",
+      );
+      for (const rule of sortedRules) {
+        const from = sanitizeManagedMarkdownField(rule.from, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const to = sanitizeManagedMarkdownField(rule.to, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const mode = sanitizeManagedMarkdownField(rule.mode, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const note = rule.note
+          ? sanitizeManagedMarkdownField(rule.note, { tableCell: true })
+          : "-";
+        lines.push(`| \`${from}\` | \`${to}\` | \`${mode}\` | ${note} |`);
+      }
+    }
+
+    if (profileArch.volatilityAxes.length > 0) {
+      const sortedAxes = [...profileArch.volatilityAxes].sort((a, b) =>
+        compareCodeUnits(a.id, b.id),
+      );
+      lines.push(
+        "",
+        "### Volatility Axes",
+        "| ID | Name | Change Driver | Encapsulated By | Modules | Likelihood |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+      );
+      for (const axis of sortedAxes) {
+        const id = sanitizeManagedMarkdownField(axis.id, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const name = sanitizeManagedMarkdownField(axis.name, {
+          tableCell: true,
+        });
+        const driver = sanitizeManagedMarkdownField(axis.changeDriver, {
+          tableCell: true,
+        });
+        const layer = sanitizeManagedMarkdownField(axis.encapsulatedByLayer, {
+          inlineCode: true,
+          tableCell: true,
+        });
+        const mods =
+          axis.encapsulatedModules.length > 0
+            ? axis.encapsulatedModules
+                .map(
+                  (m) =>
+                    `\`${sanitizeManagedMarkdownField(m, { inlineCode: true, tableCell: true })}\``,
+                )
+                .join(", ")
+            : "_none_";
+        lines.push(
+          `| \`${id}\` | ${name} | ${driver} | \`${layer}\` | ${mods} | \`${axis.likelihood}\` |`,
+        );
+      }
+    }
+
+    if (profileArch.coreUseCases.length > 0) {
+      const sortedUseCases = [...profileArch.coreUseCases].sort((a, b) =>
+        compareCodeUnits(a.id, b.id),
+      );
+      lines.push("", "### Core Use Cases");
+      for (const uc of sortedUseCases) {
+        const id = sanitizeManagedMarkdownField(uc.id, { inlineCode: true });
+        const name = sanitizeManagedMarkdownField(uc.name);
+        const chain = uc.chain
+          .map((s) => `\`${sanitizeManagedMarkdownField(s, { inlineCode: true })}\``)
+          .join(" -> ");
+        lines.push(`- **${name}** (\`${id}\`): ${chain}`);
+      }
+    }
+  } else {
+    lines.push(
+      "- _TODO (`team-setup`):_ Document the primary architectural style (modular monolith, monorepo, microservices, layered/hexagonal, event-driven, full-stack).",
+      "- _TODO (`team-setup`):_ Define allowed dependency directions and forbidden cross-layer imports.",
+    );
+  }
+
+  lines.push(
     "",
     "## 3. State Management, Concurrency & Locking Contracts",
     "- _TODO (`team-setup`):_ Document canonical state owners, persistence/lock guarantees, transaction boundaries, and async backpressure/timeout contracts.",
     "",
     "## 4. Hard Repository Invariants & Lockstep Rules",
-    "- _TODO (`team-setup`):_ List non-negotiable invariants (e.g. schema compatibility, version lockstep, generated-file rules, auth/containment boundaries).",
+  );
+
+  if (profileArch && profileArch.invariants.length > 0) {
+    const sortedInvariants = [...profileArch.invariants].sort((a, b) => {
+      const sevDiff =
+        INVARIANT_SEVERITY_ORDER[a.severity] -
+        INVARIANT_SEVERITY_ORDER[b.severity];
+      return sevDiff !== 0 ? sevDiff : compareCodeUnits(a.id, b.id);
+    });
+    for (const inv of sortedInvariants) {
+      const id = sanitizeManagedMarkdownField(inv.id, { inlineCode: true });
+      const enf = sanitizeManagedMarkdownField(inv.enforcedBy, {
+        inlineCode: true,
+      });
+      const rule = sanitizeManagedMarkdownField(inv.rule);
+      lines.push(`- **[${inv.severity}]** \`${id}\` (\`${enf}\`): ${rule}`);
+    }
+  } else {
+    lines.push(
+      "- _TODO (`team-setup`):_ List non-negotiable invariants (e.g. schema compatibility, version lockstep, generated-file rules, auth/containment boundaries).",
+    );
+  }
+
+  lines.push(
     "",
     "## 5. Known Failure Modes & P0/P1/P2 Architectural Rubric",
     "- **[P0 Blocker]:** Violated hard invariants, broken trust boundaries, race conditions/stale locks, or forbidden cross-layer coupling.",
     "- **[P1 Required]:** Missing error/timeout handling at boundaries, schema/contract drift, or unguarded state mutations.",
     "- **[P2 Advisory]:** Non-blocking module cohesion, naming, or maintainability improvements.",
+  );
+
+  if (
+    profileArch &&
+    (profileArch.fitnessFunctions || profileArch.runtimeVerification?.appmap)
+  ) {
+    lines.push("", "## 6. Fitness Functions & Runtime Verification");
+    if (profileArch.fitnessFunctions) {
+      const ff = profileArch.fitnessFunctions;
+      const linter = sanitizeManagedMarkdownField(ff.linter, {
+        inlineCode: true,
+      });
+      const mode = sanitizeManagedMarkdownField(ff.mode, { inlineCode: true });
+      const cmd = ff.command
+        ? sanitizeManagedMarkdownField(ff.command, { inlineCode: true })
+        : undefined;
+      const baseline = ff.baselineFile
+        ? sanitizeManagedMarkdownField(ff.baselineFile, { inlineCode: true })
+        : undefined;
+      const checkpoint = ff.wireIntoCheckpoint
+        ? sanitizeManagedMarkdownField(ff.wireIntoCheckpoint, {
+            inlineCode: true,
+          })
+        : undefined;
+      lines.push(
+        `- **Static Fitness Linter:** \`${linter}\` (mode: \`${mode}\`${cmd ? `, command: \`${cmd}\`` : ""}${baseline ? `, baseline: \`${baseline}\`` : ""}${checkpoint ? `, checkpoint: \`${checkpoint}\`` : ""})`,
+      );
+    }
+    if (profileArch.runtimeVerification?.appmap) {
+      const am = profileArch.runtimeVerification.appmap;
+      const amMode = sanitizeManagedMarkdownField(am.mode, { inlineCode: true });
+      const cfg = sanitizeManagedMarkdownField(am.configPath, {
+        inlineCode: true,
+      });
+      const gold = sanitizeManagedMarkdownField(am.goldTracesDir, {
+        inlineCode: true,
+      });
+      const skills = am.skills
+        .map((s) => `\`${sanitizeManagedMarkdownField(s, { inlineCode: true })}\``)
+        .join(", ");
+      lines.push(
+        `- **AppMap Runtime Verification:** enabled=\`${am.enabled}\`, mode=\`${amMode}\`, config=\`${cfg}\`, goldTraces=\`${gold}\`, skills=${skills || "_none_"}`,
+      );
+    }
+  }
+
+  lines.push("");
+  return lines.join("\n");
+}
+
+export function renderAdrSkillTemplate(manifest?: TeamManifest): string {
+  const adrDir = sanitizeManagedMarkdownField(
+    manifest?.process?.adr?.directory ?? "docs/adr",
+    { inlineCode: true },
+  );
+  const requiredTiers =
+    manifest?.process?.adr?.requireForRigorTiers?.join(", ") || "architectural";
+
+  return [
+    "---",
+    "name: adr",
+    "description: Author and verify Architecture Decision Records (MADR-inspired) in docs/adr/NNNN-<slug>.md with status lifecycle and reverse consistency checks.",
+    "---",
+    "",
+    "# Architecture Decision Records (`skills/adr`)",
+    "",
+    "## When Required (Tiered Rigor)",
+    `- **Required Tiers:** \`${requiredTiers}\` (optional for \`standard\`; skipped for \`trivial\`).`,
+    `- **Canonical Path:** \`${adrDir}/NNNN-<slug>.md\` (zero-padded 4-digit sequence, kebab-case slug, e.g. \`${adrDir}/0001-closed-layer-boundaries.md\`).`,
+    "",
+    "## Status Lifecycle",
+    "- **Allowed Statuses:** `Proposed | Accepted | Deprecated | Superseded`.",
+    "- **`Proposed`** — Drafted during `design` before implementation approval.",
+    "- **`Accepted`** — Approved and active architectural contract.",
+    "- **`Deprecated`** — No longer recommended for new work; retained for historical context.",
+    "- **`Superseded`** — Replaced by a newer ADR (must link `Superseded by: ADR-NNNN` and set `Supersedes: ADR-MMMM` on the new record).",
+    "- Never delete or silently rewrite `Accepted` ADRs; evolve via superseding records.",
+    "",
+    "## Required MADR-Inspired Sections",
+    "1. **Header Metadata:** `Status`, `Date`, `Deciders`, `Rigor Tier`, `Supersedes / Superseded by`.",
+    "2. **Context:** Problem forces, constraints, and references to active specs or board items.",
+    "3. **Decision:** Chosen architectural option and clear rationale.",
+    "4. **Layer & Volatility Impact:** Affected layers, call-rule edges (`allowed | async | events | forbidden`), and volatility axes from `skills/architecture-review/SKILL.md`.",
+    "5. **Consequences:** Positive outcomes, negative trade-offs, migration/rollback plan, and invariant enforcement.",
+    "6. **Alternatives Considered:** Rejected options and why they were not chosen.",
+    "",
+    "## Reverse Consistency Check",
+    `- During \`code-review\` and \`reverse-verify\`, verify the git diff honors every \`Accepted\` ADR in \`${adrDir}/\`.`,
+    "- Flag undocumented boundary deviations or un-updated ADR statuses as `[P1 Required]` (or `[P0 Blocker]` if a hard invariant is violated).",
     "",
   ].join("\n");
 }
 
-export function getDefaultSkills(detected?: DetectedRepoInfo): SkillTemplate[] {
+export function renderVolatilityAuditSkillTemplate(
+  manifest?: TeamManifest,
+): string {
+  const primaryMockupDir = sanitizeManagedMarkdownField(
+    manifest?.project.mockupsDirs?.[0] ?? "docs/mockups",
+    { inlineCode: true },
+  );
+  const reportMode =
+    manifest?.process?.volatilityAudit?.reportMode ?? "ephemeral-html";
+  const outputTarget =
+    reportMode === "markdown"
+      ? "`.agent-studio/reports/volatility-audit-<YYYY-MM-DD>.md`"
+      : `\`${primaryMockupDir}/volatility-audit-<YYYY-MM-DD>/mockup.html\``;
+
   return [
+    "---",
+    "name: volatility-audit",
+    "description: Opt-in IDesign volatility-based decomposition & call-chain review combined with git-churn-targeted deep-module audit, outputting a CSP-safe ephemeral HTML report before /grill-me handoff.",
+    "disable-model-invocation: true",
+    "---",
+    "",
+    "# Volatility & Deep-Module Churn Audit (`/volatility-audit`)",
+    "",
+    "Combines **IDesign Volatility-Based Decomposition & Closed-Layer Call-Chain Audit** with **churn-targeted deep-module analysis** while strictly preserving automated unit/integration tests and the QA gate.",
+    "",
+    "## Mandatory Testing Invariant",
+    "- **Never skip or remove unit/integration tests:** Reject anti-unit-test guidance across all layers (`idesign-tests-mandatory`). Refactoring candidates must retain or strengthen test coverage and pass the QA gate.",
+    "",
+    "## Audit Procedure",
+    "1. **Bounded Git-Churn Hotspots:** Run `git log --format=format: --name-only -n 100` (never unbounded repo walks) to rank top churned files and co-changing modules.",
+    "2. **Deep-Module & Volatility Inspection:** Inspect only the top hotspots + `skills/architecture-review/SKILL.md`:",
+    "   - Flag **shallow pass-through modules** (thin wrappers adding indirection without hiding complexity or encapsulating change).",
+    "   - Detect **synchronous Manager-to-Manager coupling** or **closed-layer skips** (e.g., `clients -> resources`, `engines -> clients`).",
+    "   - Identify **unencapsulated change drivers** where a single volatility leaks across multiple layers or files.",
+    "3. **Write Ephemeral CSP-Safe Report (Zero Prompt Bloat):**",
+    `   - Write a self-contained report to ${outputTarget}.`,
+    "   - For HTML reports, obey strict iframe CSP (`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'`): use inline CSS and inline SVG churn/call-chain diagrams ONLY (zero external `<link>`, `<script>`, or network calls).",
+    "   - Keep persistent docs clean—do not dump raw multi-page analysis into `AGENTS.md` or system prompts.",
+    "4. **Immediate `/grill-me` Handoff:** Launch `/grill-me` (`ask_human`) with 1–3 high-leverage refactoring questions grounded in the report, and promote approved structural decisions into an ADR (`skills/adr`) and board items.",
+    "",
+  ].join("\n");
+}
+
+export function renderArchitectureSpecSkillTemplate(
+  manifest?: TeamManifest,
+): string {
+  const policy = manifest?.process?.ceremonyPolicy;
+  const defaultTier = policy?.defaultTier ?? "standard";
+  const skipInterview = policy?.skipInterviewWhenSpecExists ?? true;
+  const intentOnly = policy?.intentLevelPlansOnly ?? true;
+  const adrDir = sanitizeManagedMarkdownField(
+    manifest?.process?.adr?.directory ?? "docs/adr",
+    { inlineCode: true },
+  );
+  const glossaryMeta = formatGlossarySummaryMeta(manifest?.architecture?.glossary);
+  const glossaryLines: string[] = [];
+  if (glossaryMeta) {
+    glossaryLines.push(
+      `7. **Domain Glossary (\`${glossaryMeta.safePath}\`):** Consult canonical domain terms on-demand during \`design\` and keep \`${glossaryMeta.safePath}\` concise (\`<= ${glossaryMeta.maxBytes} B\`).`,
+    );
+  }
+
+  return [
+    "---",
+    "name: architecture-spec",
+    "description: Author concise, implementation-ready technical specifications, data contracts, and verification criteria before engineering work.",
+    "---",
+    "",
+    "# Architecture Specification Skill",
+    "",
+    "## Tiered Ceremony & Spec-Exists Bypass",
+    `- **Default Rigor Tier:** \`${defaultTier}\` (\`trivial | standard | architectural\`).`,
+    "- **`trivial`:** Skip formal spec; record a brief intent note and proceed to `dev` + smoke QA gate.",
+    "- **`standard`:** Author a concise intent-level spec before `dev`; code review + QA gate required.",
+    `- **\`architectural\`:** Full spec PLUS an ADR in \`${adrDir}/NNNN-<slug>.md\` (\`skills/adr\`) required before \`dev\`.`,
+    `- **Spec-Exists Bypass (\`skipInterviewWhenSpecExists: ${skipInterview}\`):** When an approved spec or \`Accepted\` ADR already covers the item, skip redundant discovery interviews and validate only deltas/edge cases.`,
+    `- **Intent-Level Plans Only (\`intentLevelPlansOnly: ${intentOnly}\`):** Specify contracts, schemas, layer boundaries, file ownership, and acceptance criteria—avoid speculative verbatim code dumps.`,
+    "",
+    "## When to Use",
+    "Use before implementing cross-cutting features, schema changes, protocol updates, or multi-module refactors (`design` stage).",
+    "",
+    "## Spec Structure",
+    "1. **Goal, Non-Goals & Rigor Tier:** Define concrete problem scope, boundaries, and linked ADR (if `architectural`).",
+    "2. **Layer & Call-Chain Alignment:** Verify affected modules and call edges against `skills/architecture-review/SKILL.md`.",
+    "3. **Contracts & Schemas:** Document exact types, file formats, endpoints, or CLI flags.",
+    "4. **Edge Cases & Failure Modes:** Call out concurrency, backwards compatibility, error handling, and security/containment rules.",
+    "5. **Exclusive File Ownership:** Identify clean module boundaries when multiple engineers will execute in parallel.",
+    "6. **Verification Checklist:** List concrete automated tests and checkpoints (`CP0`, `CP1`, ...) that QA must verify.",
+    ...glossaryLines,
+    "",
+  ].join("\n");
+}
+
+export function renderCodeReviewSkillTemplate(
+  manifest?: TeamManifest,
+): string {
+  const adrDir = sanitizeManagedMarkdownField(
+    manifest?.process?.adr?.directory ?? "docs/adr",
+    { inlineCode: true },
+  );
+  const reverseCheck =
+    manifest?.process?.ceremonyPolicy?.reverseConsistencyCheck ?? true;
+  const fitnessMode = manifest?.architecture?.fitnessFunctions?.mode ?? "off";
+  const fitnessLinter =
+    manifest?.architecture?.fitnessFunctions?.linter ?? "auto";
+  const glossaryMeta = formatGlossarySummaryMeta(manifest?.architecture?.glossary);
+  const glossaryReviewLines: string[] = [];
+  if (glossaryMeta) {
+    glossaryReviewLines.push(
+      `   - **Domain Glossary Parity (\`${glossaryMeta.safePath}\`):** Consult \`${glossaryMeta.safePath}\` on-demand to flag deprecated/conflicting domain aliases and verify it stays \`<= ${glossaryMeta.maxBytes} B\`.`,
+    );
+  }
+
+  return [
+    "---",
+    "name: code-review",
+    "description: Universal 5-pillar code review rubric covering syntax/types, security, architecture conformance, performance/concurrency, and test coverage before QA gate sign-off.",
+    "---",
+    "",
+    "# Code Review Skill (5-Pillar Rubric)",
+    "",
+    "## Read-Only Containment & Output Discipline",
+    "- Perform reviews strictly read-only: start with `git diff --stat` and scoped `git diff -- <path>`, cap typecheck/lint/test stdout (`--quiet`, `2>&1 | Select-Object -Last 60`, `2>&1 | tail -n 60`), and reuse prior command/read outputs instead of repeating identical diffs or checks.",
+    "- Never modify repository source files, tests, docs, or `pipeline/board.json` directly.",
+    "",
+    "## Five Review Pillars",
+    "1. **Syntax, Types & Correctness:** Type soundness, null/undefined handling, exhaustiveness, schema/contract alignment, dead code, and error propagation.",
+    "2. **Security & Trust Boundaries:** Injection (SQL/shell/HTML/XSS), path traversal and symlink escape, authn/authz enforcement, secret exposure, input bounds/payload caps, and unsafe deserialization.",
+    "3. **Architecture Conformance, Fitness & ADR Parity:**",
+    "   - Enforce declared layer call rules (`allowed | async | events | forbidden`), closed-layer boundaries, and `P0/P1/P2` invariants in `skills/architecture-review/SKILL.md`.",
+    `   - Verify static fitness linter status (\`linter: ${sanitizeManagedMarkdownField(fitnessLinter, { inlineCode: true })}\`, \`mode: ${sanitizeManagedMarkdownField(fitnessMode, { inlineCode: true })}\`; treat \`warn\` + \`baselineFile\` violations as advisory regressions to flag without blocking legacy debt unless new violations appear, and \`error\` violations as blockers).`,
+    `   - Check ADR compliance in \`${adrDir}/NNNN-<slug>.md\` (\`Proposed | Accepted | Deprecated | Superseded\`) for \`architectural\`-tier changes.`,
+    `   - **Reverse Consistency Check (\`reverseConsistencyCheck: ${reverseCheck}\`):** Cross-check the implementation diff back against the active Architect spec and \`Accepted\` ADRs to catch silent contract drift or unapproved dependencies.`,
+    ...glossaryReviewLines,
+    "4. **Performance, Resource & Concurrency Safety:** Algorithmic complexity, N+1 queries, unbounded loops/buffers, race conditions, lock acquisition/release (`finally` cleanup), async timeouts/backpressure, and resource/memory leaks.",
+    "5. **Test Coverage & Edge Cases:** Happy path plus failure/boundary tests, regression coverage for bug fixes, deterministic mocks/temp isolation, and no skipped or relaxed assertions.",
+    "",
+    "## Finding Classification",
+    "- **`[P0 Blocker]`** — Security flaw, data corruption, crash, race condition, or violated hard invariant (must return `test -> dev`; file bug via `board { op: \"add\", type: \"bug\" }`).",
+    "- **`[P1 Required]`** — Missing test coverage for core logic, broken boundary/error handling, architectural/ADR violation, reverse-consistency drift, or significant perf regression (must resolve before QA gate).",
+    "- **`[P2 Advisory]`** — Non-blocking clarity, naming, or minor refactor suggestions.",
+    "",
+    "## Board Handoff",
+    "- Post a structured review summary (`CODE REVIEW PASS` or `CODE REVIEW CHANGES REQUESTED` with `file:line` citations) via `board { op: \"note\" }`.",
+    "- On `CODE REVIEW CHANGES REQUESTED` with blockers, file bugs and transition the item back to `dev`; on `CODE REVIEW PASS`, clear for `qa-validator`.",
+    "",
+  ].join("\n");
+}
+
+export function renderTeamSetupSkillTemplate(options?: {
+  includeMethodology?: boolean;
+  manifest?: TeamManifest;
+}): string {
+  const includeMethodology = options?.includeMethodology !== false;
+
+  const lines = [
+    "---",
+    "name: team-setup",
+    "description: Onboard, upgrade, or re-evaluate any brownfield, greenfield, multi-tool pipeline, or already-initialized repository for IDE-agnostic multi-agent orchestration (Antigravity, Claude Code, GitHub Copilot / VS Code) using agent-studio.",
+    "---",
+    "",
+    "# Agent Studio Team Setup Skill",
+    "",
+    "## Purpose",
+    "Guides the `team-setup` AI agent (or human developer) through safe, deterministic multi-IDE onboarding and existing-team re-evaluation for brownfield codebases, greenfield projects, and domain-specific multi-tool pipelines (3D/photogrammetry, IoT, media, data/ML).",
+    "",
+    "## Golden Rules",
+    "1. **Canonical Source:** Edit ONLY `.agent-team/team.yaml`, `.agent-team/model-index.json`, `.agent-team/agents/*.md`, and `.agent-team/skills/*/SKILL.md`.",
+    "2. **Never Hand-Edit Compiled Outputs:** Always run `agent-studio sync` to regenerate IDE adapters cleanly.",
+    "3. **Preserve Existing Work:** `init` and `upgrade` never clobber an existing `pipeline/board.json`, and `sync` uses managed Markdown blocks and key-scoped JSON merges.",
+    "4. **Verify Health:** Finish every setup or config change with `agent-studio doctor` and `agent-studio sync --check`.",
+    "",
+    "## Onboarding Mode, Tool/Modality Audit & Architecture Research",
+    "1. **Select Mode (Step 1b):**",
+    "   - **Re-evaluation / Audit Mode (`.agent-team/team.yaml` exists):** Audit existing `roster`, `orchestrator.handoffs`, `.agent-team/agents/*.md`, `workflow.checkpoints`, `.agent-team/model-index.json`, and active `pipeline/board.json` assignees against Steps 1c–1d; present a concrete keep/prune/add/update diff via `ask_human` before editing.",
+    "   - **Brownfield (no `team.yaml`, 5+ source files):** Survey entry points, module boundaries, state stores, concurrency/locking primitives, and trust boundaries (delegate 5+ file surveys to a read-only `research` subagent); classify topology, lockstep rules, forbidden imports, and failure modes.",
+    "   - **Greenfield (no `team.yaml`, empty or < 5 source files):** Skip the codebase survey and collect target architecture, inputs, outputs, invariants, and domain stack directly during the `ask_human` interview.",
+    "2. **Audit External Tooling, Runtime & Modalities (Step 1d):** Before proposing a roster, inventory non-standard CLIs (e.g., Blender, FFmpeg, Meshroom/COLMAP), cloud REST APIs, MCP servers, local hardware constraints (e.g., GPU/VRAM), and required model modalities (multimodal vision QA vs. code generation vs. orchestration). Bind every specialist to explicit, verifiable tools.",
+    "3. **Equip `code-reviewer` (Step 4b):** Populate `.agent-team/skills/architecture-review/SKILL.md` (clearing the `PENDING DEEP RESEARCH` / `<!-- architecture-research: pending -->` marker) and customize `.agent-team/agents/code-reviewer.md` with repo-specific review checks before running `agent-studio sync`.",
+    "",
+    "## Re-evaluation / Audit Mode (Existing Teams)",
+    "1. **Skip `init` — Refresh Stock Templates First:** Run `agent-studio upgrade --dry-run` followed by `agent-studio upgrade` (plus `agent-studio upgrade --global` to refresh global `team-setup`). Existing `pipeline/board.json` and customized `.agent-team/*.md` files are preserved.",
+    "2. **Gap-Diff Audit:** Compare current roles, checkpoints, model routing, and `.agent-team/agents/*.md` prompts against external tool/modality boundaries, domain QA thresholds, and required contract sections (**Inputs & Outputs**, **Tool Bindings**, **When Blocked / Fallbacks**). Ensure `code-reviewer`, `skills/code-review`, and `skills/architecture-review` exist.",
+    "3. **Safe Role Pruning & Board Hygiene (Step 4d):** Before removing or renaming any role, check active `pipeline/board.json` items and reassign owners via the `agent-studio` MCP `board` tool (never hand-editing `pipeline/board.json`). Update `team.yaml` (`roster` + `orchestrator.handoffs`) and `model-index.json` in lockstep, remove orphaned `.agent-team/agents/<removed-role>.md` files, and run `agent-studio sync && agent-studio doctor`.",
+    "",
+    "## Evidence-Gated Role Sizing, Contracts & Domain QA Gates",
+    "1. **Prune & Staff by Evidence:** Start from the core control plane (`orchestrator`, `code-reviewer`, `qa-validator`). Add specialists only for a distinct **tool boundary**, **model modality**, or **verification boundary**. Prune irrelevant default web roles (`ux-designer`, `frontend-engineer`, `backend-engineer`) and replace them with domain-native specialists.",
+    "2. **Multimodal Routing:** Flag any specialist requiring vision/multimodal inspection in `.agent-team/model-index.json` and per-role `modelTier` / role overrides so it never falls back to a text-only tier.",
+    "3. **Domain QA Checkpoints:** Extend `workflow.checkpoints` (`CP0`, `CP1`, etc.) beyond unit tests/linters to enforce domain and physical-world thresholds (e.g., metric scale tolerance, asset file-size caps, scene-graph-to-YAML entity parity).",
+    "4. **Specialist Handoff Contracts & HITL Playbooks (Step 4c):** Every specialist prompt in `.agent-team/agents/*.md` must define:",
+    "   - **Inputs & Outputs:** Exact filenames, formats, schemas, and units/coordinate systems.",
+    "   - **Tool Bindings:** Authorized CLIs, cloud APIs, and MCP servers.",
+    "   - **When Blocked / Fallbacks:** Concrete fallbacks and explicit `ask_human` pause conditions instead of fabricating geometry, measurements, or missing data.",
+    "5. **Shared Pipeline Contracts:** For multi-artifact pipelines, author `.agent-team/skills/pipeline-contracts/SKILL.md`, register `\"skills/pipeline-contracts\"` in `.agent-team/team.yaml`, and reference it from `orchestrator` and `qa-validator`.",
+    "",
+  ];
+
+  if (includeMethodology) {
+    lines.push(
+      "## Architecture & Process Preset Wizard + Brownfield Standards Discovery",
+      "1. **Preset Selection Wizard (`ask_human`):** Offer the 6 Architecture presets (`idesign`, `clean-hexagonal`, `modular-monolith`, `layered`, `vertical-slice`, `custom`), 5 Process presets (`idesign-project-design`, `agile-scrum`, `shape-up`, `spec-lite`, `custom`), and default rigor tier (`trivial | standard | architectural`) via `ask_human`, then apply with `agent-studio methodology apply-preset --arch <id> --process <id> --sync` (or `--confirm` when overwriting custom rules).",
+      "2. **Curated Brownfield Standards Discovery (`process.standardsDiscovery.discoveredStandards`):** Capture short, high-signal repo convention pointers (e.g. `docs/specs/*.md`, `docs/adr/`, error/lock patterns) rather than copying whole files into system prompts.",
+      "3. **Fitness Linter & AppMap Confirmation:** Recommend stack-native static boundary linters (`dependency-cruiser`, `eslint-plugin-boundaries`, `import-linter`, `ArchUnit`, `NetArchTest` — starting in `warn` mode + `baselineFile` for brownfield repos) and optional AppMap runtime verification when `appmap.yml` or `appmap-*` skills are present.",
+    );
+    const glossaryMeta = formatGlossarySummaryMeta(
+      options?.manifest?.architecture?.glossary,
+    );
+    if (glossaryMeta) {
+      lines.push(
+        `4. **Optional Domain Glossary (\`${glossaryMeta.safePath}\`):** Scaffold and maintain via \`agent-studio methodology set --glossary-enabled true --scaffold-glossary --sync\` (keep \`<= ${glossaryMeta.maxBytes} B\`; consulted on-demand in \`design\` and review).`,
+      );
+    }
+    lines.push("");
+  }
+
+  lines.push(
+    "## Quick Commands",
+    "> **CLI Fallback:** If `agent-studio` is not yet on `PATH`, the VS Code/Antigravity extension auto-shims it into `~/.agent-studio/bin` (or run `node ~/.agent-studio/bin/studio-cli.mjs ...`).",
+    "- Global bootstrap (`team-setup` in all IDEs): `agent-studio init --global`",
+    "- Project bootstrap: `agent-studio init --ides antigravity,claude-code,copilot-vscode --non-interactive`",
+    "- Safely upgrade stock templates & configs: `agent-studio upgrade`",
+    "- Inspect/update model routing: `agent-studio models show` / `agent-studio models set-policy prefer-fallback --sync`",
+    "- Recompile after `.agent-team/` edits: `agent-studio sync`",
+    "- CI / QA drift check: `agent-studio sync --check`",
+    "- Diagnostics: `agent-studio doctor`",
+    "- Launch Web Studio: `agent-studio serve --open`",
+    "",
+  );
+
+  return lines.join("\n");
+}
+
+export function getDefaultSkills(
+  detected?: DetectedRepoInfo,
+  manifest?: TeamManifest,
+): SkillTemplate[] {
+  const skills: SkillTemplate[] = [
     {
       id: "agile-board-workflow",
       relDir: "skills/agile-board-workflow",
@@ -89,25 +609,12 @@ export function getDefaultSkills(detected?: DetectedRepoInfo): SkillTemplate[] {
     {
       id: "architecture-spec",
       relDir: "skills/architecture-spec",
-      content: [
-        "---",
-        "name: architecture-spec",
-        "description: Author concise, implementation-ready technical specifications, data contracts, and verification criteria before engineering work.",
-        "---",
-        "",
-        "# Architecture Specification Skill",
-        "",
-        "## When to Use",
-        "Use before implementing cross-cutting features, schema changes, protocol updates, or multi-module refactors (`design` stage).",
-        "",
-        "## Spec Structure",
-        "1. **Goal & Non-Goals:** Define concrete problem scope and boundaries.",
-        "2. **Contracts & Schemas:** Document exact types, file formats, endpoints, or CLI flags.",
-        "3. **Edge Cases & Failure Modes:** Call out concurrency, backwards compatibility, error handling, and security/containment rules.",
-        "4. **Exclusive File Ownership:** Identify clean module boundaries when multiple engineers will execute in parallel.",
-        "5. **Verification Checklist:** List concrete automated tests and checkpoints (`CP0`, `CP1`, ...) that QA must verify.",
-        "",
-      ].join("\n"),
+      content: renderArchitectureSpecSkillTemplate(manifest),
+    },
+    {
+      id: "adr",
+      relDir: "skills/adr",
+      content: renderAdrSkillTemplate(manifest),
     },
     {
       id: "ux-review",
@@ -156,40 +663,12 @@ export function getDefaultSkills(detected?: DetectedRepoInfo): SkillTemplate[] {
     {
       id: "code-review",
       relDir: "skills/code-review",
-      content: [
-        "---",
-        "name: code-review",
-        "description: Universal 5-pillar code review rubric covering syntax/types, security, architecture conformance, performance/concurrency, and test coverage before QA gate sign-off.",
-        "---",
-        "",
-        "# Code Review Skill (5-Pillar Rubric)",
-        "",
-        "## Read-Only Containment & Output Discipline",
-        "- Perform reviews strictly read-only: start with `git diff --stat` and scoped `git diff -- <path>`, cap typecheck/lint/test stdout (`--quiet`, `2>&1 | Select-Object -Last 60`, `2>&1 | tail -n 60`), and reuse prior command/read outputs instead of repeating identical diffs or checks.",
-        "- Never modify repository source files, tests, docs, or `pipeline/board.json` directly.",
-        "",
-        "## Five Review Pillars",
-        "1. **Syntax, Types & Correctness:** Type soundness, null/undefined handling, exhaustiveness, schema/contract alignment, dead code, and error propagation.",
-        "2. **Security & Trust Boundaries:** Injection (SQL/shell/HTML/XSS), path traversal and symlink escape, authn/authz enforcement, secret exposure, input bounds/payload caps, and unsafe deserialization.",
-        "3. **Architecture Conformance:** Compliance with repo-specific layering, dependency direction, invariants, and rules in `skills/architecture-review/SKILL.md` and the active Architect spec.",
-        "4. **Performance, Resource & Concurrency Safety:** Algorithmic complexity, N+1 queries, unbounded loops/buffers, race conditions, lock acquisition/release (`finally` cleanup), async timeouts/backpressure, and resource/memory leaks.",
-        "5. **Test Coverage & Edge Cases:** Happy path plus failure/boundary tests, regression coverage for bug fixes, deterministic mocks/temp isolation, and no skipped or relaxed assertions.",
-        "",
-        "## Finding Classification",
-        "- **`[P0 Blocker]`** — Security flaw, data corruption, crash, race condition, or violated hard invariant (must return `test -> dev`; file bug via `board { op: \"add\", type: \"bug\" }`).",
-        "- **`[P1 Required]`** — Missing test coverage for core logic, broken boundary/error handling, architectural violation, or significant perf regression (must resolve before QA gate).",
-        "- **`[P2 Advisory]`** — Non-blocking clarity, naming, or minor refactor suggestions.",
-        "",
-        "## Board Handoff",
-        "- Post a structured review summary (`CODE REVIEW PASS` or `CODE REVIEW CHANGES REQUESTED` with `file:line` citations) via `board { op: \"note\" }`.",
-        "- On `CODE REVIEW CHANGES REQUESTED` with blockers, file bugs and transition the item back to `dev`; on `CODE REVIEW PASS`, clear for `qa-validator`.",
-        "",
-      ].join("\n"),
+      content: renderCodeReviewSkillTemplate(manifest),
     },
     {
       id: "architecture-review",
       relDir: "skills/architecture-review",
-      content: renderArchitectureReviewSkillTemplate(detected),
+      content: renderArchitectureReviewSkillTemplate(detected, manifest),
     },
     {
       id: "qa-validation",
@@ -450,58 +929,7 @@ export function getDefaultSkills(detected?: DetectedRepoInfo): SkillTemplate[] {
     {
       id: "team-setup",
       relDir: "skills/team-setup",
-      content: [
-        "---",
-        "name: team-setup",
-        "description: Onboard, upgrade, or re-evaluate any brownfield, greenfield, multi-tool pipeline, or already-initialized repository for IDE-agnostic multi-agent orchestration (Antigravity, Claude Code, GitHub Copilot / VS Code) using agent-studio.",
-        "---",
-        "",
-        "# Agent Studio Team Setup Skill",
-        "",
-        "## Purpose",
-        "Guides the `team-setup` AI agent (or human developer) through safe, deterministic multi-IDE onboarding and existing-team re-evaluation for brownfield codebases, greenfield projects, and domain-specific multi-tool pipelines (3D/photogrammetry, IoT, media, data/ML).",
-        "",
-        "## Golden Rules",
-        "1. **Canonical Source:** Edit ONLY `.agent-team/team.yaml`, `.agent-team/model-index.json`, `.agent-team/agents/*.md`, and `.agent-team/skills/*/SKILL.md`.",
-        "2. **Never Hand-Edit Compiled Outputs:** Always run `agent-studio sync` to regenerate IDE adapters cleanly.",
-        "3. **Preserve Existing Work:** `init` and `upgrade` never clobber an existing `pipeline/board.json`, and `sync` uses managed Markdown blocks and key-scoped JSON merges.",
-        "4. **Verify Health:** Finish every setup or config change with `agent-studio doctor` and `agent-studio sync --check`.",
-        "",
-        "## Onboarding Mode, Tool/Modality Audit & Architecture Research",
-        "1. **Select Mode (Step 1b):**",
-        "   - **Re-evaluation / Audit Mode (`.agent-team/team.yaml` exists):** Audit existing `roster`, `orchestrator.handoffs`, `.agent-team/agents/*.md`, `workflow.checkpoints`, `.agent-team/model-index.json`, and active `pipeline/board.json` assignees against Steps 1c–1d; present a concrete keep/prune/add/update diff via `ask_human` before editing.",
-        "   - **Brownfield (no `team.yaml`, 5+ source files):** Survey entry points, module boundaries, state stores, concurrency/locking primitives, and trust boundaries (delegate 5+ file surveys to a read-only `research` subagent); classify topology, lockstep rules, forbidden imports, and failure modes.",
-        "   - **Greenfield (no `team.yaml`, empty or < 5 source files):** Skip the codebase survey and collect target architecture, inputs, outputs, invariants, and domain stack directly during the `ask_human` interview.",
-        "2. **Audit External Tooling, Runtime & Modalities (Step 1d):** Before proposing a roster, inventory non-standard CLIs (e.g., Blender, FFmpeg, Meshroom/COLMAP), cloud REST APIs, MCP servers, local hardware constraints (e.g., GPU/VRAM), and required model modalities (multimodal vision QA vs. code generation vs. orchestration). Bind every specialist to explicit, verifiable tools.",
-        "3. **Equip `code-reviewer` (Step 4b):** Populate `.agent-team/skills/architecture-review/SKILL.md` (clearing the `PENDING DEEP RESEARCH` / `<!-- architecture-research: pending -->` marker) and customize `.agent-team/agents/code-reviewer.md` with repo-specific review checks before running `agent-studio sync`.",
-        "",
-        "## Re-evaluation / Audit Mode (Existing Teams)",
-        "1. **Skip `init` — Refresh Stock Templates First:** Run `agent-studio upgrade --dry-run` followed by `agent-studio upgrade` (plus `agent-studio upgrade --global` to refresh global `team-setup`). Existing `pipeline/board.json` and customized `.agent-team/*.md` files are preserved.",
-        "2. **Gap-Diff Audit:** Compare current roles, checkpoints, model routing, and `.agent-team/agents/*.md` prompts against external tool/modality boundaries, domain QA thresholds, and required contract sections (**Inputs & Outputs**, **Tool Bindings**, **When Blocked / Fallbacks**). Ensure `code-reviewer`, `skills/code-review`, and `skills/architecture-review` exist.",
-        "3. **Safe Role Pruning & Board Hygiene (Step 4d):** Before removing or renaming any role, check active `pipeline/board.json` items and reassign owners via the `agent-studio` MCP `board` tool (never hand-editing `pipeline/board.json`). Update `team.yaml` (`roster` + `orchestrator.handoffs`) and `model-index.json` in lockstep, remove orphaned `.agent-team/agents/<removed-role>.md` files, and run `agent-studio sync && agent-studio doctor`.",
-        "",
-        "## Evidence-Gated Role Sizing, Contracts & Domain QA Gates",
-        "1. **Prune & Staff by Evidence:** Start from the core control plane (`orchestrator`, `code-reviewer`, `qa-validator`). Add specialists only for a distinct **tool boundary**, **model modality**, or **verification boundary**. Prune irrelevant default web roles (`ux-designer`, `frontend-engineer`, `backend-engineer`) and replace them with domain-native specialists.",
-        "2. **Multimodal Routing:** Flag any specialist requiring vision/multimodal inspection in `.agent-team/model-index.json` and per-role `modelTier` / role overrides so it never falls back to a text-only tier.",
-        "3. **Domain QA Checkpoints:** Extend `workflow.checkpoints` (`CP0`, `CP1`, etc.) beyond unit tests/linters to enforce domain and physical-world thresholds (e.g., metric scale tolerance, asset file-size caps, scene-graph-to-YAML entity parity).",
-        "4. **Specialist Handoff Contracts & HITL Playbooks (Step 4c):** Every specialist prompt in `.agent-team/agents/*.md` must define:",
-        "   - **Inputs & Outputs:** Exact filenames, formats, schemas, and units/coordinate systems.",
-        "   - **Tool Bindings:** Authorized CLIs, cloud APIs, and MCP servers.",
-        "   - **When Blocked / Fallbacks:** Concrete fallbacks and explicit `ask_human` pause conditions instead of fabricating geometry, measurements, or missing data.",
-        "5. **Shared Pipeline Contracts:** For multi-artifact pipelines, author `.agent-team/skills/pipeline-contracts/SKILL.md`, register `\"skills/pipeline-contracts\"` in `.agent-team/team.yaml`, and reference it from `orchestrator` and `qa-validator`.",
-        "",
-        "## Quick Commands",
-        "> **CLI Fallback:** If `agent-studio` is not yet on `PATH`, the VS Code/Antigravity extension auto-shims it into `~/.agent-studio/bin` (or run `node ~/.agent-studio/bin/studio-cli.mjs ...`).",
-        "- Global bootstrap (`team-setup` in all IDEs): `agent-studio init --global`",
-        "- Project bootstrap: `agent-studio init --ides antigravity,claude-code,copilot-vscode --non-interactive`",
-        "- Safely upgrade stock templates & configs: `agent-studio upgrade`",
-        "- Inspect/update model routing: `agent-studio models show` / `agent-studio models set-policy prefer-fallback --sync`",
-        "- Recompile after `.agent-team/` edits: `agent-studio sync`",
-        "- CI / QA drift check: `agent-studio sync --check`",
-        "- Diagnostics: `agent-studio doctor`",
-        "- Launch Web Studio: `agent-studio serve --open`",
-        "",
-      ].join("\n"),
+      content: renderTeamSetupSkillTemplate({ manifest }),
     },
     {
       id: "learn",
@@ -707,4 +1135,12 @@ export function getDefaultSkills(detected?: DetectedRepoInfo): SkillTemplate[] {
       ].join("\n"),
     },
   ];
+  if (manifest?.process?.volatilityAudit?.enabled) {
+    skills.push({
+      id: "volatility-audit",
+      relDir: "skills/volatility-audit",
+      content: renderVolatilityAuditSkillTemplate(manifest),
+    });
+  }
+  return skills;
 }

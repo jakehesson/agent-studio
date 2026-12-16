@@ -28,10 +28,11 @@ import type {
   WorkflowModelRouting,
   WorkspaceSetupStatus,
 } from "../types.js";
+import { TeamMethodologyPanel } from "./TeamMethodologyPanel.js";
 import { copyTextSafe, escHtml, getIdeMeta } from "../utils.js";
 import { renderIcon } from "../utils/icons.js";
 
-type TeamWorkspaceTab = "roster" | "explorer" | "routing";
+type TeamWorkspaceTab = "roster" | "explorer" | "routing" | "methodology";
 type RosterFilter = "all" | "reasoning" | "balanced" | "fast" | "orch-qa";
 type SourceFilter =
   | "all"
@@ -366,6 +367,7 @@ export class TeamView {
 
   private dialog: HTMLDialogElement;
   private modelIndexDialog: ModelIndexDialog;
+  private methodologyPanel: TeamMethodologyPanel;
   private modalCopyText = "";
   private modalCopyLabel = "Copy Prompt";
 
@@ -438,6 +440,12 @@ export class TeamView {
       },
     });
 
+    this.methodologyPanel = new TeamMethodologyPanel({
+      onSaved: async () => {
+        await this.load(this.currentProject, this.currentWorkspace || undefined);
+      },
+    });
+
     this.onRootFocusOut = () => {
       if (!this.pendingRender) return;
       queueMicrotask(() => {
@@ -453,6 +461,9 @@ export class TeamView {
   }
 
   private isFormControlFocused(): boolean {
+    if (this.activeTab === "methodology" && this.methodologyPanel.isFormControlFocused()) {
+      return true;
+    }
     if (typeof document === "undefined") return false;
     const active = document.activeElement as { tagName?: string } | null;
     if (!active || typeof this.root.contains !== "function" || !this.root.contains(active as Node)) {
@@ -467,6 +478,7 @@ export class TeamView {
     if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
     this.modelIndexDialog.dispose();
+    this.methodologyPanel.dispose();
   }
 
   public setEmbedScope(scope: EmbedScope): void {
@@ -567,6 +579,16 @@ export class TeamView {
           workspace: effectiveWorkspace ?? "",
           embedScope: this.embedScope,
         });
+        this.methodologyPanel.setContext({
+          projectId: this.currentProject,
+          workspace: effectiveWorkspace ?? "",
+          team: teamRes.value,
+          embedScope: this.embedScope,
+          showGuides: this.showGuides,
+        });
+        if (this.activeTab === "methodology") {
+          void this.methodologyPanel.load();
+        }
       } else {
         throw teamRes.reason;
       }
@@ -1496,7 +1518,9 @@ export class TeamView {
         ? "teamTabRoster"
         : this.activeTab === "explorer"
           ? "teamTabExplorer"
-          : "teamTabRouting";
+          : this.activeTab === "routing"
+            ? "teamTabRouting"
+            : "teamTabMethodology";
 
     let panelHtml = "";
     let filteredDefs: TeamDefinitionEntry[] = [];
@@ -1516,8 +1540,10 @@ export class TeamView {
       panelHtml = res.html;
       filteredDefs = res.filteredDefs;
       filteredSkills = res.filteredSkills;
-    } else {
+    } else if (this.activeTab === "routing") {
       panelHtml = this.renderRoutingTab(team);
+    } else {
+      panelHtml = `<div class="pa-panel-host" data-team-methodology-host></div>`;
     }
 
     this.root.innerHTML = `
@@ -1597,6 +1623,17 @@ export class TeamView {
             >
               <span>Routing &amp; Guardrails</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              class="team-u-tab"
+              id="teamTabMethodology"
+              data-team-tab="methodology"
+              aria-selected="${this.activeTab === "methodology" ? "true" : "false"}"
+              tabindex="${this.activeTab === "methodology" ? "0" : "-1"}"
+            >
+              <span>Process &amp; Architecture</span>
+            </button>
           </div>
         </header>
 
@@ -1639,6 +1676,20 @@ export class TeamView {
     `;
 
     this.bindInteractions(team, scopedDefs, scopedSkills, filteredDefs, filteredSkills);
+
+    if (this.activeTab === "methodology") {
+      const host = this.root.querySelector<HTMLElement>("[data-team-methodology-host]");
+      if (host) {
+        this.methodologyPanel.setContext({
+          projectId: this.currentProject,
+          workspace: this.currentWorkspace || this.embedScope.lockedWorkspace || "",
+          team,
+          embedScope: this.embedScope,
+          showGuides: this.showGuides,
+        });
+        this.methodologyPanel.mount(host);
+      }
+    }
 
     const nextMaster = this.root.querySelector<HTMLElement>(".team-md-list-scroll");
     if (nextMaster && prevMasterScroll > 0) nextMaster.scrollTop = prevMasterScroll;
@@ -2799,6 +2850,9 @@ export class TeamView {
         if (next && next !== this.activeTab) {
           this.activeTab = next;
           this.render(`[data-team-tab="${next}"]`);
+          if (next === "methodology") {
+            void this.methodologyPanel.load();
+          }
           this.root
             .querySelector<HTMLElement>(`[data-team-tab="${next}"]`)
             ?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -2816,6 +2870,9 @@ export class TeamView {
           if (next) {
             this.activeTab = next;
             this.render(`[data-team-tab="${next}"]`);
+            if (next === "methodology") {
+              void this.methodologyPanel.load();
+            }
             this.root
               .querySelector<HTMLElement>(`[data-team-tab="${next}"]`)
               ?.scrollIntoView({ block: "nearest", inline: "nearest" });

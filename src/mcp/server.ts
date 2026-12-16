@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   WorkspaceNotConfiguredError,
   boardAdd,
+  boardCriticalPath,
   boardGate,
   boardHandoff,
   boardHandoffPack,
@@ -370,6 +371,7 @@ export const MCP_TOOLS = [
             "plan",
             "gate",
             "report",
+            "critical_path",
           ],
           description: "Board operation to execute.",
         },
@@ -388,6 +390,15 @@ export const MCP_TOOLS = [
         sprint: { type: "string", description: "Sprint ID (e.g. S1)." },
         goal: { type: "string", description: "Sprint goal (for plan)." },
         showDone: { type: "boolean", description: "Include done items in status." },
+        includeDone: {
+          type: "boolean",
+          description: "Include done items in critical_path item list (default false).",
+        },
+        bottleneckThreshold: {
+          type: "number",
+          description:
+            "Direct unfinished dependent threshold for bottleneck detection (for op=critical_path, default 3).",
+        },
         role: { type: "string", description: "Agent/board role." },
         limit: { type: "number", description: "Max items to return." },
         type: {
@@ -1811,6 +1822,21 @@ async function executeBoardTool(
       eventPayload = { ...eventPayload, sprint: res.data.sprint };
       break;
     }
+    case "critical_path": {
+      const res = await boardCriticalPath(ctx, {
+        sprint: str(args.sprint),
+        includeDone: bool(args.includeDone),
+        bottleneckThreshold: num(args.bottleneckThreshold),
+      });
+      text = `${res.text}\n\n\`\`\`json\n${JSON.stringify(res.data, null, 2)}\n\`\`\``;
+      eventPayload = {
+        ...eventPayload,
+        sprint: res.data.sprint,
+        hasCycle: res.data.hasCycle,
+        criticalRemainingPoints: res.data.criticalRemainingPoints,
+      };
+      break;
+    }
     default:
       throw new Error(`Unknown board op: ${String(args.op)}`);
   }
@@ -2993,6 +3019,19 @@ async function executeAppGetBoardTool(
     testrunList(ctx, { limit: 25 }),
   ]);
 
+  const projectDesignCfg = (
+    project.teamManifest?.process as
+      | { projectDesign?: { enabled?: boolean } }
+      | undefined
+  )?.projectDesign;
+  const criticalPathRes =
+    projectDesignCfg?.enabled === true
+      ? await boardCriticalPath(ctx, {
+          sprint: str(args.sprint),
+          includeDone: bool(args.showDone),
+        })
+      : undefined;
+
   const structuredContent: Record<string, unknown> = {
     project: {
       id: project.id,
@@ -3004,6 +3043,7 @@ async function executeAppGetBoardTool(
     status: statusRes.data,
     gate: gateRes.data,
     testruns: runsRes.data,
+    ...(criticalPathRes ? { criticalPath: criticalPathRes.data } : {}),
   };
 
   return {

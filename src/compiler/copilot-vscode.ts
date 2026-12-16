@@ -23,6 +23,7 @@ import {
   buildPortableHookCommand,
   buildPortableMcpSpec,
 } from "./launcher.js";
+import { resolveManagedMcpCompanions } from "./mcp-companions.js";
 import {
   type CopilotHookRule,
   type ExpectedFile,
@@ -293,6 +294,11 @@ export function compileCopilotVsCode(
     blockContent: renderSharedTeamRules(manifest, modelIndex),
   });
 
+  const companions = resolveManagedMcpCompanions(
+    manifest,
+    harness === "copilot",
+  );
+
   if (harness === "legacy-local") {
     files.push({
       relPath: ".vscode/mcp.json",
@@ -304,7 +310,11 @@ export function compileCopilotVsCode(
             type: "stdio",
             ...buildPortableMcpSpec(),
           },
+          ...companions.addLegacyServers,
         },
+        ...(Object.keys(companions.removeLegacyServerCandidates).length > 0
+          ? { removeServersIfMatch: companions.removeLegacyServerCandidates }
+          : {}),
       },
     });
   } else {
@@ -319,7 +329,11 @@ export function compileCopilotVsCode(
             ...buildPortableMcpSpec(),
             tools: ["*"],
           },
+          ...companions.addMcpServers,
         },
+        ...(Object.keys(companions.removeMcpServerCandidates).length > 0
+          ? { removeMcpServersIfMatch: companions.removeMcpServerCandidates }
+          : {}),
       },
     });
   }

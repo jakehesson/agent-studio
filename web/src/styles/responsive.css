@@ -400,6 +400,10 @@
   .topo-checklist-popover {
     max-width: min(340px, calc(env(viewport-segment-width 0 0, 48vw) - 24px));
   }
+
+  .pa-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 
 /* Hinge / Crease-Aware Dual-Screen Support (Viewport Segments API) */
@@ -469,6 +473,17 @@
   .ctxpool-workspace {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+  }
+
+  .pa-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+  }
+  .pa-pane-left {
+    border-right: none;
+  }
+  .pa-shell .hinge-gap-col {
+    display: none;
   }
 }
 
@@ -1220,6 +1235,85 @@
   .ctxpool-confirm-actions {
     padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
   }
+
+  /* Process & Architecture Tier 1 (< 640px Cover Screen) */
+  .pa-shell {
+    overflow-y: auto;
+    scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .pa-shell .team-summary-strip {
+    padding: 6px 12px;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .pa-mcp-banner {
+    margin: 8px 12px 0;
+    padding: 8px 10px;
+  }
+  .pa-preset-grid {
+    grid-template-columns: 1fr;
+  }
+  .pa-cover-seg-bar {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 9;
+  }
+  .pa-workspace {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .pa-pane {
+    overflow-y: visible;
+    padding: 12px;
+    flex-shrink: 0;
+  }
+  .pa-pane-left {
+    border-right: none;
+  }
+  .pa-shell .hinge-gap-col {
+    display: none !important;
+  }
+  .pa-shell[data-pa-cover-pane="overview"] [data-pa-section="layers"],
+  .pa-shell[data-pa-cover-pane="overview"] [data-pa-section="process"],
+  .pa-shell[data-pa-cover-pane="layers"] [data-pa-section="overview"],
+  .pa-shell[data-pa-cover-pane="layers"] [data-pa-section="process"],
+  .pa-shell[data-pa-cover-pane="layers"] .pa-pane-right,
+  .pa-shell[data-pa-cover-pane="process"] [data-pa-section="overview"],
+  .pa-shell[data-pa-cover-pane="process"] [data-pa-section="layers"],
+  .pa-shell[data-pa-cover-pane="process"] .pa-pane-left {
+    display: none !important;
+  }
+  .pa-sticky-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px));
+  }
+  .pa-footer-scope-text {
+    display: none;
+  }
+  .pa-footer-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  dialog.pa-dialog {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border: none;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 16px 16px 0 0;
+  }
+  dialog.pa-dialog .sheet-handle {
+    display: block;
+  }
+  dialog.pa-dialog .pa-dlg-body {
+    padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 639px) and (pointer: coarse) {
@@ -1591,6 +1685,7 @@
   .board-role-select,
   .board-sprint-select,
   .qa-gate-pill,
+  .board-cpm-toggle,
   .done-expand-btn,
   .side-sub-btn,
   .cover-subtab-btn,
@@ -1689,6 +1784,30 @@
     min-inline-size: 0;
   }
   .msc-textarea {
+    font-size: max(1rem, 1em);
+  }
+  .pa-shell button,
+  .pa-preset-btn,
+  .pa-chip,
+  .pa-cell-btn,
+  .pa-tier-card,
+  .pa-switch-row,
+  .pa-mini-switch,
+  .pa-switch-hit,
+  .pa-shell .as-input,
+  .pa-shell .as-select,
+  .pa-usecases-details > summary,
+  .pa-companion-row,
+  dialog.pa-dialog button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .pa-companion-row .pa-switch-hit {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .pa-shell .as-input,
+  .pa-shell .as-select {
     font-size: max(1rem, 1em);
   }
 }
@@ -1913,6 +2032,11 @@
   .stage-jump-btn,
   .board-filter-chip,
   .qa-gate-pill,
+  .board-cpm-toggle,
+  .board-cpm-wrap,
+  .board-cpm-metric,
+  .board-cycle-banner,
+  .cpm-badge,
   .done-expand-btn,
   .side-sub-tabs,
   .cover-board-subtabs,
@@ -1931,6 +2055,7 @@
   .kpi-card[aria-pressed="true"],
   .board-filter-chip[aria-pressed="true"],
   .qa-gate-pill[aria-pressed="true"],
+  .board-cpm-toggle[aria-pressed="true"],
   .stage-jump-btn[aria-pressed="true"],
   .lane-mode-btn[aria-pressed="true"],
   .cover-subtab-btn[aria-selected="true"],
@@ -2116,6 +2241,95 @@
   .live-pill:focus-visible,
   .scrub-to-btn:focus-visible {
     outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* Process & Architecture (methodology) Forced Colors */
+  .pa-card,
+  .pa-onboarding-card,
+  .pa-preset-btn,
+  .pa-chip,
+  .pa-cell-btn,
+  .pa-tier-card,
+  .pa-phase-pill,
+  .pa-switch-row,
+  .pa-companion-row,
+  .pa-tax-meter,
+  .pa-tax-pill,
+  .pa-kind-pill,
+  .pa-scan-pill,
+  .pa-glossary-pill,
+  .pa-item-row,
+  .pa-rec-row,
+  .pa-chain-row,
+  .pa-svg-wrap,
+  .pa-matrix-scroll,
+  .pa-code-box,
+  .pa-sticky-footer,
+  .pa-confirm-banner,
+  dialog.pa-dialog {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .pa-preset-btn[aria-pressed="true"],
+  .pa-chip[aria-pressed="true"],
+  .pa-tier-card.is-selected,
+  .pa-cell-btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .pa-chip[aria-pressed="true"]::after {
+    border-color: Highlight;
+  }
+  .pa-switch-input {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 2px solid CanvasText;
+  }
+  .pa-switch-input::before {
+    background: CanvasText;
+  }
+  .pa-switch-input:checked {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .pa-switch-input:checked::before {
+    background: HighlightText;
+  }
+  .pa-tax-bar,
+  .pa-token-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .pa-tax-fill,
+  .pa-token-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .pa-layer-box rect {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+  }
+  .pa-layer-box[aria-pressed="true"] rect {
+    stroke: Highlight !important;
+  }
+  .pa-layer-box text {
+    fill: CanvasText !important;
+  }
+  .pa-layer-box:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+  .pa-shell button:focus-visible,
+  .pa-shell input:focus-visible,
+  .pa-shell select:focus-visible,
+  .pa-shell [tabindex="0"]:focus-visible,
+  .pa-usecases-details summary:focus-visible,
+  .board-cpm-toggle:focus-visible,
+  .board-cpm-scroll:focus-visible,
+  dialog.pa-dialog button:focus-visible {
+    outline: 2px solid Highlight !important;
     outline-offset: 2px;
   }
 }

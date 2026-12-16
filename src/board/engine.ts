@@ -22,6 +22,21 @@ import {
 import type { IdeSource } from "../schema/telemetry.js";
 import type { ResolvedProject } from "./registry.js";
 import { readBoard, withBoardLock, type BoardLockOptions } from "./store.js";
+import {
+  computeBoardCriticalPath,
+  type BoardCriticalPathReport,
+  type BoardEarnedValue,
+  type CriticalPathNode,
+  type CriticalPathOptions,
+} from "./critical-path.js";
+
+export {
+  computeBoardCriticalPath,
+  type BoardCriticalPathReport,
+  type BoardEarnedValue,
+  type CriticalPathNode,
+  type CriticalPathOptions,
+};
 
 export const ALLOWED_TRANSITIONS: Record<BoardState, readonly BoardState[]> = {
   backlog: ["ready", "blocked"],
@@ -1782,4 +1797,73 @@ export async function testrunList(
           .join("\n");
 
   return { text, data: sliced };
+}
+
+function readTeamBottleneckThreshold(
+  teamManifest: ResolvedProject["teamManifest"],
+): number | undefined {
+  const proc = teamManifest?.process as
+    | { projectDesign?: { bottleneckThreshold?: unknown } }
+    | undefined;
+  const raw = proc?.projectDesign?.bottleneckThreshold;
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 1
+    ? Math.floor(raw)
+    : undefined;
+}
+
+export async function boardCriticalPath(
+  ctx: BoardEngineContext,
+  opts?: CriticalPathOptions,
+): Promise<EngineResult<BoardCriticalPathReport>> {
+  const board = await readBoard(ctx.project.boardPath);
+  const bottleneckThreshold =
+    opts?.bottleneckThreshold ??
+    readTeamBottleneckThreshold(ctx.project.teamManifest);
+  const report = computeBoardCriticalPath(board, {
+    sprint: opts?.sprint,
+    includeDone: opts?.includeDone,
+    bottleneckThreshold,
+  });
+
+  const pct = Math.round(report.evm.completionRatio * 100);
+  const bottlenecks = report.items.filter((i) => i.isBottleneck);
+  const lines: string[] = [
+    `Critical Path (${report.sprint ?? "all"}): ${
+      report.hasCycle
+        ? "CYCLE DETECTED"
+        : `${report.criticalPath.join(" -> ") || "none"} (${report.criticalRemainingPoints}p remaining / ${report.criticalPathLength}p planned)`
+    }`,
+    `EVM: planned=${report.evm.plannedPoints}p earned=${report.evm.earnedPoints}p in_progress=${report.evm.inProgressPoints}p remaining=${report.evm.remainingPoints}p (${pct}%, SPI=${report.evm.spi}, blocked_critical=${report.evm.blockedCriticalCount})`,
+  ];
+
+  if (report.hasCycle) {
+    for (const cycle of report.cycles.slice(0, 10)) {
+      lines.push(`Cycle: ${cycle.join(" -> ")}`);
+    }
+  }
+  if (bottlenecks.length > 0) {
+    lines.push(
+      `Bottlenecks (>=${report.bottleneckThreshold} deps): ${bottlenecks
+        .map((b) => `${b.id}(${b.downstreamCount})`)
+        .join(", ")}`,
+    );
+  }
+  if (report.ignoredDeps.length > 0) {
+    lines.push(`Ignored external deps: ${report.ignoredDeps.join(", ")}`);
+  }
+
+  for (const item of report.items.slice(0, 30)) {
+    const flags: string[] = [];
+    if (item.isCritical) flags.push("CRITICAL");
+    if (item.isBottleneck) flags.push("BOTTLENECK");
+    const tag = flags.length > 0 ? ` [${flags.join(",")}]` : "";
+    lines.push(
+      `${item.id} [${item.state}] ${item.points}p rem=${item.remainingDuration}p ES=${item.ES} EF=${item.EF} LS=${item.LS} LF=${item.LF} float=${item.totalFloat}${tag}: ${item.title}`,
+    );
+  }
+
+  return {
+    text: lines.join("\n"),
+    data: report,
+  };
 }

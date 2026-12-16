@@ -1,10 +1,13 @@
-import { fetchBoard, fetchWorkspaceStatus } from "../api.js";
+import { fetchBoard, fetchWorkspaceStatus, getBoardCriticalPath } from "../api.js";
 import {
   mountWorkspaceOnboardingBanner,
   mountWorkspaceOnboardingCard,
 } from "../components/WorkspaceOnboardingCard.js";
 import type {
   BoardApiResponse,
+  BoardCriticalPathNode,
+  BoardCriticalPathReport,
+  BoardCriticalPathResponse,
   BoardData,
   BoardItem,
   BoardState,
@@ -83,10 +86,16 @@ export class AgileBoardView {
   private selectedRunId: string | null = null;
 
   private data: BoardApiResponse | null = null;
+  private criticalPathReport: BoardCriticalPathReport | null = null;
+  private criticalPathLoading = false;
+  private criticalPathError: string | null = null;
+  private showCriticalPath = false;
+  private criticalPathUserToggled = false;
   private workspaceStatus: WorkspaceSetupStatus | null = null;
   private loading = false;
   private errorMsg: string | null = null;
   private loadSeq = 0;
+  private cpmSeq = 0;
   private lastPayloadKey = "";
   private pendingRender = false;
   private boardResizer: PanelResizerHandle | null = null;
@@ -167,16 +176,73 @@ export class AgileBoardView {
   }
 
   public dispose(): void {
+    this.loadSeq += 1;
+    this.cpmSeq += 1;
     this.boardResizer?.destroy();
     this.boardResizer = null;
     document.removeEventListener("keydown", this.onDocKeyDown);
     this.root.removeEventListener?.("focusout", this.onRootFocusOut);
+    if (this.sheetDialog?.open) this.sheetDialog.close();
     this.sheetDialog?.remove();
     this.sheetDialog = null;
   }
 
+  private effectiveCriticalPathSprintParam(): string | undefined {
+    return this.sprintFilter && this.sprintFilter !== "all"
+      ? this.sprintFilter
+      : undefined;
+  }
+
+  private async refreshCriticalPath(opts?: {
+    restoreFocusSelector?: string;
+    silentLoading?: boolean;
+  }): Promise<void> {
+    if (!this.currentProject) return;
+    const seq = this.loadSeq;
+    const cpmSeq = ++this.cpmSeq;
+    const effectiveWorkspace =
+      this.currentWorkspace || this.embedScope.lockedWorkspace || undefined;
+    this.criticalPathLoading = true;
+    this.criticalPathError = null;
+    if (!opts?.silentLoading) {
+      this.render(opts?.restoreFocusSelector);
+    }
+    try {
+      const cpmRes = await getBoardCriticalPath({
+        project: this.currentProject,
+        workspace: effectiveWorkspace,
+        sprint: this.effectiveCriticalPathSprintParam(),
+        includeDone: true,
+        embed: this.embedScope.embedMode,
+        fallbackReport: this.data?.criticalPath ?? null,
+      });
+      if (seq !== this.loadSeq || cpmSeq !== this.cpmSeq) return;
+      this.criticalPathReport = cpmRes.report;
+      if (!this.criticalPathUserToggled) {
+        this.showCriticalPath = Boolean(cpmRes.projectDesignEnabled);
+      }
+    } catch (err) {
+      if (seq !== this.loadSeq || cpmSeq !== this.cpmSeq) return;
+      this.criticalPathError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === this.loadSeq && cpmSeq === this.cpmSeq) {
+        this.criticalPathLoading = false;
+        const activeId =
+          typeof document !== "undefined"
+            ? (document.activeElement as { id?: string } | null)?.id
+            : undefined;
+        const focusSel =
+          activeId === "boardSprintSelect"
+            ? "#boardSprintSelect"
+            : opts?.restoreFocusSelector;
+        this.render(focusSel);
+      }
+    }
+  }
+
   public async load(projectId: string, workspace?: string): Promise<void> {
     const seq = ++this.loadSeq;
+    const cpmSeq = ++this.cpmSeq;
     const nextWorkspace = workspace !== undefined ? workspace : this.currentWorkspace;
     const scopeChanged =
       projectId !== this.currentProject || nextWorkspace !== this.currentWorkspace;
@@ -188,6 +254,10 @@ export class AgileBoardView {
       this.selectedRunId = null;
       this.doneExpanded = false;
       this.lastPayloadKey = "";
+      this.criticalPathReport = null;
+      this.criticalPathError = null;
+      this.showCriticalPath = false;
+      this.criticalPathUserToggled = false;
     }
 
     const effectiveWorkspace =
@@ -201,13 +271,67 @@ export class AgileBoardView {
       this.render();
     }
     try {
-      const res = await fetchBoard({
+      const cpmOpts = {
+        project: projectId,
+        workspace: effectiveWorkspace,
+        sprint: this.effectiveCriticalPathSprintParam(),
+        includeDone: true,
+        embed: this.embedScope.embedMode,
+      };
+      const boardPromise = fetchBoard({
         project: projectId,
         workspace: effectiveWorkspace,
         showDone: true,
       });
+      const cpmPromise = this.embedScope.mcpAppMode
+        ? Promise.resolve<BoardCriticalPathResponse | null>(null)
+        : getBoardCriticalPath(cpmOpts);
+
+      const [boardSettled, cpmSettled] = await Promise.allSettled([
+        boardPromise,
+        cpmPromise,
+      ]);
       if (seq !== this.loadSeq) return;
+      if (boardSettled.status === "rejected") {
+        throw boardSettled.reason;
+      }
+      const res = boardSettled.value;
       this.data = res;
+
+      if (this.embedScope.mcpAppMode) {
+        if (res.criticalPath) {
+          const cpmRes = await getBoardCriticalPath({
+            ...cpmOpts,
+            fallbackReport: res.criticalPath,
+          });
+          if (seq !== this.loadSeq || cpmSeq !== this.cpmSeq) return;
+          this.criticalPathReport = cpmRes.report;
+          this.criticalPathError = null;
+          if (!this.criticalPathUserToggled) {
+            this.showCriticalPath = Boolean(cpmRes.projectDesignEnabled);
+          }
+        } else if (cpmSeq === this.cpmSeq) {
+          this.criticalPathReport = null;
+          if (!this.criticalPathUserToggled) {
+            this.showCriticalPath = false;
+          }
+        }
+      } else if (cpmSeq === this.cpmSeq) {
+        if (cpmSettled.status === "fulfilled" && cpmSettled.value) {
+          this.criticalPathReport = cpmSettled.value.report;
+          this.criticalPathError = null;
+          if (!this.criticalPathUserToggled) {
+            this.showCriticalPath = Boolean(cpmSettled.value.projectDesignEnabled);
+          }
+        } else if (cpmSettled.status === "rejected") {
+          this.criticalPathReport = null;
+          this.criticalPathError =
+            cpmSettled.reason instanceof Error
+              ? cpmSettled.reason.message
+              : String(cpmSettled.reason);
+        }
+      }
+
       if (res.workspaceStatus) {
         this.workspaceStatus = res.workspaceStatus;
       } else if (!res.board) {
@@ -254,6 +378,7 @@ export class AgileBoardView {
           data: this.data,
           ws: this.workspaceStatus,
           err: this.errorMsg,
+          cpm: this.criticalPathReport,
         });
       } catch {
         nextKey = `${Date.now()}`;
@@ -791,6 +916,13 @@ export class AgileBoardView {
       return status ? `Sprint ${id} (${status})` : `Sprint ${id}`;
     };
 
+    const cpmNodeById = new Map<string, BoardCriticalPathNode>();
+    if (this.showCriticalPath && this.criticalPathReport) {
+      for (const node of this.criticalPathReport.items) {
+        cpmNodeById.set(node.id, node);
+      }
+    }
+
     const qaGateLabel =
       qaBlockedCount > 0
         ? `${qaBlockedCount} Blocked in Test`
@@ -841,6 +973,13 @@ export class AgileBoardView {
               </p>
             </div>
             <div class="board-head-actions">
+              <button
+                type="button"
+                class="board-cpm-toggle ${this.showCriticalPath && this.criticalPathReport?.hasCycle ? "has-cycle" : ""}"
+                id="toggleCriticalPathBtn"
+                aria-pressed="${this.showCriticalPath ? "true" : "false"}"
+                title="Toggle Critical Path, Float, Bottleneck & Earned Value lens"
+              ><span>Critical Path / EVM</span></button>
               <button
                 type="button"
                 class="as-guide-toggle"
@@ -1083,6 +1222,8 @@ export class AgileBoardView {
           </div>
         </section>
 
+        ${this.showCriticalPath ? this.renderCriticalPathStrip() : ""}
+
         <div class="cover-board-subtabs" role="tablist" aria-label="Board sub-views">
           <button
             type="button"
@@ -1166,7 +1307,7 @@ export class AgileBoardView {
 
             ${
               this.viewMode === "list"
-                ? this.renderListView(filtered, qaBlockedSet, hasActiveFilter)
+                ? this.renderListView(filtered, qaBlockedSet, hasActiveFilter, cpmNodeById)
                 : `<div
                     class="kanban-scroll"
                     role="region"
@@ -1232,7 +1373,8 @@ export class AgileBoardView {
                                                 this.renderKanbanCard(
                                                   it,
                                                   it.id === this.selectedItemId,
-                                                  qaBlockedSet
+                                                  qaBlockedSet,
+                                                  cpmNodeById.get(it.id)
                                                 )
                                               )
                                               .join("")}
@@ -1443,6 +1585,29 @@ export class AgileBoardView {
       this.render("#toggleBoardGuideBtn");
     });
 
+    this.root.querySelector("#toggleCriticalPathBtn")?.addEventListener("click", () => {
+      this.criticalPathUserToggled = true;
+      this.showCriticalPath = !this.showCriticalPath;
+      const desiredSprint = this.effectiveCriticalPathSprintParam();
+      const staleForSprint =
+        !this.criticalPathReport ||
+        (desiredSprint !== undefined &&
+          this.criticalPathReport.sprint !== desiredSprint);
+      if (this.showCriticalPath && staleForSprint && !this.criticalPathLoading) {
+        void this.refreshCriticalPath({
+          restoreFocusSelector: "#toggleCriticalPathBtn",
+        });
+        return;
+      }
+      this.render("#toggleCriticalPathBtn");
+    });
+
+    this.root.querySelector("[data-cpm-retry]")?.addEventListener("click", () => {
+      void this.refreshCriticalPath({
+        restoreFocusSelector: "#toggleCriticalPathBtn",
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>("button[data-tip-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tipKey;
@@ -1468,7 +1633,15 @@ export class AgileBoardView {
         const sel = e.currentTarget as HTMLSelectElement;
         this.sprintFilter = sel.value;
         this.doneExpanded = false;
+        this.criticalPathReport = null;
+        this.criticalPathError = null;
         this.render("#boardSprintSelect");
+        if (this.showCriticalPath && !this.embedScope.mcpAppMode) {
+          void this.refreshCriticalPath({
+            restoreFocusSelector: "#boardSprintSelect",
+            silentLoading: true,
+          });
+        }
       });
 
     this.root
@@ -1723,10 +1896,89 @@ export class AgileBoardView {
     });
   }
 
+  private renderCriticalPathStrip(): string {
+    const report = this.criticalPathReport;
+    if (!report) {
+      if (this.criticalPathLoading) {
+        return `<div class="board-cpm-wrap card" role="status" aria-live="polite"><span class="muted">Computing Critical Path &amp; Earned Value…</span></div>`;
+      }
+      if (this.criticalPathError) {
+        return `<div class="board-cpm-wrap card" role="alert"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span class="cpm-err-msg">Critical Path unavailable: ${escHtml(this.criticalPathError)}</span><button type="button" class="btn-secondary btn-sm" data-cpm-retry>Retry</button></div></div>`;
+      }
+      return `<div class="board-cpm-wrap card"><span class="muted">No critical path data available for this sprint.</span></div>`;
+    }
+
+    const evm = report.evm;
+    const pct = Math.round((evm.completionRatio ?? 0) * 100);
+    const spiText = Number.isFinite(evm.spi) ? evm.spi.toFixed(2) : "0.00";
+    const cycleHtml =
+      report.hasCycle && report.cycles.length > 0
+        ? `<div class="board-cycle-banner" role="alert">
+            <strong>Dependency Cycle Detected:</strong>
+            <span>${report.cycles.map((c) => escHtml(c.join(" -> "))).join(" · ")}</span>
+          </div>`
+        : "";
+
+    return `
+      <section class="board-cpm-wrap card" aria-label="Project Design Earned Value and Critical Path">
+        ${cycleHtml}
+        <div class="board-cpm-scroll" role="region" tabindex="0" aria-label="Earned Value and Critical Path metrics">
+          <div class="board-cpm-strip">
+            <div class="board-cpm-metric">
+              <span class="board-cpm-lbl">Earned Value</span>
+              <strong class="board-cpm-val mono">${evm.earnedPoints} / ${evm.plannedPoints} pts (${pct}%)</strong>
+            </div>
+            <div class="board-cpm-metric" title="Schedule Performance Index (earned / planned points)">
+              <span class="board-cpm-lbl">SPI</span>
+              <strong class="board-cpm-val mono">${escHtml(spiText)}</strong>
+            </div>
+            <div class="board-cpm-metric">
+              <span class="board-cpm-lbl">Critical Path</span>
+              <strong class="board-cpm-val mono">${report.criticalPathLength} pts (${report.criticalRemainingPoints} rem)</strong>
+            </div>
+            <div class="board-cpm-metric">
+              <span class="board-cpm-lbl">Blocked Critical</span>
+              <strong class="board-cpm-val mono ${evm.blockedCriticalCount > 0 ? "is-warn" : ""}">${evm.blockedCriticalCount}</strong>
+            </div>
+            <div class="board-cpm-metric">
+              <span class="board-cpm-lbl">In Progress / Rem</span>
+              <strong class="board-cpm-val mono">${evm.inProgressPoints} / ${evm.remainingPoints} pts</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  private renderCpmBadges(
+    item: BoardItem,
+    cpmNode?: BoardCriticalPathNode
+  ): string {
+    if (!this.showCriticalPath || !cpmNode) return "";
+    const parts: string[] = [];
+    if (cpmNode.isCritical) {
+      parts.push(
+        `<span class="cpm-badge cpm-critical" title="Critical path (0 float)">CP</span>`
+      );
+    }
+    if (cpmNode.totalFloat > 0 && item.state !== "done") {
+      parts.push(
+        `<span class="cpm-badge cpm-float" title="Total float: +${escHtml(String(cpmNode.totalFloat))} pts">Float: +${escHtml(String(cpmNode.totalFloat))}</span>`
+      );
+    }
+    if (cpmNode.isBottleneck) {
+      parts.push(
+        `<span class="cpm-badge cpm-bottleneck" title="Blocks ${escHtml(String(cpmNode.downstreamCount))} downstream item(s)">Bottleneck (${escHtml(String(cpmNode.downstreamCount))})</span>`
+      );
+    }
+    return parts.join("");
+  }
+
   private renderKanbanCard(
     item: BoardItem,
     selected: boolean,
-    qaBlockedSet: Set<string>
+    qaBlockedSet: Set<string>,
+    cpmNode?: BoardCriticalPathNode
   ): string {
     const deps = item.deps ?? [];
     const acCount = item.ac?.length ?? 0;
@@ -1739,11 +1991,12 @@ export class AgileBoardView {
           : "";
     const qaBlocked = item.state === "test" && qaBlockedSet.has(item.id);
     const qaClear = item.state === "test" && !qaBlocked;
+    const cpmBadgesHtml = this.renderCpmBadges(item, cpmNode);
 
     return `
       <button
         type="button"
-        class="k-card ${selected ? "selected" : ""} type-${escHtml(item.type)} ${hStatus === "pending_handoff" || hStatus === "pending_split" ? "has-handoff" : ""}"
+        class="k-card ${selected ? "selected" : ""} type-${escHtml(item.type)} ${hStatus === "pending_handoff" || hStatus === "pending_split" ? "has-handoff" : ""} ${this.showCriticalPath && cpmNode?.isCritical ? "is-cpm-critical" : ""}"
         data-item-id="${escHtml(item.id)}"
         aria-pressed="${selected ? "true" : "false"}"
       >
@@ -1754,6 +2007,7 @@ export class AgileBoardView {
           ${handoffBadgeHtml}
           ${qaBlocked ? `<span class="qa-chip blocked">QA: Blocked</span>` : ""}
           ${qaClear ? `<span class="qa-chip clear">QA: Ready</span>` : ""}
+          ${cpmBadgesHtml}
           ${typeof item.points === "number" && Number.isFinite(item.points) ? `<span class="k-pts">${item.points} pts</span>` : ""}
         </div>
         <div class="k-title">${escHtml(item.title)}</div>
@@ -1771,7 +2025,8 @@ export class AgileBoardView {
   private renderListView(
     filtered: BoardItem[],
     qaBlockedSet: Set<string>,
-    hasActiveFilter: boolean
+    hasActiveFilter: boolean,
+    cpmNodeById?: Map<string, BoardCriticalPathNode>
   ): string {
     if (filtered.length === 0) {
       return `
@@ -1830,6 +2085,7 @@ export class AgileBoardView {
                           ${hStatus === "pending_split" ? `<span class="handoff-badge handoff-split">Split</span>` : ""}
                           ${qaBlocked ? `<span class="qa-chip blocked">QA: Blocked</span>` : ""}
                           ${qaClear ? `<span class="qa-chip clear">QA: Ready</span>` : ""}
+                          ${this.renderCpmBadges(it, cpmNodeById?.get(it.id))}
                         </div>
                       </td>
                       <td class="mono issue-owner-cell">${escHtml(it.owner ? `@${it.owner}` : it.role)}</td>

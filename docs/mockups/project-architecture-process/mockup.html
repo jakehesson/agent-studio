@@ -1,0 +1,2670 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="emerald">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Process &amp; Architecture Configurator (IDesign + Presets) · Agent Studio</title>
+    <style>
+      /* =====================================================================
+         AGENT STUDIO — TEAM TAB › PROCESS & ARCHITECTURE (`methodology`)
+         Aligned 1-to-1 with docs/specs/project-process-architecture.md (S1-151)
+         Design Tokens: Precision Obsidian (Dark) + Light Paper (Light)
+         Ergonomics: Desktop (>=1021px) · Fold Open (640-1020px) · Fold Cover (<640px)
+         CSP-Safe: Zero external URLs, system typography stacks, inline SVG/JS
+         ===================================================================== */
+      :root {
+        color-scheme: dark light;
+
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+        --radius-xs: 4px;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-sheet: 14px;
+        --radius-pill: 9999px;
+
+        --target-size: 32px;
+        --target-touch: 44px;
+
+        /* Dark Precision Surface Ramp */
+        --bg: #090B0E;
+        --surface-sunken: #060709;
+        --surface-1: #101318;
+        --surface-2: #171B22;
+        --surface-3: #1E242E;
+        --surface-elevated: #14181F;
+        --surface-active: #1D2530;
+
+        --border-subtle: #1E242D;
+        --border: #28303D;
+        --border-strong: #626E82;
+
+        --text-primary: #EDF1F7;
+        --text-secondary: #C3CCD9;
+        --text-muted: #8C96A6;
+        --text-inverse: #031A11;
+
+        /* Signal Emerald Accent */
+        --accent: #10B981;
+        --accent-hover: #059669;
+        --accent-ink: #031A11;
+        --accent-text: #34D399;
+        --accent-subtle: rgba(16, 185, 129, 0.14);
+        --accent-border: rgba(16, 185, 129, 0.42);
+        --focus-ring: #38BDF8;
+
+        /* Semantic Status Tokens */
+        --status-live-fg: #6EE7B7;    --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+        --status-work-fg: #FDE68A;    --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+        --status-think-fg: #E9D5FF;   --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+        --status-wait-fg: #67E8F9;    --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+        --status-err-fg: #FDA4AF;     --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.45);   --status-err-dot: #F43F5E;
+        --status-idle-fg: #9BA5B4;    --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+        --scrollbar-thumb: #353F4F;
+        --scrollbar-track: #090B0E;
+
+        /* Layer Diagram Role Colors */
+        --role-entry-bg: rgba(56, 189, 248, 0.12);         --role-entry-bd: rgba(56, 189, 248, 0.50);
+        --role-orchestration-bg: rgba(16, 185, 129, 0.13); --role-orchestration-bd: rgba(16, 185, 129, 0.50);
+        --role-domain-bg: rgba(168, 85, 247, 0.13);        --role-domain-bd: rgba(192, 132, 252, 0.48);
+        --role-adapter-bg: rgba(245, 158, 11, 0.13);       --role-adapter-bd: rgba(245, 158, 11, 0.48);
+        --role-infrastructure-bg: rgba(148, 163, 184, 0.13);--role-infrastructure-bd: rgba(148, 163, 184, 0.42);
+        --role-crosscutting-bg: rgba(6, 182, 212, 0.11);   --role-crosscutting-bd: rgba(34, 211, 238, 0.44);
+
+        accent-color: var(--accent);
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #F6F7F9;
+        --surface-sunken: #ECEFF4;
+        --surface-1: #FFFFFF;
+        --surface-2: #EFF2F6;
+        --surface-3: #E4E8F0;
+        --surface-elevated: #FFFFFF;
+        --surface-active: #E8EEF6;
+
+        --border-subtle: #E2E6EE;
+        --border: #CBD2DE;
+        --border-strong: #7A8599;
+
+        --text-primary: #0F141C;
+        --text-secondary: #3B4454;
+        --text-muted: #5A6475;
+        --text-inverse: #FFFFFF;
+
+        --accent: #047857;
+        --accent-hover: #065F46;
+        --accent-ink: #FFFFFF;
+        --accent-text: #047857;
+        --accent-subtle: #ECFDF5;
+        --accent-border: #6EE7B7;
+        --focus-ring: #0369A1;
+
+        --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+        --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+        --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+        --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+        --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+        --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+
+        --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+        --scrollbar-thumb: #B0B8C7;
+        --scrollbar-track: #ECEFF4;
+
+        --role-entry-bg: #F0F9FF;          --role-entry-bd: #0284C7;
+        --role-orchestration-bg: #ECFDF5;  --role-orchestration-bd: #059669;
+        --role-domain-bg: #F5F3FF;         --role-domain-bd: #7C3AED;
+        --role-adapter-bg: #FFFBEB;        --role-adapter-bd: #D97706;
+        --role-infrastructure-bg: #F1F5F9; --role-infrastructure-bd: #64748B;
+        --role-crosscutting-bg: #ECFEFF;   --role-crosscutting-bd: #0891B2;
+      }
+
+      *, *::before, *::after { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+
+      html {
+        background: var(--bg);
+        color: var(--text-primary);
+        scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        overflow-wrap: break-word;
+        display: flex;
+        flex-direction: column;
+      }
+
+      h1, h2, h3, h4 { text-wrap: balance; }
+      p, li { text-wrap: pretty; }
+      :where(a, code, pre) { overflow-wrap: anywhere; }
+      :where(button, select, input, a, [role="button"], [role="tab"], summary) { touch-action: manipulation; }
+      :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+      .muted { color: var(--text-muted); }
+
+      .sr-only {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        padding: 0 !important;
+        margin: -1px !important;
+        overflow: hidden !important;
+        clip: rect(0 0 0 0) !important;
+        white-space: nowrap !important;
+        border: 0 !important;
+      }
+
+      /* =====================================================================
+         MOCKUP PREVIEW SPECIMEN BAR
+         ===================================================================== */
+      .specimen-topbar {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        padding: 7px max(14px, env(safe-area-inset-right, 0px)) 7px max(14px, env(safe-area-inset-left, 0px));
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+      .specimen-id { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+      .specimen-tag {
+        font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+        text-transform: uppercase; padding: 2px 7px; border-radius: var(--radius-xs);
+        background: var(--accent-subtle); border: 1px solid var(--accent-border); color: var(--accent-text);
+        white-space: nowrap;
+      }
+      .specimen-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+
+      .specimen-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+      .ctrl-group {
+        display: inline-flex; align-items: center; background: var(--surface-1);
+        border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; gap: 2px;
+        overflow-x: auto; scrollbar-width: none; max-width: 100%;
+      }
+      .ctrl-group::-webkit-scrollbar { display: none; }
+      .ctrl-btn {
+        flex: none; border: 1px solid transparent; background: transparent; color: var(--text-muted);
+        border-radius: var(--radius-xs); padding: 4px 9px; font-size: 11.5px; font-weight: 500;
+        cursor: pointer; min-block-size: 28px; white-space: nowrap;
+      }
+      .ctrl-btn:hover { color: var(--text-primary); background: var(--surface-2); }
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--surface-3); color: var(--text-primary); border-color: var(--border-strong); font-weight: 600;
+      }
+
+      /* =====================================================================
+         STAGE FRAME & VIEWPORT SIMULATOR
+         ===================================================================== */
+      .stage-outer {
+        flex: 1; min-height: 0; padding: 10px;
+        display: flex; justify-content: center; align-items: stretch;
+        background: var(--bg);
+      }
+
+      .studio-frame {
+        width: 100%; max-width: 1380px;
+        height: min(calc(100dvh - 68px), 880px); min-height: 540px;
+        background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+        overflow: hidden; display: flex; flex-direction: column; position: relative;
+        transition: max-width 180ms ease;
+      }
+      .studio-frame[data-sim="desktop"] { max-width: 1380px; }
+      .studio-frame[data-sim="fold-open"] { max-width: 780px; height: min(calc(100dvh - 68px), 780px); }
+      .studio-frame[data-sim="fold-cover"] { max-width: 390px; height: min(calc(100dvh - 68px), 800px); }
+
+      /* =====================================================================
+         AGENT STUDIO TOP CONTEXT BAR
+         ===================================================================== */
+      .as-context-bar {
+        background: var(--surface-1); border-bottom: 1px solid var(--border);
+        padding: 8px 14px; display: flex; flex-direction: column; gap: 7px; flex-shrink: 0;
+      }
+      .as-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+      .as-brand { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .as-brand-mark {
+        width: 26px; height: 26px; border-radius: var(--radius-sm);
+        background: var(--surface-2); border: 1px solid var(--border-strong);
+        display: inline-flex; align-items: center; justify-content: center; color: var(--text-primary);
+      }
+      .as-brand-mark .node-accent { fill: var(--accent); }
+      .as-brand-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--text-primary); white-space: nowrap; }
+
+      .as-primary-nav {
+        display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none;
+        padding: 2px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+      }
+      .as-primary-nav::-webkit-scrollbar { display: none; }
+      .as-nav-tab {
+        position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px;
+        border: none; background: transparent; color: var(--text-muted); padding: 5px 10px;
+        border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 500; cursor: pointer;
+        min-block-size: var(--target-size); white-space: nowrap;
+      }
+      .as-nav-tab:hover { color: var(--text-primary); background: var(--surface-2); }
+      .as-nav-tab[aria-current="page"] { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
+      .as-nav-tab[aria-current="page"]::after {
+        content: ""; position: absolute; inset: auto 8px 0; border-block-end: 2px solid var(--accent);
+      }
+
+      .as-status-cluster { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+      .as-util-btn {
+        display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+        border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+        color: var(--text-secondary); font-size: 12px; font-weight: 500; cursor: pointer;
+        min-block-size: var(--target-size); white-space: nowrap;
+      }
+      .as-util-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--surface-3); }
+
+      .as-sse-badge {
+        display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: var(--radius-pill);
+        font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+        background: var(--status-live-bg); border: 1px solid var(--status-live-border); color: var(--status-live-fg);
+        min-block-size: var(--target-size);
+      }
+      .as-sse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status-live-dot); }
+
+      .as-controls-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .embed-scope-chip {
+        display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: var(--radius-sm);
+        background: var(--surface-sunken); border: 1px solid var(--border);
+        color: var(--text-secondary); font-size: 12px; font-weight: 500;
+        min-block-size: var(--target-size); max-width: 100%; min-width: 0;
+      }
+      .as-select {
+        background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm); padding: 5px 10px; min-block-size: var(--target-size);
+        font-size: 12.5px; cursor: pointer; max-width: 100%;
+      }
+      .as-select:hover, .as-select:focus-visible { border-color: var(--focus-ring); }
+
+      /* =====================================================================
+         SHARED BUTTONS, TAGS, TOGGLETIPS, GUIDE CALLOUTS
+         ===================================================================== */
+      .as-tag {
+        display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: var(--radius-xs);
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary);
+        font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+        text-transform: uppercase; line-height: 1.3; white-space: nowrap;
+      }
+      .as-tag--live { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+      .as-tag--work { background: var(--status-work-bg); border-color: var(--status-work-border); color: var(--status-work-fg); }
+      .as-tag--think { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+      .as-tag--wait { background: var(--status-wait-bg); border-color: var(--status-wait-border); color: var(--status-wait-fg); }
+      .as-tag--err { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+      .as-tag--accent { background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent-text); }
+
+      .as-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 11px;
+        border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface-2);
+        color: var(--text-primary); font-size: 12.5px; font-weight: 600; cursor: pointer;
+        min-block-size: var(--target-size); white-space: nowrap;
+      }
+      .as-btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--focus-ring); }
+      .as-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+      .as-btn--primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-border); }
+      .as-btn--primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent); }
+      .as-btn--ghost { background: transparent; border-color: var(--border); color: var(--text-secondary); }
+      .as-btn--ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); color: var(--text-primary); }
+      .as-btn--danger { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+      .as-btn--sm { padding: 3px 8px; font-size: 12px; min-block-size: 28px; }
+
+      .as-guide-toggle {
+        display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+        border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+        color: var(--text-secondary); font-size: 12px; font-weight: 500; cursor: pointer;
+        min-block-size: var(--target-size); white-space: nowrap;
+      }
+      .as-guide-toggle[aria-pressed="true"] {
+        background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent-text); font-weight: 600;
+      }
+
+      .as-guide-callout {
+        padding: 8px 11px; border-radius: var(--radius-sm);
+        border: 1px solid var(--border); border-inline-start: 2px solid var(--accent);
+        background: var(--surface-2); color: var(--text-secondary); font-size: 12.5px; line-height: 1.45;
+      }
+
+      .as-toggletip-wrap { position: relative; display: inline-flex; align-items: center; }
+      .as-toggletip-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 24px; height: 24px; padding: 0; border-radius: var(--radius-pill);
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted); cursor: pointer;
+      }
+      .as-toggletip-btn:hover, .as-toggletip-btn[aria-expanded="true"] {
+        border-color: var(--focus-ring); color: var(--text-primary); background: var(--surface-3);
+      }
+      .as-toggletip {
+        position: absolute; top: calc(100% + 6px); left: 0; z-index: 65;
+        width: min(295px, calc(100vw - 40px)); padding: 9px 11px; border-radius: var(--radius-md);
+        border: 1px solid var(--border-strong); background: var(--surface-elevated);
+        color: var(--text-secondary); box-shadow: var(--shadow-popover); font-size: 12px; line-height: 1.45;
+      }
+
+      /* =====================================================================
+         TEAM SHELL, HEADER, SUB-TABS
+         ===================================================================== */
+      .team-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
+      .team-header {
+        padding: 10px 16px 0; background: var(--surface-1); border-bottom: 1px solid var(--border);
+        display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+      }
+      .team-header-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+      .team-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+      .team-title-group h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-primary); line-height: 1.2; }
+
+      .team-sync-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--status-live-fg); white-space: nowrap; }
+      .team-sync-status.is-dirty { color: var(--status-work-fg); }
+      .team-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status-live-dot); flex-shrink: 0; }
+      .team-sync-status.is-dirty .team-sync-dot { background: var(--status-work-dot); }
+
+      .team-header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .team-underline-tabs {
+        display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: inline proximity;
+      }
+      .team-underline-tabs::-webkit-scrollbar { display: none; }
+      .team-u-tab {
+        position: relative; flex: none; scroll-snap-align: start; border: none; background: transparent;
+        color: var(--text-muted); padding: 8px 12px; font-size: 13px; font-weight: 500; cursor: pointer;
+        min-block-size: 36px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+      }
+      .team-u-tab:hover { color: var(--text-primary); }
+      .team-u-tab[aria-selected="true"] { color: var(--text-primary); font-weight: 600; }
+      .team-u-tab[aria-selected="true"]::after {
+        content: ""; position: absolute; inset: auto 4px 0; border-block-end: 2px solid var(--accent);
+      }
+      .team-tab-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+
+      .team-panel-area { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+      .team-summary-strip {
+        padding: 7px 16px; background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle);
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
+      }
+      .team-summary-facts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .team-summary-facts strong { color: var(--text-primary); font-weight: 600; }
+      .team-dot-sep { color: var(--border-strong); }
+
+      .team-status-toast {
+        margin: 8px 16px 0; padding: 7px 12px; border-radius: var(--radius-sm);
+        border: 1px solid var(--status-live-border); background: var(--status-live-bg); color: var(--status-live-fg);
+        font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+      }
+      .team-status-toast.is-warn { border-color: var(--status-work-border); background: var(--status-work-bg); color: var(--status-work-fg); }
+      .team-status-toast.is-info { border-color: var(--status-wait-border); background: var(--status-wait-bg); color: var(--status-wait-fg); }
+
+      /* =====================================================================
+         COVER SCREEN SEGMENTED SWITCHER
+         ===================================================================== */
+      .pa-cover-seg-bar { display: none; padding: 8px 12px; background: var(--surface-1); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+      .team-seg-control {
+        display: inline-flex; align-items: center; background: var(--surface-sunken);
+        border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; gap: 2px;
+      }
+      .team-seg-control.is-full { width: 100%; }
+      .team-seg-btn {
+        flex: 1 1 auto; border: 1px solid transparent; background: transparent; color: var(--text-muted);
+        border-radius: var(--radius-xs); padding: 5px 8px; font-size: 12px; font-weight: 500;
+        cursor: pointer; min-block-size: 30px; white-space: nowrap;
+      }
+      .team-seg-btn:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-2); }
+      .team-seg-btn[aria-pressed="true"] {
+        background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent-text); font-weight: 600;
+      }
+
+      /* =====================================================================
+         TWO-PANE WORKBENCH (Desktop & Fold Open)
+         ===================================================================== */
+      .pa-workspace {
+        flex: 1; min-height: 0;
+        display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+        overflow: hidden;
+      }
+      .pa-pane {
+        min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 16px;
+        display: flex; flex-direction: column; gap: 14px;
+        container: pa-pane / inline-size;
+      }
+      .pa-pane-left { border-right: 1px solid var(--border); background: var(--bg); }
+      .pa-pane-right { background: var(--bg); }
+
+      .hinge-gap-col {
+        display: none; background: var(--surface-sunken);
+        border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+        align-items: center; justify-content: center;
+      }
+      .hinge-gap-col::after { content: ""; width: 2px; height: 44px; border-radius: 2px; background: var(--border-strong); }
+
+      .pa-card {
+        background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md);
+        padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+      }
+      .pa-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .pa-card-title-wrap { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+      .pa-card-head h3, .pa-card-head h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+      /* Presets */
+      .pa-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      @container pa-pane (inline-size < 520px) { .pa-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @container pa-pane (inline-size < 340px) { .pa-preset-grid { grid-template-columns: 1fr; } }
+
+      .pa-preset-btn {
+        text-align: left; display: flex; flex-direction: column; gap: 3px;
+        padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+        background: var(--surface-2); color: var(--text-primary); cursor: pointer; min-width: 0;
+      }
+      .pa-preset-btn:hover { border-color: var(--border-strong); background: var(--surface-3); }
+      .pa-preset-btn[aria-pressed="true"] {
+        border-color: var(--accent-border); background: var(--accent-subtle); box-shadow: inset 3px 0 0 var(--accent);
+      }
+      .pa-preset-name {
+        font-size: 12.5px; font-weight: 600; color: var(--text-primary);
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      }
+      .pa-preset-sub { font-size: 11.5px; color: var(--text-muted); line-height: 1.35; }
+
+      .pa-chip-scroll {
+        display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; padding-bottom: 2px;
+      }
+      .pa-chip-scroll::-webkit-scrollbar { display: none; }
+      .pa-chip {
+        position: relative; flex: none; scroll-snap-align: start;
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary);
+        border-radius: var(--radius-xs); padding: 5px 10px; font-size: 12px; font-weight: 500;
+        cursor: pointer; min-block-size: 30px; white-space: nowrap;
+      }
+      .pa-chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+      .pa-chip[aria-pressed="true"] {
+        background: var(--surface-3); border-color: var(--accent-border); color: var(--accent-text); font-weight: 600;
+      }
+      .pa-chip[aria-pressed="true"]::after {
+        content: ""; position: absolute; inset: auto 4px 0; border-block-end: 2px solid var(--accent);
+      }
+
+      /* 409 Non-Destructive Switch Guard Banner */
+      .pa-confirm-banner {
+        border: 1px solid var(--status-work-border); background: var(--status-work-bg); color: var(--status-work-fg);
+        border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;
+      }
+      .pa-confirm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+      /* =====================================================================
+         SVG LAYER DIAGRAM + INTERACTIVE MATRIX
+         ===================================================================== */
+      .pa-svg-wrap {
+        background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm);
+        padding: 10px; overflow-x: auto;
+      }
+      .pa-arch-svg { width: 100%; min-width: 340px; height: auto; display: block; }
+      .pa-layer-box { cursor: pointer; }
+      .pa-layer-box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+      .pa-legend-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-secondary); }
+      .pa-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+      .pa-legend-swatch { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+
+      .pa-matrix-scroll {
+        overflow-x: auto; max-inline-size: 100%; border: 1px solid var(--border);
+        border-radius: var(--radius-sm); background: var(--surface-sunken);
+      }
+      .pa-matrix-table { width: 100%; min-width: 490px; border-collapse: collapse; font-size: 11.5px; }
+      .pa-matrix-table th {
+        padding: 6px 5px; text-align: center; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+        color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--surface-1); white-space: nowrap;
+      }
+      .pa-matrix-table th.is-corner { text-align: left; padding-left: 8px; }
+      .pa-matrix-table tbody th[scope="row"] {
+        text-align: left; padding: 6px 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-primary);
+        border-right: 1px solid var(--border); border-bottom: 1px solid var(--border-subtle); background: var(--surface-1); white-space: nowrap;
+      }
+      .pa-matrix-table td {
+        padding: 4px; text-align: center; border-bottom: 1px solid var(--border-subtle); border-right: 1px solid var(--border-subtle);
+      }
+      .pa-matrix-table tr.is-highlighted th[scope="row"] { background: var(--surface-active); color: var(--accent-text); }
+
+      .pa-cell-btn {
+        width: 100%; min-width: 60px; min-block-size: 30px; padding: 3px 5px; border-radius: var(--radius-xs);
+        border: 1px solid var(--border); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      }
+      .pa-cell-btn:hover:not(:disabled) { border-color: var(--focus-ring); }
+      .pa-cell-btn.rule-allowed { background: var(--status-live-bg); border-color: var(--status-live-border); color: var(--status-live-fg); }
+      .pa-cell-btn.rule-async { background: var(--status-wait-bg); border-color: var(--status-wait-border); color: var(--status-wait-fg); }
+      .pa-cell-btn.rule-events { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+      .pa-cell-btn.rule-forbidden { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-fg); }
+
+      .pa-chain-list { display: flex; flex-direction: column; gap: 7px; }
+      .pa-chain-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 7px 10px; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); font-size: 12px;
+      }
+      .pa-chain-path {
+        font-family: var(--font-mono); font-size: 11.5px; color: var(--text-primary);
+        display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
+      }
+
+      /* =====================================================================
+         VOLATILITY AXES, INVARIANTS, CEREMONY, FITNESS
+         ===================================================================== */
+      .pa-list-stack { display: flex; flex-direction: column; gap: 8px; }
+      .pa-item-row {
+        display: flex; flex-direction: column; gap: 6px; padding: 9px 10px;
+        border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+      }
+      .pa-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .pa-inline-form {
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto auto; gap: 6px; align-items: center;
+      }
+      @container pa-pane (inline-size < 500px) { .pa-inline-form { grid-template-columns: 1fr; } }
+
+      .as-input {
+        width: 100%; min-width: 0; background: var(--surface-sunken); color: var(--text-primary);
+        border: 1px solid var(--border-strong); border-radius: var(--radius-xs);
+        padding: 5px 8px; min-block-size: var(--target-size); font-size: 12.5px;
+      }
+      .as-input:focus-visible { border-color: var(--focus-ring); }
+
+      .pa-tier-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      @container pa-pane (inline-size < 470px) { .pa-tier-grid { grid-template-columns: 1fr; } }
+      .pa-tier-card {
+        padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+        background: var(--surface-2); display: flex; flex-direction: column; gap: 6px;
+        text-align: left; cursor: pointer;
+      }
+      .pa-tier-card:hover { border-color: var(--border-strong); }
+      .pa-tier-card.is-selected { border-color: var(--accent-border); background: var(--accent-subtle); }
+
+      .pa-phase-strip { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+      .pa-phase-pill {
+        display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+        border-radius: var(--radius-xs); background: var(--surface-2); border: 1px solid var(--border);
+        font-size: 11.5px; color: var(--text-primary);
+      }
+
+      .pa-switch-list { display: flex; flex-direction: column; gap: 6px; }
+      .pa-switch-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px;
+        border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+        cursor: pointer; min-block-size: var(--target-size);
+      }
+      .pa-switch-row:hover { border-color: var(--border-strong); }
+      .pa-switch-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .pa-switch-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+      .pa-switch-sub { font-size: 11.5px; color: var(--text-muted); }
+
+      .pa-switch-input {
+        appearance: none; -webkit-appearance: none; position: relative; flex-shrink: 0;
+        width: 40px; height: 22px; margin: 0; border-radius: 9999px;
+        border: 1px solid var(--border-strong); background: var(--surface-sunken); cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .pa-switch-input::before {
+        content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+        border-radius: 50%; background: var(--text-secondary);
+        transition: transform 140ms ease, background-color 140ms ease;
+      }
+      .pa-switch-input:checked { background: var(--accent); border-color: var(--accent); }
+      .pa-switch-input:checked::before { transform: translateX(18px); background: var(--accent-ink); }
+
+      .pa-code-box {
+        background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm);
+        padding: 10px 12px; overflow: auto; max-height: 240px;
+        font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; color: var(--text-secondary);
+      }
+      .pa-code-box pre { margin: 0; white-space: pre; }
+      .diff-add { color: var(--status-live-fg); display: block; }
+      .diff-ctx { color: var(--text-muted); display: block; }
+
+      .pa-token-meter { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+      .pa-token-bar {
+        flex: 1; height: 7px; border-radius: var(--radius-pill);
+        background: var(--surface-2); border: 1px solid var(--border); overflow: hidden;
+      }
+      .pa-token-fill { height: 100%; background: var(--accent); transition: width 160ms ease; }
+      .pa-token-fill.is-warn { background: var(--status-work-dot); }
+
+      /* Sticky Save & Sync Footer */
+      .pa-sticky-footer {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1); border-top: 1px solid var(--border-strong); flex-shrink: 0; z-index: 10;
+      }
+      .pa-footer-left, .pa-footer-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+      /* =====================================================================
+         NATIVE DIALOG / BOTTOM SHEET
+         ===================================================================== */
+      dialog {
+        background: var(--surface-elevated); color: var(--text-primary);
+        border: 1px solid var(--border-strong); border-radius: var(--radius-sheet);
+        padding: 0; width: min(680px, 94vw); max-width: min(680px, 94vw); max-height: 86dvh;
+        box-shadow: var(--shadow-popover); overflow: hidden;
+      }
+      dialog:modal { overscroll-behavior: contain; }
+      dialog::backdrop { background: rgba(6, 7, 9, 0.74); overflow: hidden; overscroll-behavior: contain; }
+      .dlg-shell { display: flex; flex-direction: column; max-height: 86dvh; }
+      .sheet-handle {
+        display: none; width: 38px; height: 4px; border-radius: var(--radius-xs);
+        background: var(--border-strong); margin: 8px auto 0; flex-shrink: 0;
+      }
+      .dlg-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 11px 14px; background: var(--surface-sunken); border-bottom: 1px solid var(--border); flex-shrink: 0;
+      }
+      .dlg-head h1 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
+      .dlg-body { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+
+      /* =====================================================================
+         COVER BOTTOM NAV & THREE-TIER FOLD 7 ERGONOMICS
+         ===================================================================== */
+      .as-cover-bottom-nav {
+        display: none; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px;
+        padding: 4px 6px max(6px, env(safe-area-inset-bottom, 0px));
+        background: var(--surface-1); border-top: 1px solid var(--border-strong); flex-shrink: 0;
+      }
+      .as-cover-btn {
+        position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        min-block-size: 44px; min-width: 0; padding: 4px 2px; border-radius: var(--radius-sm);
+        border: 1px solid transparent; background: transparent; color: var(--text-muted);
+        font-size: 10.5px; font-weight: 600; cursor: pointer;
+      }
+      .as-cover-btn[aria-current="page"] { background: var(--surface-2); color: var(--text-primary); }
+      .as-cover-btn[aria-current="page"]::before {
+        content: ""; position: absolute; inset: 0 6px auto; border-block-start: 2px solid var(--accent);
+      }
+
+      /* Tier 2: Fold Open 780 Simulator */
+      .studio-frame[data-sim="fold-open"] .as-primary-nav { display: none; }
+      .studio-frame[data-sim="fold-open"] .as-cover-bottom-nav { display: grid; }
+      .studio-frame[data-sim="fold-open"] .pa-workspace { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); }
+      .studio-frame[data-sim="fold-open"] .pa-pane-left { border-right: none; }
+      .studio-frame[data-sim="fold-open"] .hinge-gap-col { display: flex; }
+
+      /* Tier 1: Fold Cover 390 Simulator */
+      .studio-frame[data-sim="fold-cover"] .as-primary-nav,
+      .studio-frame[data-sim="fold-cover"] .as-feedback-label,
+      .studio-frame[data-sim="fold-cover"] .hinge-gap-col { display: none; }
+      .studio-frame[data-sim="fold-cover"] .as-cover-bottom-nav { display: grid; }
+      .studio-frame[data-sim="fold-cover"] .pa-cover-seg-bar { display: block; }
+      .studio-frame[data-sim="fold-cover"] .pa-workspace { grid-template-columns: 1fr; }
+      .studio-frame[data-sim="fold-cover"] .pa-pane-left { border-right: none; }
+      .studio-frame[data-sim="fold-cover"] .pa-pane { padding: 12px; }
+      .studio-frame[data-sim="fold-cover"] .team-header { padding: 8px 12px 0; }
+      .studio-frame[data-sim="fold-cover"] .pa-sticky-footer { padding: 8px 12px; }
+      .studio-frame[data-sim="fold-cover"] [data-cover-pane="hidden"] { display: none !important; }
+      .studio-frame[data-sim="fold-cover"] .as-btn,
+      .studio-frame[data-sim="fold-cover"] .pa-chip,
+      .studio-frame[data-sim="fold-cover"] .team-seg-btn,
+      .studio-frame[data-sim="fold-cover"] .pa-cell-btn,
+      .studio-frame[data-sim="fold-cover"] .as-select,
+      .studio-frame[data-sim="fold-cover"] .as-input,
+      .studio-frame[data-sim="fold-cover"] .pa-switch-row { min-block-size: 44px; }
+
+      body:has(.studio-frame[data-sim="fold-cover"]) dialog {
+        margin: auto auto 0 auto; width: min(390px, 100vw); max-width: 100vw; max-height: 88dvh;
+        border: none; border-top: 1px solid var(--border-strong); border-radius: 16px 16px 0 0;
+      }
+      body:has(.studio-frame[data-sim="fold-cover"]) .sheet-handle { display: block; }
+
+      @media (max-width: 1020px) {
+        .as-primary-nav { display: none; }
+        .as-cover-bottom-nav { display: grid; }
+      }
+      @media (max-width: 1020px) and (min-width: 640px) {
+        .pa-workspace { grid-template-columns: 1fr 1fr; }
+      }
+      @media (horizontal-viewport-segments: 2) {
+        .pa-workspace {
+          grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+          gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+        }
+        .pa-pane-left { border-right: none; }
+        .hinge-gap-col { display: none; }
+      }
+      @media (max-width: 639px) {
+        .stage-outer { padding: 0; }
+        .studio-frame { border: none; border-radius: 0; height: auto; min-height: calc(100dvh - 54px); }
+        .as-feedback-label, .hinge-gap-col { display: none; }
+        .pa-cover-seg-bar { display: block; }
+        .pa-workspace { grid-template-columns: 1fr; }
+        .pa-pane-left { border-right: none; }
+        .pa-pane { padding: 12px; }
+        dialog {
+          margin: auto 0 0 0; width: 100%; max-width: 100%; max-height: 90dvh;
+          border: none; border-top: 1px solid var(--border-strong); border-radius: 16px 16px 0 0;
+        }
+        .sheet-handle { display: block; }
+        .dlg-body { padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important; scroll-behavior: auto !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .pa-card, .pa-preset-btn, .pa-chip, .pa-cell-btn, .pa-tier-card,
+        .pa-switch-row, .pa-item-row, .as-btn, .as-tag, .as-guide-callout,
+        .as-toggletip, dialog, .team-seg-control, .pa-phase-pill {
+          background: Canvas; color: CanvasText; border: 1px solid CanvasText;
+        }
+        .as-nav-tab[aria-current="page"]::after,
+        .as-cover-btn[aria-current="page"]::before,
+        .team-u-tab[aria-selected="true"]::after,
+        .pa-chip[aria-pressed="true"]::after { border-color: Highlight; }
+        .pa-preset-btn[aria-pressed="true"],
+        .team-seg-btn[aria-pressed="true"],
+        .pa-tier-card.is-selected,
+        .as-btn--primary { outline: 2px solid Highlight; outline-offset: -2px; }
+      }
+
+      @media (pointer: coarse) {
+        :root { --target-size: 44px; }
+        .as-btn, .as-guide-toggle, .as-select, .as-input, .ctrl-btn,
+        .team-u-tab, .pa-chip, .pa-cell-btn, .team-seg-btn, .as-nav-tab,
+        .as-cover-btn, .as-util-btn, .pa-switch-row, .as-toggletip-btn { min-block-size: 44px; }
+        .as-toggletip-btn { min-inline-size: 44px; }
+        .as-select, .as-input { font-size: max(1rem, 1em); }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="specimen-topbar" aria-label="Mockup preview controls">
+      <div class="specimen-id">
+        <span class="specimen-tag">TEAM SUB-TAB · S1-152</span>
+        <span class="specimen-title">Process &amp; Architecture Configurator (IDesign + Presets)</span>
+      </div>
+      <div class="specimen-controls">
+        <div class="ctrl-group" role="group" aria-label="Color theme">
+          <button type="button" class="ctrl-btn" data-set-theme="dark" aria-pressed="true">Dark</button>
+          <button type="button" class="ctrl-btn" data-set-theme="light" aria-pressed="false">Light</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Viewport tier">
+          <button type="button" class="ctrl-btn" data-set-sim="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-open" aria-pressed="false">Fold Open 780</button>
+          <button type="button" class="ctrl-btn" data-set-sim="fold-cover" aria-pressed="false">Fold Cover 390</button>
+        </div>
+        <div class="ctrl-group" role="group" aria-label="Runtime scope">
+          <button type="button" class="ctrl-btn" data-set-scope="standalone" aria-pressed="true">Standalone</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed-agy" aria-pressed="false">Embed=1 (AGY)</button>
+          <button type="button" class="ctrl-btn" data-set-scope="embed-vsc" aria-pressed="false">Embed=1 (VSC)</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-outer">
+      <div class="studio-frame" id="studioFrame" data-sim="desktop" data-scope="standalone">
+        <header class="as-context-bar" aria-label="Agent Studio navigation and workspace scope">
+          <div class="as-top-row">
+            <div class="as-brand">
+              <span class="as-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="10" cy="5" r="2" class="node-accent" />
+                  <circle cx="5" cy="14.5" r="2" />
+                  <circle cx="15" cy="14.5" r="2" />
+                  <path d="M8.9 6.7L6.1 12.8M11.1 6.7l2.8 6.1M7 14.5h6" />
+                </svg>
+              </span>
+              <span class="as-brand-title">Agent Studio</span>
+            </div>
+
+            <nav class="as-primary-nav" aria-label="Primary studio sections">
+              <button type="button" class="as-nav-tab">Live Studio</button>
+              <button type="button" class="as-nav-tab">Usage</button>
+              <button type="button" class="as-nav-tab" aria-current="page">Team</button>
+              <button type="button" class="as-nav-tab">Agile Board</button>
+              <button type="button" class="as-nav-tab">Mockups</button>
+              <button type="button" class="as-nav-tab">Doctor</button>
+            </nav>
+
+            <div class="as-status-cluster">
+              <button type="button" class="as-util-btn" id="ctxThemeBtn" aria-label="Toggle theme">Theme</button>
+              <button type="button" class="as-util-btn"><span class="as-feedback-label">Feedback</span></button>
+              <span class="as-sse-badge"><span class="as-sse-dot" aria-hidden="true"></span><span>LIVE</span></span>
+            </div>
+          </div>
+
+          <div class="as-controls-row" id="ctxControlsRow"></div>
+        </header>
+
+        <main class="team-shell" id="teamMain"></main>
+
+        <nav class="as-cover-bottom-nav" aria-label="Compact studio navigation">
+          <button type="button" class="as-cover-btn"><span>Studio</span></button>
+          <button type="button" class="as-cover-btn"><span>Usage</span></button>
+          <button type="button" class="as-cover-btn" aria-current="page"><span>Team</span></button>
+          <button type="button" class="as-cover-btn"><span>Board</span></button>
+          <button type="button" class="as-cover-btn"><span>Mockups</span></button>
+          <button type="button" class="as-cover-btn"><span>Doctor</span></button>
+        </nav>
+      </div>
+    </div>
+
+    <div id="liveAnnouncer" class="sr-only" role="status" aria-live="polite"></div>
+
+    <dialog id="sheetDialog" closedby="any" aria-labelledby="sheetDialogTitle">
+      <div class="dlg-shell">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="dlg-head">
+          <h1 id="sheetDialogTitle">Details</h1>
+          <button type="button" class="as-btn as-btn--ghost as-btn--sm" id="sheetCloseBtn" aria-label="Close dialog">Close</button>
+        </div>
+        <div class="dlg-body" id="sheetDialogBody"></div>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        "use strict";
+
+        // ===================================================================
+        // CANONICAL SPEC CATALOG (docs/specs/project-process-architecture.md)
+        // ===================================================================
+        const RULE_META = {
+          allowed: { label: "Allowed (Direct Sync)", short: "ALLOW", symbol: "✓", cls: "rule-allowed", desc: "Direct synchronous dependency call permitted." },
+          async: { label: "Async / Pub-Sub", short: "ASYNC", symbol: "⇄", cls: "rule-async", desc: "Queued or asynchronous event bus invocation only." },
+          events: { label: "Events / Callbacks", short: "EVENT", symbol: "⤴", cls: "rule-events", desc: "Upward notification via callback, observer, or event." },
+          forbidden: { label: "Forbidden", short: "DENY", symbol: "✕", cls: "rule-forbidden", desc: "Blocked dependency boundary; static linter & review fail." },
+        };
+        const RULE_ORDER = ["allowed", "async", "events", "forbidden"];
+
+        const ARCH_PRESETS = {
+          idesign: {
+            id: "idesign",
+            label: "IDesign Method (Pruned)",
+            tagline: "volatility-based · closedLayers · unit tests mandatory",
+            decompositionStrategy: "volatility-based",
+            closedLayers: true,
+            callChainValidation: true,
+            defaultCallPolicy: "forbidden",
+            layers: [
+              { id: "clients", label: "Clients", role: "entry", rank: 0, isCrossCutting: false, description: "Presentation, CLI, MCP, Web UI entry surfaces" },
+              { id: "managers", label: "Managers", role: "orchestration", rank: 1, isCrossCutting: false, description: "Use-case workflow orchestration & sequencing" },
+              { id: "engines", label: "Engines", role: "domain", rank: 2, isCrossCutting: false, description: "Stateless business rules, validation & routing" },
+              { id: "resource-access", label: "ResourceAccess", role: "adapter", rank: 3, isCrossCutting: false, description: "Storage, IDE compiler & external adapters" },
+              { id: "resources", label: "Resources", role: "infrastructure", rank: 4, isCrossCutting: false, description: "Filesystem, SQLite, HTTP & OS resources" },
+              { id: "utilities", label: "Utilities", role: "crosscutting", rank: 99, isCrossCutting: true, description: "Logging, telemetry, security & config primitives" },
+            ],
+            callRules: [
+              { from: "clients", to: "managers", mode: "allowed" },
+              { from: "managers", to: "managers", mode: "async" },
+              { from: "managers", to: "engines", mode: "allowed" },
+              { from: "managers", to: "resource-access", mode: "allowed" },
+              { from: "engines", to: "resource-access", mode: "allowed" },
+              { from: "resource-access", to: "resources", mode: "allowed" },
+              { from: "*", to: "utilities", mode: "allowed" },
+              { from: "utilities", to: "*", mode: "forbidden" },
+              { from: "utilities", to: "utilities", mode: "allowed" },
+              { from: "resource-access", to: "managers", mode: "events" },
+              { from: "engines", to: "managers", mode: "events" },
+              { from: "managers", to: "clients", mode: "events" },
+            ],
+            coreUseCases: [
+              { id: "uc-sync-team", name: "Sync Team Manifest Flow", chain: ["clients", "managers", "engines", "resource-access", "resources"] },
+              { id: "uc-telemetry-bus", name: "Telemetry Event Publish", chain: ["managers", "utilities"] },
+              { id: "uc-bypass-audit", name: "Direct Storage Bypass Probe", chain: ["clients", "resource-access"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-ide-adapters", name: "IDE Adapter Formats", changeDriver: "Antigravity, Claude Code & VS Code manifest churn", encapsulatedByLayer: "resource-access", encapsulatedModules: ["src/compiler/*"], likelihood: "high" },
+              { id: "ax-model-routing", name: "Model Routing & Fallbacks", changeDriver: "Frontier model releases & host policy rules", encapsulatedByLayer: "engines", encapsulatedModules: ["src/models/*"], likelihood: "high" },
+              { id: "ax-ui-surfaces", name: "Host UI Surface (Web / MCP / VSIX)", changeDriver: "Desktop, Fold 7 & IDE embed layout updates", encapsulatedByLayer: "clients", encapsulatedModules: ["web/src/views/*", "extension/*"], likelihood: "medium" },
+            ],
+            invariants: [
+              { id: "idesign-closed-layers", severity: "P0", rule: "Clients never call Engines, ResourceAccess, or Resources directly.", enforcedBy: "fitness-linter" },
+              { id: "idesign-tests-mandatory", severity: "P0", rule: "Unit, integration & QA gate tests remain mandatory (rejects Lowy anti-unit-test stance).", enforcedBy: "qa-gate" },
+              { id: "idesign-volatility-no-paralysis", severity: "P1", rule: "Decompose along true volatility axes; avoid over-abstracting stable helpers.", enforcedBy: "code-review" },
+              { id: "idesign-call-chain-composability", severity: "P1", rule: "Managers coordinate via async pub-sub rather than cyclic sync calls.", enforcedBy: "runtime-appmap" },
+            ],
+          },
+          "clean-hexagonal": {
+            id: "clean-hexagonal",
+            label: "Clean / Hexagonal",
+            tagline: "domain-capability · Ports & Adapters · Dependency Inversion",
+            decompositionStrategy: "domain-capability",
+            closedLayers: true,
+            callChainValidation: true,
+            defaultCallPolicy: "forbidden",
+            layers: [
+              { id: "driving-adapters", label: "DrivingAdapters", role: "entry", rank: 0, isCrossCutting: false, description: "HTTP, CLI, MCP inbound controllers" },
+              { id: "application", label: "Application", role: "orchestration", rank: 1, isCrossCutting: false, description: "Use cases & inbound/outbound port interfaces" },
+              { id: "domain", label: "Domain", role: "domain", rank: 2, isCrossCutting: false, description: "Pure entities, value objects & invariants" },
+              { id: "driven-adapters", label: "DrivenAdapters", role: "adapter", rank: 3, isCrossCutting: false, description: "Repositories, FS drivers & third-party APIs" },
+              { id: "shared-kernel", label: "SharedKernel", role: "crosscutting", rank: 99, isCrossCutting: true, description: "Result types, logger, clock" },
+            ],
+            callRules: [
+              { from: "driving-adapters", to: "application", mode: "allowed" },
+              { from: "application", to: "domain", mode: "allowed" },
+              { from: "driven-adapters", to: "domain", mode: "allowed", note: "Dependency Inversion" },
+              { from: "driven-adapters", to: "application", mode: "events" },
+              { from: "*", to: "shared-kernel", mode: "allowed" },
+              { from: "shared-kernel", to: "*", mode: "forbidden" },
+              { from: "shared-kernel", to: "shared-kernel", mode: "allowed" },
+            ],
+            coreUseCases: [
+              { id: "uc-create-item", name: "Execute Use Case", chain: ["driving-adapters", "application", "domain"] },
+              { id: "uc-adapter-leak", name: "Adapter Bypass Probe", chain: ["driving-adapters", "driven-adapters"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-transports", name: "Inbound Transports", changeDriver: "REST vs MCP stdio vs CLI flags", encapsulatedByLayer: "driving-adapters", encapsulatedModules: ["src/mcp/*", "src/server/*"], likelihood: "medium" },
+              { id: "ax-storage", name: "Persistence Drivers", changeDriver: "JSON vs SQLite backing store", encapsulatedByLayer: "driven-adapters", encapsulatedModules: ["src/board/*"], likelihood: "medium" },
+            ],
+            invariants: [
+              { id: "hex-inward-only", severity: "P0", rule: "Domain and Application never import DrivenAdapters directly.", enforcedBy: "fitness-linter" },
+              { id: "hex-ports-contract", severity: "P1", rule: "DrivingAdapters depend solely on Application use-case boundaries.", enforcedBy: "code-review" },
+            ],
+          },
+          "modular-monolith": {
+            id: "modular-monolith",
+            label: "Modular Monolith",
+            tagline: "domain-capability · Bounded module facades",
+            decompositionStrategy: "domain-capability",
+            closedLayers: true,
+            callChainValidation: false,
+            defaultCallPolicy: "forbidden",
+            layers: [
+              { id: "entrypoints", label: "Entrypoints", role: "entry", rank: 0, isCrossCutting: false, description: "Thin HTTP / CLI routing shell" },
+              { id: "modules", label: "Modules", role: "orchestration", rank: 1, isCrossCutting: false, description: "Isolated domain modules with public facades" },
+              { id: "infrastructure", label: "Infrastructure", role: "infrastructure", rank: 2, isCrossCutting: false, description: "Persistence, process & OS adapters" },
+              { id: "shared-kernel", label: "SharedKernel", role: "crosscutting", rank: 99, isCrossCutting: true, description: "In-process event bus & primitives" },
+            ],
+            callRules: [
+              { from: "entrypoints", to: "modules", mode: "allowed" },
+              { from: "modules", to: "modules", mode: "async" },
+              { from: "modules", to: "infrastructure", mode: "allowed" },
+              { from: "*", to: "shared-kernel", mode: "allowed" },
+              { from: "shared-kernel", to: "*", mode: "forbidden" },
+            ],
+            coreUseCases: [
+              { id: "uc-mod-flow", name: "Module Request", chain: ["entrypoints", "modules", "infrastructure"] },
+              { id: "uc-mod-event", name: "Cross-Module Async", chain: ["modules", "modules"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-module-internals", name: "Module Internal Refactors", changeDriver: "Evolving business workflows per bounded context", encapsulatedByLayer: "modules", encapsulatedModules: ["src/*"], likelihood: "high" },
+            ],
+            invariants: [
+              { id: "mm-facade-only", severity: "P0", rule: "Zero cross-module imports outside declared public module facades or async events.", enforcedBy: "fitness-linter" },
+            ],
+          },
+          layered: {
+            id: "layered",
+            label: "Classic N-Tier Layered",
+            tagline: "technical-layer · Presentation -> DataAccess",
+            decompositionStrategy: "technical-layer",
+            closedLayers: true,
+            callChainValidation: false,
+            defaultCallPolicy: "forbidden",
+            layers: [
+              { id: "presentation", label: "Presentation", role: "entry", rank: 0, isCrossCutting: false, description: "UI views, routes & serialization" },
+              { id: "application", label: "Application", role: "orchestration", rank: 1, isCrossCutting: false, description: "Service coordination & auth checks" },
+              { id: "domain", label: "Domain", role: "domain", rank: 2, isCrossCutting: false, description: "Domain entities & validations" },
+              { id: "data-access", label: "DataAccess", role: "adapter", rank: 3, isCrossCutting: false, description: "Queries, ORM & repository mappings" },
+              { id: "utilities", label: "Utilities", role: "crosscutting", rank: 99, isCrossCutting: true, description: "Logging & diagnostics" },
+            ],
+            callRules: [
+              { from: "presentation", to: "application", mode: "allowed" },
+              { from: "application", to: "domain", mode: "allowed" },
+              { from: "application", to: "data-access", mode: "allowed" },
+              { from: "domain", to: "data-access", mode: "allowed" },
+              { from: "*", to: "utilities", mode: "allowed" },
+              { from: "utilities", to: "*", mode: "forbidden" },
+            ],
+            coreUseCases: [
+              { id: "uc-ntier", name: "Standard N-Tier Flow", chain: ["presentation", "application", "domain", "data-access"] },
+              { id: "uc-ntier-skip", name: "Presentation Direct Query", chain: ["presentation", "data-access"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-sql-schema", name: "Storage Schema", changeDriver: "Migrations & query optimization", encapsulatedByLayer: "data-access", encapsulatedModules: ["src/db/*"], likelihood: "medium" },
+            ],
+            invariants: [
+              { id: "layer-no-skip", severity: "P1", rule: "Presentation layer routes all data mutations through Application services.", enforcedBy: "code-review" },
+            ],
+          },
+          "vertical-slice": {
+            id: "vertical-slice",
+            label: "Vertical Slice",
+            tagline: "feature-slice · High cohesion per slice",
+            decompositionStrategy: "feature-slice",
+            closedLayers: false,
+            callChainValidation: true,
+            defaultCallPolicy: "forbidden",
+            layers: [
+              { id: "slices", label: "Slices", role: "orchestration", rank: 0, isCrossCutting: false, description: "Self-contained feature handlers & queries" },
+              { id: "shared-domain", label: "SharedDomain", role: "domain", rank: 1, isCrossCutting: false, description: "Shared policies reused across 2+ slices" },
+              { id: "infrastructure", label: "Infrastructure", role: "infrastructure", rank: 2, isCrossCutting: false, description: "DB pool, transport & external clients" },
+              { id: "cross-cutting", label: "CrossCutting", role: "crosscutting", rank: 99, isCrossCutting: true, description: "Telemetry, logging & auth middleware" },
+            ],
+            callRules: [
+              { from: "slices", to: "shared-domain", mode: "allowed" },
+              { from: "slices", to: "infrastructure", mode: "allowed" },
+              { from: "slices", to: "slices", mode: "async", note: "No direct cross-slice import" },
+              { from: "shared-domain", to: "infrastructure", mode: "events" },
+              { from: "*", to: "cross-cutting", mode: "allowed" },
+              { from: "cross-cutting", to: "*", mode: "forbidden" },
+            ],
+            coreUseCases: [
+              { id: "uc-slice-exec", name: "Feature Slice Execution", chain: ["slices", "shared-domain"] },
+              { id: "uc-slice-infra", name: "Direct Slice Persistence", chain: ["slices", "infrastructure"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-feature-churn", name: "Feature Iteration", changeDriver: "Rapid feature additions/removals", encapsulatedByLayer: "slices", encapsulatedModules: ["src/features/*"], likelihood: "high" },
+            ],
+            invariants: [
+              { id: "vs-no-cross-slice", severity: "P0", rule: "Slices communicate via async events, never importing sibling slice internals.", enforcedBy: "fitness-linter" },
+            ],
+          },
+          custom: {
+            id: "custom",
+            label: "Custom Architecture",
+            tagline: "custom · Preserved user layers & rules",
+            decompositionStrategy: "custom",
+            closedLayers: false,
+            callChainValidation: false,
+            defaultCallPolicy: "allowed",
+            layers: [
+              { id: "clients", label: "Clients", role: "entry", rank: 0, isCrossCutting: false, description: "Custom entry surface" },
+              { id: "managers", label: "Managers", role: "orchestration", rank: 1, isCrossCutting: false, description: "Custom coordinator" },
+              { id: "engines", label: "Engines", role: "domain", rank: 2, isCrossCutting: false, description: "Custom domain engine" },
+              { id: "resource-access", label: "ResourceAccess", role: "adapter", rank: 3, isCrossCutting: false, description: "Custom adapter boundary" },
+              { id: "utilities", label: "Utilities", role: "crosscutting", rank: 99, isCrossCutting: true, description: "Shared utilities" },
+            ],
+            callRules: [
+              { from: "clients", to: "managers", mode: "allowed" },
+              { from: "managers", to: "engines", mode: "allowed" },
+              { from: "engines", to: "resource-access", mode: "allowed" },
+              { from: "*", to: "utilities", mode: "allowed" },
+            ],
+            coreUseCases: [
+              { id: "uc-custom", name: "Custom End-to-End Flow", chain: ["clients", "managers", "engines", "resource-access"] },
+            ],
+            volatilityAxes: [
+              { id: "ax-custom-1", name: "Custom Volatility Axis", changeDriver: "Project-specific driver", encapsulatedByLayer: "resource-access", encapsulatedModules: ["src/adapters/*"], likelihood: "medium" },
+            ],
+            invariants: [
+              { id: "custom-acyclic", severity: "P0", rule: "Keep dependency graph acyclic across declared layers.", enforcedBy: "code-review" },
+            ],
+          },
+        };
+
+        const RIGOR_DEFAULTS = {
+          trivial: { label: "Trivial", requireSpec: false, requireCodeReview: false, requireAdr: false, requireQaGate: true, summary: "Copy, styles, typo or single-file fix" },
+          standard: { label: "Standard", requireSpec: true, requireCodeReview: true, requireAdr: false, requireQaGate: true, summary: "Feature work inside existing boundaries" },
+          architectural: { label: "Architectural", requireSpec: true, requireCodeReview: true, requireAdr: true, requireQaGate: true, summary: "New layer boundary, schema, or cross-IDE flow" },
+        };
+
+        const PROCESS_PRESETS = {
+          "idesign-project-design": {
+            id: "idesign-project-design",
+            label: "IDesign Project Design",
+            summary: "volatility-analysis -> call-chain-validation -> vertical-slice-build -> integration-review -> release-close",
+            phases: [
+              { id: "volatility-analysis", name: "Volatility Analysis", boardStage: "ready" },
+              { id: "call-chain-validation", name: "Call-Chain Spec", boardStage: "design" },
+              { id: "vertical-slice-build", name: "Slice Build", boardStage: "dev" },
+              { id: "integration-review", name: "Integration QA", boardStage: "test" },
+              { id: "release-close", name: "Release Close", boardStage: "done" },
+            ],
+            ceremonyPolicy: {
+              defaultTier: "standard",
+              skipInterviewWhenSpecExists: true,
+              intentLevelPlansOnly: true,
+              reverseConsistencyCheck: true,
+              advisoryStageGates: true,
+            },
+            adr: { enabled: true, directory: "docs/adr", requireForRigorTiers: ["architectural"], count: 4 },
+            volatilityAudit: { enabled: true, reportMode: "ephemeral-html", handoffToGrillMe: true, includeGitChurnAnalysis: true },
+          },
+          "agile-scrum": {
+            id: "agile-scrum",
+            label: "Agile Scrum",
+            summary: "sprint-triage -> design-spec -> sprint-dev -> review-qa -> sprint-done",
+            phases: [
+              { id: "sprint-triage", name: "Sprint Triage", boardStage: "ready" },
+              { id: "design-spec", name: "Design Spec", boardStage: "design" },
+              { id: "sprint-dev", name: "Sprint Dev", boardStage: "dev" },
+              { id: "review-qa", name: "Review & QA", boardStage: "test" },
+              { id: "sprint-done", name: "Sprint Done", boardStage: "done" },
+            ],
+            ceremonyPolicy: {
+              defaultTier: "standard",
+              skipInterviewWhenSpecExists: true,
+              intentLevelPlansOnly: false,
+              reverseConsistencyCheck: true,
+              advisoryStageGates: true,
+            },
+            adr: { enabled: true, directory: "docs/adr", requireForRigorTiers: ["architectural"], count: 4 },
+            volatilityAudit: { enabled: false, reportMode: "ephemeral-html", handoffToGrillMe: true, includeGitChurnAnalysis: true },
+          },
+          "shape-up": {
+            id: "shape-up",
+            label: "Shape Up",
+            summary: "shaping-appetite -> breadboard-spec -> fixed-time-build -> cooldown-qa -> ship",
+            phases: [
+              { id: "shaping-appetite", name: "Shaping Appetite", boardStage: "ready" },
+              { id: "breadboard-spec", name: "Breadboard Spec", boardStage: "design" },
+              { id: "fixed-time-build", name: "Fixed-Time Build", boardStage: "dev" },
+              { id: "cooldown-qa", name: "Cooldown QA", boardStage: "test" },
+              { id: "ship", name: "Ship", boardStage: "done" },
+            ],
+            ceremonyPolicy: {
+              defaultTier: "standard",
+              skipInterviewWhenSpecExists: true,
+              intentLevelPlansOnly: true,
+              reverseConsistencyCheck: false,
+              advisoryStageGates: true,
+            },
+            adr: { enabled: true, directory: "docs/adr", requireForRigorTiers: ["architectural"], count: 2 },
+            volatilityAudit: { enabled: false, reportMode: "ephemeral-html", handoffToGrillMe: true, includeGitChurnAnalysis: true },
+          },
+          "spec-lite": {
+            id: "spec-lite",
+            label: "Spec-Lite",
+            summary: "proposal -> spec-design -> task-execution -> reverse-verify -> archive-done",
+            phases: [
+              { id: "proposal", name: "Proposal", boardStage: "ready" },
+              { id: "spec-design", name: "Spec Design", boardStage: "design" },
+              { id: "task-execution", name: "Task Execution", boardStage: "dev" },
+              { id: "reverse-verify", name: "Reverse Verify", boardStage: "test" },
+              { id: "archive-done", name: "Archive Done", boardStage: "done" },
+            ],
+            ceremonyPolicy: {
+              defaultTier: "standard",
+              skipInterviewWhenSpecExists: true,
+              intentLevelPlansOnly: true,
+              reverseConsistencyCheck: true,
+              advisoryStageGates: true,
+            },
+            adr: { enabled: false, directory: "docs/adr", requireForRigorTiers: ["architectural"], count: 0 },
+            volatilityAudit: { enabled: false, reportMode: "markdown", handoffToGrillMe: false, includeGitChurnAnalysis: false },
+          },
+          custom: {
+            id: "custom",
+            label: "Custom Process",
+            summary: "Preserved phases & tailored ceremony rules",
+            phases: [
+              { id: "ready", name: "Ready", boardStage: "ready" },
+              { id: "design", name: "Design", boardStage: "design" },
+              { id: "dev", name: "Dev", boardStage: "dev" },
+              { id: "test", name: "Test", boardStage: "test" },
+              { id: "done", name: "Done", boardStage: "done" },
+            ],
+            ceremonyPolicy: {
+              defaultTier: "standard",
+              skipInterviewWhenSpecExists: true,
+              intentLevelPlansOnly: true,
+              reverseConsistencyCheck: true,
+              advisoryStageGates: true,
+            },
+            adr: { enabled: true, directory: "docs/adr", requireForRigorTiers: ["architectural"], count: 4 },
+            volatilityAudit: { enabled: true, reportMode: "ephemeral-html", handoffToGrillMe: true, includeGitChurnAnalysis: true },
+          },
+        };
+
+        const LINTERS = [
+          { id: "auto", label: "Auto-detect (node -> dependency-cruiser)" },
+          { id: "dependency-cruiser", label: "dependency-cruiser (Node / TS)" },
+          { id: "eslint-plugin-boundaries", label: "eslint-plugin-boundaries (JS / TS)" },
+          { id: "import-linter", label: "import-linter (Python)" },
+          { id: "archunit", label: "ArchUnit (Java / JVM)" },
+          { id: "netarchtest", label: "NetArchTest (.NET)" },
+          { id: "custom", label: "Custom Shell Linter" },
+          { id: "none", label: "None (Prompt Rules Only)" },
+        ];
+
+        function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+        // State
+        const state = {
+          theme: "dark",
+          sim: "desktop",
+          scope: "standalone",
+          activeSubTab: "methodology",
+          coverPane: "overview",
+          showGuides: false,
+          openTip: null,
+          selectedLayer: null,
+          previewTab: "yaml",
+          showChains: true,
+          dirtyCount: 0,
+          isDirtyFromPreset: false,
+          pendingPresetSwitch: null,
+          statusToast: null,
+
+          // Canonical architecture block
+          archPresetId: "idesign",
+          decompositionStrategy: ARCH_PRESETS.idesign.decompositionStrategy,
+          closedLayers: ARCH_PRESETS.idesign.closedLayers,
+          callChainValidation: ARCH_PRESETS.idesign.callChainValidation,
+          defaultCallPolicy: ARCH_PRESETS.idesign.defaultCallPolicy,
+          layers: clone(ARCH_PRESETS.idesign.layers),
+          callRules: clone(ARCH_PRESETS.idesign.callRules),
+          coreUseCases: clone(ARCH_PRESETS.idesign.coreUseCases),
+          volatilityAxes: clone(ARCH_PRESETS.idesign.volatilityAxes),
+          invariants: clone(ARCH_PRESETS.idesign.invariants),
+          fitnessFunctions: {
+            mode: "warn",
+            linter: "dependency-cruiser",
+            command: "npx depcruise src --config .dependency-cruiser.cjs",
+            wireIntoCheckpoint: "CP0",
+          },
+          runtimeVerification: {
+            appmap: {
+              enabled: true,
+              mode: "advisory",
+              goldTracesDir: "gold_traces",
+              configPath: "appmap.yml",
+              skills: ["appmap-review", "appmap-analyze"],
+            },
+          },
+
+          // Canonical process block
+          processPresetId: "idesign-project-design",
+          phases: clone(PROCESS_PRESETS["idesign-project-design"].phases),
+          ceremonyPolicy: clone(PROCESS_PRESETS["idesign-project-design"].ceremonyPolicy),
+          adr: clone(PROCESS_PRESETS["idesign-project-design"].adr),
+          volatilityAudit: clone(PROCESS_PRESETS["idesign-project-design"].volatilityAudit),
+          standardsDiscovery: {
+            mode: "curated-brownfield",
+            discoveredStandards: ["TypeScript ESM", "Zod v4 strict schemas", "Vitest unit suite", "Vite Web Studio"],
+            specDirectory: "docs/specs",
+            existingViolations: 2,
+          },
+        };
+
+        const studioFrame = document.getElementById("studioFrame");
+        const ctxControlsRow = document.getElementById("ctxControlsRow");
+        const teamMain = document.getElementById("teamMain");
+        const sheetDialog = document.getElementById("sheetDialog");
+        const sheetDialogTitle = document.getElementById("sheetDialogTitle");
+        const sheetDialogBody = document.getElementById("sheetDialogBody");
+        const sheetCloseBtn = document.getElementById("sheetCloseBtn");
+        const liveAnnouncer = document.getElementById("liveAnnouncer");
+
+        function esc(str) {
+          return String(str ?? "")
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        }
+        function announce(msg) { if (liveAnnouncer) liveAnnouncer.textContent = msg; }
+        function markDirty(customized) {
+          state.dirtyCount += 1;
+          if (customized) state.isDirtyFromPreset = true;
+        }
+        function getLockedIde() {
+          if (state.scope === "embed-agy") return "antigravity";
+          if (state.scope === "embed-vsc") return "copilot-vscode";
+          return null;
+        }
+        function getSaveLabel() {
+          if (state.scope === "embed-agy") return "Save & Sync Antigravity";
+          if (state.scope === "embed-vsc") return "Save & Sync VS Code";
+          return "Save & Sync All IDEs";
+        }
+
+        // Exact Spec Precedence: (from,to) > (from,*) > (*,to) > (*,*) > defaultCallPolicy
+        function resolveCallRuleMode(fromId, toId) {
+          const exact = state.callRules.find((r) => r.from === fromId && r.to === toId);
+          if (exact) return exact.mode;
+          const srcWild = state.callRules.find((r) => r.from === fromId && r.to === "*");
+          if (srcWild) return srcWild.mode;
+          const dstWild = state.callRules.find((r) => r.from === "*" && r.to === toId);
+          if (dstWild) return dstWild.mode;
+          const globWild = state.callRules.find((r) => r.from === "*" && r.to === "*");
+          if (globWild) return globWild.mode;
+          return state.defaultCallPolicy;
+        }
+
+        function setExactCallRule(fromId, toId, mode) {
+          const idx = state.callRules.findIndex((r) => r.from === fromId && r.to === toId);
+          if (idx >= 0) state.callRules[idx].mode = mode;
+          else state.callRules.push({ from: fromId, to: toId, mode });
+        }
+
+        function getNonCrossLayers() {
+          return [...state.layers].filter((l) => !l.isCrossCutting).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+        }
+        function getCrossCuttingLayers() {
+          return state.layers.filter((l) => l.isCrossCutting);
+        }
+        function getOrderedLayers() {
+          return [...getNonCrossLayers(), ...getCrossCuttingLayers()];
+        }
+
+        function evaluateUseCaseChain(chain) {
+          const issues = [];
+          for (let i = 0; i < chain.length - 1; i += 1) {
+            const from = chain[i];
+            const to = chain[i + 1];
+            const mode = resolveCallRuleMode(from, to);
+            if (mode === "forbidden") issues.push(`${from} -> ${to} is forbidden`);
+          }
+          return { ok: issues.length === 0, issues };
+        }
+
+        // Spec Section 4.1: <= 1,800 chars (~450 tokens) compiled AGENTS.md block
+        function buildCompiledProfileBlock() {
+          const lockedIde = getLockedIde();
+          const targetLabel =
+            lockedIde === "antigravity"
+              ? ".agents/plugins/agent-studio-team/rules/AGENTS.md"
+              : lockedIde === "copilot-vscode"
+                ? ".github/copilot-instructions.md"
+                : "AGENTS.md + CLAUDE.md + .github/copilot-instructions.md";
+
+          const ordered = getNonCrossLayers();
+          const util = getCrossCuttingLayers();
+          const layerChain = ordered.map((l) => l.id).join(" -> ") + (util.length ? ` (+ ${util.map((u) => u.id).join(", ")})` : "");
+          const keyRules = state.callRules
+            .filter((r) => r.mode !== "forbidden")
+            .slice(0, 7)
+            .map((r) => `${r.from}->${r.to}(${r.mode})`)
+            .join(", ");
+
+          const sortedInvs = [...state.invariants]
+            .sort((a, b) => a.severity.localeCompare(b.severity) || a.id.localeCompare(b.id));
+          const topInvs = sortedInvs.slice(0, 5);
+          const extraInvs = sortedInvs.length - topInvs.length;
+
+          const lines = [
+            `# Target: ${targetLabel}`,
+            `## Architecture & Process Profile`,
+            `- **Architecture:** \`${state.archPresetId}\` (${state.decompositionStrategy}, closedLayers=${state.closedLayers}, callChainValidation=${state.callChainValidation}): ${layerChain}`,
+            `- **Call Rules:** ${keyRules || "default=" + state.defaultCallPolicy} — full N×N matrix & volatility axes in \`skills/architecture-review/SKILL.md\``,
+            ...topInvs.map((inv) => `- [${inv.severity}] \`${inv.id}\`: ${inv.rule.slice(0, 115)}`),
+            ...(extraInvs > 0 ? [`- +${extraInvs} more invariants in \`skills/architecture-review/SKILL.md\``] : []),
+            `- **Fitness & Runtime:** linter=${state.fitnessFunctions.linter} (${state.fitnessFunctions.mode}); AppMap=${state.runtimeVerification.appmap.enabled ? state.runtimeVerification.appmap.mode : "off"}`,
+            `- **Process:** \`${state.processPresetId}\` | defaultTier=${state.ceremonyPolicy.defaultTier} | skipInterview=${state.ceremonyPolicy.skipInterviewWhenSpecExists} | intentPlans=${state.ceremonyPolicy.intentLevelPlansOnly} | reverseCheck=${state.ceremonyPolicy.reverseConsistencyCheck} | ADR=${state.adr.enabled ? state.adr.directory : "off"}`,
+            `- **Stage Map:** ${state.phases.map((p) => `${p.boardStage}:${p.id}`).join(" | ")}`,
+          ];
+          const text = lines.join("\n");
+          const chars = text.length;
+          const tokens = Math.ceil(chars / 4);
+          return { text, chars, tokens };
+        }
+
+        function buildYamlDiffLines() {
+          const lines = [
+            { cls: "diff-ctx", text: "schemaVersion: 1" },
+            { cls: "diff-ctx", text: "project: { id: agent-studio }" },
+            { cls: "diff-add", text: "architecture:" },
+            { cls: "diff-add", text: `  preset: ${state.archPresetId}` },
+            { cls: "diff-add", text: `  decompositionStrategy: ${state.decompositionStrategy}` },
+            { cls: "diff-add", text: `  closedLayers: ${state.closedLayers}` },
+            { cls: "diff-add", text: `  callChainValidation: ${state.callChainValidation}` },
+            { cls: "diff-add", text: `  defaultCallPolicy: ${state.defaultCallPolicy}` },
+            { cls: "diff-add", text: `  layers: [${getOrderedLayers().map((l) => l.id).join(", ")}]` },
+            { cls: "diff-add", text: `  callRules: (${state.callRules.length} rules; *->utilities=${resolveCallRuleMode(getNonCrossLayers()[0]?.id || "clients", getCrossCuttingLayers()[0]?.id || "utilities")})` },
+            { cls: "diff-add", text: `  volatilityAxes: (${state.volatilityAxes.length} defined)` },
+            { cls: "diff-add", text: `  invariants: (${state.invariants.length} active)` },
+            { cls: "diff-add", text: `  fitnessFunctions: { mode: ${state.fitnessFunctions.mode}, linter: ${state.fitnessFunctions.linter} }` },
+            { cls: "diff-add", text: `  runtimeVerification: { appmap: { enabled: ${state.runtimeVerification.appmap.enabled}, mode: ${state.runtimeVerification.appmap.mode} } }` },
+            { cls: "diff-add", text: "process:" },
+            { cls: "diff-add", text: `  preset: ${state.processPresetId}` },
+            { cls: "diff-add", text: `  ceremonyPolicy:` },
+            { cls: "diff-add", text: `    defaultTier: ${state.ceremonyPolicy.defaultTier}` },
+            { cls: "diff-add", text: `    skipInterviewWhenSpecExists: ${state.ceremonyPolicy.skipInterviewWhenSpecExists}` },
+            { cls: "diff-add", text: `    intentLevelPlansOnly: ${state.ceremonyPolicy.intentLevelPlansOnly}` },
+            { cls: "diff-add", text: `    reverseConsistencyCheck: ${state.ceremonyPolicy.reverseConsistencyCheck}` },
+            { cls: "diff-add", text: `    advisoryStageGates: ${state.ceremonyPolicy.advisoryStageGates}` },
+            { cls: "diff-add", text: `  adr: { enabled: ${state.adr.enabled}, directory: "${state.adr.directory}" }` },
+            { cls: "diff-add", text: `  volatilityAudit: { enabled: ${state.volatilityAudit.enabled}, reportMode: "${state.volatilityAudit.reportMode}" }` },
+            { cls: "diff-add", text: `  standardsDiscovery: { mode: "${state.standardsDiscovery.mode}", specDirectory: "${state.standardsDiscovery.specDirectory}" }` },
+          ];
+          return lines;
+        }
+
+        function buildRestPayloadText() {
+          return JSON.stringify(
+            {
+              endpoint: "PATCH /api/team/methodology",
+              body: {
+                project: "agent-studio",
+                sync: true,
+                architecture: {
+                  preset: state.archPresetId,
+                  decompositionStrategy: state.decompositionStrategy,
+                  closedLayers: state.closedLayers,
+                  callChainValidation: state.callChainValidation,
+                  defaultCallPolicy: state.defaultCallPolicy,
+                  layers: state.layers.map((l) => ({ id: l.id, label: l.label, role: l.role, rank: l.rank, isCrossCutting: l.isCrossCutting })),
+                  callRules: state.callRules,
+                  volatilityAxes: state.volatilityAxes,
+                  coreUseCases: state.coreUseCases,
+                  invariants: state.invariants,
+                  fitnessFunctions: state.fitnessFunctions,
+                  runtimeVerification: state.runtimeVerification,
+                },
+                process: {
+                  preset: state.processPresetId,
+                  phases: state.phases,
+                  ceremonyPolicy: state.ceremonyPolicy,
+                  adr: state.adr,
+                  volatilityAudit: state.volatilityAudit,
+                  standardsDiscovery: state.standardsDiscovery,
+                },
+              },
+            },
+            null,
+            2
+          );
+        }
+
+        function getRemediationPreview() {
+          const mode = state.fitnessFunctions.mode;
+          const linter = state.fitnessFunctions.linter;
+          if (linter === "none" || mode === "off") {
+            return "Fitness linter off — boundaries checked via AGENTS.md & code-review only.";
+          }
+          const ordered = getNonCrossLayers();
+          const l0 = ordered[0]?.label || "Clients";
+          const l1 = ordered[1]?.label || "Managers";
+          const l2 = ordered[2]?.label || "Engines";
+          const l3 = ordered[3]?.label || ordered[2]?.label || "ResourceAccess";
+          const prefix = mode === "error" ? "ARCH-ERROR [EXIT 1]" : "ARCH-WARN [BASELINE]";
+          return `${prefix} (${linter}): ${l0} -> ${l3} violates closedLayers rule. Route through ${l1} -> ${l2} -> ${l3}.`;
+        }
+
+        // ===================================================================
+        // RENDER CONTEXT BAR
+        // ===================================================================
+        function renderContextControls() {
+          if (state.scope === "standalone") {
+            ctxControlsRow.innerHTML = `
+              <label class="sr-only" for="mockProjSel">Project</label>
+              <select id="mockProjSel" class="as-select" aria-label="Select project">
+                <option selected>agent-studio (W:\\ws\\agent-studio)</option>
+                <option>checkout-api (W:\\ws\\checkout-api)</option>
+              </select>
+              <span class="as-tag as-tag--accent">Standalone Web Studio · All IDEs</span>
+            `;
+          } else {
+            const ideName = state.scope === "embed-agy" ? "Antigravity" : "VS Code Copilot";
+            const ideCls = state.scope === "embed-agy" ? "as-tag--think" : "as-tag--wait";
+            ctxControlsRow.innerHTML = `
+              <div class="embed-scope-chip" aria-label="IDE extension locked workspace scope">
+                <span class="as-tag ${ideCls}">embed=1 · ${esc(ideName)}</span>
+                <span aria-hidden="true">·</span>
+                <strong>agent-studio</strong>
+                <span class="muted">(W:/ws/agent-studio)</span>
+              </div>
+              <span class="muted" style="font-size:11.5px;">Cross-IDE &amp; multi-project switcher hidden in IDE embed</span>
+            `;
+          }
+        }
+
+        // ===================================================================
+        // RENDER INLINE SVG LAYER DIAGRAM
+        // ===================================================================
+        function renderLayerSvg() {
+          const ordered = getNonCrossLayers();
+          const cross = getCrossCuttingLayers()[0] || null;
+          const activeLayer = state.selectedLayer;
+          const W = 540;
+          const layerW = cross ? 368 : 498;
+          const startX = 16;
+          const rowH = 44;
+          const rowGap = 12;
+          const topPad = 14;
+          const totalH = topPad * 2 + Math.max(ordered.length, 1) * rowH + Math.max(0, ordered.length - 1) * rowGap;
+
+          const nodePos = {};
+          const boxesSvg = ordered
+            .map((layer, idx) => {
+              const y = topPad + idx * (rowH + rowGap);
+              nodePos[layer.id] = { x: startX, y, w: layerW, h: rowH, cx: startX + layerW / 2, cy: y + rowH / 2 };
+              const isSel = activeLayer === layer.id;
+              const dimmed = activeLayer && !isSel && resolveCallRuleMode(activeLayer, layer.id) === "forbidden";
+              const fill = `var(--role-${layer.role}-bg, var(--surface-2))`;
+              const stroke = isSel ? "var(--focus-ring)" : `var(--role-${layer.role}-bd, var(--border-strong))`;
+              return `
+                <g class="pa-layer-box" tabindex="0" role="button" aria-label="Inspect ${esc(layer.label)} (${esc(layer.role)})" aria-pressed="${isSel ? "true" : "false"}" data-svg-layer="${esc(layer.id)}" opacity="${dimmed ? 0.52 : 1}">
+                  <rect x="${startX}" y="${y}" width="${layerW}" height="${rowH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.35}" />
+                  <text x="${startX + 12}" y="${y + 18}" fill="var(--text-primary)" font-size="13" font-weight="700" font-family="var(--font-sans)">${esc(layer.label)}</text>
+                  <text x="${startX + 12}" y="${y + 33}" fill="var(--text-secondary)" font-size="10.8" font-family="var(--font-sans)">${esc(layer.description || layer.role)}</text>
+                  <text x="${startX + layerW - 10}" y="${y + 18}" text-anchor="end" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">rank ${layer.rank ?? idx}</text>
+                </g>
+              `;
+            })
+            .join("");
+
+          let crossSvg = "";
+          if (cross) {
+            const ux = startX + layerW + 18;
+            const uw = W - ux - 14;
+            const uh = Math.max(ordered.length, 1) * rowH + Math.max(0, ordered.length - 1) * rowGap;
+            nodePos[cross.id] = { x: ux, y: topPad, w: uw, h: uh, cx: ux + uw / 2, cy: topPad + uh / 2 };
+            const isSel = activeLayer === cross.id;
+            crossSvg = `
+              <g class="pa-layer-box" tabindex="0" role="button" aria-label="Inspect ${esc(cross.label)} cross-cutting layer" aria-pressed="${isSel ? "true" : "false"}" data-svg-layer="${esc(cross.id)}">
+                <rect x="${ux}" y="${topPad}" width="${uw}" height="${uh}" rx="8" fill="var(--role-crosscutting-bg)" stroke="${isSel ? "var(--focus-ring)" : "var(--role-crosscutting-bd)"}" stroke-width="${isSel ? 2.4 : 1.4}" stroke-dasharray="5 3" />
+                <text x="${ux + uw / 2}" y="${topPad + 28}" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700" font-family="var(--font-sans)">${esc(cross.label)}</text>
+                <text x="${ux + uw / 2}" y="${topPad + 47}" text-anchor="middle" fill="var(--text-secondary)" font-size="10.5" font-family="var(--font-sans)">Cross-Cutting</text>
+                <text x="${ux + uw / 2}" y="${topPad + 63}" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">rank 99</text>
+              </g>
+            `;
+          }
+
+          const all = getOrderedLayers();
+          const arcs = [];
+          all.forEach((fromLayer, fi) => {
+            all.forEach((toLayer, ti) => {
+              if (fromLayer.id === toLayer.id) return;
+              const mode = resolveCallRuleMode(fromLayer.id, toLayer.id);
+              const show = activeLayer ? fromLayer.id === activeLayer : mode !== "forbidden";
+              if (!show || (!activeLayer && mode === "forbidden")) return;
+              const p1 = nodePos[fromLayer.id];
+              const p2 = nodePos[toLayer.id];
+              if (!p1 || !p2) return;
+
+              let color = "var(--status-live-dot)", dash = "", marker = "url(#arrowAllow)";
+              if (mode === "async") { color = "var(--status-wait-dot)"; dash = "5 4"; marker = "url(#arrowAsync)"; }
+              else if (mode === "events") { color = "var(--status-think-dot)"; dash = "2 3"; marker = "url(#arrowEvent)"; }
+              else if (mode === "forbidden") { color = "var(--status-err-dot)"; dash = "3 3"; marker = "url(#arrowDeny)"; }
+
+              if (cross && toLayer.id === cross.id) {
+                arcs.push(`<line x1="${p1.x + p1.w}" y1="${p1.cy}" x2="${p2.x - 3}" y2="${p1.cy}" stroke="${color}" stroke-width="${activeLayer ? 2 : 1.4}" stroke-dasharray="${dash}" marker-end="${marker}" opacity="${activeLayer ? 0.95 : 0.7}" />`);
+              } else if (cross && fromLayer.id === cross.id) {
+                arcs.push(`<line x1="${p1.x}" y1="${p2.cy}" x2="${p2.x + p2.w + 3}" y2="${p2.cy}" stroke="${color}" stroke-width="1.8" stroke-dasharray="${dash}" marker-end="${marker}" opacity="0.9" />`);
+              } else {
+                const adj = Math.abs(ti - fi) === 1;
+                if (adj && ti > fi) {
+                  const x = p1.cx + (fi % 2 === 0 ? -24 : 24);
+                  arcs.push(`<line x1="${x}" y1="${p1.y + p1.h}" x2="${x}" y2="${p2.y - 3}" stroke="${color}" stroke-width="2" stroke-dasharray="${dash}" marker-end="${marker}" />`);
+                } else if (adj && ti < fi) {
+                  const x = p1.cx + 78;
+                  arcs.push(`<line x1="${x}" y1="${p1.y}" x2="${x}" y2="${p2.y + p2.h + 3}" stroke="${color}" stroke-width="1.8" stroke-dasharray="${dash}" marker-end="${marker}" />`);
+                } else {
+                  const xEdge = p1.x + p1.w - Math.min((fi + ti) * 14 + 28, 120);
+                  const bendX = xEdge + (ti > fi ? 22 : -22);
+                  const y1 = ti > fi ? p1.y + p1.h : p1.y;
+                  const y2 = ti > fi ? p2.y - 3 : p2.y + p2.h + 3;
+                  arcs.push(`<path d="M ${xEdge} ${y1} Q ${bendX} ${(y1 + y2) / 2} ${xEdge} ${y2}" fill="none" stroke="${color}" stroke-width="${activeLayer ? 2 : 1.5}" stroke-dasharray="${dash}" marker-end="${marker}" opacity="0.88" />`);
+                }
+              }
+            });
+          });
+
+          return `
+            <div class="pa-svg-wrap" role="region" tabindex="0" aria-label="Interactive closed-layer architecture diagram">
+              <svg class="pa-arch-svg" viewBox="0 0 ${W} ${totalH}">
+                <defs>
+                  <marker id="arrowAllow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--status-live-dot)" /></marker>
+                  <marker id="arrowAsync" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--status-wait-dot)" /></marker>
+                  <marker id="arrowEvent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--status-think-dot)" /></marker>
+                  <marker id="arrowDeny" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 1 1 L 9 9 M 9 1 L 1 9" stroke="var(--status-err-dot)" stroke-width="2" fill="none" /></marker>
+                </defs>
+                ${boxesSvg}${crossSvg}${arcs.join("")}
+              </svg>
+            </div>
+            <div class="pa-legend-row" aria-label="Diagram legend">
+              <span class="pa-legend-item"><span class="pa-legend-swatch" style="background:var(--status-live-dot)"></span> allowed</span>
+              <span class="pa-legend-item"><span class="pa-legend-swatch" style="border-top:2px dashed var(--status-wait-dot)"></span> async</span>
+              <span class="pa-legend-item"><span class="pa-legend-swatch" style="border-top:2px dotted var(--status-think-dot)"></span> events</span>
+              <span class="pa-legend-item"><span class="pa-legend-swatch" style="background:var(--status-err-dot)"></span> forbidden ${activeLayer ? `(focus: ${esc(activeLayer)})` : "(click layer to inspect)"}</span>
+              ${activeLayer ? `<button type="button" class="as-btn as-btn--ghost as-btn--sm" data-clear-layer>Clear focus</button>` : ""}
+            </div>
+          `;
+        }
+
+        // ===================================================================
+        // RENDER INTERACTIVE CALL-RULE MATRIX
+        // ===================================================================
+        function renderCallMatrix() {
+          const all = getOrderedLayers();
+          const headers = all.map((l) => `<th scope="col">${esc(l.label)}</th>`).join("");
+          const rows = all
+            .map((from) => {
+              const rowHi = state.selectedLayer === from.id ? "is-highlighted" : "";
+              const cells = all
+                .map((to) => {
+                  const mode = resolveCallRuleMode(from.id, to.id);
+                  const meta = RULE_META[mode] || RULE_META.forbidden;
+                  const selfMarker = from.id === to.id ? " (self)" : "";
+                  return `
+                    <td>
+                      <button
+                        type="button"
+                        class="pa-cell-btn ${meta.cls}"
+                        data-matrix-cell="1"
+                        data-from="${esc(from.id)}"
+                        data-to="${esc(to.id)}"
+                        aria-label="${esc(from.id)} to ${esc(to.id)}${selfMarker}: ${esc(meta.label)}. Click to change."
+                        title="${esc(from.id)} -> ${esc(to.id)}: ${esc(meta.label)}"
+                      ><span aria-hidden="true">${meta.symbol}</span><span>${meta.short}</span></button>
+                    </td>
+                  `;
+                })
+                .join("");
+              return `<tr class="${rowHi}"><th scope="row">${esc(from.label)}</th>${cells}</tr>`;
+            })
+            .join("");
+
+          return `
+            <div class="pa-matrix-scroll" role="region" tabindex="0" aria-label="Dependency call-rule matrix">
+              <table class="pa-matrix-table">
+                <thead><tr><th class="is-corner" scope="col">from \\ to</th>${headers}</tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        // ===================================================================
+        // RENDER LEFT PANE
+        // ===================================================================
+        function renderLeftPane() {
+          const coverHidden = state.sim === "fold-cover" && state.coverPane === "process" ? 'data-cover-pane="hidden"' : "";
+          const showPresets = state.sim !== "fold-cover" || state.coverPane === "overview";
+          const showLayers = state.sim !== "fold-cover" || state.coverPane === "layers";
+
+          const confirmBanner = state.pendingPresetSwitch
+            ? `
+              <div class="pa-confirm-banner" role="alert">
+                <div>
+                  <strong>409 CUSTOM_RULES_OVERWRITE_REQUIRED:</strong> You have customized rules/axes.
+                  Choose how to switch to <code>${esc(state.pendingPresetSwitch.targetId)}</code>:
+                </div>
+                <div class="pa-confirm-actions">
+                  <button type="button" class="as-btn as-btn--sm" data-confirm-preset="customize">Fork as Custom (Keep Edits)</button>
+                  <button type="button" class="as-btn as-btn--danger as-btn--sm" data-confirm-preset="replace">confirmOverwrite: Reset &amp; Apply</button>
+                  <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-confirm-preset="cancel">Cancel</button>
+                </div>
+              </div>
+            `
+            : "";
+
+          const presetCard = showPresets
+            ? `
+              <section class="pa-card" aria-labelledby="presetHead">
+                <div class="pa-card-head">
+                  <div class="pa-card-title-wrap">
+                    <h3 id="presetHead">Architecture &amp; Process Presets</h3>
+                    <span class="as-tag as-tag--accent">${esc(state.archPresetId)}</span>
+                    <div class="as-toggletip-wrap">
+                      <button type="button" class="as-toggletip-btn" data-tip-btn="preset" aria-expanded="${state.openTip === "preset" ? "true" : "false"}" aria-label="Explain presets">?</button>
+                      <div class="as-toggletip" ${state.openTip === "preset" ? "" : "hidden"}>
+                        Layer 0 presets seed <code>architecture</code> &amp; <code>process</code> blocks in <code>.agent-team/team.yaml</code>. Unconfirmed custom overwrites trigger a safe 409 guard.
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-reset-preset>Reset Preset</button>
+                </div>
+
+                ${
+                  state.showGuides
+                    ? `<div class="as-guide-callout"><strong>Preset Guidance:</strong> <b>IDesign Method (Pruned)</b> decomposes by volatility (<code>clients</code> &rarr; <code>managers</code> &rarr; <code>engines</code> &rarr; <code>resource-access</code> &rarr; <code>resources</code> + <code>utilities</code>) while enforcing mandatory tests.</div>`
+                    : ""
+                }
+
+                ${confirmBanner}
+
+                <div>
+                  <div class="muted" style="font-size:11.5px;font-weight:600;margin-bottom:6px;">ARCHITECTURE PRESET (6 BUILT-IN)</div>
+                  <div class="pa-preset-grid" role="group" aria-label="Architecture presets">
+                    ${Object.values(ARCH_PRESETS)
+                      .map(
+                        (p) => `
+                          <button type="button" class="pa-preset-btn" data-arch-preset="${esc(p.id)}" aria-pressed="${state.archPresetId === p.id ? "true" : "false"}">
+                            <span class="pa-preset-name">
+                              <span>${esc(p.label)}</span>
+                              ${p.id === "idesign" ? `<span class="as-tag as-tag--live">Demo</span>` : ""}
+                            </span>
+                            <span class="pa-preset-sub">${esc(p.tagline)}</span>
+                          </button>
+                        `
+                      )
+                      .join("")}
+                  </div>
+                </div>
+
+                <div>
+                  <div class="muted" style="font-size:11.5px;font-weight:600;margin-bottom:6px;">PROCESS PRESET (5 BUILT-IN)</div>
+                  <div class="pa-chip-scroll" role="group" aria-label="Process presets">
+                    ${Object.values(PROCESS_PRESETS)
+                      .map(
+                        (p) => `
+                          <button type="button" class="pa-chip" data-process-preset="${esc(p.id)}" aria-pressed="${state.processPresetId === p.id ? "true" : "false"}">${esc(p.label)}</button>
+                        `
+                      )
+                      .join("")}
+                  </div>
+                  <div class="muted mono" style="font-size:11.5px;margin-top:5px;">
+                    ${esc(PROCESS_PRESETS[state.processPresetId]?.summary || "")}
+                  </div>
+                </div>
+              </section>
+            `
+            : "";
+
+          const layerMatrixCard = showLayers
+            ? `
+              <section class="pa-card" aria-labelledby="layerMapHead">
+                <div class="pa-card-head">
+                  <div class="pa-card-title-wrap">
+                    <h3 id="layerMapHead">Closed-Layer Diagram &amp; Call-Rule Matrix</h3>
+                    <span class="as-tag ${state.closedLayers ? "as-tag--live" : "as-tag--work"}">closedLayers=${state.closedLayers}</span>
+                    <div class="as-toggletip-wrap">
+                      <button type="button" class="as-toggletip-btn" data-tip-btn="matrix" aria-expanded="${state.openTip === "matrix" ? "true" : "false"}" aria-label="Explain call-rule matrix">?</button>
+                      <div class="as-toggletip" ${state.openTip === "matrix" ? "" : "hidden"}>
+                        Click any cell to change call rules (<code>allowed</code>, <code>async</code>, <code>events</code>, <code>forbidden</code>). Precedence: <code>(from,to) &gt; (from,*) &gt; (*,to) &gt; defaultCallPolicy</code>.
+                      </div>
+                    </div>
+                  </div>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" class="pa-switch-input" data-toggle-closed ${state.closedLayers ? "checked" : ""} aria-label="Enforce closedLayers" />
+                    <span>closedLayers</span>
+                  </label>
+                </div>
+
+                ${
+                  state.showGuides
+                    ? `<div class="as-guide-callout"><strong>Try it live:</strong> Click <code>Clients -&gt; ResourceAccess</code> in the matrix below to flip it from <code>DENY</code> to <code>ALLOW</code> and watch the bypass probe below turn <b>PASS</b>!</div>`
+                    : ""
+                }
+
+                ${renderLayerSvg()}
+                ${renderCallMatrix()}
+
+                <details ${state.showChains ? "open" : ""} style="border-top:1px solid var(--border-subtle);padding-top:8px;">
+                  <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-primary);user-select:none;">
+                    Core Use-Case Call-Chain Validator (<code>coreUseCases</code>: ${state.coreUseCases.length})
+                  </summary>
+                  <div class="pa-chain-list" style="margin-top:8px;">
+                    ${state.coreUseCases
+                      .map((uc) => {
+                        const res = evaluateUseCaseChain(uc.chain);
+                        return `
+                          <div class="pa-chain-row">
+                            <div style="min-width:0;flex:1;">
+                              <div style="font-weight:600;color:var(--text-primary);">${esc(uc.name)} <code class="muted">(${esc(uc.id)})</code></div>
+                              <div class="pa-chain-path">
+                                ${uc.chain.map((s, i) => `${i > 0 ? '<span class="muted">-&gt;</span>' : ""}<code>${esc(s)}</code>`).join("")}
+                              </div>
+                              ${!res.ok ? `<div style="font-size:11.5px;color:var(--status-err-fg);margin-top:2px;">Blocked: ${esc(res.issues.join("; "))}</div>` : ""}
+                            </div>
+                            <span class="as-tag ${res.ok ? "as-tag--live" : "as-tag--err"}">${res.ok ? "PASS" : "VIOLATION"}</span>
+                          </div>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                </details>
+              </section>
+            `
+            : "";
+
+          return `
+            <div class="pa-pane pa-pane-left" ${coverHidden} aria-label="Architecture presets and layer matrix">
+              ${presetCard}
+              ${layerMatrixCard}
+            </div>
+          `;
+        }
+
+        // ===================================================================
+        // RENDER RIGHT PANE
+        // ===================================================================
+        function renderRightPane() {
+          const coverHidden = state.sim === "fold-cover" && state.coverPane === "layers" ? 'data-cover-pane="hidden"' : "";
+          const showOverviewAxes = state.sim !== "fold-cover" || state.coverPane === "overview";
+          const showProcessChecks = state.sim !== "fold-cover" || state.coverPane === "process";
+          const compiled = buildCompiledProfileBlock();
+          const tokenPct = Math.min(100, Math.round((compiled.chars / 1800) * 100));
+
+          const axesCard = showOverviewAxes
+            ? `
+              <section class="pa-card" aria-labelledby="axesHead">
+                <div class="pa-card-head">
+                  <div class="pa-card-title-wrap">
+                    <h3 id="axesHead">Volatility Axes &amp; Invariants</h3>
+                    <span class="as-tag">${state.volatilityAxes.length} Axes · ${state.invariants.length} Rules</span>
+                    <div class="as-toggletip-wrap">
+                      <button type="button" class="as-toggletip-btn" data-tip-btn="axes" aria-expanded="${state.openTip === "axes" ? "true" : "false"}" aria-label="Explain volatility axes">?</button>
+                      <div class="as-toggletip" ${state.openTip === "axes" ? "" : "hidden"}>
+                        Each <code>volatilityAxes</code> entry maps a <code>changeDriver</code> to an <code>encapsulatedByLayer</code> boundary so changes stay localized.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pa-list-stack">
+                  ${state.volatilityAxes
+                    .map(
+                      (ax) => `
+                        <div class="pa-item-row">
+                          <div class="pa-item-top">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                              <strong>${esc(ax.name)}</strong>
+                              <span class="as-tag ${ax.likelihood === "high" ? "as-tag--work" : "as-tag--idle"}">${esc(ax.likelihood)}</span>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                              <span class="as-tag as-tag--wait">${esc(ax.encapsulatedByLayer)}</span>
+                              <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-del-axis="${esc(ax.id)}" aria-label="Remove volatility axis ${esc(ax.name)}">Remove</button>
+                            </div>
+                          </div>
+                          <div class="muted" style="font-size:12px;">${esc(ax.changeDriver)} · <code>${esc((ax.encapsulatedModules || []).join(", "))}</code></div>
+                        </div>
+                      `
+                    )
+                    .join("")}
+                </div>
+
+                <form class="pa-inline-form" id="addAxisForm">
+                  <input type="text" class="as-input" id="newAxisName" placeholder="Axis name (e.g. Auth Provider)" aria-label="New volatility axis name" />
+                  <select class="as-select" id="newAxisLayer" aria-label="Encapsulated by layer">
+                    ${getOrderedLayers().map((l) => `<option value="${esc(l.id)}">${esc(l.id)}</option>`).join("")}
+                  </select>
+                  <select class="as-select" id="newAxisLikelihood" aria-label="Volatility likelihood">
+                    <option value="high">high</option>
+                    <option value="medium" selected>medium</option>
+                    <option value="low">low</option>
+                  </select>
+                  <button type="submit" class="as-btn as-btn--sm">+ Add</button>
+                </form>
+
+                <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;flex-direction:column;gap:7px;">
+                  <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);">ARCHITECTURAL INVARIANTS (P0 / P1 / P2)</div>
+                  ${state.invariants
+                    .map(
+                      (inv) => `
+                        <div class="pa-item-row" style="padding:7px 9px;">
+                          <div class="pa-item-top">
+                            <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;flex-wrap:wrap;">
+                              <button type="button" class="as-tag ${inv.severity === "P0" ? "as-tag--err" : inv.severity === "P1" ? "as-tag--work" : ""}" data-toggle-sev="${esc(inv.id)}" title="Cycle severity P0/P1/P2">${esc(inv.severity)}</button>
+                              <code style="font-size:11.5px;color:var(--text-muted);">${esc(inv.id)}</code>
+                              <span class="as-tag" style="text-transform:none;">${esc(inv.enforcedBy)}</span>
+                              <span style="font-size:12.5px;color:var(--text-primary);">${esc(inv.rule)}</span>
+                            </div>
+                            <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-del-inv="${esc(inv.id)}" aria-label="Remove invariant ${esc(inv.id)}">Remove</button>
+                          </div>
+                        </div>
+                      `
+                    )
+                    .join("")}
+                  <form class="pa-inline-form" id="addInvForm" style="grid-template-columns:1fr auto;">
+                    <input type="text" class="as-input" id="newInvRule" placeholder="Add P0/P1 invariant rule…" aria-label="New invariant rule" />
+                    <button type="submit" class="as-btn as-btn--sm">+ Add Rule</button>
+                  </form>
+                </div>
+              </section>
+            `
+            : "";
+
+          const processCard = showProcessChecks
+            ? `
+              <section class="pa-card" aria-labelledby="procHead">
+                <div class="pa-card-head">
+                  <div class="pa-card-title-wrap">
+                    <h3 id="procHead">Development Process &amp; Ceremony Policy</h3>
+                    <span class="as-tag as-tag--think">${esc(state.processPresetId)}</span>
+                    <div class="as-toggletip-wrap">
+                      <button type="button" class="as-toggletip-btn" data-tip-btn="ceremony" aria-expanded="${state.openTip === "ceremony" ? "true" : "false"}" aria-label="Explain ceremony policy">?</button>
+                      <div class="as-toggletip" ${state.openTip === "ceremony" ? "" : "hidden"}>
+                        Controls <code>ceremonyPolicy</code>, <code>defaultTier</code>, ADR generation, and churn-targeted volatility audits anchored to board stages.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pa-phase-strip" aria-label="Process phases mapped to board stages">
+                  ${state.phases.map((ph, i) => `${i > 0 ? '<span class="muted">&rarr;</span>' : ""}<span class="pa-phase-pill"><code>${esc(ph.boardStage)}</code><span>${esc(ph.name)}</span></span>`).join("")}
+                </div>
+
+                <div class="pa-tier-grid" role="group" aria-label="ceremonyPolicy.defaultTier">
+                  ${Object.entries(RIGOR_DEFAULTS)
+                    .map(([key, tier]) => {
+                      const sel = state.ceremonyPolicy.defaultTier === key;
+                      return `
+                        <button type="button" class="pa-tier-card ${sel ? "is-selected" : ""}" data-rigor-tier="${esc(key)}" aria-pressed="${sel ? "true" : "false"}">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;">
+                            <strong style="font-size:12.5px;color:var(--text-primary);">${esc(tier.label)}</strong>
+                            ${sel ? `<span class="as-tag as-tag--live">defaultTier</span>` : ""}
+                          </div>
+                          <div class="muted" style="font-size:11.5px;">${esc(tier.summary)}</div>
+                          <div style="display:flex;flex-wrap:wrap;gap:4px;">
+                            <span class="as-tag ${tier.requireSpec ? "as-tag--wait" : ""}">Spec:${tier.requireSpec ? "Y" : "N"}</span>
+                            <span class="as-tag ${tier.requireCodeReview ? "as-tag--wait" : ""}">Rev:${tier.requireCodeReview ? "Y" : "N"}</span>
+                            <span class="as-tag ${tier.requireAdr ? "as-tag--think" : ""}">ADR:${tier.requireAdr ? "Y" : "N"}</span>
+                            <span class="as-tag as-tag--live">QA:${tier.requireQaGate ? "Y" : "N"}</span>
+                          </div>
+                        </button>
+                      `;
+                    })
+                    .join("")}
+                </div>
+
+                <div class="pa-switch-list" role="group" aria-label="Ceremony policy flags">
+                  <label class="pa-switch-row">
+                    <span class="pa-switch-copy">
+                      <span class="pa-switch-title"><code>skipInterviewWhenSpecExists</code> <span class="muted">(superpowers#2530)</span></span>
+                      <span class="pa-switch-sub">Skip discovery interview when an approved spec exists in <code>${esc(state.standardsDiscovery.specDirectory)}/</code>.</span>
+                    </span>
+                    <input type="checkbox" class="pa-switch-input" data-proc-toggle="skipInterviewWhenSpecExists" ${state.ceremonyPolicy.skipInterviewWhenSpecExists ? "checked" : ""} />
+                  </label>
+                  <label class="pa-switch-row">
+                    <span class="pa-switch-copy">
+                      <span class="pa-switch-title"><code>intentLevelPlansOnly</code> <span class="muted">(superpowers#895)</span></span>
+                      <span class="pa-switch-sub">Keep plans intent/contract-focused; avoid boilerplate code dumps.</span>
+                    </span>
+                    <input type="checkbox" class="pa-switch-input" data-proc-toggle="intentLevelPlansOnly" ${state.ceremonyPolicy.intentLevelPlansOnly ? "checked" : ""} />
+                  </label>
+                  <label class="pa-switch-row">
+                    <span class="pa-switch-copy">
+                      <span class="pa-switch-title"><code>reverseConsistencyCheck</code> <span class="muted">(OpenSpec#783)</span></span>
+                      <span class="pa-switch-sub">Verify Spec &harr; Board AC &harr; Code &harr; Tests alignment before <code>test -&gt; done</code>.</span>
+                    </span>
+                    <input type="checkbox" class="pa-switch-input" data-proc-toggle="reverseConsistencyCheck" ${state.ceremonyPolicy.reverseConsistencyCheck ? "checked" : ""} />
+                  </label>
+                  <label class="pa-switch-row">
+                    <span class="pa-switch-copy">
+                      <span class="pa-switch-title"><code>advisoryStageGates</code></span>
+                      <span class="pa-switch-sub">Keep phase checklists advisory so only <code>test -&gt; done</code> QA gate blocks.</span>
+                    </span>
+                    <input type="checkbox" class="pa-switch-input" data-proc-toggle="advisoryStageGates" ${state.ceremonyPolicy.advisoryStageGates ? "checked" : ""} />
+                  </label>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">
+                  <div class="pa-item-row">
+                    <div class="pa-item-top">
+                      <strong style="font-size:12.5px;">ADR Decision Memory (<code>adr</code>)</strong>
+                      <input type="checkbox" class="pa-switch-input" data-adr-toggle aria-label="Enable ADR Decision Memory" ${state.adr.enabled ? "checked" : ""} />
+                    </div>
+                    <div class="muted" style="font-size:11.5px;">Directory: <code>${esc(state.adr.directory)}/</code> (${state.adr.count} ADRs) · skills/adr</div>
+                  </div>
+                  <div class="pa-item-row">
+                    <div class="pa-item-top">
+                      <strong style="font-size:12.5px;">Volatility &amp; Boundary Audit</strong>
+                      <input type="checkbox" class="pa-switch-input" data-vol-toggle aria-label="Enable Volatility Audit" ${state.volatilityAudit.enabled ? "checked" : ""} />
+                    </div>
+                    <div class="muted" style="font-size:11.5px;"><code>${esc(state.volatilityAudit.reportMode)}</code> &rarr; <code>/grill-me</code> · skills/volatility-audit</div>
+                  </div>
+                </div>
+
+                <div class="pa-item-row" style="background:var(--surface-sunken);">
+                  <div class="pa-item-top">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <strong style="font-size:12.5px;">Standards Discovery (<code>${esc(state.standardsDiscovery.mode)}</code>)</strong>
+                      <span class="as-tag as-tag--work">${state.standardsDiscovery.existingViolations} baseline warnings</span>
+                    </div>
+                    <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-rescan-signals>Re-scan</button>
+                  </div>
+                  <div class="muted mono" style="font-size:11.5px;">${esc(state.standardsDiscovery.discoveredStandards.join(" · "))}</div>
+                </div>
+              </section>
+            `
+            : "";
+
+          const fitnessCard = showProcessChecks
+            ? `
+              <section class="pa-card" aria-labelledby="fitnessHead">
+                <div class="pa-card-head">
+                  <div class="pa-card-title-wrap">
+                    <h3 id="fitnessHead">Fitness Functions &amp; AppMap Runtime Verification</h3>
+                    <span class="as-tag ${state.fitnessFunctions.mode === "error" ? "as-tag--live" : state.fitnessFunctions.mode === "warn" ? "as-tag--work" : ""}">${esc(state.fitnessFunctions.mode)}</span>
+                    <div class="as-toggletip-wrap">
+                      <button type="button" class="as-toggletip-btn" data-tip-btn="fitness" aria-expanded="${state.openTip === "fitness" ? "true" : "false"}" aria-label="Explain fitness functions">?</button>
+                      <div class="as-toggletip" ${state.openTip === "fitness" ? "" : "hidden"}>
+                        Maps <code>fitnessFunctions</code> + <code>runtimeVerification.appmap</code> into QA checkpoints with agent-actionable remediation messages.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;">
+                  <div>
+                    <label for="linterSel" class="muted" style="display:block;font-size:11.5px;font-weight:600;margin-bottom:4px;">fitnessFunctions.linter</label>
+                    <select id="linterSel" class="as-select" style="width:100%;" data-linter-select>
+                      ${LINTERS.map((l) => `<option value="${esc(l.id)}" ${state.fitnessFunctions.linter === l.id ? "selected" : ""}>${esc(l.label)}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div>
+                    <span class="muted" style="display:block;font-size:11.5px;font-weight:600;margin-bottom:4px;">fitnessFunctions.mode</span>
+                    <div class="team-seg-control is-full" role="group" aria-label="Fitness mode">
+                      <button type="button" class="team-seg-btn" data-linter-mode="off" aria-pressed="${state.fitnessFunctions.mode === "off" ? "true" : "false"}">off</button>
+                      <button type="button" class="team-seg-btn" data-linter-mode="warn" aria-pressed="${state.fitnessFunctions.mode === "warn" ? "true" : "false"}">warn (baseline)</button>
+                      <button type="button" class="team-seg-btn" data-linter-mode="error" aria-pressed="${state.fitnessFunctions.mode === "error" ? "true" : "false"}">error (strict)</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pa-item-row" style="background:var(--surface-sunken);">
+                  <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);">ACTIONABLE AGENT REMEDIATION PREVIEW</div>
+                  <code style="font-size:11.5px;color:var(--text-primary);">${esc(getRemediationPreview())}</code>
+                </div>
+
+                <div class="pa-item-row">
+                  <div class="pa-item-top">
+                    <div>
+                      <strong style="font-size:12.5px;">AppMap Runtime Call-Chain Hook (<code>runtimeVerification.appmap</code>)</strong>
+                      <div class="muted" style="font-size:11.5px;"><code>${esc(state.runtimeVerification.appmap.configPath)}</code> · <code>${esc(state.runtimeVerification.appmap.goldTracesDir)}/</code> · ${esc(state.runtimeVerification.appmap.skills.join(", "))}</div>
+                    </div>
+                    <input type="checkbox" class="pa-switch-input" data-appmap-toggle aria-label="Enable AppMap verification" ${state.runtimeVerification.appmap.enabled ? "checked" : ""} />
+                  </div>
+                </div>
+              </section>
+            `
+            : "";
+
+          const compiledPreviewCard = `
+            <section class="pa-card" aria-labelledby="compiledPreviewHead">
+              <div class="pa-card-head">
+                <div class="pa-card-title-wrap">
+                  <h3 id="compiledPreviewHead">Live Compiled Preview</h3>
+                  <span class="as-tag ${compiled.chars > 1650 ? "as-tag--work" : "as-tag--live"}">${compiled.chars}/1800 chars (~${compiled.tokens} tok)</span>
+                </div>
+                <div class="team-seg-control" role="tablist" aria-label="Preview format">
+                  <button type="button" role="tab" class="team-seg-btn" data-preview-tab="yaml" aria-selected="${state.previewTab === "yaml" ? "true" : "false"}" aria-pressed="${state.previewTab === "yaml" ? "true" : "false"}">team.yaml</button>
+                  <button type="button" role="tab" class="team-seg-btn" data-preview-tab="rules" aria-selected="${state.previewTab === "rules" ? "true" : "false"}" aria-pressed="${state.previewTab === "rules" ? "true" : "false"}">Compiled Rules</button>
+                  <button type="button" role="tab" class="team-seg-btn" data-preview-tab="rest" aria-selected="${state.previewTab === "rest" ? "true" : "false"}" aria-pressed="${state.previewTab === "rest" ? "true" : "false"}">PATCH API</button>
+                </div>
+              </div>
+
+              <div class="pa-token-meter" aria-label="Compiled AGENTS.md budget meter">
+                <span class="muted">1,800 char cap</span>
+                <div class="pa-token-bar"><div class="pa-token-fill ${compiled.chars > 1650 ? "is-warn" : ""}" style="width:${tokenPct}%"></div></div>
+                <span class="mono">~${compiled.tokens} tok</span>
+              </div>
+
+              <div class="pa-code-box" role="region" tabindex="0" aria-label="Generated configuration output">
+                ${
+                  state.previewTab === "yaml"
+                    ? `<pre>${buildYamlDiffLines().map((l) => `<span class="${l.cls}">${l.cls === "diff-add" ? "+ " : "  "}${esc(l.text)}</span>`).join("")}</pre>`
+                    : state.previewTab === "rules"
+                      ? `<pre>${esc(compiled.text)}</pre>`
+                      : `<pre>${esc(buildRestPayloadText())}</pre>`
+                }
+              </div>
+            </section>
+          `;
+
+          return `
+            <div class="pa-pane pa-pane-right" ${coverHidden} aria-label="Volatility axes, ceremony policy, fitness functions, and compiled preview">
+              ${axesCard}
+              ${processCard}
+              ${fitnessCard}
+              ${compiledPreviewCard}
+            </div>
+          `;
+        }
+
+        // ===================================================================
+        // RENDER FULL TEAM SHELL
+        // ===================================================================
+        function render() {
+          studioFrame.dataset.sim = state.sim;
+          studioFrame.dataset.scope = state.scope;
+          document.documentElement.dataset.theme = state.theme;
+          renderContextControls();
+
+          const compiled = buildCompiledProfileBlock();
+          const subTabsHtml = `
+            <div class="team-underline-tabs" role="tablist" aria-label="Agent Team workspace sections">
+              <button type="button" role="tab" class="team-u-tab" data-subtab="roster" aria-selected="${state.activeSubTab === "roster" ? "true" : "false"}" tabindex="${state.activeSubTab === "roster" ? "0" : "-1"}">
+                <span>Team Roster</span><span class="team-tab-count">(9)</span>
+              </button>
+              <button type="button" role="tab" class="team-u-tab" data-subtab="explorer" aria-selected="${state.activeSubTab === "explorer" ? "true" : "false"}" tabindex="${state.activeSubTab === "explorer" ? "0" : "-1"}">
+                <span>Prompts &amp; Skills</span><span class="team-tab-count">(22)</span>
+              </button>
+              <button type="button" role="tab" class="team-u-tab" data-subtab="routing" aria-selected="${state.activeSubTab === "routing" ? "true" : "false"}" tabindex="${state.activeSubTab === "routing" ? "0" : "-1"}">
+                <span>Routing &amp; Guardrails</span>
+              </button>
+              <button type="button" role="tab" class="team-u-tab" data-subtab="methodology" aria-selected="${state.activeSubTab === "methodology" ? "true" : "false"}" tabindex="${state.activeSubTab === "methodology" ? "0" : "-1"}">
+                <span>Process &amp; Architecture</span>
+              </button>
+            </div>
+          `;
+
+          const toastHtml = state.statusToast
+            ? `
+              <div class="team-status-toast ${state.statusToast.kind === "warn" ? "is-warn" : state.statusToast.kind === "info" ? "is-info" : ""}" role="status" aria-live="polite">
+                <span>${esc(state.statusToast.text)}</span>
+                <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-dismiss-toast>Dismiss</button>
+              </div>
+            `
+            : "";
+
+          let panelHtml = "";
+          if (state.activeSubTab !== "methodology") {
+            const labels = {
+              roster: "Team Roster (9 canonical roles + tier overrides)",
+              explorer: "Prompts & Skills Explorer (role prompts + core/project skills)",
+              routing: "Routing & Guardrails (Model Index + Smart-Zone thresholds)",
+            };
+            panelHtml = `
+              <div style="padding:20px;display:flex;flex-direction:column;gap:12px;max-width:680px;">
+                <section class="pa-card">
+                  <h3>${esc(labels[state.activeSubTab])}</h3>
+                  <p class="muted" style="margin:0;">Interactive prototype for the new <code>methodology</code> sub-tab inside Agent Studio's Team workspace.</p>
+                  <div><button type="button" class="as-btn as-btn--primary" data-subtab="methodology">Open Process &amp; Architecture &rarr;</button></div>
+                </section>
+              </div>
+            `;
+          } else {
+            panelHtml = `
+              <div class="team-summary-strip">
+                <div class="team-summary-facts">
+                  <span>Architecture: <strong>${esc(state.archPresetId)}</strong></span>
+                  <span class="team-dot-sep" aria-hidden="true">·</span>
+                  <span>Process: <strong>${esc(state.processPresetId)}</strong></span>
+                  <span class="team-dot-sep" aria-hidden="true">·</span>
+                  <span>Compiled Budget: <strong>~${compiled.tokens} / 450 tok</strong></span>
+                  <span class="team-dot-sep" aria-hidden="true">·</span>
+                  <span>Fitness: <strong>${esc(state.fitnessFunctions.linter)} (${esc(state.fitnessFunctions.mode)})</strong></span>
+                </div>
+                <button type="button" class="as-btn as-btn--ghost as-btn--sm" data-open-full-preview>Inspect Diff &amp; Rules</button>
+              </div>
+
+              <div class="pa-cover-seg-bar">
+                <div class="team-seg-control is-full" role="group" aria-label="Cover screen configuration sections">
+                  <button type="button" class="team-seg-btn" data-cover-pane-btn="overview" aria-pressed="${state.coverPane === "overview" ? "true" : "false"}">Overview &amp; Presets</button>
+                  <button type="button" class="team-seg-btn" data-cover-pane-btn="layers" aria-pressed="${state.coverPane === "layers" ? "true" : "false"}">Layers &amp; Rules</button>
+                  <button type="button" class="team-seg-btn" data-cover-pane-btn="process" aria-pressed="${state.coverPane === "process" ? "true" : "false"}">Process &amp; Checks</button>
+                </div>
+              </div>
+
+              <div class="pa-workspace">
+                ${renderLeftPane()}
+                <div class="hinge-gap-col" aria-hidden="true"></div>
+                ${renderRightPane()}
+              </div>
+
+              <footer class="pa-sticky-footer" aria-label="Save and sync controls">
+                <div class="pa-footer-left">
+                  <span class="as-tag ${state.dirtyCount > 0 ? "as-tag--work" : "as-tag--live"}">
+                    ${state.dirtyCount > 0 ? `Unsaved draft (${state.dirtyCount})` : "Synced · .agent-team/team.yaml"}
+                  </span>
+                  <span class="muted" style="font-size:12px;">${state.scope === "standalone" ? "PATCH /api/team/methodology · sync=true" : `Scoped to ${getLockedIde()}`}</span>
+                </div>
+                <div class="pa-footer-right">
+                  <button type="button" class="as-btn as-btn--ghost" data-discard-all ${state.dirtyCount === 0 ? "disabled" : ""}>Discard</button>
+                  <button type="button" class="as-btn as-btn--primary" data-save-sync>${esc(getSaveLabel())}</button>
+                </div>
+              </footer>
+            `;
+          }
+
+          teamMain.innerHTML = `
+            <header class="team-header">
+              <div class="team-header-top">
+                <div class="team-title-group">
+                  <h2>Agent Team</h2>
+                  <span class="team-sync-status ${state.dirtyCount > 0 ? "is-dirty" : ""}">
+                    <span class="team-sync-dot" aria-hidden="true"></span>
+                    <span>${state.dirtyCount > 0 ? "Modified draft · unsynced" : "Synced · .agent-team/"}</span>
+                  </span>
+                </div>
+                <div class="team-header-actions">
+                  <button type="button" class="as-guide-toggle" data-toggle-guides aria-pressed="${state.showGuides ? "true" : "false"}">
+                    <span>Guide Notes</span>
+                  </button>
+                  <button type="button" class="as-btn as-btn--sm" data-open-full-preview>Preview YAML &amp; Rules</button>
+                </div>
+              </div>
+              ${subTabsHtml}
+            </header>
+            ${toastHtml}
+            <div class="team-panel-area" role="tabpanel" aria-label="${esc(state.activeSubTab)}">
+              ${panelHtml}
+            </div>
+          `;
+
+          bindTeamEvents();
+        }
+
+        // ===================================================================
+        // ACTIONS
+        // ===================================================================
+        function applyArchPreset(id, mode) {
+          const preset = ARCH_PRESETS[id];
+          if (!preset) return;
+          if (mode === "customize") {
+            state.archPresetId = "custom";
+            state.isDirtyFromPreset = true;
+            state.pendingPresetSwitch = null;
+            markDirty(true);
+            state.statusToast = { kind: "info", text: "Forked current custom rules & axes into preset='custom'." };
+            render();
+            return;
+          }
+          state.archPresetId = id;
+          state.decompositionStrategy = preset.decompositionStrategy;
+          state.closedLayers = preset.closedLayers;
+          state.callChainValidation = preset.callChainValidation;
+          state.defaultCallPolicy = preset.defaultCallPolicy;
+          state.layers = clone(preset.layers);
+          state.callRules = clone(preset.callRules);
+          state.coreUseCases = clone(preset.coreUseCases);
+          state.volatilityAxes = clone(preset.volatilityAxes);
+          state.invariants = clone(preset.invariants);
+          state.selectedLayer = null;
+          state.isDirtyFromPreset = false;
+          state.pendingPresetSwitch = null;
+          markDirty(false);
+          state.statusToast = { kind: "info", text: `Applied "${preset.label}" architecture preset.` };
+          announce(`Applied ${preset.label} preset`);
+          render();
+        }
+
+        function applyProcessPreset(id) {
+          const preset = PROCESS_PRESETS[id];
+          if (!preset) return;
+          state.processPresetId = id;
+          state.phases = clone(preset.phases);
+          state.ceremonyPolicy = clone(preset.ceremonyPolicy);
+          state.adr = clone(preset.adr);
+          state.volatilityAudit = clone(preset.volatilityAudit);
+          markDirty(false);
+          state.statusToast = { kind: "info", text: `Applied "${preset.label}" process preset.` };
+          announce(`Applied ${preset.label} process preset`);
+          render();
+        }
+
+        function openRulePickerSheet(fromId, toId) {
+          const current = resolveCallRuleMode(fromId, toId);
+          sheetDialogTitle.textContent = `Call Rule: ${fromId} -> ${toId}`;
+          sheetDialogBody.innerHTML = `
+            <p class="muted" style="margin:0;">Select <code>CallRuleMode</code> from <strong>${esc(fromId)}</strong> to <strong>${esc(toId)}</strong>:</p>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${RULE_ORDER.map((rKey) => {
+                const m = RULE_META[rKey];
+                return `
+                  <button type="button" class="pa-preset-btn" data-pick-rule="${esc(rKey)}" aria-pressed="${current === rKey ? "true" : "false"}">
+                    <span class="pa-preset-name">
+                      <span>${m.symbol} ${esc(m.label)}</span>
+                      <span class="as-tag ${rKey === "allowed" ? "as-tag--live" : rKey === "async" ? "as-tag--wait" : rKey === "events" ? "as-tag--think" : "as-tag--err"}">${esc(m.short)}</span>
+                    </span>
+                    <span class="pa-preset-sub">${esc(m.desc)}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          `;
+          sheetDialogBody.querySelectorAll("[data-pick-rule]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const chosen = btn.dataset.pickRule;
+              sheetDialog.close();
+              if (chosen) {
+                setExactCallRule(fromId, toId, chosen);
+                markDirty(true);
+                render();
+              }
+            });
+          });
+          sheetDialog.showModal();
+        }
+
+        function openFullPreviewDialog() {
+          const compiled = buildCompiledProfileBlock();
+          sheetDialogTitle.textContent = "Compiled Output & Diff Preview";
+          sheetDialogBody.innerHTML = `
+            <div class="pa-item-row">
+              <strong>.agent-team/team.yaml</strong>
+              <div class="pa-code-box" role="region" tabindex="0"><pre>${buildYamlDiffLines().map((l) => `<span class="${l.cls}">${l.cls === "diff-add" ? "+ " : "  "}${esc(l.text)}</span>`).join("")}</pre></div>
+            </div>
+            <div class="pa-item-row">
+              <strong>Compiled Profile (${compiled.chars}/1800 chars · ~${compiled.tokens} tok)</strong>
+              <div class="pa-code-box" role="region" tabindex="0"><pre>${esc(compiled.text)}</pre></div>
+            </div>
+            <div class="pa-item-row">
+              <strong>PATCH /api/team/methodology Payload</strong>
+              <div class="pa-code-box" role="region" tabindex="0"><pre>${esc(buildRestPayloadText())}</pre></div>
+            </div>
+          `;
+          sheetDialog.showModal();
+        }
+
+        function bindTeamEvents() {
+          teamMain.querySelectorAll("[data-subtab]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.activeSubTab = btn.dataset.subtab;
+              render();
+            });
+          });
+
+          const tablist = teamMain.querySelector(".team-underline-tabs");
+          tablist?.addEventListener("keydown", (ev) => {
+            const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+            const idx = tabs.indexOf(document.activeElement);
+            if (idx === -1) return;
+            let nextIdx = -1;
+            if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+            else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+            else if (ev.key === "Home") nextIdx = 0;
+            else if (ev.key === "End") nextIdx = tabs.length - 1;
+            if (nextIdx >= 0) {
+              ev.preventDefault();
+              state.activeSubTab = tabs[nextIdx].dataset.subtab;
+              render();
+              teamMain.querySelector(`[data-subtab="${state.activeSubTab}"]`)?.focus();
+            }
+          });
+
+          teamMain.querySelector("[data-toggle-guides]")?.addEventListener("click", () => {
+            state.showGuides = !state.showGuides;
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-open-full-preview]").forEach((btn) => {
+            btn.addEventListener("click", openFullPreviewDialog);
+          });
+
+          teamMain.querySelector("[data-dismiss-toast]")?.addEventListener("click", () => {
+            state.statusToast = null;
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-cover-pane-btn]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.coverPane = btn.dataset.coverPaneBtn;
+              render();
+            });
+          });
+
+          teamMain.querySelectorAll("[data-tip-btn]").forEach((btn) => {
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const id = btn.dataset.tipBtn;
+              state.openTip = state.openTip === id ? null : id;
+              render();
+            });
+          });
+
+          teamMain.querySelectorAll("[data-arch-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const targetId = btn.dataset.archPreset;
+              if (targetId === state.archPresetId) return;
+              if (state.isDirtyFromPreset && targetId !== "custom") {
+                state.pendingPresetSwitch = { kind: "arch", targetId };
+                render();
+              } else if (targetId === "custom") {
+                applyArchPreset(targetId, state.isDirtyFromPreset ? "customize" : "replace");
+              } else {
+                applyArchPreset(targetId, "replace");
+              }
+            });
+          });
+
+          teamMain.querySelectorAll("[data-confirm-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const mode = btn.dataset.confirmPreset;
+              const pending = state.pendingPresetSwitch;
+              if (mode === "cancel" || !pending) {
+                state.pendingPresetSwitch = null;
+                render();
+                return;
+              }
+              applyArchPreset(pending.targetId, mode);
+            });
+          });
+
+          teamMain.querySelector("[data-reset-preset]")?.addEventListener("click", () => {
+            applyArchPreset(state.archPresetId, "replace");
+          });
+
+          teamMain.querySelectorAll("[data-process-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              applyProcessPreset(btn.dataset.processPreset);
+            });
+          });
+
+          teamMain.querySelector("[data-toggle-closed]")?.addEventListener("change", (ev) => {
+            state.closedLayers = Boolean(ev.target.checked);
+            state.defaultCallPolicy = state.closedLayers ? "forbidden" : "allowed";
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-svg-layer]").forEach((el) => {
+            const toggleLayer = () => {
+              const id = el.dataset.svgLayer;
+              state.selectedLayer = state.selectedLayer === id ? null : id;
+              render();
+            };
+            el.addEventListener("click", toggleLayer);
+            el.addEventListener("keydown", (ev) => {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                toggleLayer();
+              }
+            });
+          });
+
+          teamMain.querySelector("[data-clear-layer]")?.addEventListener("click", () => {
+            state.selectedLayer = null;
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-matrix-cell]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const from = btn.dataset.from;
+              const to = btn.dataset.to;
+              if (state.sim === "fold-cover") {
+                openRulePickerSheet(from, to);
+                return;
+              }
+              const cur = resolveCallRuleMode(from, to);
+              const next = RULE_ORDER[(RULE_ORDER.indexOf(cur) + 1) % RULE_ORDER.length];
+              setExactCallRule(from, to, next);
+              markDirty(true);
+              announce(`${from} to ${to} set to ${next}`);
+              render();
+            });
+          });
+
+          teamMain.querySelector("#addAxisForm")?.addEventListener("submit", (ev) => {
+            ev.preventDefault();
+            const name = teamMain.querySelector("#newAxisName")?.value?.trim();
+            const layer = teamMain.querySelector("#newAxisLayer")?.value || getOrderedLayers()[0]?.id || "engines";
+            const likelihood = teamMain.querySelector("#newAxisLikelihood")?.value || "medium";
+            if (!name) return;
+            state.volatilityAxes.push({
+              id: `ax-${Date.now()}`,
+              name,
+              changeDriver: "Custom project volatility axis",
+              encapsulatedByLayer: layer,
+              encapsulatedModules: [`src/${layer}/*`],
+              likelihood,
+            });
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-del-axis]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.volatilityAxes = state.volatilityAxes.filter((a) => a.id !== btn.dataset.delAxis);
+              markDirty(true);
+              render();
+            });
+          });
+
+          teamMain.querySelector("#addInvForm")?.addEventListener("submit", (ev) => {
+            ev.preventDefault();
+            const rule = teamMain.querySelector("#newInvRule")?.value?.trim();
+            if (!rule) return;
+            state.invariants.push({
+              id: `custom-inv-${state.invariants.length + 1}`,
+              severity: "P1",
+              rule,
+              enforcedBy: "code-review",
+            });
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-del-inv]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.invariants = state.invariants.filter((i) => i.id !== btn.dataset.delInv);
+              markDirty(true);
+              render();
+            });
+          });
+
+          teamMain.querySelectorAll("[data-toggle-sev]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const item = state.invariants.find((i) => i.id === btn.dataset.toggleSev);
+              if (item) {
+                const order = ["P0", "P1", "P2"];
+                item.severity = order[(order.indexOf(item.severity) + 1) % order.length];
+                markDirty(true);
+                render();
+              }
+            });
+          });
+
+          teamMain.querySelectorAll("[data-rigor-tier]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.ceremonyPolicy.defaultTier = btn.dataset.rigorTier;
+              markDirty(true);
+              render();
+            });
+          });
+
+          teamMain.querySelectorAll("[data-proc-toggle]").forEach((inp) => {
+            inp.addEventListener("change", () => {
+              const key = inp.dataset.procToggle;
+              state.ceremonyPolicy[key] = Boolean(inp.checked);
+              markDirty(true);
+              render();
+            });
+          });
+
+          teamMain.querySelector("[data-adr-toggle]")?.addEventListener("change", (ev) => {
+            state.adr.enabled = Boolean(ev.target.checked);
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelector("[data-vol-toggle]")?.addEventListener("change", (ev) => {
+            state.volatilityAudit.enabled = Boolean(ev.target.checked);
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelector("[data-rescan-signals]")?.addEventListener("click", () => {
+            state.standardsDiscovery.existingViolations = Math.max(0, state.standardsDiscovery.existingViolations - 1);
+            state.statusToast = {
+              kind: "info",
+              text: `Re-scanned brownfield standards: ${state.standardsDiscovery.existingViolations} baseline warnings remaining.`,
+            };
+            render();
+          });
+
+          teamMain.querySelector("[data-linter-select]")?.addEventListener("change", (ev) => {
+            state.fitnessFunctions.linter = ev.target.value;
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-linter-mode]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.fitnessFunctions.mode = btn.dataset.linterMode;
+              markDirty(true);
+              render();
+            });
+          });
+
+          teamMain.querySelector("[data-appmap-toggle]")?.addEventListener("change", (ev) => {
+            state.runtimeVerification.appmap.enabled = Boolean(ev.target.checked);
+            markDirty(true);
+            render();
+          });
+
+          teamMain.querySelectorAll("[data-preview-tab]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.previewTab = btn.dataset.previewTab;
+              render();
+            });
+          });
+
+          teamMain.querySelector("[data-discard-all]")?.addEventListener("click", () => {
+            applyArchPreset("idesign", "replace");
+            applyProcessPreset("idesign-project-design");
+            state.fitnessFunctions.linter = "dependency-cruiser";
+            state.fitnessFunctions.mode = "warn";
+            state.runtimeVerification.appmap.enabled = true;
+            state.dirtyCount = 0;
+            state.isDirtyFromPreset = false;
+            state.statusToast = { kind: "info", text: "Discarded unsaved edits." };
+            render();
+          });
+
+          teamMain.querySelector("[data-save-sync]")?.addEventListener("click", () => {
+            const compiled = buildCompiledProfileBlock();
+            state.dirtyCount = 0;
+            state.isDirtyFromPreset = false;
+            state.pendingPresetSwitch = null;
+            const targetDesc = state.scope === "standalone" ? "AGENTS.md, CLAUDE.md & copilot-instructions.md" : getLockedIde();
+            state.statusToast = {
+              kind: "ok",
+              text: `PATCH /api/team/methodology 200 OK — synced ${targetDesc} (${compiled.chars}/1800 chars, ~${compiled.tokens} tok).`,
+            };
+            announce("Saved and synced methodology configuration");
+            render();
+          });
+        }
+
+        // Specimen Toolbar
+        document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.theme = btn.dataset.setTheme;
+            document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+            render();
+          });
+        });
+        document.getElementById("ctxThemeBtn")?.addEventListener("click", () => {
+          state.theme = state.theme === "dark" ? "light" : "dark";
+          document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === state.theme)));
+          render();
+        });
+        document.querySelectorAll("[data-set-sim]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.sim = btn.dataset.setSim;
+            document.querySelectorAll("[data-set-sim]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+            render();
+          });
+        });
+        document.querySelectorAll("[data-set-scope]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.scope = btn.dataset.setScope;
+            document.querySelectorAll("[data-set-scope]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+            render();
+          });
+        });
+
+        sheetCloseBtn?.addEventListener("click", () => sheetDialog.close());
+        sheetDialog?.addEventListener("close", () => { sheetDialog.returnValue = ""; });
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          sheetDialog?.addEventListener("pointerdown", (e) => {
+            const r = sheetDialog.getBoundingClientRect();
+            const out = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            if (out) sheetDialog.close();
+          });
+        }
+
+        document.addEventListener("click", () => {
+          if (state.openTip) { state.openTip = null; render(); }
+        });
+        document.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape" && state.openTip) { state.openTip = null; render(); }
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

@@ -25,11 +25,13 @@ import type {
 } from "../schema/model-index.js";
 import {
   parseTeamYaml,
+  type ArchitectureProfile,
   type CheckpointDefinition,
   type ContextThresholds,
   type HumanQuestionsMode,
   type IdeModelOverride,
   type IdeTarget,
+  type ProcessProfile,
   type TeamManifest,
 } from "../schema/team.js";
 import { normalizeWsPath, prettifyModelName } from "./types.js";
@@ -132,6 +134,8 @@ export interface TeamDetails {
   modelIndexSummary?: ModelIndexSummary;
   modelContextWindows?: Record<string, number>;
   contextThresholds?: ContextThresholds;
+  architecture?: ArchitectureProfile;
+  process?: ProcessProfile;
   roster: TeamRosterEntry[];
   skills: TeamSkillEntry[];
   definitions: AgentDefinitionEntry[];
@@ -811,6 +815,8 @@ export async function discoverTeamDetails(
     ...(manifest?.workflow.contextThresholds
       ? { contextThresholds: manifest.workflow.contextThresholds }
       : {}),
+    ...(manifest?.architecture ? { architecture: manifest.architecture } : {}),
+    ...(manifest?.process ? { process: manifest.process } : {}),
     roster,
     skills,
     definitions,

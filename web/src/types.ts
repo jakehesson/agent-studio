@@ -592,6 +592,7 @@ export interface BoardApiResponse {
   errorCode?: WorkspaceGuardCode | string;
   workspaceStatus?: WorkspaceSetupStatus;
   error?: string;
+  criticalPath?: BoardCriticalPathReport;
 }
 
 /* ---------- Mockups & Addressable Session Chat Types ---------- */
@@ -1230,6 +1231,8 @@ export interface TeamDetailsResponse {
     globalLastSyncedAt?: string;
     globalDiffersFromWorkspace?: boolean;
   };
+  architecture?: ArchitectureProfile;
+  process?: ProcessProfile;
   workspaceStatus?: WorkspaceSetupStatus;
   errorCode?: WorkspaceGuardCode | string;
   error?: string;
@@ -1814,4 +1817,609 @@ export interface ContextPoolInvalidateResult {
   remainingCount: number;
   stats?: ContextPoolStats;
   error?: string;
+}
+
+/* ---------- Project Process & Architecture Profile Types (S1-151 / S1-156 / S1-157) ---------- */
+
+export type ArchitecturePresetId =
+  | "idesign"
+  | "clean-hexagonal"
+  | "modular-monolith"
+  | "layered"
+  | "vertical-slice"
+  | "custom";
+
+export type DecompositionStrategy =
+  | "volatility-based"
+  | "domain-capability"
+  | "feature-slice"
+  | "technical-layer"
+  | "custom";
+
+export type ArchitectureLayerRole =
+  | "entry"
+  | "orchestration"
+  | "domain"
+  | "adapter"
+  | "infrastructure"
+  | "crosscutting";
+
+export type CallRuleMode = "allowed" | "async" | "events" | "forbidden";
+
+export interface ArchitectureLayer {
+  id: string;
+  label: string;
+  role: ArchitectureLayerRole;
+  rank?: number;
+  isCrossCutting: boolean;
+  pathPatterns: string[];
+  description?: string;
+}
+
+export interface ArchitectureCallRule {
+  from: string;
+  to: string;
+  mode: CallRuleMode;
+  note?: string;
+}
+
+export interface VolatilityAxis {
+  id: string;
+  name: string;
+  changeDriver: string;
+  encapsulatedByLayer: string;
+  encapsulatedModules: string[];
+  likelihood: "low" | "medium" | "high";
+}
+
+export type ArchitectureInvariantSeverity = "P0" | "P1" | "P2";
+
+export type ArchitectureInvariantEnforcer =
+  | "code-review"
+  | "fitness-linter"
+  | "qa-gate"
+  | "runtime-appmap"
+  | "advisory";
+
+export interface ArchitectureInvariant {
+  id: string;
+  severity: ArchitectureInvariantSeverity;
+  rule: string;
+  enforcedBy: ArchitectureInvariantEnforcer;
+}
+
+export interface CoreUseCaseChain {
+  id: string;
+  name: string;
+  chain: string[];
+}
+
+export type FitnessMode = "off" | "warn" | "error";
+
+export type FitnessLinterId =
+  | "auto"
+  | "builtin-ts"
+  | "dependency-cruiser"
+  | "eslint-plugin-boundaries"
+  | "import-linter"
+  | "archunit"
+  | "netarchtest"
+  | "custom"
+  | "none";
+
+export interface FitnessFunctionsConfig {
+  mode: FitnessMode;
+  linter: FitnessLinterId;
+  command?: string;
+  baselineFile?: string;
+  wireIntoCheckpoint?: string;
+}
+
+export type AppMapSkillId =
+  | "appmap-review"
+  | "appmap-analyze"
+  | "appmap-diagram";
+
+export type AppMapRuntimeMode = "off" | "advisory" | "gate";
+
+export interface AppMapRuntimeVerification {
+  enabled: boolean;
+  mode: AppMapRuntimeMode;
+  goldTracesDir: string;
+  configPath: string;
+  skills: AppMapSkillId[];
+}
+
+export interface RuntimeVerificationConfig {
+  appmap?: AppMapRuntimeVerification;
+}
+
+export type CompanionId =
+  | "appmap"
+  | "d2"
+  | "serena"
+  | "excalidraw"
+  | "codescene";
+
+export type CompanionKind = "skill" | "cli" | "mcp";
+
+export interface CompanionToggle {
+  enabled: boolean;
+  command?: string;
+  args?: string[];
+}
+
+export interface ArchitectureCompanions {
+  appmap?: CompanionToggle;
+  d2?: CompanionToggle;
+  serena?: CompanionToggle;
+  excalidraw?: CompanionToggle;
+  codescene?: CompanionToggle;
+}
+
+export interface CompanionCatalogEntry {
+  id: CompanionId;
+  label: string;
+  kind: CompanionKind;
+  estTokens: number;
+  heavyMcp: boolean;
+  mcpServerKey?: string;
+  defaultCommand?: string;
+  defaultArgs?: readonly string[];
+  installHint: string;
+  description: string;
+  caveat: string;
+}
+
+export interface CompanionContextTax {
+  enabledIds: CompanionId[];
+  enabledMcpIds: CompanionId[];
+  enabledMcpCount: number;
+  totalEstTokens: number;
+  level: "green" | "amber" | "red";
+  warnings: string[];
+}
+
+export interface ArchitectureGlossary {
+  enabled: boolean;
+  path: string;
+  maxBytes: number;
+}
+
+export type GlossaryStatusKind = "disabled" | "ok" | "missing" | "oversized";
+
+export interface GlossaryStatus {
+  enabled: boolean;
+  path: string;
+  exists: boolean;
+  bytes: number;
+  maxBytes: number;
+  status: GlossaryStatusKind;
+  warnings: string[];
+}
+
+export interface GlossaryScaffoldResult {
+  status: "created" | "skipped_exists" | "overwritten";
+  path: string;
+  bytes: number;
+}
+
+export interface LayerScanViolation {
+  edgeKey: string;
+  fromFile: string;
+  toFile: string;
+  fromLayer: string;
+  toLayer: string;
+  specifier: string;
+  line: number;
+  isTypeOnly: boolean;
+}
+
+export interface LayerScanReport {
+  ok: boolean;
+  mode: FitnessMode;
+  scannedFiles: number;
+  scannedEdges: number;
+  asyncOrEventEdges: number;
+  baselineSuppressed: number;
+  suppressedCount: number;
+  skippedSymlinks: number;
+  truncated: boolean;
+  baselineFile?: string;
+  baselinePath?: string;
+  violations: LayerScanViolation[];
+  status: "pass" | "warn" | "fail";
+}
+
+export type FitnessCodegenFormat =
+  | "dependency-cruiser"
+  | "import-linter"
+  | "archunit"
+  | "netarchtest";
+
+export type FitnessCodegenFormatInput = "auto" | FitnessCodegenFormat;
+
+export interface WriteFitnessConfigResult {
+  ok: true;
+  format: FitnessCodegenFormat;
+  outPath: string;
+  content: string;
+  hash: string;
+  status:
+    | "preview"
+    | "conflict"
+    | "created"
+    | "updated"
+    | "unchanged"
+    | "overwritten";
+  ruleCount: number;
+  asyncOrEventCount: number;
+  wrote: boolean;
+  conflictReason?: string;
+}
+
+export interface FitnessConfigOverwriteError {
+  ok: false;
+  errorCode: "FITNESS_CONFIG_OVERWRITE_REQUIRED";
+  path: string;
+  reason: string;
+  error: string;
+}
+
+export interface ProcessProjectDesign {
+  enabled: boolean;
+  showCriticalPath: boolean;
+  earnedValue: boolean;
+  bottleneckThreshold: number;
+}
+
+export interface BoardCriticalPathNode {
+  id: string;
+  title: string;
+  type: BoardItem["type"];
+  role: string;
+  state: BoardState;
+  sprint: string | null;
+  points: number;
+  remainingDuration: number;
+  deps: string[];
+  ignoredDeps: string[];
+  ES: number;
+  EF: number;
+  LS: number;
+  LF: number;
+  totalFloat: number;
+  isCritical: boolean;
+  downstreamCount: number;
+  transitiveDownstreamCount: number;
+  isBottleneck: boolean;
+}
+
+export interface BoardEarnedValue {
+  plannedPoints: number;
+  earnedPoints: number;
+  inProgressPoints: number;
+  remainingPoints: number;
+  completionRatio: number;
+  spi: number;
+  criticalPathLength: number;
+  criticalRemainingPoints: number;
+  blockedCriticalCount: number;
+}
+
+export interface BoardCriticalPathReport {
+  ok: boolean;
+  sprint: string | null;
+  hasCycle: boolean;
+  cycles: string[][];
+  bottleneckThreshold: number;
+  projectDuration: number;
+  criticalPathLength: number;
+  criticalRemainingPoints: number;
+  criticalPath: string[];
+  ignoredDeps: string[];
+  items: BoardCriticalPathNode[];
+  evm: BoardEarnedValue;
+}
+
+export interface BoardCriticalPathResponse {
+  ok: boolean;
+  projectId: string | null;
+  sprint: string | null;
+  projectDesignEnabled: boolean;
+  report: BoardCriticalPathReport;
+}
+
+export interface ArchitectureProfile {
+  preset: ArchitecturePresetId;
+  summary?: string;
+  decompositionStrategy: DecompositionStrategy;
+  closedLayers: boolean;
+  callChainValidation: boolean;
+  defaultCallPolicy: "forbidden" | "allowed";
+  layers: ArchitectureLayer[];
+  callRules: ArchitectureCallRule[];
+  volatilityAxes: VolatilityAxis[];
+  coreUseCases: CoreUseCaseChain[];
+  invariants: ArchitectureInvariant[];
+  fitnessFunctions?: FitnessFunctionsConfig;
+  runtimeVerification?: RuntimeVerificationConfig;
+  companions?: ArchitectureCompanions;
+  glossary?: ArchitectureGlossary;
+}
+
+export type ProcessPresetId =
+  | "idesign-project-design"
+  | "agile-scrum"
+  | "shape-up"
+  | "spec-lite"
+  | "custom";
+
+export type RigorTier = "trivial" | "standard" | "architectural";
+
+export type BoardAnchorStage = "ready" | "design" | "dev" | "test" | "done";
+
+export type AdrStatus = "Proposed" | "Accepted" | "Deprecated" | "Superseded";
+
+export interface ProcessPhase {
+  id: string;
+  name: string;
+  boardStage: BoardAnchorStage;
+  ownerRoles: string[];
+  requiredArtifacts: string[];
+  exitCriteria: string[];
+  advisoryOnly: boolean;
+}
+
+export interface CeremonyTierRule {
+  requireSpec: boolean;
+  requireCodeReview: boolean;
+  requireAdr: boolean;
+  requireQaGate: boolean;
+}
+
+export interface CeremonyPolicy {
+  defaultTier: RigorTier;
+  skipInterviewWhenSpecExists: boolean;
+  intentLevelPlansOnly: boolean;
+  reverseConsistencyCheck: boolean;
+  advisoryStageGates: boolean;
+  tiers?: {
+    trivial?: CeremonyTierRule;
+    standard?: CeremonyTierRule;
+    architectural?: CeremonyTierRule;
+  };
+}
+
+export interface AdrConfig {
+  enabled: boolean;
+  directory: string;
+  statuses: AdrStatus[];
+  requireForRigorTiers: RigorTier[];
+}
+
+export interface VolatilityAuditConfig {
+  enabled: boolean;
+  reportMode: "ephemeral-html" | "markdown";
+  handoffToGrillMe: boolean;
+  includeGitChurnAnalysis: boolean;
+}
+
+export type StandardsDiscoveryMode =
+  | "curated-brownfield"
+  | "greenfield-interview"
+  | "manual";
+
+export interface StandardsDiscoveryConfig {
+  mode: StandardsDiscoveryMode;
+  discoveredStandards: string[];
+  specDirectory: string;
+}
+
+export interface ProcessProfile {
+  preset: ProcessPresetId;
+  summary?: string;
+  phases: ProcessPhase[];
+  ceremonyPolicy: CeremonyPolicy;
+  adr?: AdrConfig;
+  volatilityAudit?: VolatilityAuditConfig;
+  standardsDiscovery?: StandardsDiscoveryConfig;
+  projectDesign?: ProcessProjectDesign;
+}
+
+export interface ArchitecturePresetDefinition {
+  id: ArchitecturePresetId;
+  label: string;
+  description: string;
+  profile: ArchitectureProfile;
+}
+
+export interface ProcessPresetDefinition {
+  id: ProcessPresetId;
+  label: string;
+  description: string;
+  profile: ProcessProfile;
+}
+
+export type FitnessEcosystem =
+  | "node"
+  | "python"
+  | "java"
+  | "dotnet"
+  | "rust"
+  | "go"
+  | "generic";
+
+export type RecommendedFitnessLinterId = Exclude<
+  FitnessLinterId,
+  "auto" | "none" | "custom"
+>;
+
+export interface FitnessRecommendation {
+  linter: RecommendedFitnessLinterId;
+  label: string;
+  ecosystem: FitnessEcosystem;
+  installed: boolean;
+  configPresent: boolean;
+  configFiles: string[];
+  recommendedMode: FitnessMode;
+  recommendedCommand: string;
+  installHint: string;
+  reason: string;
+}
+
+export interface ConfiguredFitnessStatus {
+  mode: FitnessMode;
+  linter: FitnessLinterId;
+  resolvedLinter: FitnessLinterId;
+  installed: boolean;
+  configPresent: boolean;
+  baselinePresent: boolean;
+}
+
+export interface FitnessDetectionReport {
+  stack: FitnessEcosystem;
+  recommendations: FitnessRecommendation[];
+  configured?: ConfiguredFitnessStatus;
+}
+
+export interface AppMapDetectionReport {
+  configPresent: boolean;
+  configPath: string;
+  goldTracesPresent: boolean;
+  goldTracesDir: string;
+  skillsInstalled: AppMapSkillId[];
+  missingSkills: AppMapSkillId[];
+  skillLocations: Record<string, string[]>;
+}
+
+export interface CallChainValidationSummary {
+  ok: boolean;
+  enabled: boolean;
+  issues: string[];
+}
+
+export interface CompiledMethodologyPreview {
+  markdown: string;
+  chars: number;
+  estTokens: number;
+  maxChars: number;
+}
+
+export interface TeamMethodologyCompanionsSummary {
+  catalog: CompanionCatalogEntry[];
+  configured: ArchitectureCompanions;
+  contextTax: CompanionContextTax;
+}
+
+export interface TeamMethodologyResponse {
+  ok: boolean;
+  projectId: string | null;
+  projectRoot: string;
+  workspaceRoot: string;
+  configured: boolean;
+  architecture: ArchitectureProfile | null;
+  process: ProcessProfile | null;
+  presets: {
+    architecture: ArchitecturePresetDefinition[];
+    process: ProcessPresetDefinition[];
+  };
+  fitness: FitnessDetectionReport;
+  appmap: AppMapDetectionReport;
+  companions?: TeamMethodologyCompanionsSummary;
+  glossaryStatus?: GlossaryStatus;
+  builtinLayerScan?: LayerScanReport | null;
+  builtinLayerScanError?: string | null;
+  recommendations: {
+    stack: FitnessEcosystem;
+    fitness: FitnessRecommendation[];
+    appmap: AppMapDetectionReport;
+  };
+  callChainValidation: CallChainValidationSummary;
+  compiledPreview: CompiledMethodologyPreview;
+}
+
+export interface FitnessFunctionsPatch {
+  mode?: FitnessMode;
+  linter?: FitnessLinterId;
+  command?: string | null;
+  baselineFile?: string | null;
+  wireIntoCheckpoint?: string | null;
+}
+
+export interface CompanionTogglePatch {
+  enabled?: boolean;
+  command?: string | null;
+  args?: string[] | null;
+}
+
+export interface ArchitectureProfilePatch
+  extends Omit<
+    Partial<ArchitectureProfile>,
+    "summary" | "fitnessFunctions" | "runtimeVerification" | "companions" | "glossary"
+  > {
+  summary?: string | null;
+  fitnessFunctions?: FitnessFunctionsPatch | null;
+  runtimeVerification?: {
+    appmap?: Partial<AppMapRuntimeVerification> | null;
+  } | null;
+  companions?: Partial<Record<CompanionId, CompanionTogglePatch | null>> | null;
+  glossary?: Partial<ArchitectureGlossary> | null;
+}
+
+export interface ProcessProfilePatch
+  extends Omit<
+    Partial<ProcessProfile>,
+    "summary" | "adr" | "volatilityAudit" | "standardsDiscovery" | "projectDesign"
+  > {
+  summary?: string | null;
+  adr?: Partial<AdrConfig> | null;
+  volatilityAudit?: Partial<VolatilityAuditConfig> | null;
+  standardsDiscovery?: Partial<StandardsDiscoveryConfig> | null;
+  projectDesign?: Partial<ProcessProjectDesign> | null;
+}
+
+export interface PatchTeamMethodologyRequest {
+  project?: string;
+  workspace?: string;
+  sync?: boolean;
+  applyArchitecturePreset?: {
+    preset: ArchitecturePresetId;
+    confirmOverwrite?: boolean;
+    resetAll?: boolean;
+  };
+  applyProcessPreset?: {
+    preset: ProcessPresetId;
+    confirmOverwrite?: boolean;
+    resetAll?: boolean;
+  };
+  architecture?: ArchitectureProfilePatch | null;
+  process?: ProcessProfilePatch | null;
+}
+
+export interface PatchTeamMethodologyResponse {
+  ok: boolean;
+  projectId: string | null;
+  projectRoot: string;
+  workspaceRoot: string;
+  configured: boolean;
+  architecture: ArchitectureProfile | null;
+  process: ProcessProfile | null;
+  warnings: string[];
+  fitness: FitnessDetectionReport;
+  appmap: AppMapDetectionReport;
+  companions?: TeamMethodologyCompanionsSummary;
+  glossaryStatus?: GlossaryStatus;
+  builtinLayerScan?: LayerScanReport | null;
+  builtinLayerScanError?: string | null;
+  callChainValidation: CallChainValidationSummary;
+  compiledPreview: CompiledMethodologyPreview;
+  compileResult?: unknown;
+}
+
+export interface MethodologyConflictResponse {
+  ok: false;
+  errorCode: "CUSTOM_RULES_OVERWRITE_REQUIRED";
+  error: string;
+  conflicts: string[];
 }

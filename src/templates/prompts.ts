@@ -1,7 +1,10 @@
+import { sanitizeManagedMarkdownField } from "../compiler/shared.js";
 import { defaultTierForRoleType } from "../models/defaults.js";
+import { resolveCeremonyTierRule } from "../schema/methodology-presets.js";
 import { DEFAULT_MODEL_INDEX } from "../schema/model-index.js";
 import type { TeamManifest } from "../schema/team.js";
 import type { DetectedRepoInfo } from "./detect.js";
+import { formatGlossarySummaryMeta } from "./glossary.js";
 
 function renderRosterTable(manifest: TeamManifest): string {
   const rows = manifest.roster.map(
@@ -46,6 +49,73 @@ function renderCheckpointSummary(manifest: TeamManifest): string {
       return `- **${id} (${cp.title})**${cmd}`;
     })
     .join("\n");
+}
+
+function renderOrchestratorMethodologyLines(manifest: TeamManifest): string[] {
+  const arch = manifest.architecture;
+  const proc = manifest.process;
+  if (!arch && !proc) return [];
+
+  const lines: string[] = ["## Architecture & Process Governance"];
+  if (arch) {
+    const preset = sanitizeManagedMarkdownField(arch.preset, { inlineCode: true });
+    const strategy = sanitizeManagedMarkdownField(arch.decompositionStrategy, {
+      inlineCode: true,
+    });
+    lines.push(
+      `- **Architecture Profile:** \`${preset}\` (strategy: \`${strategy}\`, closedLayers: \`${arch.closedLayers}\`, callChainValidation: \`${arch.callChainValidation}\`, invariants: ${arch.invariants.length}). Enforce layer call rules and invariants via \`skills/architecture-review/SKILL.md\`.`,
+    );
+    if (arch.fitnessFunctions && arch.fitnessFunctions.mode !== "off") {
+      lines.push(
+        `- **Static Fitness Hook:** \`${sanitizeManagedMarkdownField(arch.fitnessFunctions.linter, { inlineCode: true })}\` (\`mode: ${sanitizeManagedMarkdownField(arch.fitnessFunctions.mode, { inlineCode: true })}\`).`,
+      );
+    }
+    if (arch.runtimeVerification?.appmap?.enabled) {
+      lines.push(
+        `- **AppMap Runtime Hook:** \`mode: ${sanitizeManagedMarkdownField(arch.runtimeVerification.appmap.mode, { inlineCode: true })}\` (\`goldTraces: ${sanitizeManagedMarkdownField(arch.runtimeVerification.appmap.goldTracesDir, { inlineCode: true })}\`).`,
+      );
+    }
+  }
+
+  if (proc) {
+    const policy = proc.ceremonyPolicy;
+    const defaultTier = sanitizeManagedMarkdownField(policy.defaultTier, {
+      inlineCode: true,
+    });
+    const trivialRule = resolveCeremonyTierRule(policy, "trivial");
+    const standardRule = resolveCeremonyTierRule(policy, "standard");
+    const archRule = resolveCeremonyTierRule(policy, "architectural");
+    const adrDir = sanitizeManagedMarkdownField(
+      proc.adr?.directory ?? "docs/adr",
+      { inlineCode: true },
+    );
+
+    lines.push(
+      `- **Tiered Ceremony Dispatch (default \`${defaultTier}\`):**`,
+      `  - \`trivial\`: spec=\`${trivialRule.requireSpec}\`, review=\`${trivialRule.requireCodeReview}\`, adr=\`${trivialRule.requireAdr}\`, qaGate=\`${trivialRule.requireQaGate}\``,
+      `  - \`standard\`: spec=\`${standardRule.requireSpec}\`, review=\`${standardRule.requireCodeReview}\`, adr=\`${standardRule.requireAdr}\`, qaGate=\`${standardRule.requireQaGate}\``,
+      `  - \`architectural\`: spec=\`${archRule.requireSpec}\`, review=\`${archRule.requireCodeReview}\`, adr=\`${archRule.requireAdr}\` (\`${adrDir}/NNNN-<slug>.md\`), qaGate=\`${archRule.requireQaGate}\``,
+      `- **Ceremony Policy:** \`skipInterviewWhenSpecExists=${policy.skipInterviewWhenSpecExists}\` (skip redundant interviews when an approved spec exists), \`intentLevelPlansOnly=${policy.intentLevelPlansOnly}\` (contracts/boundaries only, no verbatim code dumps), \`reverseConsistencyCheck=${policy.reverseConsistencyCheck}\`, \`advisoryStageGates=${policy.advisoryStageGates}\`.`,
+    );
+    if (proc.phases.length > 0) {
+      const phaseList = proc.phases
+        .map(
+          (p) =>
+            `\`${sanitizeManagedMarkdownField(p.boardStage, { inlineCode: true })}:${sanitizeManagedMarkdownField(p.id, { inlineCode: true })}\``,
+        )
+        .join(" -> ");
+      lines.push(
+        `- **Advisory Process Phase Checklist:** ${phaseList} (anchored to \`ready -> design -> dev -> test -> done\`).`,
+      );
+    }
+    if (proc.volatilityAudit?.enabled) {
+      lines.push(
+        "- **Volatility Audit (`/volatility-audit`):** Opt-in churn + IDesign call-chain audit enabled (`skills/volatility-audit/SKILL.md`); preserves mandatory unit tests and QA gates.",
+      );
+    }
+  }
+  lines.push("");
+  return lines;
 }
 
 export function renderOrchestratorPrompt(manifest: TeamManifest): string {
@@ -103,7 +173,68 @@ export function renderOrchestratorPrompt(manifest: TeamManifest): string {
     "8. After implementation finishes, verify the item is in `test` and dispatch `code-reviewer` for non-trivial code changes (security, architecture, concurrency, coverage) before or alongside `qa-validator` running verification checkpoints and recording a `testrun`.",
     "9. Only transition `test -> done` after a closed, passing `testrun` covers the item's required suite.",
     "",
+    ...renderOrchestratorMethodologyLines(manifest),
   ].join("\n");
+}
+
+function renderArchitectMethodologyLines(manifest: TeamManifest): string[] {
+  const arch = manifest.architecture;
+  const proc = manifest.process;
+  if (!arch && !proc) return [];
+
+  const lines: string[] = ["## Architecture & Process Directives"];
+  if (arch) {
+    const preset = sanitizeManagedMarkdownField(arch.preset, { inlineCode: true });
+    const strategy = sanitizeManagedMarkdownField(arch.decompositionStrategy, {
+      inlineCode: true,
+    });
+    lines.push(
+      `- **Architecture Profile (\`${preset}\`):** Follow \`${strategy}\` decomposition, \`closedLayers=${arch.closedLayers}\`, and \`callChainValidation=${arch.callChainValidation}\`. Validate every proposed module boundary and use-case call chain against \`skills/architecture-review/SKILL.md\`.`,
+    );
+    const glossaryMeta = formatGlossarySummaryMeta(arch.glossary);
+    if (glossaryMeta) {
+      lines.push(
+        `- **Domain Glossary (\`${glossaryMeta.safePath}\`):** Consult canonical domain terms on-demand during \`design\` (never inline into routine coding turns; keep \`<= ${glossaryMeta.maxBytes} B\`).`,
+      );
+    }
+  }
+  if (proc) {
+    const policy = proc.ceremonyPolicy;
+    const adrDir = sanitizeManagedMarkdownField(
+      proc.adr?.directory ?? "docs/adr",
+      { inlineCode: true },
+    );
+    lines.push(
+      `- **Tiered Spec Rigor (default \`${policy.defaultTier}\`):** Honor \`trivial\` (skip formal spec), \`standard\` (concise spec), and \`architectural\` (full spec + ADR in \`${adrDir}/NNNN-<slug>.md\` via \`skills/adr\`).`,
+    );
+    if (policy.skipInterviewWhenSpecExists) {
+      lines.push(
+        "- **Spec-Exists Bypass:** When an approved spec or `Accepted` ADR already exists for the item, skip redundant discovery interviews and validate only deltas and edge cases.",
+      );
+    }
+    if (policy.intentLevelPlansOnly) {
+      lines.push(
+        "- **Intent-Level Plans Only:** Author contracts, schemas, layer boundaries, file ownership, and acceptance criteria—avoid speculative verbatim code dumps.",
+      );
+    }
+    if (proc.adr?.enabled !== false) {
+      lines.push(
+        `- **ADR Lifecycle & Consistency:** Author ADRs with status \`Proposed | Accepted | Deprecated | Superseded\` in \`${adrDir}/NNNN-<slug>.md\`, and verify new designs remain consistent with existing \`Accepted\` ADRs.`,
+      );
+    }
+    if (
+      proc.standardsDiscovery &&
+      proc.standardsDiscovery.discoveredStandards.length > 0
+    ) {
+      const stds = proc.standardsDiscovery.discoveredStandards
+        .slice(0, 6)
+        .map((s) => `\`${sanitizeManagedMarkdownField(s, { inlineCode: true })}\``)
+        .join(", ");
+      lines.push(`- **Discovered Repo Standards:** Align designs with ${stds}.`);
+    }
+  }
+  lines.push("");
+  return lines;
 }
 
 export function renderArchitectPrompt(manifest: TeamManifest): string {
@@ -124,6 +255,7 @@ export function renderArchitectPrompt(manifest: TeamManifest): string {
     "2. Attach a concise design note to the board item referencing the spec path.",
     "3. Transition the item from `design` to `dev` and report key decisions back to `orchestrator`.",
     "",
+    ...renderArchitectMethodologyLines(manifest),
   ].join("\n");
 }
 
@@ -208,6 +340,54 @@ export function renderUxDesignerPrompt(manifest: TeamManifest): string {
   ].join("\n");
 }
 
+function renderCodeReviewerMethodologyLines(manifest: TeamManifest): string[] {
+  const arch = manifest.architecture;
+  const proc = manifest.process;
+  if (!arch && !proc) return [];
+
+  const lines: string[] = ["## Methodology, Fitness & ADR Review Checks"];
+  if (arch) {
+    lines.push(
+      `- **Declared Profile (\`${sanitizeManagedMarkdownField(arch.preset, { inlineCode: true })}\`):** Verify changes obey declared layer call rules (\`allowed | async | events | forbidden\`), \`closedLayers=${arch.closedLayers}\`, and all \`P0/P1/P2\` invariants in \`skills/architecture-review/SKILL.md\`.`,
+    );
+    if (arch.fitnessFunctions && arch.fitnessFunctions.mode !== "off") {
+      const ff = arch.fitnessFunctions;
+      lines.push(
+        `- **Static Fitness Linter (\`${sanitizeManagedMarkdownField(ff.linter, { inlineCode: true })}\`, \`mode: ${sanitizeManagedMarkdownField(ff.mode, { inlineCode: true })}\`):** Check linter output${ff.baselineFile ? ` against baseline \`${sanitizeManagedMarkdownField(ff.baselineFile, { inlineCode: true })}\`` : ""}; flag new boundary violations as \`[P1 Required]\` (or \`[P0 Blocker]\` when \`mode: "error"\`).`,
+      );
+    }
+    if (arch.runtimeVerification?.appmap?.enabled) {
+      lines.push(
+        `- **AppMap Runtime Verification (\`mode: ${sanitizeManagedMarkdownField(arch.runtimeVerification.appmap.mode, { inlineCode: true })}\`):** Inspect \`appmap-review\` / \`appmap-analyze\` findings against \`${sanitizeManagedMarkdownField(arch.runtimeVerification.appmap.goldTracesDir, { inlineCode: true })}\` when traces are present.`,
+      );
+    }
+    const glossaryMeta = formatGlossarySummaryMeta(arch.glossary);
+    if (glossaryMeta) {
+      lines.push(
+        `- **Domain Glossary Check (\`${glossaryMeta.safePath}\`):** Consult \`${glossaryMeta.safePath}\` on-demand during review to catch forbidden/conflicting domain aliases and confirm \`<= ${glossaryMeta.maxBytes} B\`.`,
+      );
+    }
+  }
+  if (proc) {
+    const adrDir = sanitizeManagedMarkdownField(
+      proc.adr?.directory ?? "docs/adr",
+      { inlineCode: true },
+    );
+    if (proc.adr?.enabled !== false) {
+      lines.push(
+        `- **ADR Compliance:** Verify \`architectural\`-tier changes have an ADR in \`${adrDir}/NNNN-<slug>.md\` (\`Proposed | Accepted | Deprecated | Superseded\`) and obey \`Accepted\` decisions.`,
+      );
+    }
+    if (proc.ceremonyPolicy.reverseConsistencyCheck) {
+      lines.push(
+        "- **Reverse Consistency Check:** Cross-check the git diff back against the active Architect spec and `Accepted` ADRs to catch undocumented scope creep or boundary drift.",
+      );
+    }
+  }
+  lines.push("");
+  return lines;
+}
+
 export function renderCodeReviewerPrompt(
   manifest: TeamManifest,
   detected?: DetectedRepoInfo,
@@ -249,6 +429,7 @@ export function renderCodeReviewerPrompt(
     "- Do not close QA gate `testrun`s (that belongs exclusively to `qa-validator`).",
     "",
     ...baselineLines,
+    ...renderCodeReviewerMethodologyLines(manifest),
     "## Verification Checkpoints",
     renderCheckpointSummary(manifest),
     "",
@@ -259,6 +440,44 @@ export function renderCodeReviewerPrompt(
     "4. On `CODE REVIEW PASS`, report clearance to `orchestrator` / `qa-validator` so the QA gate can proceed.",
     "",
   ].join("\n");
+}
+
+function renderQaValidatorMethodologyLines(manifest: TeamManifest): string[] {
+  const arch = manifest.architecture;
+  const proc = manifest.process;
+  if (!arch && !proc) return [];
+
+  const lines: string[] = ["## Fitness & Runtime Verification Hooks"];
+  if (arch) {
+    lines.push(
+      "- **Mandatory Test Gate:** Enforce unit, integration, and QA gate verification across all tiers (including `trivial` smoke gate when `qaGateRequired` is enabled).",
+    );
+    if (arch.fitnessFunctions && arch.fitnessFunctions.mode !== "off") {
+      const ff = arch.fitnessFunctions;
+      const cmdNote = ff.command
+        ? ` via \`${sanitizeManagedMarkdownField(ff.command, { inlineCode: true })}\``
+        : "";
+      const cpNote = ff.wireIntoCheckpoint
+        ? ` (wired into \`${sanitizeManagedMarkdownField(ff.wireIntoCheckpoint, { inlineCode: true })}\`)`
+        : "";
+      lines.push(
+        `- **Static Fitness Hook (\`${sanitizeManagedMarkdownField(ff.linter, { inlineCode: true })}\`, \`mode: ${sanitizeManagedMarkdownField(ff.mode, { inlineCode: true })}\`):** Run/verify fitness check${cmdNote}${cpNote}; treat \`warn\`${ff.baselineFile ? ` with baseline \`${sanitizeManagedMarkdownField(ff.baselineFile, { inlineCode: true })}\`` : ""} as advisory unless new regressions fail, and \`error\` as a blocking gate.`,
+      );
+    }
+    if (arch.runtimeVerification?.appmap?.enabled) {
+      const am = arch.runtimeVerification.appmap;
+      lines.push(
+        `- **AppMap Runtime Hook (\`mode: ${sanitizeManagedMarkdownField(am.mode, { inlineCode: true })}\`):** Check AppMap traces in \`${sanitizeManagedMarkdownField(am.goldTracesDir, { inlineCode: true })}\` using ${am.skills.map((s) => `\`${sanitizeManagedMarkdownField(s, { inlineCode: true })}\``).join(", ")}; block \`test -> done\` only when \`mode === "gate"\` and runtime verification fails.`,
+      );
+    }
+  }
+  if (proc?.ceremonyPolicy.reverseConsistencyCheck) {
+    lines.push(
+      "- **Spec & ADR Reverse Parity:** Confirm reviewed deliverables align with the item's spec/ADR acceptance criteria before closing the `testrun`.",
+    );
+  }
+  lines.push("");
+  return lines;
 }
 
 export function renderQaValidatorPrompt(manifest: TeamManifest): string {
@@ -278,6 +497,7 @@ export function renderQaValidatorPrompt(manifest: TeamManifest): string {
     "## Project Verification Checkpoints",
     renderCheckpointSummary(manifest),
     "",
+    ...renderQaValidatorMethodologyLines(manifest),
     "## QA Gate Procedure",
     `1. Start a testrun: \`testrun { project: "${manifest.project.id}", op: "start", suite: "smoke", items: ["<ITEM_ID>"] }\`.`,
     "2. Execute each checkpoint command once with quiet/capped output (`--quiet`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and record `pass` or `fail` with concise evidence notes (never dump full passing stdout into context or notes).",
@@ -295,6 +515,15 @@ export function renderTeamSetupPrompt(manifest?: TeamManifest): string {
   const mcpServerName = manifest
     ? `${manifest.project.id}-team_agent-studio`
     : "agent-studio-team_agent-studio";
+  const teamSetupGlossaryLines: string[] = [];
+  const teamSetupGlossaryMeta = formatGlossarySummaryMeta(
+    manifest?.architecture?.glossary,
+  );
+  if (teamSetupGlossaryMeta) {
+    teamSetupGlossaryLines.push(
+      `- **Optional Domain Glossary (\`${teamSetupGlossaryMeta.safePath}\`):** Scaffold and maintain via \`agent-studio methodology set --glossary-enabled true --scaffold-glossary --sync\` (keep \`<= ${teamSetupGlossaryMeta.maxBytes} B\`; consulted on-demand only).`,
+    );
+  }
 
   return [
     "# Agent Studio — Cross-IDE AI Setup Agent (`team-setup`)",
@@ -313,11 +542,13 @@ export function renderTeamSetupPrompt(manifest?: TeamManifest): string {
     "  - **Greenfield (no `.agent-team/team.yaml`, empty or < 5 source files):** Skip the codebase survey and gather target architecture, inputs, outputs, invariants, and domain stack directly during the Step 2 `ask_human` interview.",
     "- **1c. Invariants & Failure Modes:** Extract repository-specific invariants, coupling/lockstep rules, forbidden cross-layer imports, and known/likely failure modes (races, stale locks, schema drift, auth bypasses, resource leaks)—or capture them from the user in Step 2 for greenfield repos.",
     "- **1d. External Tooling, Runtime & Modality Audit:** Before proposing any roster, inventory non-standard CLIs (e.g., Blender, FFmpeg, Meshroom/COLMAP), cloud REST APIs, MCP servers, local hardware constraints (e.g., GPU/VRAM availability), and required model modalities (multimodal vision QA vs. code generation vs. orchestration). Every hired specialist must bind to explicit, verifiable tools rather than vague responsibilities.",
+    "- **1e. Curated Brownfield Standards Discovery & Fitness/AppMap Scan:** For brownfield repos, capture short, high-signal convention pointers into `process.standardsDiscovery.discoveredStandards` (à la `agent-os`: spec dirs, ADR dirs, auth/lock/error conventions—never copying whole files into system prompts), inspect stack-native static boundary linters (`dependency-cruiser`, `eslint-plugin-boundaries`, `import-linter`, `ArchUnit`, `NetArchTest`), and detect optional `appmap.yml` / `appmap-*` skills.",
     "",
     "### 2. Interview the User",
     `- **Human Questions:** ALWAYS use the \`ask_human\` MCP tool (via \`call_mcp_tool\` with ServerName \`"${mcpServerName}"\` and ToolName \`"ask_human"\`, or \`agent_studio_ask_human\` in VS Code) rather than native ask tools so the user can answer directly in the Studio Messages UI.`,
     "- For **Re-evaluation / Audit Mode**, present a concrete **keep / prune / add / update** diff proposal before editing `.agent-team/`, explicitly flagging any active `pipeline/board.json` items assigned to roles slated for pruning or renaming so they are reassigned safely.",
     "- For **greenfield** projects, gather the target architecture, pipeline inputs/outputs, hard invariants, external tools/APIs, hardware constraints, and required model modalities up front.",
+    "- **Architecture & Process Preset Selection Wizard:** Offer the 6 Architecture presets (`idesign`, `clean-hexagonal`, `modular-monolith`, `layered`, `vertical-slice`, `custom`), 5 Process presets (`idesign-project-design`, `agile-scrum`, `shape-up`, `spec-lite`, `custom`), and default rigor tier (`trivial | standard | architectural`) via `ask_human`, apply via `agent-studio methodology apply-preset --arch <id> --process <id> --sync`, and confirm recommended static fitness linter (`warn` + `baselineFile` for legacy brownfield vs `error`) and optional AppMap runtime verification.",
     "- Confirm the **target IDEs** to compile (`antigravity`, `claude-code`, `copilot-vscode`).",
     "- Confirm **evidence-gated specialist roster sizing & pruning**:",
     "  - Start from the core control plane (`orchestrator`, `code-reviewer`, `qa-validator`).",
@@ -351,6 +582,7 @@ export function renderTeamSetupPrompt(manifest?: TeamManifest): string {
     "  - For multi-artifact pipelines, create `.agent-team/skills/pipeline-contracts/SKILL.md`, register `\"skills/pipeline-contracts\"` in `.agent-team/team.yaml`, and reference it from `orchestrator` and `qa-validator`.",
     "- **4d. Safe Role Pruning & Board Hygiene (Re-evaluation Mode):** Before removing or renaming any existing role, check active `pipeline/board.json` items and reassign affected owners via the `agent-studio` MCP `board` tool (never hand-editing `pipeline/board.json`), update `roster` + `orchestrator.handoffs` in `.agent-team/team.yaml` and role entries in `.agent-team/model-index.json` in lockstep, and delete orphaned `.agent-team/agents/<removed-role>.md` files so `agent-studio sync` removes stale compiled IDE agents.",
     "- Tailor remaining domain skills in `.agent-team/skills/*/SKILL.md` to reflect repository conventions and architecture.",
+    ...teamSetupGlossaryLines,
     "- Keep `workflow.enforcement.orchestratorReadOnly: true`, `qaGateRequired: true`, and `blockDirectBoardEdits: true` enabled unless the user explicitly opts out.",
     "",
     "### 5. Compile & Verify Zero Drift",

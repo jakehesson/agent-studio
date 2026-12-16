@@ -98,7 +98,6 @@ roster:
     roleType: specialist
     boardRole: handoff
     promptFile: agents/handoff-dispatcher.md
-    userInvocable: true
     capabilities:
       - read
       - search
@@ -119,6 +118,7 @@ roster:
     description: Dedicated read-only context handoff and task-split dispatcher that
       packs prefix-first continuation briefs via board handoff_pack and
       context_pool while respecting per-IDE nesting limits.
+    userInvocable: true
     modelTier: balanced
   - id: architect
     name: System Architect
@@ -291,3 +291,382 @@ skills:
   - skills/learn
   - skills/grill-me
   - skills/session-retrospective
+  - skills/adr
+  - skills/volatility-audit
+architecture:
+  preset: modular-monolith
+  summary: "Modular Monolith: clients -> server-cli-mcp -> domain modules (compiler, templates, board, telemetry) -> models -> pure Layer 0 schema."
+  decompositionStrategy: domain-capability
+  closedLayers: true
+  callChainValidation: true
+  defaultCallPolicy: forbidden
+  layers:
+    - id: clients
+      label: Clients
+      role: entry
+      rank: 0
+      isCrossCutting: false
+      pathPatterns:
+        - web/**
+        - extension/**
+        - antigravity-plugin/**
+      description: Web Studio SPA, SEP-1865 MCP App, and thin VS Code / Antigravity extension.
+    - id: server-cli-mcp
+      label: Server, CLI & MCP
+      role: entry
+      rank: 1
+      isCrossCutting: false
+      pathPatterns:
+        - src/server/**
+        - src/cli/**
+        - src/mcp/**
+      description: HTTP/SSE live server, CLI commands, and stdio/HTTP MCP tool handlers.
+    - id: compiler
+      label: Multi-IDE Compiler
+      role: orchestration
+      rank: 2
+      isCrossCutting: false
+      pathPatterns:
+        - src/compiler/**
+      description: Deterministic multi-IDE compiler (antigravity, claude-code, copilot-vscode).
+    - id: templates
+      label: Templates & Detection
+      role: domain
+      rank: 3
+      isCrossCutting: false
+      pathPatterns:
+        - src/templates/**
+      description: Bounded depth-1 stack/fitness detection, prompts, and skill blueprints.
+    - id: board
+      label: Board & Context Pool
+      role: domain
+      rank: 3
+      isCrossCutting: false
+      pathPatterns:
+        - src/board/**
+        - src/context-pool/**
+      description: Agile Board lifecycle, QA gate enforcement, and shared worker context pool.
+    - id: telemetry
+      label: Telemetry Adapters
+      role: adapter
+      rank: 4
+      isCrossCutting: false
+      pathPatterns:
+        - src/telemetry/**
+      description: IDE session discovery, JSONL/protobuf adapters, and state normalizer.
+    - id: models
+      label: Model Index & Locks
+      role: infrastructure
+      rank: 5
+      isCrossCutting: false
+      pathPatterns:
+        - src/models/**
+      description: 3-layer Model Index resolution, tier inference, and atomic file locks.
+    - id: schema
+      label: Schema (Layer 0)
+      role: crosscutting
+      rank: 99
+      isCrossCutting: true
+      pathPatterns:
+        - src/schema/**
+      description: Pure Zod schemas and Layer 0 static catalogs; zero CLI/server/FS side effects.
+  callRules:
+    - from: "*"
+      to: schema
+      mode: allowed
+      note: Backend modules import pure Layer 0 schemas.
+    - from: clients
+      to: server-cli-mcp
+      mode: allowed
+      note: web/ and extension/ talk over HTTP, SSE, and SEP-1865 MCP bridge only.
+    - from: server-cli-mcp
+      to: compiler
+      mode: allowed
+      note: CLI and server invoke deterministic multi-IDE compilation.
+    - from: server-cli-mcp
+      to: templates
+      mode: allowed
+      note: CLI and server invoke stack/fitness detection and scaffolding.
+    - from: server-cli-mcp
+      to: board
+      mode: allowed
+      note: CLI, server, and MCP invoke Agile Board and context_pool engines.
+    - from: server-cli-mcp
+      to: telemetry
+      mode: allowed
+      note: Server and MCP query telemetry adapters and normalizer.
+    - from: server-cli-mcp
+      to: models
+      mode: allowed
+      note: CLI and server read/mutate Model Index via atomic locks.
+    - from: compiler
+      to: templates
+      mode: allowed
+      note: Compiler uses prompt/skill blueprints.
+    - from: compiler
+      to: board
+      mode: allowed
+      note: Compiler reads workspace registry paths for gitignore isolation.
+    - from: compiler
+      to: models
+      mode: allowed
+      note: Compiler resolves Layer 0 + Layer 2 role models.
+    - from: templates
+      to: compiler
+      mode: allowed
+      note: Templates reuse pure shared, merge, and provenance helpers.
+    - from: templates
+      to: board
+      mode: allowed
+      note: Templates use project slug helper from board registry.
+    - from: templates
+      to: models
+      mode: allowed
+      note: Templates scaffold default workspace model index.
+    - from: board
+      to: models
+      mode: allowed
+      note: Board acquires atomic file locks and home path helpers.
+    - from: telemetry
+      to: board
+      mode: allowed
+      note: Telemetry correlates sessions with workspace registry and board items.
+    - from: telemetry
+      to: models
+      mode: allowed
+      note: Telemetry infers model tiers and pricing from Model Index.
+    - from: models
+      to: board
+      mode: allowed
+      note: Model store resolves Agent Studio home directory helper.
+    - from: schema
+      to: server-cli-mcp
+      mode: forbidden
+      note: Layer 0 schema remains free of CLI/server/FS side effects.
+    - from: schema
+      to: compiler
+      mode: forbidden
+      note: Layer 0 schema never imports compiler.
+    - from: schema
+      to: models
+      mode: forbidden
+      note: Layer 0 schema never imports models or locks.
+    - from: compiler
+      to: server-cli-mcp
+      mode: forbidden
+      note: Compiler never depends on server, CLI, or MCP transport.
+    - from: clients
+      to: compiler
+      mode: forbidden
+      note: Clients never import Node src/ modules.
+    - from: clients
+      to: board
+      mode: forbidden
+      note: Clients never import Node src/ modules.
+    - from: clients
+      to: models
+      mode: forbidden
+      note: Clients never import Node src/ modules.
+    - from: clients
+      to: schema
+      mode: forbidden
+      note: Clients use HTTP/SSE/MCP contracts rather than importing Node src/.
+  volatilityAxes:
+    - id: ide-compilation-targets
+      name: IDE Compilation Targets
+      changeDriver: Antigravity plugin, Claude Code agents/hooks, and VS Code Copilot .github/ output contracts evolve independently
+      encapsulatedByLayer: compiler
+      encapsulatedModules:
+        - src/compiler/antigravity.ts
+        - src/compiler/claude-code.ts
+        - src/compiler/copilot-vscode.ts
+      likelihood: high
+    - id: ide-telemetry-formats
+      name: IDE Session & Telemetry Formats
+      changeDriver: Host IDE transcript, protobuf, and subagent spawn formats shift across IDE releases
+      encapsulatedByLayer: telemetry
+      encapsulatedModules:
+        - src/telemetry/antigravity.ts
+        - src/telemetry/claude-code.ts
+        - src/telemetry/copilot-vscode.ts
+      likelihood: high
+    - id: model-catalog-routing
+      name: Model Catalog & Host Policies
+      changeDriver: 3-layer Model Index catalogs, pricing tables, and per-IDE routing policies update frequently
+      encapsulatedByLayer: models
+      encapsulatedModules:
+        - src/models/resolve.ts
+        - src/models/store.ts
+        - src/models/pricing.ts
+      likelihood: medium
+  coreUseCases:
+    - id: ide-sync-flow
+      name: CLI -> Compiler -> Templates -> Schema
+      chain:
+        - server-cli-mcp
+        - compiler
+        - templates
+        - schema
+    - id: live-studio-telemetry
+      name: Clients -> Server/MCP -> Telemetry -> Models
+      chain:
+        - clients
+        - server-cli-mcp
+        - telemetry
+        - models
+    - id: board-mutation-flow
+      name: Clients -> Server/MCP -> Board -> Models
+      chain:
+        - clients
+        - server-cli-mcp
+        - board
+        - models
+  invariants:
+    - id: atomic-file-locks
+      severity: P0
+      rule: board.json/model-index/team.yaml use atomic locks + stale recovery.
+      enforcedBy: code-review
+    - id: ci-determinism-layer0-layer2
+      severity: P0
+      rule: compileTeam/sync/doctor merge Layer 0+2 only (never Layer 1 in CI).
+      enforcedBy: code-review
+    - id: core-token-efficiency
+      severity: P0
+      rule: Blueprints, rules, and .agent-team/ retain token-efficiency skill.
+      enforcedBy: code-review
+    - id: embed-ide-workspace-scoping
+      severity: P0
+      rule: embed=1 scopes UI/APIs/counts to host IDE + workspace.
+      enforcedBy: code-review
+    - id: orchestrator-readonly-3layer
+      severity: P0
+      rule: orchestrator strips edit/write/shell; hooks guard board.json.
+      enforcedBy: code-review
+    - id: semver-lockstep
+      severity: P0
+      rule: Version matches across root, extension, and web package.json; VSIX derives it.
+      enforcedBy: qa-gate
+    - id: fold7-responsive-layout
+      severity: P1
+      rule: Web UI preserves <640px 100dvh, 640-1020px 1fr 1fr hinge, >=1021px desktop.
+      enforcedBy: code-review
+    - id: live-execution-checklist
+      severity: P1
+      rule: Compiled rules & Antigravity plugin retain live checklist for >=3 phase tasks.
+      enforcedBy: code-review
+  fitnessFunctions:
+    mode: warn
+    linter: auto
+  runtimeVerification:
+    appmap:
+      enabled: false
+      mode: off
+      goldTracesDir: gold_traces
+      configPath: appmap.yml
+      skills:
+        - appmap-review
+        - appmap-analyze
+process:
+  preset: agile-scrum
+  summary: Agile Scrum delivery workflow with tiered ceremony rigor, ADR
+    governance, and mandatory QA gate.
+  phases:
+    - id: sprint-triage
+      name: Sprint Triage
+      boardStage: ready
+      ownerRoles:
+        - orchestrator
+      requiredArtifacts:
+        - acceptance-criteria
+      exitCriteria:
+        - Item scoped with clear AC and dependencies
+      advisoryOnly: true
+    - id: design-spec
+      name: Design & Spec
+      boardStage: design
+      ownerRoles:
+        - architect
+        - ux-designer
+      requiredArtifacts:
+        - tech-spec
+      exitCriteria:
+        - Architecture and UX contracts reviewed per rigor tier
+      advisoryOnly: true
+    - id: sprint-dev
+      name: Sprint Development
+      boardStage: dev
+      ownerRoles:
+        - backend-engineer
+        - frontend-engineer
+      requiredArtifacts:
+        - unit-tests
+      exitCriteria:
+        - Implementation and focused unit tests pass
+      advisoryOnly: true
+    - id: review-qa
+      name: Review & QA
+      boardStage: test
+      ownerRoles:
+        - code-reviewer
+        - qa-validator
+      requiredArtifacts:
+        - code-review
+        - testrun
+      exitCriteria:
+        - Code review and formal QA testrun pass
+      advisoryOnly: true
+    - id: sprint-done
+      name: Sprint Done
+      boardStage: done
+      ownerRoles:
+        - orchestrator
+      requiredArtifacts: []
+      exitCriteria:
+        - QA gate satisfied and item marked done
+      advisoryOnly: true
+  ceremonyPolicy:
+    defaultTier: standard
+    skipInterviewWhenSpecExists: true
+    intentLevelPlansOnly: true
+    reverseConsistencyCheck: true
+    advisoryStageGates: true
+    tiers:
+      trivial:
+        requireSpec: false
+        requireCodeReview: false
+        requireAdr: false
+        requireQaGate: true
+      standard:
+        requireSpec: true
+        requireCodeReview: true
+        requireAdr: false
+        requireQaGate: true
+      architectural:
+        requireSpec: true
+        requireCodeReview: true
+        requireAdr: true
+        requireQaGate: true
+  adr:
+    enabled: true
+    directory: docs/adr
+    statuses:
+      - Proposed
+      - Accepted
+      - Deprecated
+      - Superseded
+    requireForRigorTiers:
+      - architectural
+  volatilityAudit:
+    enabled: true
+    reportMode: ephemeral-html
+    handoffToGrillMe: true
+    includeGitChurnAnalysis: true
+  standardsDiscovery:
+    mode: curated-brownfield
+    discoveredStandards:
+      - AGENTS.md — Workspace invariants (embed=1 scoping, SemVer lockstep, mockups gallery, live checklist)
+      - docs/specs/project-process-architecture.md — Per-project methodology & architecture profile spec
+      - .agent-team/skills/architecture-review/SKILL.md — Module boundaries, lock contracts & P0/P1/P2 rubric
+      - docs/adr/ — MADR-inspired ADRs for architectural-tier changes
+      - scripts/check-version-lockstep.mjs — SemVer lockstep check across root, web/, and extension/
+    specDirectory: docs/specs

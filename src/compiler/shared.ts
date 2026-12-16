@@ -291,7 +291,7 @@ export function loadManifestSkills(
   return loaded;
 }
 
-function sanitizeManagedMarkdownField(
+export function sanitizeManagedMarkdownField(
   raw: string,
   options?: { inlineCode?: boolean; tableCell?: boolean },
 ): string {
@@ -299,6 +299,10 @@ function sanitizeManagedMarkdownField(
     .replace(/[\r\n\u2028\u2029\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, " ")
     .replace(/<!--/g, "&lt;!--")
     .replace(/-->/g, "--&gt;")
+    .replace(
+      /<(\/?(?:script|iframe|style|object|embed|svg|img|link|meta|base|form|input|button|a|div|span)\b)/gi,
+      "&lt;$1",
+    )
     .trim();
   if (options?.inlineCode) {
     clean = clean.replace(/`/g, "'");
@@ -307,6 +311,240 @@ function sanitizeManagedMarkdownField(
     clean = clean.replace(/\|/g, "\\|");
   }
   return clean;
+}
+
+const METHODOLOGY_PROFILE_MAX_CHARS = 1800;
+
+const SEVERITY_ORDER: Record<"P0" | "P1" | "P2", number> = {
+  P0: 0,
+  P1: 1,
+  P2: 2,
+};
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  if (maxLen <= 3) return text.slice(0, maxLen);
+  return `${text.slice(0, maxLen - 3).trimEnd()}...`;
+}
+
+export function truncateProfileBlock(
+  lines: string[],
+  maxChars = METHODOLOGY_PROFILE_MAX_CHARS,
+): string {
+  if (lines.length === 0 || maxChars <= 0) return "";
+  const full = lines.join("\n");
+  if (full.length <= maxChars) return full;
+
+  const suffix = "- _Full profile in `skills/architecture-review/SKILL.md`._";
+  const kept = [...lines];
+  while (kept.length > 1) {
+    kept.pop();
+    const candidate = `${kept.join("\n")}\n${suffix}`;
+    if (candidate.length <= maxChars) {
+      return candidate;
+    }
+  }
+  const base = kept.join("\n");
+  if (base.length <= maxChars) return base;
+  return truncateText(base, maxChars);
+}
+
+export function renderMethodologyRulesSection(manifest: TeamManifest): string {
+  const arch = manifest.architecture;
+  const proc = manifest.process;
+  if (!arch && !proc) {
+    return "";
+  }
+
+  const lines: string[] = ["## Architecture & Process Profile"];
+
+  if (arch) {
+    const safePreset = sanitizeManagedMarkdownField(arch.preset, {
+      inlineCode: true,
+    });
+    const safeStrategy = sanitizeManagedMarkdownField(
+      arch.decompositionStrategy,
+      { inlineCode: true },
+    );
+
+    const orderedLayers = [...arch.layers].sort((a, b) => {
+      if (a.isCrossCutting !== b.isCrossCutting) {
+        return a.isCrossCutting ? 1 : -1;
+      }
+      const rankDiff = (a.rank ?? 50) - (b.rank ?? 50);
+      return rankDiff !== 0 ? rankDiff : compareCodeUnits(a.id, b.id);
+    });
+    const primaryLayers = orderedLayers
+      .filter((l) => !l.isCrossCutting)
+      .map((l) => `\`${sanitizeManagedMarkdownField(l.id, { inlineCode: true })}\``);
+    const crossLayers = orderedLayers
+      .filter((l) => l.isCrossCutting)
+      .map((l) => `\`${sanitizeManagedMarkdownField(l.id, { inlineCode: true })}\``);
+    const layerSummaryParts: string[] = [];
+    if (primaryLayers.length > 0) {
+      layerSummaryParts.push(primaryLayers.join(" -> "));
+    }
+    if (crossLayers.length > 0) {
+      layerSummaryParts.push(`(+ ${crossLayers.join(", ")})`);
+    }
+    const layerSummary =
+      layerSummaryParts.length > 0
+        ? ` — Layers: ${layerSummaryParts.join(" ")}`
+        : "";
+
+    lines.push(
+      `- **Architecture:** \`${safePreset}\` (strategy: \`${safeStrategy}\`, closedLayers: \`${arch.closedLayers}\`, callChainValidation: \`${arch.callChainValidation}\`)${layerSummary}`,
+    );
+
+    const activeCallRules = [...arch.callRules]
+      .filter((r) => r.mode !== "forbidden")
+      .sort((a, b) => {
+        const fromCmp = compareCodeUnits(a.from, b.from);
+        if (fromCmp !== 0) return fromCmp;
+        const toCmp = compareCodeUnits(a.to, b.to);
+        return toCmp !== 0 ? toCmp : compareCodeUnits(a.mode, b.mode);
+      });
+    if (activeCallRules.length > 0) {
+      const maxRules = 8;
+      const shownRules = activeCallRules.slice(0, maxRules).map((r) => {
+        const from = sanitizeManagedMarkdownField(r.from, { inlineCode: true });
+        const to = sanitizeManagedMarkdownField(r.to, { inlineCode: true });
+        const mode = sanitizeManagedMarkdownField(r.mode);
+        return `\`${from}->${to}\` (${mode})`;
+      });
+      const overflow =
+        activeCallRules.length > maxRules
+          ? ` (+${activeCallRules.length - maxRules} more)`
+          : "";
+      lines.push(
+        `- **Key Call Rules:** ${shownRules.join(", ")}${overflow}; full matrix & volatility axes in \`skills/architecture-review/SKILL.md\`.`,
+      );
+    } else if (arch.layers.length > 0) {
+      lines.push(
+        "- **Call Matrix & Volatility Axes:** See `skills/architecture-review/SKILL.md`.",
+      );
+    }
+
+    const sortedInvariants = [...arch.invariants].sort((a, b) => {
+      const sevDiff = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
+      return sevDiff !== 0 ? sevDiff : compareCodeUnits(a.id, b.id);
+    });
+    const priorityInvariants = sortedInvariants.filter(
+      (inv) => inv.severity === "P0" || inv.severity === "P1",
+    );
+    const topSource =
+      priorityInvariants.length > 0 ? priorityInvariants : sortedInvariants;
+    const maxInvariants = 5;
+    const topInvariants = topSource.slice(0, maxInvariants);
+    if (topInvariants.length > 0) {
+      lines.push("- **Top Invariants:**");
+      for (const inv of topInvariants) {
+        const safeId = sanitizeManagedMarkdownField(inv.id, {
+          inlineCode: true,
+        });
+        const safeEnf = sanitizeManagedMarkdownField(inv.enforcedBy, {
+          inlineCode: true,
+        });
+        const safeRule = truncateText(
+          sanitizeManagedMarkdownField(inv.rule),
+          120,
+        );
+        lines.push(`  - \`[${inv.severity}]\` \`${safeId}\` (\`${safeEnf}\`): ${safeRule}`);
+      }
+      const remainingCount = sortedInvariants.length - topInvariants.length;
+      if (remainingCount > 0) {
+        lines.push(
+          `  - _+${remainingCount} more in \`skills/architecture-review/SKILL.md\`._`,
+        );
+      }
+    }
+
+    const hooks: string[] = [];
+    if (
+      arch.fitnessFunctions &&
+      (arch.fitnessFunctions.mode !== "off" ||
+        (arch.fitnessFunctions.linter !== "auto" &&
+          arch.fitnessFunctions.linter !== "none"))
+    ) {
+      const safeLinter = sanitizeManagedMarkdownField(
+        arch.fitnessFunctions.linter,
+        { inlineCode: true },
+      );
+      const safeMode = sanitizeManagedMarkdownField(
+        arch.fitnessFunctions.mode,
+        { inlineCode: true },
+      );
+      hooks.push(`Fitness: \`${safeLinter}\` (\`${safeMode}\`)`);
+    }
+    if (arch.runtimeVerification?.appmap?.enabled) {
+      const appmap = arch.runtimeVerification.appmap;
+      const safeAppMode = sanitizeManagedMarkdownField(appmap.mode, {
+        inlineCode: true,
+      });
+      const safeGold = sanitizeManagedMarkdownField(appmap.goldTracesDir, {
+        inlineCode: true,
+      });
+      hooks.push(`AppMap: \`${safeAppMode}\` (\`${safeGold}\`)`);
+    }
+    if (hooks.length > 0) {
+      lines.push(`- **Verification Hooks:** ${hooks.join("; ")}`);
+    }
+    if (arch.glossary?.enabled === true) {
+      const safeGlossaryPath = sanitizeManagedMarkdownField(
+        arch.glossary.path ?? "docs/GLOSSARY.md",
+        { inlineCode: true },
+      );
+      const maxBytes =
+        typeof arch.glossary.maxBytes === "number" &&
+        Number.isFinite(arch.glossary.maxBytes)
+          ? Math.trunc(arch.glossary.maxBytes)
+          : 4096;
+      lines.push(
+        `- **Domain Glossary:** \`${safeGlossaryPath}\` (read on-demand in \`design\`/review; keep <= ${maxBytes} B)`,
+      );
+    }
+  }
+
+  if (proc) {
+    const safeProcPreset = sanitizeManagedMarkdownField(proc.preset, {
+      inlineCode: true,
+    });
+    const policy = proc.ceremonyPolicy;
+    const safeTier = sanitizeManagedMarkdownField(policy.defaultTier, {
+      inlineCode: true,
+    });
+    const adrEnabled = proc.adr?.enabled !== false;
+    const adrDir = sanitizeManagedMarkdownField(
+      proc.adr?.directory ?? "docs/adr",
+      { inlineCode: true },
+    );
+    const adrSummary = adrEnabled ? `, ADR: \`${adrDir}\`` : "";
+    const volSummary = proc.volatilityAudit?.enabled
+      ? ", VolatilityAudit: `enabled` (`skills/volatility-audit/SKILL.md`)"
+      : "";
+    lines.push(
+      `- **Process:** \`${safeProcPreset}\` (defaultTier: \`${safeTier}\`, skipInterviewWhenSpecExists: \`${policy.skipInterviewWhenSpecExists}\`, intentLevelPlansOnly: \`${policy.intentLevelPlansOnly}\`, reverseConsistencyCheck: \`${policy.reverseConsistencyCheck}\`, advisoryStageGates: \`${policy.advisoryStageGates}\`${adrSummary}${volSummary})`,
+    );
+
+    if (proc.phases.length > 0) {
+      const phaseMap = proc.phases
+        .map((p) => {
+          const stage = sanitizeManagedMarkdownField(p.boardStage, {
+            inlineCode: true,
+          });
+          const id = sanitizeManagedMarkdownField(p.id, { inlineCode: true });
+          return `\`${stage}:${id}\``;
+        })
+        .join(" -> ");
+      lines.push(`- **Phases:** ${phaseMap}`);
+    }
+  }
+
+  return truncateProfileBlock(lines, METHODOLOGY_PROFILE_MAX_CHARS);
 }
 
 function formatResolvedCell(resolved: ResolvedRoleModel): string {
@@ -422,6 +660,10 @@ export function renderSharedTeamRules(
   const safeRoutingPolicy = sanitizeManagedMarkdownField(routingSummary.policy, {
     inlineCode: true,
   });
+  const methodologySection = renderMethodologyRulesSection(manifest);
+  const methodologyLines = methodologySection
+    ? [methodologySection, ""]
+    : [];
 
   return [
     `# ${safeProjectTitle} — Agent Studio Team Rules`,
@@ -442,6 +684,7 @@ export function renderSharedTeamRules(
       ? checkpointLines
       : ["- Define verification checkpoints in `.agent-team/team.yaml`."]),
     "",
+    ...methodologyLines,
     "## Model Routing & Host Compatibility",
     `- **Policy:** \`${safeRoutingPolicy}\` (\`respectBuiltInOrchestrators: ${routingSummary.respectBuiltInOrchestrators}\`, \`allowSubagentModelHints: ${routingSummary.allowSubagentModelHints}\`, \`copilotHandoffModels: ${routingSummary.copilotHandoffModels}\`)`,
     "- **Antigravity (`/swarm` & UI Picker):** Pass `Model: \"inherit\"` during `/swarm` or when the user explicitly requests a specific model for that subagent; otherwise honor portable role tier enums (`flash_lite`/`flash`/`pro`) so routine QA, board/MCP checks, shell runs, and read/search work stay on `balanced`/`fast` and never inherit a Coordinator's `reasoning` model.",

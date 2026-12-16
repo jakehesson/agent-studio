@@ -330,7 +330,10 @@ function buildStockMarkdownMap(
     map.set(key, renderer());
   }
 
-  for (const skill of getDefaultSkills(detected)) {
+  for (const skill of getDefaultSkills(detected, manifest)) {
+    if (skill.id === "adr" && manifest.process?.adr?.enabled === false) {
+      continue;
+    }
     const key = normalizeUpgradeStateKey(`${skill.relDir}/SKILL.md`);
     map.set(key, skill.content);
   }

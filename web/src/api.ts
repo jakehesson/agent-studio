@@ -1,5 +1,8 @@
 import type {
+  ArchitectureProfile,
   BoardApiResponse,
+  BoardCriticalPathReport,
+  BoardCriticalPathResponse,
   BoardData,
   BoardItem,
   BoardUninstallHandling,
@@ -23,11 +26,18 @@ import type {
   FeedbackStatusResponse,
   FeedbackSubmissionPayload,
   FeedbackSubmitResult,
+  FitnessCodegenFormatInput,
+  FitnessConfigOverwriteError as FitnessConfigOverwriteErrorResponse,
+  FitnessMode,
+  GlossaryScaffoldResult,
+  GlossaryStatus,
   HostIde,
   IdeFilter,
   IdeHealthCard,
   IdeModelOverride,
   IdeSource,
+  LayerScanReport,
+  MethodologyConflictResponse,
   MockupActivityPhase,
   MockupActivityStep,
   MockupAgentActivity,
@@ -47,7 +57,10 @@ import type {
   ModelIndexView,
   ModelRoutingPolicy,
   ModelTier,
+  PatchTeamMethodologyRequest,
+  PatchTeamMethodologyResponse,
   PendingHumanPrompt,
+  ProcessProfile,
   PromptStatus,
   RegisteredProject,
   RetrospectiveHistoryResponse,
@@ -55,6 +68,7 @@ import type {
   SessionSnapshot,
   SessionsResponse,
   TeamDetailsResponse,
+  TeamMethodologyResponse,
   TestrunRecord,
   UninstallExecuteResponse,
   UninstallPlan,
@@ -67,6 +81,7 @@ import type {
   WorkspaceInitRequest,
   WorkspaceInitResponse,
   WorkspaceSetupStatus,
+  WriteFitnessConfigResult,
 } from "./types.js";
 import {
   normalizePendingHumanPrompt,
@@ -1780,6 +1795,11 @@ export async function fetchBoard(opts: {
             : undefined,
         };
 
+  const criticalPath =
+    raw.criticalPath && typeof raw.criticalPath === "object"
+      ? (raw.criticalPath as BoardCriticalPathReport)
+      : undefined;
+
   return {
     ok: raw.ok !== false,
     project: projectId,
@@ -1788,10 +1808,111 @@ export async function fetchBoard(opts: {
     counts,
     openBugs: openBugsFromApi,
     qaGate,
+    ...(criticalPath ? { criticalPath } : {}),
     ...(workspaceStatus ? { workspaceStatus } : {}),
     ...(errorCode ? { errorCode } : {}),
     error: typeof raw.error === "string" ? raw.error : undefined,
   };
+}
+
+function emptyBoardCriticalPathReport(sprint: string | null = null): BoardCriticalPathReport {
+  return {
+    ok: true,
+    sprint,
+    hasCycle: false,
+    cycles: [],
+    bottleneckThreshold: 3,
+    projectDuration: 0,
+    criticalPathLength: 0,
+    criticalRemainingPoints: 0,
+    criticalPath: [],
+    ignoredDeps: [],
+    items: [],
+    evm: {
+      plannedPoints: 0,
+      earnedPoints: 0,
+      inProgressPoints: 0,
+      remainingPoints: 0,
+      completionRatio: 0,
+      spi: 0,
+      criticalPathLength: 0,
+      criticalRemainingPoints: 0,
+      blockedCriticalCount: 0,
+    },
+  };
+}
+
+export async function getBoardCriticalPath(
+  opts: {
+    project?: string;
+    workspace?: string;
+    sprint?: string;
+    includeDone?: boolean;
+    bottleneckThreshold?: number;
+    embed?: boolean;
+    fallbackReport?: BoardCriticalPathReport | null;
+  } = {}
+): Promise<BoardCriticalPathResponse> {
+  if (mcpTransport) {
+    if (opts.fallbackReport) {
+      return {
+        ok: true,
+        projectId: opts.project ?? null,
+        sprint: opts.fallbackReport.sprint,
+        projectDesignEnabled: true,
+        report: opts.fallbackReport,
+      };
+    }
+    const raw = await callMcpToolAllowStructuredError<Record<string, unknown>>(
+      "app_get_board",
+      {
+        project: mcpProjectArg(opts.project),
+        workspace: opts.workspace,
+        sprint: opts.sprint,
+        showDone: opts.includeDone ?? true,
+      }
+    );
+    const projObj = asRecord(raw.project);
+    const projectId =
+      typeof raw.project === "string"
+        ? raw.project
+        : typeof projObj.id === "string"
+          ? projObj.id
+          : opts.project ?? null;
+    const rawCp =
+      raw.criticalPath && typeof raw.criticalPath === "object"
+        ? (raw.criticalPath as BoardCriticalPathReport)
+        : null;
+    if (rawCp) {
+      return {
+        ok: true,
+        projectId,
+        sprint: rawCp.sprint ?? opts.sprint ?? null,
+        projectDesignEnabled: true,
+        report: rawCp,
+      };
+    }
+    return {
+      ok: true,
+      projectId,
+      sprint: opts.sprint ?? null,
+      projectDesignEnabled: false,
+      report: emptyBoardCriticalPathReport(opts.sprint ?? null),
+    };
+  }
+  return fetchJson<BoardCriticalPathResponse>(
+    `/api/board/critical-path${qs({
+      project: opts.project || undefined,
+      workspace: opts.workspace || undefined,
+      sprint: opts.sprint || undefined,
+      includeDone: opts.includeDone ? "1" : undefined,
+      bottleneckThreshold:
+        opts.bottleneckThreshold !== undefined
+          ? String(opts.bottleneckThreshold)
+          : undefined,
+      embed: opts.embed ? "1" : undefined,
+    })}`
+  );
 }
 
 function deriveClientMockupSlug(relOrFile: string): string {
@@ -2424,6 +2545,12 @@ export async function fetchTeam(opts: {
       raw.modelIndexSummary && typeof raw.modelIndexSummary === "object"
         ? (raw.modelIndexSummary as TeamDetailsResponse["modelIndexSummary"])
         : undefined,
+    ...(raw.architecture && typeof raw.architecture === "object"
+      ? { architecture: raw.architecture as ArchitectureProfile }
+      : {}),
+    ...(raw.process && typeof raw.process === "object"
+      ? { process: raw.process as ProcessProfile }
+      : {}),
     ...(workspaceStatus ? { workspaceStatus } : {}),
     ...(errorCode ? { errorCode } : {}),
     ...(errorMsg ? { error: errorMsg } : {}),
@@ -2560,6 +2687,355 @@ export async function patchTeamRouting(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export class MethodologyConflictError extends Error {
+  public readonly status = 409;
+  public readonly errorCode = "CUSTOM_RULES_OVERWRITE_REQUIRED" as const;
+  public readonly conflicts: string[];
+
+  constructor(message: string, conflicts: string[]) {
+    super(
+      message ||
+        "Customized architecture or process rules would be overwritten by this preset."
+    );
+    this.name = "MethodologyConflictError";
+    this.conflicts = Array.isArray(conflicts) ? [...conflicts] : [];
+  }
+}
+
+export function isMethodologyConflictError(
+  err: unknown
+): err is MethodologyConflictError {
+  if (err instanceof MethodologyConflictError) return true;
+  if (!err || typeof err !== "object") return false;
+  const rec = err as Record<string, unknown>;
+  return (
+    rec.errorCode === "CUSTOM_RULES_OVERWRITE_REQUIRED" &&
+    Array.isArray(rec.conflicts)
+  );
+}
+
+export async function getTeamMethodology(
+  opts: {
+    project?: string;
+    workspace?: string;
+    embed?: boolean;
+  } = {}
+): Promise<TeamMethodologyResponse> {
+  if (mcpTransport) {
+    const team = await fetchTeam({
+      project: opts.project,
+      workspace: opts.workspace,
+    });
+    const emptyAppMap = {
+      configPresent: false,
+      configPath: "appmap.yml",
+      goldTracesPresent: false,
+      goldTracesDir: "gold_traces",
+      skillsInstalled: [],
+      missingSkills: ["appmap-review", "appmap-analyze", "appmap-diagram"] as const,
+      skillLocations: {},
+    };
+    return {
+      ok: true,
+      projectId: team.project.id || opts.project || null,
+      projectRoot: team.project.root || opts.workspace || "",
+      workspaceRoot: team.project.root || opts.workspace || "",
+      configured: team.hasManifest,
+      architecture: team.architecture ?? null,
+      process: team.process ?? null,
+      presets: {
+        architecture: [],
+        process: [],
+      },
+      fitness: {
+        stack: "generic",
+        recommendations: [],
+      },
+      appmap: {
+        ...emptyAppMap,
+        missingSkills: [...emptyAppMap.missingSkills],
+      },
+      companions: {
+        catalog: [],
+        configured: team.architecture?.companions ?? {},
+        contextTax: {
+          enabledIds: [],
+          enabledMcpIds: [],
+          enabledMcpCount: 0,
+          totalEstTokens: 0,
+          level: "green",
+          warnings: [],
+        },
+      },
+      glossaryStatus: {
+        enabled: Boolean(team.architecture?.glossary?.enabled),
+        path: team.architecture?.glossary?.path ?? "docs/GLOSSARY.md",
+        exists: false,
+        bytes: 0,
+        maxBytes: team.architecture?.glossary?.maxBytes ?? 4096,
+        status: team.architecture?.glossary?.enabled ? "missing" : "disabled",
+        warnings: [],
+      },
+      builtinLayerScan: null,
+      builtinLayerScanError: null,
+      recommendations: {
+        stack: "generic",
+        fitness: [],
+        appmap: {
+          ...emptyAppMap,
+          missingSkills: [...emptyAppMap.missingSkills],
+        },
+      },
+      callChainValidation: {
+        ok: true,
+        enabled: Boolean(team.architecture?.callChainValidation),
+        issues: [],
+      },
+      compiledPreview: {
+        markdown: "",
+        chars: 0,
+        estTokens: 0,
+        maxChars: 1800,
+      },
+    };
+  }
+  return fetchJson<TeamMethodologyResponse>(
+    `/api/team/methodology${qs({
+      project: opts.project || undefined,
+      workspace: opts.workspace || undefined,
+      embed: opts.embed ? "1" : undefined,
+    })}`
+  );
+}
+
+export async function patchTeamMethodology(
+  payload: PatchTeamMethodologyRequest,
+  opts: {
+    project?: string;
+    workspace?: string;
+    embed?: boolean;
+  } = {}
+): Promise<PatchTeamMethodologyResponse> {
+  if (mcpTransport) {
+    throw new Error(
+      "Methodology updates are read-only in MCP App mode. Run `agent-studio methodology apply-preset` or `set` in terminal."
+    );
+  }
+  const body: PatchTeamMethodologyRequest = {
+    ...payload,
+    ...(payload.project === undefined && opts.project
+      ? { project: opts.project }
+      : {}),
+    ...(payload.workspace === undefined && opts.workspace
+      ? { workspace: opts.workspace }
+      : {}),
+  };
+  const url = `/api/team/methodology${qs({
+    embed: opts.embed ? "1" : undefined,
+  })}`;
+  const { status, data } = await fetchJsonAllowStatuses<
+    PatchTeamMethodologyResponse | MethodologyConflictResponse
+  >(url, [409], {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (
+    status === 409 ||
+    (data as MethodologyConflictResponse).errorCode ===
+      "CUSTOM_RULES_OVERWRITE_REQUIRED"
+  ) {
+    const conflictData = data as MethodologyConflictResponse;
+    throw new MethodologyConflictError(
+      conflictData.error || "Customized rules require confirmation to overwrite.",
+      Array.isArray(conflictData.conflicts) ? conflictData.conflicts : []
+    );
+  }
+  return data as PatchTeamMethodologyResponse;
+}
+
+export class FitnessConfigOverwriteError extends Error {
+  public readonly status = 409;
+  public readonly errorCode = "FITNESS_CONFIG_OVERWRITE_REQUIRED" as const;
+  public readonly path: string;
+  public readonly reason: string;
+
+  constructor(message: string, targetPath: string, reason: string) {
+    super(
+      message ||
+        `Fitness config "${targetPath || "target"}" requires explicit overwrite confirmation.`
+    );
+    this.name = "FitnessConfigOverwriteError";
+    this.path = targetPath || "";
+    this.reason = reason || "";
+  }
+}
+
+export function isFitnessConfigOverwriteError(
+  err: unknown
+): err is FitnessConfigOverwriteError {
+  if (err instanceof FitnessConfigOverwriteError) return true;
+  if (!err || typeof err !== "object") return false;
+  const rec = err as Record<string, unknown>;
+  return (
+    rec.errorCode === "FITNESS_CONFIG_OVERWRITE_REQUIRED" &&
+    typeof rec.path === "string"
+  );
+}
+
+export async function generateFitnessConfig(
+  payload: {
+    project?: string;
+    workspace?: string;
+    format?: FitnessCodegenFormatInput;
+    outPath?: string;
+    dryRun?: boolean;
+    force?: boolean;
+    confirmOverwrite?: boolean;
+  },
+  opts: {
+    project?: string;
+    workspace?: string;
+    embed?: boolean;
+  } = {}
+): Promise<WriteFitnessConfigResult> {
+  if (mcpTransport) {
+    throw new Error(
+      "Boundary linter config generation is read-only in MCP App mode. Run `agent-studio methodology generate-fitness` in terminal."
+    );
+  }
+  const body = {
+    ...payload,
+    ...(payload.project === undefined && opts.project
+      ? { project: opts.project }
+      : {}),
+    ...(payload.workspace === undefined && opts.workspace
+      ? { workspace: opts.workspace }
+      : {}),
+  };
+  const url = `/api/team/methodology/generate-fitness${qs({
+    embed: opts.embed ? "1" : undefined,
+  })}`;
+  const { status, data } = await fetchJsonAllowStatuses<
+    WriteFitnessConfigResult | FitnessConfigOverwriteErrorResponse
+  >(url, [409], {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (
+    status === 409 ||
+    (data as FitnessConfigOverwriteErrorResponse).errorCode ===
+      "FITNESS_CONFIG_OVERWRITE_REQUIRED"
+  ) {
+    const errData = data as FitnessConfigOverwriteErrorResponse;
+    throw new FitnessConfigOverwriteError(
+      errData.error ||
+        `Existing file "${errData.path}" would be overwritten.`,
+      errData.path || "",
+      errData.reason || "Existing unmanaged or modified file"
+    );
+  }
+  return data as WriteFitnessConfigResult;
+}
+
+export async function runLayerScan(
+  payload: {
+    project?: string;
+    workspace?: string;
+    baselineFile?: string;
+    writeBaseline?: boolean;
+    mode?: FitnessMode;
+  } = {},
+  opts: {
+    project?: string;
+    workspace?: string;
+    embed?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  scan: LayerScanReport;
+  baselineWritten?: {
+    baselineFile: string;
+    baselinePath: string;
+    absPath: string;
+    count: number;
+  };
+}> {
+  if (mcpTransport) {
+    if (payload.writeBaseline) {
+      throw new Error(
+        "Writing layer scan baselines is read-only in MCP App mode. Run `agent-studio methodology scan-layers --write-baseline` in terminal."
+      );
+    }
+    throw new Error(
+      "On-demand layer scan requires HTTP Studio or CLI (`agent-studio methodology scan-layers`)."
+    );
+  }
+  const body = {
+    ...payload,
+    ...(payload.project === undefined && opts.project
+      ? { project: opts.project }
+      : {}),
+    ...(payload.workspace === undefined && opts.workspace
+      ? { workspace: opts.workspace }
+      : {}),
+  };
+  return fetchJson(
+    `/api/team/methodology/scan-layers${qs({
+      embed: opts.embed ? "1" : undefined,
+    })}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export async function scaffoldGlossary(
+  payload: {
+    project?: string;
+    workspace?: string;
+    force?: boolean;
+    path?: string;
+  } = {},
+  opts: {
+    project?: string;
+    workspace?: string;
+    embed?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  result: GlossaryScaffoldResult;
+  glossaryStatus: GlossaryStatus;
+}> {
+  if (mcpTransport) {
+    throw new Error(
+      "Glossary scaffolding is read-only in MCP App mode. Run `agent-studio methodology set --glossary-enabled true --scaffold-glossary` in terminal."
+    );
+  }
+  const body = {
+    ...payload,
+    ...(payload.project === undefined && opts.project
+      ? { project: opts.project }
+      : {}),
+    ...(payload.workspace === undefined && opts.workspace
+      ? { workspace: opts.workspace }
+      : {}),
+  };
+  return fetchJson(
+    `/api/team/methodology/scaffold-glossary${qs({
+      embed: opts.embed ? "1" : undefined,
+    })}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
 }
 
 function inferMigrationWarningIde(text: string): IdeSource | undefined {

@@ -2,6 +2,7 @@
 import {
   WorkspaceNotConfiguredError,
   boardAdd,
+  boardCriticalPath,
   boardGate,
   boardHandoff,
   boardHandoffPack,
@@ -38,6 +39,7 @@ import { runContextPoolCli } from "./commands/context-pool.js";
 import { emitWorkspaceGuardError } from "./commands/guard.js";
 import { runHookEmit } from "./commands/hook-emit.js";
 import { runInit } from "./commands/init.js";
+import { runMethodologyCli } from "./commands/methodology.js";
 import { runModelsCli } from "./commands/models.js";
 import { runServe } from "./commands/serve.js";
 import { runSync } from "./commands/sync.js";
@@ -148,11 +150,12 @@ function printHelp(): void {
       "  upgrade [--dry-run] [--diff] [--force] [--global] Safely upgrade .agent-team/, models & IDE adapters",
       "  uninstall [--dry-run] [--yes] [--scope ...]      Safely remove Agent Studio while preserving pre-existing AI files",
       "  models <op> [options]                            Manage Model Index & routing (show|set-tier|set-role|set-policy|set-questions|upsert|discover|adopt|reset)",
+      "  methodology <op> [options]                       Manage architecture & process methodology (presets|show|apply-preset|set)",
       "  doctor [--project <id|dir>] [--json] [--gitignore ...] Validate schemas, drift, MCP/hooks & solo gitignore",
       "  serve [--port 8767] [--host 127.0.0.1] [--open]  Launch unified single-port Web Studio (Live, Board, Mockups, Doctor)",
       "  mcp [--project <id|path>]                        Run stdio MCP server (JSON-RPC 2.0)",
       "  hook-emit --ide <ide> --event <type> [--port N]  Fast IDE hook telemetry & PreToolUse guardrail bridge",
-      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|handoff-pack|split|plan|gate|report)",
+      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|handoff-pack|split|plan|gate|report|critical-path)",
       "  testrun <op> [--project <id|path>] [...]         QA Testruns (start|record|step|close|list)",
       "  context-pool <op> [--project <id|path>] [...]    Shared Worker Context Pool (stats|list|get|put|pack|invalidate|prune)",
       "  projects <list|register|info> [options]          Manage ~/.agent-studio/projects.json",
@@ -479,6 +482,31 @@ async function runBoardCli(args: string[]): Promise<void> {
         writeFile: flagBool(flags, "write", "writeFile"),
       });
       break;
+    case "critical-path":
+    case "critical_path": {
+      const thresholdRaw = flagStr(
+        flags,
+        "bottleneck-threshold",
+        "bottleneckThreshold",
+        "threshold",
+      );
+      let bottleneckThreshold: number | undefined;
+      if (thresholdRaw !== undefined) {
+        const parsed = Number.parseInt(thresholdRaw, 10);
+        if (!Number.isFinite(parsed) || parsed < 1) {
+          throw new Error(
+            `Invalid --bottleneck-threshold "${thresholdRaw}": must be a positive integer`,
+          );
+        }
+        bottleneckThreshold = parsed;
+      }
+      res = await boardCriticalPath(ctx, {
+        sprint: flagStr(flags, "sprint"),
+        includeDone: flagBool(flags, "include-done", "includeDone"),
+        bottleneckThreshold,
+      });
+      break;
+    }
     default:
       throw new Error(`Unknown board subcommand: ${op}`);
   }
@@ -618,6 +646,11 @@ async function main(): Promise<void> {
 
   if (cmd === "models" || cmd === "model-index") {
     await runModelsCli(rest);
+    return;
+  }
+
+  if (cmd === "methodology") {
+    await runMethodologyCli(rest);
     return;
   }
 

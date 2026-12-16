@@ -17,8 +17,15 @@ import {
 } from "../schema/install-manifest.js";
 import {
   TeamManifestSchema,
+  getArchitecturePreset,
+  getProcessPreset,
   serializeTeamYaml,
+  type ArchitecturePresetId,
+  type ArchitectureProfile,
   type IdeTarget,
+  type ProcessPresetId,
+  type ProcessProfile,
+  type RigorTier,
   type TeamManifest,
 } from "../schema/team.js";
 import {
@@ -47,6 +54,9 @@ export interface BuildManifestOptions {
   description?: string;
   targets?: IdeTarget[];
   boardPath?: string;
+  archPreset?: ArchitecturePresetId;
+  processPreset?: ProcessPresetId;
+  rigorTier?: RigorTier;
 }
 
 export interface ScaffoldTeamOptions extends BuildManifestOptions {
@@ -69,6 +79,46 @@ export function buildDefaultTeamManifest(
     options?.targets && options.targets.length > 0
       ? options.targets
       : ["antigravity", "claude-code", "copilot-vscode"];
+
+  const architecture: ArchitectureProfile | undefined = options?.archPreset
+    ? (JSON.parse(
+        JSON.stringify(getArchitecturePreset(options.archPreset).profile),
+      ) as ArchitectureProfile)
+    : undefined;
+
+  let processProfile: ProcessProfile | undefined;
+  if (options?.processPreset || options?.rigorTier) {
+    const presetId: ProcessPresetId = options.processPreset ?? "agile-scrum";
+    processProfile = JSON.parse(
+      JSON.stringify(getProcessPreset(presetId).profile),
+    ) as ProcessProfile;
+    if (options.rigorTier) {
+      processProfile.ceremonyPolicy.defaultTier = options.rigorTier;
+    }
+  }
+
+  const defaultSkills: string[] = [
+    "skills/agile-board-workflow",
+    "skills/architecture-spec",
+    "skills/ux-review",
+    "skills/code-review",
+    "skills/architecture-review",
+    "skills/qa-validation",
+    "skills/token-efficiency",
+    "skills/model-routing",
+    "skills/team-setup",
+    "skills/handoff",
+    "skills/learn",
+    "skills/grill-me",
+    "skills/session-retrospective",
+  ];
+  const adrEnabled = processProfile?.adr?.enabled !== false;
+  if (adrEnabled) {
+    defaultSkills.splice(2, 0, "skills/adr");
+  }
+  if (processProfile?.volatilityAudit?.enabled) {
+    defaultSkills.push("skills/volatility-audit");
+  }
 
   const manifest = TeamManifestSchema.parse({
     schemaVersion: 1,
@@ -229,21 +279,9 @@ export function buildDefaultTeamManifest(
         capabilities: ["read", "search", "edit", "shell", "ask_user"],
       },
     ],
-    skills: [
-      "skills/agile-board-workflow",
-      "skills/architecture-spec",
-      "skills/ux-review",
-      "skills/code-review",
-      "skills/architecture-review",
-      "skills/qa-validation",
-      "skills/token-efficiency",
-      "skills/model-routing",
-      "skills/team-setup",
-      "skills/handoff",
-      "skills/learn",
-      "skills/grill-me",
-      "skills/session-retrospective",
-    ],
+    skills: defaultSkills,
+    ...(architecture ? { architecture } : {}),
+    ...(processProfile ? { process: processProfile } : {}),
   });
 
   return { manifest, detected };
@@ -507,7 +545,7 @@ export function scaffoldAgentTeam(
     writeIfAllowed(root, relPath, content, force, created, skipped, tracker);
   }
 
-  for (const skill of getDefaultSkills(detected)) {
+  for (const skill of getDefaultSkills(detected, manifest)) {
     const relPath = `.agent-team/${skill.relDir}/SKILL.md`;
     stockMarkdownEntries.push([relPath, skill.content]);
     writeIfAllowed(

@@ -362,3 +362,4 @@ export * from "./launcher.js";
 export * from "./provenance.js";
 export * from "./uninstall.js";
 export * from "./gitignore.js";
+export * from "./mcp-companions.js";

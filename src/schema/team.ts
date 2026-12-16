@@ -5,6 +5,19 @@ import {
   ModelTierSchema,
   SelectionPriorityMetricSchema,
 } from "./model-index.js";
+import {
+  ArchitectureProfileSchema,
+  ProcessProfileSchema,
+} from "./methodology.js";
+import {
+  SafeRelativePosixPathSchema,
+  SafeSlugSchema,
+  isSafeRelativePosixPath,
+} from "./primitives.js";
+
+export * from "./primitives.js";
+export * from "./methodology.js";
+export * from "./methodology-presets.js";
 
 export const IdeTargetSchema = z.enum([
   "antigravity",
@@ -123,27 +136,6 @@ export type WorkflowModelRouting = z.infer<typeof WorkflowModelRoutingSchema>;
 export const HumanQuestionsModeSchema = z.enum(["studio-mcp", "native-ide"]);
 export type HumanQuestionsMode = z.infer<typeof HumanQuestionsModeSchema>;
 
-export function isSafeRelativePosixPath(value: string): boolean {
-  if (!value || value.length === 0) return false;
-  if (/[\x00-\x1f\x7f]/.test(value)) return false;
-  if (value.includes("\\")) return false;
-  if (value.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(value)) return false;
-  const segments = value.split("/");
-  if (segments.some((seg) => seg.length === 0 || seg === "." || seg === "..")) {
-    return false;
-  }
-  return true;
-}
-
-export const SafeRelativePosixPathSchema = z
-  .string()
-  .min(1)
-  .refine(isSafeRelativePosixPath, {
-    message:
-      "Path must be a safe relative POSIX path without leading '/', drive letters, backslashes, '..', '.', or control characters.",
-  });
-
 export const WorkflowConfigSchema = z
   .object({
     boardPath: SafeRelativePosixPathSchema.default("pipeline/board.json"),
@@ -168,17 +160,6 @@ export const WorkflowConfigSchema = z
   })
   .passthrough();
 export type WorkflowConfig = z.infer<typeof WorkflowConfigSchema>;
-
-export const SafeSlugSchema = z
-  .string()
-  .min(1)
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, {
-    message:
-      "Identifier must start with an alphanumeric character and contain only letters, digits, '.', '_', or '-'.",
-  })
-  .refine((v) => !v.includes(".."), {
-    message: "Identifier must not contain '..'.",
-  });
 
 export const RosterEntrySchema = z
   .object({
@@ -240,6 +221,8 @@ export const TeamManifestSchema = z
     }),
     roster: z.array(RosterEntrySchema).min(1),
     skills: z.array(SafeRelativePosixPathSchema).default([]),
+    architecture: ArchitectureProfileSchema.optional(),
+    process: ProcessProfileSchema.optional(),
   })
   .passthrough();
 export type TeamManifest = z.infer<typeof TeamManifestSchema>;

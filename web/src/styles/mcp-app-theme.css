@@ -2690,3 +2690,246 @@ body {
   border-color: rgba(190, 18, 60, 0.48);
   color: #881337;
 }
+
+/* Team -> Process & Architecture (methodology) Light Mode Parity (WCAG AA >= 4.5:1) */
+:root[data-theme="light"] {
+  --role-entry-bg: #f0f9ff;
+  --role-entry-bd: #0284c7;
+  --role-orchestration-bg: #ecfdf5;
+  --role-orchestration-bd: #059669;
+  --role-domain-bg: #f5f3ff;
+  --role-domain-bd: #7c3aed;
+  --role-adapter-bg: #fffbeb;
+  --role-adapter-bd: #d97706;
+  --role-infrastructure-bg: #f1f5f9;
+  --role-infrastructure-bd: #64748b;
+  --role-crosscutting-bg: #ecfeff;
+  --role-crosscutting-bd: #0891b2;
+}
+
+:root[data-theme="light"] .pa-shell,
+:root[data-theme="light"] .pa-pane-left,
+:root[data-theme="light"] .pa-pane-right {
+  background: var(--bg);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pa-card,
+:root[data-theme="light"] .pa-onboarding-card,
+:root[data-theme="light"] .pa-sticky-footer,
+:root[data-theme="light"] .pa-cover-seg-bar,
+:root[data-theme="light"] .pa-rec-row,
+:root[data-theme="light"] .pa-matrix-table th,
+:root[data-theme="light"] .pa-matrix-table tbody th[scope="row"] {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pa-preset-btn,
+:root[data-theme="light"] .pa-chip,
+:root[data-theme="light"] .pa-tier-card,
+:root[data-theme="light"] .pa-phase-pill,
+:root[data-theme="light"] .pa-switch-row,
+:root[data-theme="light"] .pa-item-row,
+:root[data-theme="light"] .pa-chain-row {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pa-preset-btn:hover:not(:disabled),
+:root[data-theme="light"] .pa-chip:hover:not(:disabled) {
+  background: var(--panel-3);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .pa-preset-btn[aria-pressed="true"],
+:root[data-theme="light"] .pa-tier-card.is-selected {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #064e3b;
+}
+
+:root[data-theme="light"] .pa-chip[aria-pressed="true"] {
+  background: #e2e8f0;
+  border-color: #047857;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .pa-svg-wrap,
+:root[data-theme="light"] .pa-matrix-scroll,
+:root[data-theme="light"] .pa-code-box,
+:root[data-theme="light"] .pa-item-row.pa-sunken-row,
+:root[data-theme="light"] .pa-shell .as-input,
+:root[data-theme="light"] .pa-shell .as-select,
+:root[data-theme="light"] .pa-shell .hinge-gap-col {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pa-code-box .diff-add {
+  color: #065f46;
+}
+
+:root[data-theme="light"] .pa-code-box .diff-ctx,
+:root[data-theme="light"] .pa-preset-sub,
+:root[data-theme="light"] .pa-switch-sub,
+:root[data-theme="light"] .pa-inv-id {
+  color: #475569;
+}
+
+:root[data-theme="light"] .pa-cell-btn.rule-allowed {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .pa-cell-btn.rule-async {
+  background: #ecfeff;
+  border-color: #0891b2;
+  color: #155e75;
+}
+
+:root[data-theme="light"] .pa-cell-btn.rule-events {
+  background: #f5f3ff;
+  border-color: #7c3aed;
+  color: #5b21b6;
+}
+
+:root[data-theme="light"] .pa-cell-btn.rule-forbidden {
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .pa-confirm-banner {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+:root[data-theme="light"] dialog.pa-dialog {
+  background: var(--panel);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  box-shadow: 0 20px 54px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme="light"] dialog.pa-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+}
+
+:root[data-theme="light"] .pa-dlg-head {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+/* IDesign Additions Light Mode Parity (WCAG AA >= 4.5:1) */
+:root[data-theme="light"] .pa-companion-row,
+:root[data-theme="light"] .pa-tax-meter,
+:root[data-theme="light"] .board-cpm-metric {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .board-cpm-wrap {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pa-tax-bar {
+  background: var(--panel);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .pa-tax-pill.is-green,
+:root[data-theme="light"] .pa-scan-pill.is-pass,
+:root[data-theme="light"] .pa-glossary-pill.is-ok {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .pa-tax-fill.is-green {
+  background: #059669;
+}
+
+:root[data-theme="light"] .pa-tax-pill.is-amber,
+:root[data-theme="light"] .pa-scan-pill.is-warn,
+:root[data-theme="light"] .pa-glossary-pill.is-missing,
+:root[data-theme="light"] .pa-kind-pill.is-mcp,
+:root[data-theme="light"] .cpm-badge.cpm-bottleneck {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+:root[data-theme="light"] .pa-tax-fill.is-amber {
+  background: #d97706;
+}
+
+:root[data-theme="light"] .pa-tax-meter.is-amber .pa-tax-warnings {
+  color: #78350f;
+}
+
+:root[data-theme="light"] .pa-tax-pill.is-red,
+:root[data-theme="light"] .pa-scan-pill.is-fail,
+:root[data-theme="light"] .pa-glossary-pill.is-oversized,
+:root[data-theme="light"] .board-cycle-banner,
+:root[data-theme="light"] .cpm-badge.cpm-critical {
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .pa-tax-fill.is-red {
+  background: #e11d48;
+}
+
+:root[data-theme="light"] .pa-tax-meter.is-red .pa-tax-warnings,
+:root[data-theme="light"] .board-cpm-val.is-warn,
+:root[data-theme="light"] .cpm-err-msg {
+  color: #9f1239;
+}
+
+:root[data-theme="light"] .pa-kind-pill.is-skill {
+  background: #f5f3ff;
+  border-color: #7c3aed;
+  color: #5b21b6;
+}
+
+:root[data-theme="light"] .pa-kind-pill.is-cli,
+:root[data-theme="light"] .cpm-badge.cpm-float {
+  background: #f0f9ff;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+:root[data-theme="light"] .pa-scan-pill.is-idle,
+:root[data-theme="light"] .pa-glossary-pill.is-disabled {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #334155;
+}
+
+:root[data-theme="light"] .board-cpm-toggle {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .board-cpm-toggle[aria-pressed="true"] {
+  background: #ecfeff;
+  border-color: #0891b2;
+  color: #155e75;
+}
+
+:root[data-theme="light"] .board-cpm-toggle.has-cycle {
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #9f1239;
+}
