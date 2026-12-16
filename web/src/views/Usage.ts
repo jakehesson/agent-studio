@@ -24,8 +24,10 @@ import {
   escHtml,
   fmtTokens,
   fmtUsd,
+  formatActorName,
   getContextZone,
   getIdeMeta,
+  groupAffectedAgentsForInsight,
   trunc,
 } from "../utils.js";
 
@@ -1497,6 +1499,66 @@ export class UsageView {
     `;
   }
 
+  private buildInsightLabelMap(
+    extraAgents?: ReadonlyArray<{ id: string; label?: string }>
+  ): Map<string, string> {
+    const map = new Map<string, string>();
+    if (this.data?.byRole) {
+      for (const r of this.data.byRole) {
+        if (r.agentKey && r.label) {
+          map.set(r.agentKey, r.label);
+        }
+      }
+    }
+    if (extraAgents) {
+      for (const a of extraAgents) {
+        if (a.id && a.label && !map.has(a.id)) {
+          map.set(a.id, a.label);
+        }
+      }
+    }
+    return map;
+  }
+
+  private renderInsightAgentTagsHtml(
+    affectedAgentIds: readonly string[] | undefined,
+    extraAgents?: ReadonlyArray<{ id: string; label?: string }>
+  ): string {
+    if (!affectedAgentIds || affectedAgentIds.length === 0) return "";
+    const roleLabelMap = this.buildInsightLabelMap(extraAgents);
+    // Resolve numbered subagent suffixes (e.g. "backend-engineer-2") against scoped role labels
+    for (const rawId of affectedAgentIds) {
+      const aid = (rawId ?? "").trim();
+      if (!aid || roleLabelMap.has(aid)) continue;
+      const baseSlug = aid.replace(/[-_](?:\d+|[0-9a-f]{4,})$/i, "");
+      const baseLabel = baseSlug ? roleLabelMap.get(baseSlug) : undefined;
+      if (baseLabel) {
+        roleLabelMap.set(aid, baseLabel);
+      }
+    }
+    const groups = groupAffectedAgentsForInsight(
+      affectedAgentIds,
+      extraAgents,
+      roleLabelMap
+    );
+    if (groups.length === 0) return "";
+    return `<div class="usage-insight-agents">
+      ${groups
+        .map((group) => {
+          const countHtml =
+            group.count > 1
+              ? ` <span class="usage-insight-agent-count" aria-hidden="true">&times;${group.count}</span>`
+              : "";
+          const srText =
+            group.count > 1
+              ? `, ${group.count} instances (${group.agentIds.join(", ")})`
+              : ` (${group.agentIds[0]})`;
+          return `<span class="usage-insight-agent-tag" title="${escHtml(group.title)}"><span class="usage-insight-agent-label">${escHtml(group.label)}</span>${countHtml}<span class="sr-only">${escHtml(srText)}</span></span>`;
+        })
+        .join("")}
+    </div>`;
+  }
+
   private renderInsightsStripHtml(insights: ActionableEfficiencyInsight[]): string {
     const sorted = [...insights].sort(
       (a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3)
@@ -1527,10 +1589,10 @@ export class UsageView {
                 const savingsText =
                   typeof ins.estimatedSavingsCredits === "number" && ins.estimatedSavingsCredits > 0
                     ? this.metricMode === "tokens" && typeof ins.estimatedSavingsTokens === "number" && ins.estimatedSavingsTokens > 0
-                      ? `Save ~${fmtTokens(ins.estimatedSavingsTokens)} tok`
+                      ? `Save ~${fmtTokens(ins.estimatedSavingsTokens)} fresh`
                       : `Save ~${fmtCredits(ins.estimatedSavingsCredits)}`
                     : typeof ins.estimatedSavingsTokens === "number" && ins.estimatedSavingsTokens > 0
-                      ? `Save ~${fmtTokens(ins.estimatedSavingsTokens)} tok`
+                      ? `Save ~${fmtTokens(ins.estimatedSavingsTokens)} fresh`
                       : `${ins.sessionCount} sessions`;
                 const sampleSid = ins.sampleSessionIds[0] ?? "";
                 const whyText =
@@ -1553,9 +1615,10 @@ export class UsageView {
                         <div><strong>Why it helps:</strong> ${escHtml(whyText)}</div>
                         <div style="margin-top:3px;"><strong>Next step:</strong> ${escHtml(nextStepText)}</div>
                       </div>
+                      ${this.renderInsightAgentTagsHtml(ins.affectedAgentIds)}
                     </div>
                     <div class="insight-foot">
-                      <span class="insight-savings">${escHtml(savingsText)}</span>
+                      <span class="insight-savings"${ins.estimatedSavingsTokens ? ` title="Estimated fresh-token savings"` : ""}>${escHtml(savingsText)}</span>
                       <button type="button" class="btn-secondary btn-sm" data-open-retro="${escHtml(sampleSid)}">Inspect in Retro</button>
                     </div>
                   </article>
@@ -2336,6 +2399,10 @@ export class UsageView {
     } else if (this.retroPacket) {
       const p = this.retroPacket;
       const d = p.deltas;
+      const retroAgents = p.roleComparison.map((r) => ({
+        id: r.agentId,
+        label: r.role && r.role.trim() ? formatActorName(r.role) : undefined,
+      }));
       const sessInsightsHtml =
         p.sessionInsights.length === 0
           ? `<div class="issue-row ok">${renderUsageIcon("check", 14)} No session-level efficiency warnings detected.</div>`
@@ -2349,6 +2416,7 @@ export class UsageView {
                     </div>
                     <span style="font-size:12px;color:var(--text-muted);">${escHtml(ins.detail)}</span>
                     <span style="font-size:12px;color:var(--text-secondary);"><strong>Action:</strong> ${escHtml(ins.retroActionHint || ins.recommendation)}</span>
+                    ${this.renderInsightAgentTagsHtml(ins.affectedAgentIds, retroAgents)}
                   </div>
                 `
               )

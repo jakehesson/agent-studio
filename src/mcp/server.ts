@@ -159,7 +159,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.33.0";
+  return "0.34.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -804,7 +804,7 @@ export const MCP_TOOLS = [
           minItems: 1,
           maxItems: 10,
           description:
-            "1 to 10 structured or free-text questions (required when creating a new prompt; omit when re-attaching via promptId).",
+            "1 to 10 structured or free-text questions (required when creating a new prompt unless questionsJson is supplied; omit when re-attaching via promptId). Note: if your MCP client coerces nested objects in questions[] to booleans, pass questionsJson instead.",
           items: {
             type: "object",
             properties: {
@@ -833,6 +833,11 @@ export const MCP_TOOLS = [
             },
             required: ["question"],
           },
+        },
+        questionsJson: {
+          type: "string",
+          description:
+            "Optional JSON-encoded array of question objects (flat string fallback when MCP clients like Antigravity call_mcp_tool coerce nested objects in questions[] to booleans). Example: '[{\"question\":\"Proceed?\",\"type\":\"single_select\",\"options\":[{\"label\":\"Yes\",\"recommended\":true}]}]'.",
         },
         agentId: { type: "string" },
         agentLabel: { type: "string" },
@@ -2557,7 +2562,16 @@ async function executeOpenStudioTool(
     | undefined;
   let effectiveMockupId = mockupId;
 
-  if (createStub && mockupId && effectiveIde !== "antigravity") {
+  if (createStub && !mockupId) {
+    const errText = "open_studio with createStub=true requires a non-empty mockupId.";
+    return {
+      isError: true,
+      content: [{ type: "text", text: errText }],
+      structuredContent: { ok: false, error: errText },
+    };
+  }
+
+  if (createStub && mockupId) {
     if (!resolvedWorkspace) {
       try {
         const proj = resolveProject(
@@ -2642,6 +2656,45 @@ async function executeOpenStudioTool(
       };
     }
 
+    const verifyStubFileOnDisk = (
+      targetWsReal: string,
+      relPath: string,
+    ): { ok: true; absPath: string } | { ok: false; reason: string } => {
+      if (!relPath || relPath.includes("\u0000")) {
+        return { ok: false, reason: "empty or invalid mockupPath" };
+      }
+      const absCandidate = path.resolve(targetWsReal, relPath);
+      if (!pathMatchesRoot(absCandidate, targetWsReal)) {
+        return { ok: false, reason: "mockupPath escapes workspace root" };
+      }
+      let lstat: fsSync.Stats;
+      try {
+        lstat = fsSync.lstatSync(absCandidate);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { ok: false, reason: `file missing on disk (${msg})` };
+      }
+      if (lstat.isSymbolicLink() || !lstat.isFile()) {
+        return {
+          ok: false,
+          reason: "target is a symlink or not a regular file",
+        };
+      }
+      if (lstat.size <= 0) {
+        return { ok: false, reason: "stub file on disk is empty (0 bytes)" };
+      }
+      try {
+        const realFile = realFn(absCandidate);
+        if (!pathMatchesRoot(realFile, targetWsReal)) {
+          return { ok: false, reason: "resolved file escapes workspace root" };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { ok: false, reason: `realpath verification failed (${msg})` };
+      }
+      return { ok: true, absPath: absCandidate };
+    };
+
     const title = str(args.title);
     const summary = str(args.summary);
     const agentId = str(args.agentId);
@@ -2706,6 +2759,19 @@ async function executeOpenStudioTool(
       } finally {
         probe.cleanup();
       }
+      if (handledByHttp && stubMeta) {
+        const httpDiskCheck = verifyStubFileOnDisk(
+          realTargetWs,
+          stubMeta.mockupPath,
+        );
+        if (!httpDiskCheck.ok) {
+          // HTTP server may be bound to another workspace or skipped disk write;
+          // fall back to local stub creation in realTargetWs.
+          handledByHttp = false;
+          stubMeta = undefined;
+          effectiveMockupId = mockupId;
+        }
+      }
     }
 
     if (!handledByHttp) {
@@ -2752,10 +2818,48 @@ async function executeOpenStudioTool(
           return {
             isError: true,
             content: [{ type: "text", text: err.message }],
+            structuredContent: {
+              ok: false,
+              error: err.message,
+              workspace: resolvedWorkspace ?? realTargetWs,
+              mockupId,
+            },
           };
         }
-        throw err;
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Failed to create mockup stub for "${mockupId}" in ${targetWorkspace}: ${msg}`,
+            },
+          ],
+          structuredContent: {
+            ok: false,
+            error: `Failed to create mockup stub for "${mockupId}": ${msg}`,
+            workspace: resolvedWorkspace ?? realTargetWs,
+            mockupId,
+          },
+        };
       }
+    }
+
+    const diskCheck = stubMeta
+      ? verifyStubFileOnDisk(realTargetWs, stubMeta.mockupPath)
+      : { ok: false as const, reason: "stub metadata was not produced" };
+    if (!diskCheck.ok) {
+      const errText = `Mockup stub verification failed on disk for "${mockupId}" in ${realTargetWs}: ${diskCheck.reason}`;
+      return {
+        isError: true,
+        content: [{ type: "text", text: errText }],
+        structuredContent: {
+          ok: false,
+          error: errText,
+          workspace: resolvedWorkspace ?? realTargetWs,
+          mockupId,
+        },
+      };
     }
   }
 
@@ -4405,6 +4509,120 @@ async function executeAskHumanReattach(
   });
 }
 
+type AskHumanQuestionsParseResult =
+  | { ok: true; questions: unknown }
+  | { ok: false; error: string; remediation?: string };
+
+function resolveAskHumanQuestions(
+  args: Record<string, unknown>,
+): AskHumanQuestionsParseResult {
+  if (args.questionsJson !== undefined) {
+    if (typeof args.questionsJson !== "string") {
+      return {
+        ok: false,
+        error:
+          "questionsJson must be a JSON-encoded string array of question objects",
+      };
+    }
+    const rawJson = args.questionsJson.trim();
+    if (rawJson.length > 0) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawJson);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          error: `questionsJson is not valid JSON (${msg})`,
+          remediation:
+            'Pass questionsJson as a valid JSON-encoded array of question objects, e.g. \'[{"question":"Proceed?"}]\'.',
+        };
+      }
+      if (!Array.isArray(parsed)) {
+        return {
+          ok: false,
+          error:
+            "questionsJson must decode to a JSON array of question objects",
+          remediation:
+            'Pass questionsJson as a JSON-encoded array, e.g. \'[{"question":"Proceed?"}]\'.',
+        };
+      }
+      return { ok: true, questions: parsed };
+    }
+    if (args.questions === undefined) {
+      return {
+        ok: false,
+        error: "questionsJson must not be empty when questions is omitted",
+      };
+    }
+  }
+
+  if (typeof args.questions === "string") {
+    const raw = args.questions.trim();
+    if (!raw) {
+      return {
+        ok: false,
+        error: "questions string must not be empty",
+      };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        error: `questions string is not valid JSON (${msg})`,
+      };
+    }
+    if (!Array.isArray(parsed)) {
+      return {
+        ok: false,
+        error:
+          "questions string must decode to a JSON array of question objects",
+      };
+    }
+    return { ok: true, questions: parsed };
+  }
+
+  if (typeof args.questions === "boolean") {
+    return {
+      ok: false,
+      error:
+        "Nested objects in questions[] were coerced to primitives by the MCP client; pass questionsJson as a JSON-encoded string array instead (or relay via orchestrator).",
+      remediation:
+        "Use questionsJson (JSON-encoded string array) instead of nested objects in questions[], or return your questions to the orchestrator to invoke ask_human.",
+    };
+  }
+
+  if (Array.isArray(args.questions)) {
+    const hasCoercedQuestion = args.questions.some(
+      (q) => q === null || typeof q !== "object" || Array.isArray(q),
+    );
+    const hasCoercedOption = args.questions.some(
+      (q) =>
+        q !== null &&
+        typeof q === "object" &&
+        !Array.isArray(q) &&
+        Array.isArray((q as Record<string, unknown>).options) &&
+        ((q as Record<string, unknown>).options as unknown[]).some(
+          (o) => o === null || typeof o !== "object" || Array.isArray(o),
+        ),
+    );
+    if (hasCoercedQuestion || hasCoercedOption) {
+      return {
+        ok: false,
+        error:
+          "Nested objects in questions[] were coerced to primitives by the MCP client; pass questionsJson as a JSON-encoded string array instead (or relay via orchestrator).",
+        remediation:
+          "Pass questionsJson as a JSON-encoded string array instead of questions[], or relay your questions via the orchestrator.",
+      };
+    }
+  }
+
+  return { ok: true, questions: args.questions };
+}
+
 async function executeAskHumanTool(
   args: Record<string, unknown>,
   options: McpServerOptions,
@@ -4427,6 +4645,26 @@ async function executeAskHumanTool(
     const reattachPromptId =
       typeof args.promptId === "string" ? args.promptId.trim() : "";
     return await executeAskHumanReattach(reattachPromptId, waitSliceMs, options);
+  }
+
+  const resolvedQuestions = resolveAskHumanQuestions(args);
+  if (!resolvedQuestions.ok) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: `Invalid ask_human arguments: ${resolvedQuestions.error}`,
+        },
+      ],
+      structuredContent: {
+        ok: false,
+        error: resolvedQuestions.error,
+        ...(resolvedQuestions.remediation
+          ? { remediation: resolvedQuestions.remediation }
+          : {}),
+      },
+    };
   }
 
   const timeoutSeconds = num(args.timeoutSeconds);
@@ -4454,7 +4692,7 @@ async function executeAskHumanTool(
     ...(args.kind === "question" || args.kind === "approval"
       ? { kind: args.kind }
       : {}),
-    questions: args.questions,
+    questions: resolvedQuestions.questions,
     ...(str(args.agentId) ? { agentId: str(args.agentId) } : {}),
     ...(str(args.agentLabel) ? { agentLabel: str(args.agentLabel) } : {}),
     ...(str(args.sessionId) ?? options.sessionId

@@ -20,6 +20,7 @@ import {
   MAX_EVENTS_PER_SESSION,
   PALETTE,
   THINKING_INLINE_MAX,
+  canonicalDedupToolName,
   classifyExternalTool,
   classifyMessage,
   cleanHumanSummary,
@@ -128,6 +129,7 @@ function mergeTwoEvents(a: EnrichedEvent, b: EnrichedEvent): EnrichedEvent {
     workspacePath: higher.workspacePath || lower.workspacePath,
     projectId: higher.projectId || lower.projectId,
     toolCallId: higher.toolCallId || lower.toolCallId,
+    toolSignature: higher.toolSignature || lower.toolSignature,
     targetAgentId: higher.targetAgentId || lower.targetAgentId,
     isSelfDaemon: Boolean(a.isSelfDaemon || b.isSelfDaemon),
     isError: Boolean(a.isError || b.isError),
@@ -149,84 +151,7 @@ function parseTier2Key(
   return { prefix: key.slice(0, lastColon), bucket };
 }
 
-export function canonicalDedupToolName(toolName?: string): string {
-  const low = (toolName ?? "").trim().toLowerCase();
-  if (!low) return "";
-  if (
-    low === "read" ||
-    low === "read_file" ||
-    low === "view" ||
-    low === "view_file" ||
-    low === "copilot_readfile"
-  ) {
-    return "fs_read";
-  }
-  if (
-    low === "bash" ||
-    low === "powershell" ||
-    low === "run_command" ||
-    low === "run_in_terminal" ||
-    low === "execute/runinterminal"
-  ) {
-    return "shell";
-  }
-  if (
-    low === "edit" ||
-    low === "edit_file" ||
-    low === "multiedit" ||
-    low === "write" ||
-    low === "write_file" ||
-    low === "apply_patch" ||
-    low === "create" ||
-    low === "str_replace" ||
-    low === "str_replace_editor" ||
-    low === "copilot_applypatch" ||
-    low === "copilot_edit" ||
-    low === "copilot_replacestring" ||
-    low === "copilot_multireplacestring" ||
-    low === "copilot_createfile" ||
-    low === "replace_file_content" ||
-    low === "multi_replace_file_content" ||
-    low === "edit/editfiles" ||
-    low === "edit/createfile"
-  ) {
-    return "fs_edit";
-  }
-  if (
-    low === "web_fetch" ||
-    low === "webfetch" ||
-    low === "read_url_content" ||
-    low === "copilot_fetchwebpage" ||
-    low === "vscode_fetchwebpage_internal"
-  ) {
-    return "web_fetch";
-  }
-  if (
-    low === "grep" ||
-    low === "grep_search" ||
-    low === "rg" ||
-    low === "copilot_findtextinfiles"
-  ) {
-    return "fs_search";
-  }
-  if (
-    low === "glob" ||
-    low === "find_by_name" ||
-    low === "copilot_findfiles"
-  ) {
-    return "fs_glob";
-  }
-  if (
-    low === "agent" ||
-    low === "task" ||
-    low === "invoke_subagent" ||
-    low === "runsubagent" ||
-    low === "agent/runsubagent"
-  ) {
-    return "subagent";
-  }
-  return low;
-}
+export { canonicalDedupToolName };
 
 function extractNormalizedPrompt(ev: EnrichedEvent): string {
   const raw =

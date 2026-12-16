@@ -16,7 +16,9 @@ import {
   computeDeterministicEventId,
   computeMergeKey,
   computePendingPromptId,
+  computeToolSignature,
   extractProviderUsageDetails,
+  formatRelPathForSig,
   isBoardMutationToolCall,
   isOpaqueAgentId,
   isSelfDaemonCommand,
@@ -2086,6 +2088,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       string,
       {
         toolName: string;
+        toolSignature?: string;
         summary: string;
         agentId: string;
         isAskTool?: boolean;
@@ -2339,6 +2342,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         epoch?: number;
         kind: EnrichedEvent["kind"];
         toolName?: string;
+        toolSignature?: string;
         toolCallId?: string;
         targetAgentId?: string;
         summary: string;
@@ -2410,6 +2414,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           ...(evParentId ? { parentAgentId: evParentId } : {}),
           kind: input.kind,
           toolName: input.toolName,
+          ...(input.toolSignature ? { toolSignature: input.toolSignature } : {}),
           toolCallId: input.toolCallId,
           targetAgentId: input.targetAgentId,
           summary: safeSummary,
@@ -2539,9 +2544,13 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                   .join(" / ")
                   .slice(0, 500) || sum
               : undefined;
+            const toolSignature = computeToolSignature(tname, args, {
+              workspaceRoot: workspacePath,
+            });
             acc.currTurnChars += sum.length;
             toolSummaryMap.set(callId, {
               toolName: tname,
+              ...(toolSignature ? { toolSignature } : {}),
               summary: sum,
               agentId,
               ...(isAskTool ? { isAskTool: true, questionPrompt } : {}),
@@ -2555,6 +2564,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                   ? "board_mutation"
                   : "tool_start",
               toolName: tname,
+              ...(toolSignature ? { toolSignature } : {}),
               toolCallId: callId,
               ...(isAskTool
                 ? { targetAgentId: "human", waitingReason: "user" as const }
@@ -2671,8 +2681,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         const selfDaemon = isSelfDaemonCommand(
           sum + " " + JSON.stringify(args),
         );
+        const toolSignature = computeToolSignature(tname, args, {
+          workspaceRoot: workspacePath,
+        });
         toolSummaryMap.set(callId, {
           toolName: tname,
+          ...(toolSignature ? { toolSignature } : {}),
           summary: sum,
           agentId,
           ...(isAskTool ? { isAskTool: true, questionPrompt } : {}),
@@ -2685,6 +2699,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
               ? "board_mutation"
               : "tool_start",
           toolName: tname,
+          ...(toolSignature ? { toolSignature } : {}),
           toolCallId: callId,
           ...(isAskTool
             ? { targetAgentId: "human", waitingReason: "user" as const }
@@ -2722,6 +2737,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         emit({
           kind: "tool_end",
           toolName: tname,
+          ...(prev?.toolSignature ? { toolSignature: prev.toolSignature } : {}),
           toolCallId: callId,
           summary: cleanHumanSummary(
             isErr ? `Failed: ${baseLabel}` : `Completed: ${baseLabel}`,
@@ -3369,6 +3385,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         epoch: number;
         kind: EnrichedEvent["kind"];
         toolName?: string;
+        toolSignature?: string;
         toolCallId?: string;
         targetAgentId?: string;
         summary: string;
@@ -3430,6 +3447,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           agentLabel,
           kind: input.kind,
           toolName: input.toolName,
+          ...(input.toolSignature ? { toolSignature: input.toolSignature } : {}),
           toolCallId: input.toolCallId,
           targetAgentId: input.targetAgentId,
           summary: safeSummary,
@@ -3744,6 +3762,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             const specificArgs = item.toolSpecificData ?? {};
             const isBoardMut = isBoardMutationToolCall(tname, specificArgs);
             const isMsgTool = isMessageToolName(lowTool);
+            const toolSignature = computeToolSignature(tname, specificArgs, {
+              workspaceRoot: workspacePath,
+            });
             const cleanMsg =
               isBoardMut || isMsgTool
                 ? summarizeToolCall(tname, specificArgs)
@@ -3754,6 +3775,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 epoch: stepEpoch,
                 kind: "message",
                 toolName: tname,
+                ...(toolSignature ? { toolSignature } : {}),
                 toolCallId: callId,
                 ...(msgInfo.msgTarget ? { targetAgentId: msgInfo.msgTarget } : {}),
                 summary: cleanMsg,
@@ -3774,6 +3796,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 epoch: stepEpoch,
                 kind: isBoardMut ? "board_mutation" : "tool_start",
                 toolName: tname,
+                ...(toolSignature ? { toolSignature } : {}),
                 toolCallId: callId,
                 summary: cleanMsg,
                 isSelfDaemon: selfDaemon,
@@ -3797,6 +3820,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                   epoch: stepEpoch + 0.005,
                   kind: "tool_end",
                   toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
                   toolCallId: callId,
                   summary: cleanHumanSummary(`Completed: ${cleanMsg}`, 140),
                   isSelfDaemon: selfDaemon,
@@ -3862,10 +3886,18 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         } else if (rkind === "textEditGroup") {
           const callId = `${req.requestId ?? rIdx}:${i}:edit`;
           const fileBase = extractUriBasename(item.uri);
+          const rawUri =
+            typeof item.uri === "string"
+              ? item.uri
+              : item.uri?.fsPath || item.uri?.path || item.uri?.external || "";
+          const editSig = rawUri
+            ? `edit:${formatRelPathForSig(rawUri, workspacePath)}`.slice(0, 160)
+            : computeToolSignature("copilot_edit", {}, { workspaceRoot: workspacePath });
           emit({
             epoch: stepEpoch,
             kind: "tool_start",
             toolName: "copilot_edit",
+            ...(editSig ? { toolSignature: editSig } : {}),
             toolCallId: callId,
             summary: fileBase ? `Edit ${fileBase}` : "Edit workspace files",
             ...(item.uri ? { payload: { uri: item.uri } } : {}),
@@ -3874,6 +3906,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             epoch: stepEpoch + 0.002,
             kind: "tool_end",
             toolName: "copilot_edit",
+            ...(editSig ? { toolSignature: editSig } : {}),
             toolCallId: callId,
             summary: fileBase
               ? `Completed: Edit ${fileBase}`

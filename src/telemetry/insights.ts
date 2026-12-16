@@ -47,11 +47,13 @@ import {
   computeEventWeight,
 } from "./breakdown.js";
 import type { TeamDetails } from "./definitions.js";
-import type {
-  DiscoveredSession,
-  EnrichedEvent,
-  RichAgentNode,
-  RichSessionSnapshot,
+import {
+  getChurnSignature,
+  isStateMutatingTransition,
+  type DiscoveredSession,
+  type EnrichedEvent,
+  type RichAgentNode,
+  type RichSessionSnapshot,
 } from "./types.js";
 
 import {
@@ -119,16 +121,6 @@ function isErrorEvent(ev: EnrichedEvent): boolean {
   return Boolean(
     ev.isError || ev.status === "error" || ev.status === "denied",
   );
-}
-
-function normalizeChurnSignature(ev: EnrichedEvent): string {
-  const tool = (ev.toolName ?? "").trim().toLowerCase();
-  const sum = (ev.summary ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .slice(0, 120);
-  return `${ev.agentId}::${tool}::${sum}`;
 }
 
 function slugifyRoleKey(raw: string): string {
@@ -410,8 +402,12 @@ function analyzeToolChurnAcrossSessions(
     const sessionToolRepeatBursts = new Map<string, number>();
     const sessionToolWeights = new Map<string, number>();
     let totalSessionWeight = 0;
+    let stateEpoch = 0;
 
     for (const ev of ordered) {
+      if (isStateMutatingTransition(ev)) {
+        stateEpoch += 1;
+      }
       if (
         ev.kind !== "tool_start" &&
         ev.kind !== "tool_end" &&
@@ -433,18 +429,20 @@ function analyzeToolChurnAcrossSessions(
         if (ev.toolCallId) {
           startedCallIds.add(ev.toolCallId);
         }
-        const sig = normalizeChurnSignature(ev);
-        const prev = repeatCounts.get(sig);
-        if (prev) {
-          prev.count += 1;
-        } else {
-          repeatCounts.set(sig, {
-            count: 1,
-            toolKey: key,
-            display: rawTool,
-            sampleEv: ev,
-            agentId: ev.agentId,
-          });
+        const sig = getChurnSignature(ev, stateEpoch);
+        if (sig) {
+          const prev = repeatCounts.get(sig);
+          if (prev) {
+            prev.count += 1;
+          } else {
+            repeatCounts.set(sig, {
+              count: 1,
+              toolKey: key,
+              display: rawTool,
+              sampleEv: ev,
+              agentId: ev.agentId,
+            });
+          }
         }
       }
 

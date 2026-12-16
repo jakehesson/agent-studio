@@ -215,6 +215,10 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
     typeof obj.toolName === "string" && obj.toolName.trim()
       ? obj.toolName
       : undefined;
+  const toolSignature =
+    typeof obj.toolSignature === "string" && obj.toolSignature.trim()
+      ? obj.toolSignature.trim().slice(0, 160)
+      : undefined;
   const toolCallId =
     typeof obj.toolCallId === "string" && obj.toolCallId.trim()
       ? obj.toolCallId
@@ -335,6 +339,7 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
         : undefined,
     kind,
     toolName,
+    ...(toolSignature ? { toolSignature } : {}),
     summary,
     payload: sanitizedPayload,
     ...(computedBodyLength !== undefined

@@ -181,6 +181,74 @@ export function formatActorName(
   return humanizeSlug(rawId);
 }
 
+export interface GroupedInsightAgentPill {
+  key: string;
+  label: string;
+  agentIds: string[];
+  count: number;
+  title: string;
+  ariaLabel: string;
+}
+
+/**
+ * Deduplicates affected agent IDs in first-seen order and collapses instances
+ * sharing the same normalized `formatActorName` display label into one pill group.
+ */
+export function groupAffectedAgentsForInsight(
+  affectedAgentIds: readonly string[] | undefined,
+  agents?: ReadonlyArray<{ id: string; label?: string }>,
+  labelMap?: Map<string, string>
+): GroupedInsightAgentPill[] {
+  if (!affectedAgentIds || affectedAgentIds.length === 0) return [];
+
+  const agentLabelById = new Map<string, string>();
+  if (agents) {
+    for (const a of agents) {
+      if (a.id && a.label) {
+        agentLabelById.set(a.id, a.label);
+      }
+    }
+  }
+
+  const seenIds = new Set<string>();
+  const groups = new Map<string, { label: string; agentIds: string[] }>();
+
+  for (const rawId of affectedAgentIds) {
+    const aid = (rawId ?? "").trim();
+    if (!aid || seenIds.has(aid)) continue;
+    seenIds.add(aid);
+
+    const label = formatActorName(aid, labelMap, agentLabelById.get(aid));
+    const key = label.trim().toLowerCase() || aid.toLowerCase();
+    const existing = groups.get(key);
+    if (existing) {
+      existing.agentIds.push(aid);
+    } else {
+      groups.set(key, { label, agentIds: [aid] });
+    }
+  }
+
+  const result: GroupedInsightAgentPill[] = [];
+  for (const [key, g] of groups) {
+    const count = g.agentIds.length;
+    result.push({
+      key,
+      label: g.label,
+      agentIds: g.agentIds,
+      count,
+      title:
+        count === 1
+          ? `${g.label} (${g.agentIds[0]})`
+          : `${g.label} ×${count}: ${g.agentIds.join(", ")}`,
+      ariaLabel:
+        count === 1
+          ? `${g.label} (${g.agentIds[0]})`
+          : `${g.label}, ${count} instances (${g.agentIds.join(", ")})`,
+    });
+  }
+  return result;
+}
+
 export type ReadableEventCategory =
   | "error"
   | "user"

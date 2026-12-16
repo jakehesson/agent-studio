@@ -1657,6 +1657,16 @@ body {
   box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
 }
 
+:root[data-theme="light"] .usage-insight-agent-count {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text-strong);
+}
+
+:root[data-theme="light"] .usage-insight-agent-pill.selected .usage-insight-agent-count {
+  background: rgba(2, 132, 199, 0.16);
+  color: #0f172a;
+}
+
 :root[data-theme="light"] .usage-insights-healthy {
   background: rgba(16, 185, 129, 0.12);
   border-color: rgba(4, 120, 87, 0.4);

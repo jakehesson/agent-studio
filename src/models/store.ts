@@ -175,6 +175,156 @@ export function getFileLockPath(filePath: string): string {
   return `${filePath}.lock`;
 }
 
+type LockAcquireResult =
+  | { status: "acquired" }
+  | { status: "exists" }
+  | { status: "win_transient"; err: unknown };
+
+async function tryAcquireExclusiveLockFile(
+  lockPath: string,
+  metaJson: string,
+): Promise<LockAcquireResult> {
+  try {
+    const fd = await fs.open(
+      lockPath,
+      fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY,
+    );
+    try {
+      await fd.writeFile(metaJson, "utf8");
+    } catch (writeErr) {
+      await fd.close().catch(() => undefined);
+      await fs.unlink(lockPath).catch(() => undefined);
+      throw writeErr;
+    }
+    await fd.close();
+    return { status: "acquired" };
+  } catch (err) {
+    if (isErrno(err, "EEXIST")) {
+      return { status: "exists" };
+    }
+    if (
+      process.platform === "win32" &&
+      isErrno(err, "EPERM", "EBUSY", "EACCES")
+    ) {
+      return { status: "win_transient", err };
+    }
+    throw err;
+  }
+}
+
+async function unlinkWithRetry(targetPath: string): Promise<boolean> {
+  const maxAttempts = 6;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await fs.unlink(targetPath);
+      return true;
+    } catch (err) {
+      if (isErrno(err, "ENOENT")) {
+        return true;
+      }
+      if (
+        process.platform === "win32" &&
+        isErrno(err, "EPERM", "EBUSY", "EACCES") &&
+        attempt < maxAttempts
+      ) {
+        await sleep(10 * attempt);
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
+async function releaseOwnedLockFile(
+  lockPath: string,
+  lockToken: string,
+): Promise<void> {
+  const maxAttempts = 6;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const raw = await fs.readFile(lockPath, "utf8");
+      const parsed = JSON.parse(raw) as { token?: unknown };
+      if (parsed.token !== lockToken) {
+        return;
+      }
+      await fs.unlink(lockPath);
+      return;
+    } catch (err) {
+      if (isErrno(err, "ENOENT")) {
+        return;
+      }
+      if (
+        process.platform === "win32" &&
+        isErrno(err, "EPERM", "EBUSY", "EACCES") &&
+        attempt < maxAttempts
+      ) {
+        await sleep(10 * attempt);
+        continue;
+      }
+      // Lockfile unparseable or non-recoverable; never unlink another owner's lockfile
+      return;
+    }
+  }
+}
+
+/**
+ * Serialize stale-lock inspection and removal behind a dedicated `.reclaim`
+ * coordinator lock so concurrent waiters that observe an expired `stat.mtimeMs`
+ * cannot rename/unlink a fresh lockfile acquired by the first cleaner.
+ */
+async function tryReclaimStaleLock(
+  lockPath: string,
+  reclaimPath: string,
+  staleMs: number,
+): Promise<boolean> {
+  const reclaimToken = randomBytes(8).toString("hex");
+  const reclaimMeta = JSON.stringify({
+    pid: process.pid,
+    token: reclaimToken,
+    acquiredAt: new Date().toISOString(),
+  });
+  const acq = await tryAcquireExclusiveLockFile(reclaimPath, reclaimMeta);
+
+  if (acq.status === "win_transient") {
+    return false;
+  }
+  if (acq.status === "exists") {
+    try {
+      const reclaimStat = await fs.lstat(reclaimPath);
+      if (Date.now() - reclaimStat.mtimeMs > Math.max(staleMs, 2_000)) {
+        await unlinkWithRetry(reclaimPath);
+      }
+    } catch {
+      // Ignore transient/ENOENT while another worker cleans up
+    }
+    return false;
+  }
+
+  try {
+    let stat: fsSync.Stats;
+    try {
+      stat = await fs.lstat(lockPath);
+    } catch (err) {
+      if (isErrno(err, "ENOENT")) {
+        return true;
+      }
+      return false;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing symlink lock file: ${lockPath}`);
+    }
+    // Re-verify staleness inside the reclaim lock: if another worker already
+    // cleaned up and acquired a fresh lock, leave it untouched.
+    if (Date.now() - stat.mtimeMs <= staleMs) {
+      return false;
+    }
+    return await unlinkWithRetry(lockPath);
+  } finally {
+    await releaseOwnedLockFile(reclaimPath, reclaimToken);
+  }
+}
+
 export async function withFileLock<T>(
   filePath: string,
   fn: () => T | Promise<T>,
@@ -184,94 +334,118 @@ export async function withFileLock<T>(
   const staleMs = options?.staleMs ?? 30_000;
   const retryDelayMs = options?.retryDelayMs ?? 15;
   const lockPath = getFileLockPath(filePath);
+  const reclaimPath = `${lockPath}.reclaim`;
 
   await fs.mkdir(path.dirname(filePath), { recursive: true });
 
   const lockToken = randomBytes(8).toString("hex");
   const deadline = Date.now() + timeoutMs;
   let acquired = false;
+  let acquiredAtMs = 0;
 
   while (!acquired) {
-    try {
-      const fd = await fs.open(
-        lockPath,
-        fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY,
-      );
-      try {
-        const meta = JSON.stringify({
-          pid: process.pid,
-          token: lockToken,
-          acquiredAt: new Date().toISOString(),
-        });
-        await fd.writeFile(meta, "utf8");
-      } finally {
-        await fd.close();
-      }
-      acquired = true;
-    } catch (err) {
-      const isWinDeletePending =
-        process.platform === "win32" && isErrno(err, "EPERM", "EBUSY");
-      if (!isErrno(err, "EEXIST") && !isWinDeletePending) {
-        throw err;
-      }
+    const meta = JSON.stringify({
+      pid: process.pid,
+      token: lockToken,
+      acquiredAt: new Date().toISOString(),
+    });
+    const acq = await tryAcquireExclusiveLockFile(lockPath, meta);
 
-      if (isWinDeletePending) {
-        // Windows NTFS returns EPERM while an unlinked lockfile is in DELETE_PENDING state
+    if (acq.status === "acquired") {
+      acquired = true;
+      acquiredAtMs = Date.now();
+      break;
+    }
+
+    if (acq.status === "win_transient") {
+      // Windows NTFS returns EPERM/EBUSY/EACCES while an unlinked lockfile is in DELETE_PENDING state
+      if (Date.now() >= deadline) {
+        throw acq.err;
+      }
+      await sleep(retryDelayMs);
+      continue;
+    }
+
+    try {
+      const stat = await fs.lstat(lockPath);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Refusing symlink lock file: ${lockPath}`);
+      }
+      if (Date.now() - stat.mtimeMs > staleMs) {
+        const reclaimed = await tryReclaimStaleLock(
+          lockPath,
+          reclaimPath,
+          staleMs,
+        );
+        if (reclaimed) {
+          continue;
+        }
+      }
+    } catch (statErr) {
+      if (isErrno(statErr, "ENOENT")) {
+        continue;
+      }
+      if (
+        statErr instanceof Error &&
+        statErr.message.startsWith("Refusing symlink lock file")
+      ) {
+        throw statErr;
+      }
+      if (
+        process.platform === "win32" &&
+        isErrno(statErr, "EPERM", "EBUSY", "EACCES")
+      ) {
         if (Date.now() >= deadline) {
-          throw err;
+          throw statErr;
         }
         await sleep(retryDelayMs);
         continue;
       }
-
-      try {
-        const stat = await fs.stat(lockPath);
-        if (Date.now() - stat.mtimeMs > staleMs) {
-          const stalePath = `${lockPath}.stale.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}`;
-          try {
-            // Atomically claim the stale lockfile via rename before unlinking so concurrent
-            // stale-cleaners fail with ENOENT instead of unlinking a fresh winner's lockfile.
-            await fs.rename(lockPath, stalePath);
-            const renamedStat = await fs.stat(stalePath).catch(() => null);
-            if (renamedStat && Date.now() - renamedStat.mtimeMs <= staleMs) {
-              await fs.link(stalePath, lockPath).catch(() => undefined);
-            }
-            await fs.unlink(stalePath).catch(() => undefined);
-            continue;
-          } catch (renameErr) {
-            if (isErrno(renameErr, "ENOENT")) {
-              continue;
-            }
-          }
-        }
-      } catch (statErr) {
-        if (isErrno(statErr, "ENOENT")) {
-          continue;
-        }
-      }
-
-      if (Date.now() >= deadline) {
-        throw new Error(
-          `File lock timeout after ${timeoutMs}ms: ${lockPath}`,
-        );
-      }
-
-      const jitter = Math.floor(Math.random() * Math.max(5, retryDelayMs));
-      await sleep(retryDelayMs + jitter);
     }
+
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `File lock timeout after ${timeoutMs}ms: ${lockPath}`,
+      );
+    }
+
+    const jitter = Math.floor(Math.random() * Math.max(5, retryDelayMs));
+    await sleep(retryDelayMs + jitter);
   }
 
   try {
     return await fn();
   } finally {
-    try {
-      const raw = await fs.readFile(lockPath, "utf8");
-      const parsed = JSON.parse(raw) as { token?: unknown };
-      if (parsed.token === lockToken) {
-        await fs.unlink(lockPath).catch(() => undefined);
+    // If execution approached or exceeded staleMs, serialize unlock against
+    // concurrent stale-lock reclaimers so unlock+reacquire cannot interleave
+    // with a stale-reclaimer's lstat->unlink.
+    if (Date.now() - acquiredAtMs >= staleMs * 0.5) {
+      const unlockToken = randomBytes(8).toString("hex");
+      const unlockMeta = JSON.stringify({
+        pid: process.pid,
+        token: unlockToken,
+        acquiredAt: new Date().toISOString(),
+      });
+      const unlockDeadline =
+        Date.now() + Math.min(2_000, Math.max(250, staleMs));
+      let hasReclaimLock = false;
+      while (Date.now() < unlockDeadline) {
+        const res = await tryAcquireExclusiveLockFile(reclaimPath, unlockMeta);
+        if (res.status === "acquired") {
+          hasReclaimLock = true;
+          break;
+        }
+        await sleep(5);
       }
-    } catch {
-      // Lockfile already absent or unparseable; do not unlink another owner's lockfile
+      try {
+        await releaseOwnedLockFile(lockPath, lockToken);
+      } finally {
+        if (hasReclaimLock) {
+          await releaseOwnedLockFile(reclaimPath, unlockToken);
+        }
+      }
+    } else {
+      await releaseOwnedLockFile(lockPath, lockToken);
     }
   }
 }

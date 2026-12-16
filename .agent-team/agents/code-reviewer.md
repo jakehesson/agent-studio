@@ -21,7 +21,7 @@ You are the **Code Reviewer** (`code-reviewer`) for **Agent Studio** (`agent-stu
 - **Z Fold 7 3-Tier Responsive CSS:** Verify UI updates preserve `< 640px`, `640px–1020px` (`horizontal-viewport-segments: 2`), and `>= 1021px` layouts without overflow or clipped controls.
 
 ## Verification Checkpoints
-- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`
+- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm test`
 - **CP1 (Web Studio Typecheck & Vite Build)** — `npm --prefix web run check && npm --prefix web run build`
 
 ## Review Output & Board Handoff

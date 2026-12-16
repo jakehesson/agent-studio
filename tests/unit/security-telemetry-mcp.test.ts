@@ -684,7 +684,7 @@ describe("S1-131 Security Hardening: Telemetry, Context Pool, Schema, Board & MC
       );
       assert.notEqual(okTokRes.isError, true);
 
-      // 6c. open_studio(createStub: true) containment & antigravity skip
+      // 6c. open_studio(createStub: true) containment & Antigravity disk stub creation
       const unauthDir = path.join(tmpDir, "unregistered-outside");
       await fs.mkdir(unauthDir, { recursive: true });
       const outsideStub = await dispatchToolCall(
@@ -711,10 +711,18 @@ describe("S1-131 Security Hardening: Telemetry, Context Pool, Schema, Board & MC
         mcpOpts,
       );
       assert.notEqual(agStub.isError, true);
-      assert.equal(
-        (agStub.structuredContent as { stubCreated?: boolean }).stubCreated,
-        undefined,
+      const agSc = agStub.structuredContent as {
+        stubCreated?: boolean;
+        isStub?: boolean;
+        mockupPath?: string;
+      };
+      assert.equal(agSc.stubCreated, true);
+      assert.equal(agSc.isStub, true);
+      assert.equal(agSc.mockupPath, "docs/mockups/ag-hidden-stub/mockup.html");
+      const agStubStat = await fs.stat(
+        path.join(projDir, "docs", "mockups", "ag-hidden-stub", "mockup.html"),
       );
+      assert.ok(agStubStat.isFile() && agStubStat.size > 0);
 
       // 6d. Context pack & untrusted_workspace_data framing + closing-tag escape
       await poolPut(projDir, "mcp-sec-proj", {

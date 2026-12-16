@@ -36,6 +36,7 @@ import {
   formatActorName,
   getContextZone,
   getStatusStyle,
+  groupAffectedAgentsForInsight,
   trunc,
 } from "../utils.js";
 
@@ -480,9 +481,14 @@ export class UsageDashboard {
 
       const agentBtn = target.closest<HTMLButtonElement>("[data-usage-agent-id]");
       if (agentBtn) {
-        const aid = agentBtn.dataset.usageAgentId;
-        if (!aid) return;
-        const nextId = this.lastOpts?.selectedAgentId === aid ? null : aid;
+        const hasGroup = typeof agentBtn.dataset.usageAgentGroup === "string";
+        const aid = agentBtn.dataset.usageAgentId ?? "";
+        if (!hasGroup && !aid) return;
+        const nextId = hasGroup
+          ? aid || null
+          : this.lastOpts?.selectedAgentId === aid
+            ? null
+            : aid;
         const fromAuxiliaryTarget = !agentBtn.classList.contains("usage-agent-card");
         this.pendingScrollAgentId = fromAuxiliaryTarget && nextId ? nextId : null;
         this.lastOpts?.onHighlightAgent?.(nextId);
@@ -744,6 +750,20 @@ export class UsageDashboard {
     if (activeEl.matches("[data-usage-copy-report]")) {
       return { kind: "selector", selector: "[data-usage-copy-report]" };
     }
+    if (
+      activeEl.classList.contains("usage-insight-agent-pill") &&
+      activeEl.dataset.usageAgentGroup
+    ) {
+      const groupAttr = CSS.escape(activeEl.dataset.usageAgentGroup);
+      const insightPart = activeEl.dataset.usageInsightId
+        ? `[data-usage-insight-id="${CSS.escape(activeEl.dataset.usageInsightId)}"]`
+        : "";
+      return {
+        kind: "selector",
+        selector: `.usage-insight-agent-pill${insightPart}[data-usage-agent-group="${groupAttr}"]`,
+        fallbackSelector: `.usage-insight-agent-pill[data-usage-agent-group="${groupAttr}"]`,
+      };
+    }
     if (activeEl.dataset.usageAgentId) {
       const aid = CSS.escape(activeEl.dataset.usageAgentId);
       const cls = activeEl.classList.contains("sz-marker")
@@ -883,20 +903,50 @@ export class UsageDashboard {
       .map((ins) => {
         const meta = SEVERITY_META[ins.severity] ?? SEVERITY_META.info;
         const savings = formatSavingsText(ins);
+        const groups = groupAffectedAgentsForInsight(
+          ins.affectedAgentIds,
+          opts.agents,
+          opts.labelMap
+        );
         const agentsHtml =
-          ins.affectedAgentIds && ins.affectedAgentIds.length > 0
+          groups.length > 0
             ? `<div class="usage-insight-agents">
-                ${ins.affectedAgentIds
-                  .map((aid) => {
-                    const matchedAgent = opts.agents.find((a) => a.id === aid);
-                    const name = formatActorName(aid, opts.labelMap, matchedAgent?.label);
-                    const isSel = opts.selectedAgentId === aid;
+                ${groups
+                  .map((group) => {
+                    const activeIdx = opts.selectedAgentId
+                      ? group.agentIds.indexOf(opts.selectedAgentId)
+                      : -1;
+                    const isSel = activeIdx !== -1;
+                    const nextTargetId =
+                      activeIdx === -1
+                        ? group.agentIds[0]!
+                        : activeIdx + 1 < group.agentIds.length
+                          ? group.agentIds[activeIdx + 1]!
+                          : "";
+                    const stepText =
+                      isSel && group.count > 1
+                        ? `${activeIdx + 1}/${group.count}: ${group.agentIds[activeIdx]}`
+                        : "";
+                    const titleText = stepText
+                      ? `${group.label} ×${group.count} (${stepText}): ${group.agentIds.join(", ")}`
+                      : group.title;
+                    const ariaText = stepText
+                      ? `${group.label}, ${group.count} instances, ${stepText} (${group.agentIds.join(", ")})`
+                      : group.ariaLabel;
+                    const countHtml =
+                      group.count > 1
+                        ? ` <span class="usage-insight-agent-count" aria-hidden="true">&times;${group.count}</span>`
+                        : "";
                     return `<button
                       type="button"
                       class="usage-insight-agent-pill ${isSel ? "selected" : ""}"
-                      data-usage-agent-id="${escHtml(aid)}"
+                      data-usage-insight-id="${escHtml(ins.id)}"
+                      data-usage-agent-id="${escHtml(nextTargetId)}"
+                      data-usage-agent-group="${escHtml(group.agentIds.join(","))}"
                       aria-pressed="${isSel ? "true" : "false"}"
-                    >${escHtml(name)}</button>`;
+                      title="${escHtml(titleText)}"
+                      aria-label="${escHtml(ariaText)}"
+                    ><span class="usage-insight-agent-label">${escHtml(group.label)}</span>${countHtml}</button>`;
                   })
                   .join("")}
               </div>`
@@ -913,7 +963,7 @@ export class UsageDashboard {
               </div>
               ${
                 savings
-                  ? `<span class="usage-savings-chip">Est. Savings: ${escHtml(savings)}</span>`
+                  ? `<span class="usage-savings-chip" title="Estimated savings on fresh (uncached) token spend">Est. Savings: ${escHtml(savings)}</span>`
                   : ""
               }
             </div>

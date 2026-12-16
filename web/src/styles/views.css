@@ -5255,14 +5255,37 @@ dialog.msc-target-sheet::backdrop {
   gap: 8px;
   flex-wrap: wrap;
   padding-top: 6px;
-  border-top: 1px solid rgba(30, 41, 66, 0.8);
+  border-top: 1px solid var(--border);
 }
 
 .insight-savings {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
-  color: #6ee7b7;
+  color: var(--status-live-fg);
+}
+
+@media (max-width: 639px) {
+  .insights-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-insight-agents {
+    width: 100%;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1020px) {
+  .insights-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  .insights-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+  }
 }
 
 .split-grid {

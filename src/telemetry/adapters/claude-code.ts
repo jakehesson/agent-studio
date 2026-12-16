@@ -12,6 +12,7 @@ import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
+  computeToolSignature,
   extractProviderUsageDetails,
   isBoardMutationToolCall,
   isSelfDaemonCommand,
@@ -600,6 +601,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
       string,
       {
         toolName: string;
+        toolSignature?: string;
         summary: string;
         isAskQuestion?: boolean;
         questionPrompt?: string;
@@ -782,6 +784,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
         const emit = (input: {
           kind: EnrichedEvent["kind"];
           toolName?: string;
+          toolSignature?: string;
           toolCallId?: string;
           targetAgentId?: string;
           summary: string;
@@ -846,6 +849,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             parentAgentId,
             kind: input.kind,
             toolName: input.toolName,
+            ...(input.toolSignature ? { toolSignature: input.toolSignature } : {}),
             toolCallId: input.toolCallId,
             targetAgentId: input.targetAgentId,
             summary: safeSummary,
@@ -925,6 +929,9 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                   emit({
                     kind: "tool_end",
                     toolName: prev?.toolName,
+                    ...(prev?.toolSignature
+                      ? { toolSignature: prev.toolSignature }
+                      : {}),
                     toolCallId: callId,
                     summary: cleanHumanSummary(
                       isErr ? `Failed: ${baseLabel}` : `Completed: ${baseLabel}`,
@@ -1149,8 +1156,12 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                     .slice(0, 500) ||
                   qSummary ||
                   "Asked user a question";
+                const askSig = computeToolSignature(tname, input, {
+                  workspaceRoot: workspacePath,
+                });
                 toolSummaryMap.set(callId, {
                   toolName: tname,
+                  ...(askSig ? { toolSignature: askSig } : {}),
                   summary: qSummary || "Asked user a question",
                   isAskQuestion: true,
                   questionPrompt,
@@ -1158,6 +1169,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                 emit({
                   kind: "tool_start",
                   toolName: tname,
+                  ...(askSig ? { toolSignature: askSig } : {}),
                   toolCallId: callId,
                   targetAgentId: "human",
                   summary: qSummary || "Asked user a question",
@@ -1178,10 +1190,18 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                 );
                 const actionSummary = summarizeToolCall(tname, input);
                 const isBoardMut = isBoardMutationToolCall(tname, input);
-                toolSummaryMap.set(callId, { toolName: tname, summary: actionSummary });
+                const toolSignature = computeToolSignature(tname, input, {
+                  workspaceRoot: workspacePath,
+                });
+                toolSummaryMap.set(callId, {
+                  toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
+                  summary: actionSummary,
+                });
                 emit({
                   kind: isBoardMut ? "board_mutation" : "tool_start",
                   toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
                   toolCallId: callId,
                   summary: actionSummary,
                   isSelfDaemon: selfDaemon,

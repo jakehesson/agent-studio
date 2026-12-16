@@ -1329,6 +1329,10 @@ body[data-resizing="panels"] iframe {
 .usage-insight-agent-tag {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 2px 8px;
   min-block-size: var(--target-size);
   border-radius: 99px;
@@ -1345,11 +1349,36 @@ body[data-resizing="panels"] iframe {
   min-block-size: auto;
 }
 
+.usage-insight-agent-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-agent-count {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 99px;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
 .usage-insight-agent-pill.selected {
   border-color: var(--focus-ring);
   background: var(--surface-active);
   color: var(--text-primary);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 25%, transparent);
+}
+
+.usage-insight-agent-pill.selected .usage-insight-agent-count {
+  background: color-mix(in srgb, var(--focus-ring) 24%, var(--surface-active));
+  color: var(--text-primary);
 }
 
 /* 5-Segment Token Composition Card */
@@ -1777,6 +1806,7 @@ body[data-resizing="panels"] iframe {
   .usage-expand-more-btn,
   .usage-insight-agent-pill,
   .usage-insight-agent-tag,
+  .usage-insight-agent-count,
   .tok-comp-bar,
   .model-dist-bar,
   .usage-cat-row,
@@ -1803,7 +1833,11 @@ body[data-resizing="panels"] iframe {
   .usage-seg-btn[aria-pressed="true"],
   .usage-cat-row.selected,
   .usage-model-row-btn.selected,
-  .usage-insight-agent-pill.selected,
+  .usage-insight-agent-pill.selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
   .usage-seg-btn:focus-visible,
   .usage-collapse-head:focus-visible,
   .usage-cat-row:focus-visible,

@@ -30,6 +30,7 @@ import {
   resolveEffectiveModelIndex,
   resolveRoleModel,
   updateModelIndexOverlay,
+  withFileLock,
   withTeamYamlLock,
   writeModelIndexAtomic,
 } from "../../src/models/index.js";
@@ -283,6 +284,108 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       "defer-to-host",
     );
     assert.equal(fs.existsSync(getFileLockPath(teamPath)), false);
+  });
+
+  it("prevents stale-lock TOCTOU races under high concurrency and never steals or unlinks another owner's fresh lock", async () => {
+    const repo = path.join(tmpDir, "repo-lock-toctou");
+    scaffoldAgentTeam(repo, { projectId: "lock-toctou", projectTitle: "Lock TOCTOU" });
+
+    const indexPath = getWorkspaceModelIndexPath(repo);
+    const lockPath = getFileLockPath(indexPath);
+    const reclaimPath = `${lockPath}.reclaim`;
+
+    // 1. High-concurrency thundering herd against a pre-existing stale lockfile
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: 999999, token: "dead" }), "utf8");
+    const past = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockPath, past, past);
+
+    const totalWorkers = 16;
+    await Promise.all(
+      Array.from({ length: totalWorkers }, (_, idx) => idx + 1).map((n) =>
+        updateModelIndexOverlay(
+          indexPath,
+          async (cur) => {
+            // Brief async yield inside the critical section widens overlap detection
+            await new Promise((r) => setTimeout(r, 8));
+            const next = JSON.parse(JSON.stringify(cur ?? { schemaVersion: 1 })) as {
+              schemaVersion: 1;
+              ides?: { antigravity?: { catalog?: Array<{ id: string; label: string; tier: "fast"; capabilities: []; available: true; source: "user" }> } };
+            };
+            next.ides ??= {};
+            next.ides.antigravity ??= {};
+            next.ides.antigravity.catalog = [
+              ...(next.ides.antigravity.catalog ?? []),
+              {
+                id: `stress-model-${n}`,
+                label: `Stress Model ${n}`,
+                tier: "fast",
+                capabilities: [],
+                available: true,
+                source: "user",
+              },
+            ];
+            return next;
+          },
+          { staleMs: 2_000, timeoutMs: 15_000, retryDelayMs: 5 },
+        ),
+      ),
+    );
+
+    assert.equal(fs.existsSync(lockPath), false, "lockfile must be cleaned up");
+    assert.equal(fs.existsSync(reclaimPath), false, "reclaim lockfile must be cleaned up");
+    const effective = resolveEffectiveModelIndex({ projectRoot: repo, useGlobal: false });
+    for (let n = 1; n <= totalWorkers; n++) {
+      assert.ok(
+        effective.ides.antigravity.catalog.some((c) => c.id === `stress-model-${n}`),
+        `missing concurrent entry stress-model-${n}`,
+      );
+    }
+
+    // 2. Ownership verification on unlock: a slow holder finishing past staleMs must
+    //    never unlink a subsequent fresh holder's lockfile (no B/C overlap).
+    const targetFile = path.join(tmpDir, "ownership-target.json");
+    fs.writeFileSync(targetFile, "{}\n", "utf8");
+    const active: string[] = [];
+    const overlaps: string[] = [];
+    const lockOpts = { staleMs: 150, timeoutMs: 5_000, retryDelayMs: 10 };
+
+    const holderA = withFileLock(
+      targetFile,
+      async () => {
+        await new Promise((r) => setTimeout(r, 200));
+      },
+      lockOpts,
+    );
+    await new Promise((r) => setTimeout(r, 15));
+
+    const holderB = withFileLock(
+      targetFile,
+      async () => {
+        active.push("B");
+        await new Promise((r) => setTimeout(r, 120));
+        if (active.length > 1) overlaps.push(active.join("+"));
+        active.splice(active.indexOf("B"), 1);
+      },
+      lockOpts,
+    );
+
+    // Launch C while B holds a fresh lock (< 150ms) and A wakes up at ~200ms to unlock
+    await new Promise((r) => setTimeout(r, 175));
+    const holderC = withFileLock(
+      targetFile,
+      async () => {
+        active.push("C");
+        if (active.length > 1) overlaps.push(active.join("+"));
+        await new Promise((r) => setTimeout(r, 30));
+        active.splice(active.indexOf("C"), 1);
+      },
+      lockOpts,
+    );
+
+    await Promise.all([holderA, holderB, holderC]);
+    assert.deepEqual(overlaps, [], `fresh lock holders overlapped: ${overlaps.join(", ")}`);
+    assert.equal(fs.existsSync(getFileLockPath(targetFile)), false);
+    assert.equal(fs.existsSync(`${getFileLockPath(targetFile)}.reclaim`), false);
   });
 
   it("resolves models across prefer-fallback, defer-to-host, and pinned policies and compiles all 3 IDEs deterministically", async () => {

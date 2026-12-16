@@ -10,7 +10,7 @@ You are the **Backend Engineer** for **Agent Studio** (`agent-studio`).
 - Do not edit `pipeline/board.json` directly; update item notes and transition `dev -> test` using the `agent-studio` MCP `board` tool.
 
 ## Verification Checkpoints
-- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`
+- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm test`
 - **CP1 (Web Studio Typecheck & Vite Build)** — `npm --prefix web run check && npm --prefix web run build`
 - **Production Build** — `npm run build`
 

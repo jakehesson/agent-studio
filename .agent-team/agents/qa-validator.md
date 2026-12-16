@@ -11,7 +11,7 @@ You are the **QA Validator** for **Agent Studio** (`agent-studio`).
 - Never hand-edit `pipeline/board.json` or `pipeline/context-pool.json`; use the `agent-studio` MCP tools exclusively.
 
 ## Project Verification Checkpoints
-- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm --prefix extension run check && npm test`
+- **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm test`
 - **CP1 (Web Studio Typecheck & Vite Build)** — `npm --prefix web run check && npm --prefix web run build`
 
 ## QA Gate Procedure

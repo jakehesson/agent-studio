@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,9 +13,11 @@ import {
   type ContextAdvisory,
 } from "../../telemetry/push-bus.js";
 import {
+  canonicalDedupToolName,
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
+  computeToolSignature,
   inferContextWindow,
   isBoardMutationToolCall,
   isOpaqueAgentId,
@@ -881,7 +884,208 @@ function evaluatePreToolUseGuardrail(params: {
   return null;
 }
 
+const MAX_HOOK_STATE_STREAKS = 64;
+const HOOK_STATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const HOOK_STATE_TMP_MAX_AGE_MS = 60 * 60 * 1000;
+const VERBOSE_TEST_HINT_COOLDOWN_MS = 60 * 1000;
+const VERBOSE_TEST_CMD_RE =
+  /\b(?:node\s+--test|npm\s+test|vitest|jest|pytest|tsc)\b/i;
+const QUIET_OR_CAPPED_OUTPUT_RE =
+  /(?:--quiet\b|(?:^|\s)-q(?:\s|$)|--silent\b|--test-reporter(?:=|\s+)dot\b|\bselect-object\b|\btail\b|\bhead\b)/i;
+
+let hookStateTmpSeq = 0;
+
+interface HookErrorStreakEntry {
+  count: number;
+  lastSignature?: string;
+  updatedAtMs: number;
+}
+
+interface HookSessionState {
+  sessionId: string;
+  updatedAtMs: number;
+  lastTestHintAtMs?: number;
+  errorStreaks: Record<string, HookErrorStreakEntry>;
+}
+
+function isSafeDirOrMissing(dirPath: string): boolean {
+  if (!fs.existsSync(dirPath)) return true;
+  const st = fs.lstatSync(dirPath);
+  return !st.isSymbolicLink() && st.isDirectory();
+}
+
+function isSafeFileOrMissing(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return true;
+  const st = fs.lstatSync(filePath);
+  return !st.isSymbolicLink() && st.isFile();
+}
+
+function getHookStatePaths(workspaceRoot: string, sessionId: string) {
+  const sessionHash = createHash("sha256")
+    .update(sessionId)
+    .digest("hex")
+    .slice(0, 16);
+  const studioDir = path.join(workspaceRoot, ".agent-studio");
+  const stateDir = path.join(studioDir, "hook-state");
+  const statePath = path.join(stateDir, `${sessionHash}.json`);
+  return { sessionHash, studioDir, stateDir, statePath };
+}
+
+function readHookSessionState(
+  workspaceRoot: string,
+  sessionId: string,
+): HookSessionState | null {
+  try {
+    const { studioDir, stateDir, statePath } = getHookStatePaths(
+      workspaceRoot,
+      sessionId,
+    );
+    if (
+      !isSafeDirOrMissing(studioDir) ||
+      !isSafeDirOrMissing(stateDir) ||
+      !isSafeFileOrMissing(statePath)
+    ) {
+      return null;
+    }
+    const nowMs = Date.now();
+    if (!fs.existsSync(statePath)) {
+      return { sessionId, updatedAtMs: nowMs, errorStreaks: {} };
+    }
+    const raw = fs.readFileSync(statePath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { sessionId, updatedAtMs: nowMs, errorStreaks: {} };
+    }
+    const rec = parsed as Record<string, unknown>;
+    const streaksRaw =
+      rec.errorStreaks &&
+      typeof rec.errorStreaks === "object" &&
+      !Array.isArray(rec.errorStreaks)
+        ? (rec.errorStreaks as Record<string, unknown>)
+        : {};
+    const errorStreaks: Record<string, HookErrorStreakEntry> = {};
+    for (const [k, v] of Object.entries(streaksRaw)) {
+      if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+      const entry = v as Record<string, unknown>;
+      const count =
+        typeof entry.count === "number" && Number.isFinite(entry.count) && entry.count > 0
+          ? Math.floor(entry.count)
+          : 0;
+      if (count <= 0) continue;
+      const updatedAtMs =
+        typeof entry.updatedAtMs === "number" && Number.isFinite(entry.updatedAtMs)
+          ? entry.updatedAtMs
+          : nowMs;
+      errorStreaks[k] = {
+        count,
+        ...(typeof entry.lastSignature === "string" && entry.lastSignature
+          ? { lastSignature: entry.lastSignature }
+          : {}),
+        updatedAtMs,
+      };
+    }
+    const lastTestHintAtMs =
+      typeof rec.lastTestHintAtMs === "number" &&
+      Number.isFinite(rec.lastTestHintAtMs)
+        ? rec.lastTestHintAtMs
+        : undefined;
+    return {
+      sessionId,
+      updatedAtMs:
+        typeof rec.updatedAtMs === "number" && Number.isFinite(rec.updatedAtMs)
+          ? rec.updatedAtMs
+          : nowMs,
+      ...(lastTestHintAtMs !== undefined ? { lastTestHintAtMs } : {}),
+      errorStreaks,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pruneOldHookStateFiles(
+  stateDir: string,
+  activeFileName: string,
+  nowMs: number,
+): void {
+  try {
+    const entries = fs.readdirSync(stateDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name === activeFileName) continue;
+      const fullPath = path.join(stateDir, entry.name);
+      try {
+        const st = fs.lstatSync(fullPath);
+        if (st.isSymbolicLink() || !st.isFile()) continue;
+        const ageMs = nowMs - st.mtimeMs;
+        if (
+          (entry.name.endsWith(".json") && ageMs > HOOK_STATE_MAX_AGE_MS) ||
+          (entry.name.endsWith(".tmp") && ageMs > HOOK_STATE_TMP_MAX_AGE_MS)
+        ) {
+          fs.unlinkSync(fullPath);
+        }
+      } catch {
+        // best-effort pruning
+      }
+    }
+  } catch {
+    // best-effort pruning
+  }
+}
+
+function writeHookSessionState(
+  workspaceRoot: string,
+  sessionId: string,
+  state: HookSessionState,
+): void {
+  let tmpPath: string | null = null;
+  try {
+    const { sessionHash, studioDir, stateDir, statePath } = getHookStatePaths(
+      workspaceRoot,
+      sessionId,
+    );
+    if (!isSafeDirOrMissing(studioDir) || !isSafeDirOrMissing(stateDir)) {
+      return;
+    }
+    fs.mkdirSync(stateDir, { recursive: true });
+    if (
+      !isSafeDirOrMissing(studioDir) ||
+      !isSafeDirOrMissing(stateDir) ||
+      !isSafeFileOrMissing(statePath)
+    ) {
+      return;
+    }
+    const streakEntries = Object.entries(state.errorStreaks);
+    if (streakEntries.length > MAX_HOOK_STATE_STREAKS) {
+      streakEntries.sort((a, b) => b[1].updatedAtMs - a[1].updatedAtMs);
+      state.errorStreaks = Object.fromEntries(
+        streakEntries.slice(0, MAX_HOOK_STATE_STREAKS),
+      );
+    }
+    tmpPath = `${statePath}.${process.pid}.${++hookStateTmpSeq}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state), "utf8");
+    if (!isSafeFileOrMissing(statePath)) {
+      return;
+    }
+    fs.renameSync(tmpPath, statePath);
+    tmpPath = null;
+    pruneOldHookStateFiles(stateDir, `${sessionHash}.json`, Date.now());
+  } catch {
+    // Best-effort only: never crash an IDE hook if workspace state is unwritable.
+  } finally {
+    if (tmpPath) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
 function appendTelemetryFallback(workspaceRoot: string, event: EnrichedEvent): boolean {
+  if (process.env.AGENT_STUDIO_HOOK_NO_TELEMETRY_FALLBACK === "1") {
+    return false;
+  }
   try {
     const studioDir = path.join(workspaceRoot, ".agent-studio");
     if (fs.existsSync(studioDir) && fs.lstatSync(studioDir).isSymbolicLink()) {
@@ -959,9 +1163,19 @@ export async function runHookEmit(
   const isNewCopilotFormat =
     ide === "copilot-vscode" && /^[a-z]/.test(rawHookEvent.trim());
 
+  const flagCwd = flags.cwd && flags.cwd !== "true" ? flags.cwd : undefined;
+  const flagWorkspace =
+    flags.workspace && flags.workspace !== "true" ? flags.workspace : undefined;
   const cwd = path.resolve(
-    flags.cwd ?? strField(payload, "cwd", "workspacePath") ?? process.cwd(),
+    flagCwd ??
+      flagWorkspace ??
+      strField(payload, "cwd", "workspacePath") ??
+      process.cwd(),
   );
+  const noHttp =
+    flags["no-http"] === "true" ||
+    flags.noHttp === "true" ||
+    process.env.AGENT_STUDIO_HOOK_NO_HTTP === "1";
   const workspaceRoot = resolveWorkspaceRootFromCwd(cwd);
   const manifest = loadTeamManifestBestEffort(workspaceRoot);
 
@@ -1235,6 +1449,7 @@ export async function runHookEmit(
       });
       if (
         !denyReason &&
+        !noHttp &&
         isQuestionTool &&
         manifest?.workflow?.humanQuestions !== "native-ide" &&
         process.env.AGENT_STUDIO_DISABLE_ASK_REDIRECT !== "1"
@@ -1364,6 +1579,9 @@ export async function runHookEmit(
     subagentType ||
     (isOpaqueAgentId(normalizedSubagentId) ? "Subagent" : normalizedSubagentId);
   const toolSummary = toolName ? summarizeToolCall(toolName, toolInput) : undefined;
+  const toolSignature = toolName
+    ? computeToolSignature(toolName, toolInput, { workspaceRoot })
+    : undefined;
   const notifTitle =
     hookCanon === "notification"
       ? promptText ?? strField(payload, "title", "body", "notification")
@@ -1491,6 +1709,7 @@ export async function runHookEmit(
     kind,
     toolName,
     toolCallId,
+    ...(toolSignature ? { toolSignature } : {}),
     ...(targetAgentId ? { targetAgentId } : {}),
     summary,
     status,
@@ -1506,40 +1725,46 @@ export async function runHookEmit(
   let deliveredVia: "http" | "file" | "none" = "none";
   let serverAdvisory: ContextAdvisory | undefined;
 
-  try {
-    const ingestHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (runtimeToken) {
-      ingestHeaders.Authorization = `Bearer ${runtimeToken}`;
-    }
-    const resp = await fetchFn(ingestUrl, {
-      method: "POST",
-      headers: ingestHeaders,
-      body: JSON.stringify(event),
-      signal: AbortSignal.timeout(150),
-    });
-    if (resp.ok) {
-      deliveredVia = "http";
-      try {
-        const respData = (await resp.json()) as { advisory?: ContextAdvisory };
-        if (
-          respData &&
-          typeof respData.advisory === "object" &&
-          respData.advisory !== null &&
-          typeof respData.advisory.message === "string"
-        ) {
-          serverAdvisory = respData.advisory;
-        }
-      } catch {
-        // Ignore non-JSON ingest responses.
-      }
-    } else if (appendTelemetryFallback(workspaceRoot, event)) {
-      deliveredVia = "file";
-    }
-  } catch {
+  if (noHttp) {
     if (appendTelemetryFallback(workspaceRoot, event)) {
       deliveredVia = "file";
+    }
+  } else {
+    try {
+      const ingestHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (runtimeToken) {
+        ingestHeaders.Authorization = `Bearer ${runtimeToken}`;
+      }
+      const resp = await fetchFn(ingestUrl, {
+        method: "POST",
+        headers: ingestHeaders,
+        body: JSON.stringify(event),
+        signal: AbortSignal.timeout(150),
+      });
+      if (resp.ok) {
+        deliveredVia = "http";
+        try {
+          const respData = (await resp.json()) as { advisory?: ContextAdvisory };
+          if (
+            respData &&
+            typeof respData.advisory === "object" &&
+            respData.advisory !== null &&
+            typeof respData.advisory.message === "string"
+          ) {
+            serverAdvisory = respData.advisory;
+          }
+        } catch {
+          // Ignore non-JSON ingest responses.
+        }
+      } else if (appendTelemetryFallback(workspaceRoot, event)) {
+        deliveredVia = "file";
+      }
+    } catch {
+      if (appendTelemetryFallback(workspaceRoot, event)) {
+        deliveredVia = "file";
+      }
     }
   }
 
@@ -1619,9 +1844,85 @@ export async function runHookEmit(
     }
   }
 
+  const guardrailTips: string[] = [];
+  if (
+    toolName &&
+    (hookCanon === "postToolUse" || hookCanon === "postToolUseFailure")
+  ) {
+    const streakKey = `${agentId}::${canonicalDedupToolName(toolName) || lowTool}`;
+    const sessionState = readHookSessionState(workspaceRoot, sessionId);
+    if (sessionState) {
+      if (isError) {
+        const prevCount = sessionState.errorStreaks[streakKey]?.count ?? 0;
+        const nextCount = prevCount + 1;
+        const nowMs = Date.now();
+        sessionState.updatedAtMs = nowMs;
+        sessionState.errorStreaks[streakKey] = {
+          count: nextCount,
+          ...(toolSignature ? { lastSignature: toolSignature } : {}),
+          updatedAtMs: nowMs,
+        };
+        writeHookSessionState(workspaceRoot, sessionId, sessionState);
+        if (nextCount >= 2) {
+          guardrailTips.push(
+            `[agent-studio 2-strike breaker] ${toolName} failed ${nextCount} consecutive times for ${readableActor}. STOP retrying identically—inspect surrounding lines, schema, quoting, or stderr root cause before a 3rd attempt.`,
+          );
+        }
+      } else if (sessionState.errorStreaks[streakKey]) {
+        delete sessionState.errorStreaks[streakKey];
+        sessionState.updatedAtMs = Date.now();
+        writeHookSessionState(workspaceRoot, sessionId, sessionState);
+      }
+    }
+  } else if (
+    hookCanon === "preToolUse" &&
+    !isNewCopilotFormat &&
+    SHELL_TOOLS.has(lowTool)
+  ) {
+    const shellCmd = strField(
+      toolInput,
+      "command",
+      "Command",
+      "CommandLine",
+      "commandLine",
+      "cmd",
+      "script",
+      "Script",
+    );
+    if (
+      shellCmd &&
+      VERBOSE_TEST_CMD_RE.test(shellCmd) &&
+      !QUIET_OR_CAPPED_OUTPUT_RE.test(shellCmd)
+    ) {
+      const sessionState = readHookSessionState(workspaceRoot, sessionId);
+      const nowMs = Date.now();
+      if (
+        sessionState &&
+        (!sessionState.lastTestHintAtMs ||
+          nowMs - sessionState.lastTestHintAtMs > VERBOSE_TEST_HINT_COOLDOWN_MS)
+      ) {
+        sessionState.lastTestHintAtMs = nowMs;
+        sessionState.updatedAtMs = nowMs;
+        writeHookSessionState(workspaceRoot, sessionId, sessionState);
+        guardrailTips.push(
+          "[agent-studio output tip] Prefer quiet/capped output (--test-reporter=dot, --quiet, or Select-Object -Last 60 / tail -n 60) to avoid inflating fresh shell tokens.",
+        );
+      }
+    }
+  }
+
+  const combinedAdditionalContext = [
+    advisory?.message,
+    ...guardrailTips,
+  ]
+    .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+    .join("\n\n");
+
   if (isNewCopilotFormat) {
-    if (advisory && NEW_COPILOT_ADVISORY_EVENTS.has(hookCanon)) {
-      writeStdout(JSON.stringify({ additionalContext: advisory.message }) + "\n");
+    if (combinedAdditionalContext && NEW_COPILOT_ADVISORY_EVENTS.has(hookCanon)) {
+      writeStdout(
+        JSON.stringify({ additionalContext: combinedAdditionalContext }) + "\n",
+      );
     }
   } else {
     const advisoryHookEventName =
@@ -1629,18 +1930,20 @@ export async function runHookEmit(
         ? "PreToolUse"
         : hookCanon === "postToolUse"
           ? "PostToolUse"
-          : hookCanon === "userPromptSubmitted"
-            ? "UserPromptSubmit"
-            : hookCanon === "preCompact"
-              ? "PreCompact"
-              : null;
+          : hookCanon === "postToolUseFailure"
+            ? "PostToolUseFailure"
+            : hookCanon === "userPromptSubmitted"
+              ? "UserPromptSubmit"
+              : hookCanon === "preCompact"
+                ? "PreCompact"
+                : null;
 
-    if (advisory && advisoryHookEventName) {
+    if (combinedAdditionalContext && advisoryHookEventName) {
       writeStdout(
         JSON.stringify({
           hookSpecificOutput: {
             hookEventName: advisoryHookEventName,
-            additionalContext: advisory.message,
+            additionalContext: combinedAdditionalContext,
           },
         }) + "\n",
       );

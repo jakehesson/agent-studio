@@ -19,7 +19,12 @@ import type {
   UsageSource,
   WorkCategoryId,
 } from "../schema/telemetry.js";
-import type { EnrichedEvent, RichSessionSnapshot } from "./types.js";
+import {
+  getChurnSignature,
+  isStateMutatingTransition,
+  type EnrichedEvent,
+  type RichSessionSnapshot,
+} from "./types.js";
 
 export const MAX_BREAKDOWN_SESSIONS = 20;
 
@@ -460,16 +465,6 @@ function isErrorEvent(ev: EnrichedEvent): boolean {
   );
 }
 
-function normalizeChurnSignature(ev: EnrichedEvent): string {
-  const tool = (ev.toolName ?? "").trim().toLowerCase();
-  const sum = (ev.summary ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .slice(0, 120);
-  return `${ev.agentId}::${tool}::${sum}`;
-}
-
 /**
  * Evaluates all 6 deterministic efficiency insights over the computed breakdown.
  */
@@ -575,24 +570,25 @@ export function detectEfficiencyInsights(params: {
   if (
     shell &&
     shell.toolCalls >= 2 &&
-    (shell.freshSharePercent >= 35 ||
-      shell.sharePercent >= 35 ||
-      shell.totalTokens >= 50_000)
+    shell.freshTokens >= 8_000 &&
+    (shell.freshSharePercent >= 35 || shell.freshTokens >= 25_000)
   ) {
-    const ratio = Math.max(shell.freshSharePercent, shell.sharePercent);
-    const byPct = ratio >= 35;
+    const byPct = shell.freshSharePercent >= 35;
     const savTokens = Math.round(shell.freshTokens * 0.4);
     const estUsd = Math.round(savTokens * avgCostPerFreshToken * 10_000) / 10_000;
     const estCredits = usdToDeciCredits(estUsd) / 10;
     insights.push({
       id: "heavy_shell_output",
       severity:
-        ratio >= 55 || shell.totalTokens >= 100_000 ? "warning" : "opportunity",
+        (shell.freshSharePercent >= 55 && shell.freshTokens >= 15_000) ||
+        shell.freshTokens >= 60_000
+          ? "warning"
+          : "opportunity",
       title: "Heavy Shell & Test Output Footprint",
-      detail: `Shell, build & test commands account for ${ratio}% (${shell.totalTokens.toLocaleString()} tokens across ${shell.toolCalls} calls).`,
+      detail: `Shell, build & test commands account for ${round1(shell.freshSharePercent)}% of fresh tokens (${shell.freshTokens.toLocaleString()} fresh / ${shell.totalTokens.toLocaleString()} total across ${shell.toolCalls} calls).`,
       recommendation:
         "Pipe verbose command logs through --quiet, head/tail, or targeted test filters instead of ingesting full stdout.",
-      metricValue: byPct ? round1(ratio) : shell.totalTokens,
+      metricValue: byPct ? round1(shell.freshSharePercent) : shell.freshTokens,
       metricUnit: byPct ? "%" : "tokens",
       ...(savTokens > 0 ? { estimatedSavingsTokens: savTokens } : {}),
       ...(estCredits > 0 ? { estimatedSavingsCredits: estCredits } : {}),
@@ -705,14 +701,32 @@ export function detectEfficiencyInsights(params: {
   // 6. repeated_tool_churn
   const repeatCounts = new Map<string, number>();
   const errorCounts = new Map<string, number>();
-  for (const ev of events) {
-    if (ev.kind === "tool_start" && ev.toolName) {
-      const sig = normalizeChurnSignature(ev);
-      repeatCounts.set(sig, (repeatCounts.get(sig) ?? 0) + 1);
+  const seenErrorCallIds = new Set<string>();
+  const orderedEvents = [...events].sort((a, b) => a.epoch - b.epoch);
+  let stateEpoch = 0;
+  for (const ev of orderedEvents) {
+    if (isStateMutatingTransition(ev)) {
+      stateEpoch += 1;
     }
-    if ((ev.kind === "tool_start" || ev.kind === "tool_end") && isErrorEvent(ev) && ev.toolName) {
-      const errKey = `${ev.agentId}::${ev.toolName.trim().toLowerCase()}`;
-      errorCounts.set(errKey, (errorCounts.get(errKey) ?? 0) + 1);
+    if (ev.kind === "tool_start" && ev.toolName) {
+      const sig = getChurnSignature(ev, stateEpoch);
+      if (sig) {
+        repeatCounts.set(sig, (repeatCounts.get(sig) ?? 0) + 1);
+      }
+    }
+    if (
+      (ev.kind === "tool_start" || ev.kind === "tool_end") &&
+      isErrorEvent(ev) &&
+      ev.toolName
+    ) {
+      const callErrKey = ev.toolCallId
+        ? `${ev.agentId}::${ev.toolName.trim().toLowerCase()}::${ev.toolCallId}`
+        : undefined;
+      if (!callErrKey || !seenErrorCallIds.has(callErrKey)) {
+        if (callErrKey) seenErrorCallIds.add(callErrKey);
+        const errKey = `${ev.agentId}::${ev.toolName.trim().toLowerCase()}`;
+        errorCounts.set(errKey, (errorCounts.get(errKey) ?? 0) + 1);
+      }
     }
   }
   const churnAgents = new Set<string>();
@@ -910,6 +924,7 @@ export function computeSessionBreakdown(params: {
       : [];
 
     const catWeights = new Map<WorkCategoryId, number>();
+    const seenAgErrorCallIds = new Set<string>();
     for (const ev of ag.events) {
       const cat = classifyEventWorkCategory(ev);
       const cAcc = ensureCatAcc(agCatMap, cat);
@@ -922,7 +937,13 @@ export function computeSessionBreakdown(params: {
         cAcc.toolCalls += 1;
       }
       if (isErrorEvent(ev)) {
-        cAcc.errorCount += 1;
+        const callErrKey = ev.toolCallId
+          ? `${ev.agentId}::${(ev.toolName ?? "").trim().toLowerCase()}::${ev.toolCallId}`
+          : undefined;
+        if (!callErrKey || !seenAgErrorCallIds.has(callErrKey)) {
+          if (callErrKey) seenAgErrorCallIds.add(callErrKey);
+          cAcc.errorCount += 1;
+        }
       }
       if (ev.toolName && (ev.kind === "tool_start" || ev.kind === "board_mutation")) {
         const t = ev.toolName.trim();

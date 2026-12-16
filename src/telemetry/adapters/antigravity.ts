@@ -13,6 +13,7 @@ import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
+  computeToolSignature,
   extractProviderUsageDetails,
   isBoardMutationToolCall,
   isSelfDaemonCommand,
@@ -1083,6 +1084,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       parentAgentId?: string;
       kind: EnrichedEvent["kind"];
       toolName?: string;
+      toolSignature?: string;
       toolCallId?: string;
       targetAgentId?: string;
       summary: string;
@@ -1144,6 +1146,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         parentAgentId: input.parentAgentId ?? agentParent.get(input.agentId),
         kind: input.kind,
         toolName: input.toolName,
+        ...(input.toolSignature ? { toolSignature: input.toolSignature } : {}),
         toolCallId: input.toolCallId,
         targetAgentId: input.targetAgentId,
         summary: safeSummary,
@@ -1192,6 +1195,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       const openToolCalls: Array<{
         toolCallId: string;
         toolName: string;
+        toolSignature?: string;
         summary: string;
         isSelfDaemon: boolean;
         questionPrompt?: string;
@@ -1639,6 +1643,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   agentId: senderId,
                   kind: "tool_end",
                   toolName: finished.toolName,
+                  ...(finished.toolSignature
+                    ? { toolSignature: finished.toolSignature }
+                    : {}),
                   toolCallId: finished.toolCallId,
                   summary: cleanHumanSummary(
                     isErr
@@ -1778,6 +1785,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
             const args = tc.args ?? {};
             const toolCallId = `${cid}:${idx}:${tcIdx}:${tname}`;
             const actionText = summarizeToolCall(tname, args);
+            const toolSignature = computeToolSignature(tname, args, {
+              workspaceRoot: workspacePath,
+            });
 
             if (tname === "invoke_subagent") {
               const rawType = unquoteArg(args.TypeName) || "subagent";
@@ -1888,6 +1898,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                     agentId: senderId,
                     kind: "tool_start",
                     toolName: tname,
+                    ...(toolSignature ? { toolSignature } : {}),
                     toolCallId,
                     summary: actionText,
                     payload: { args, conv: cid },
@@ -1896,6 +1907,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 openToolCalls.push({
                   toolCallId,
                   toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
                   summary: actionText,
                   isSelfDaemon: false,
                 });
@@ -2000,6 +2012,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   targetAgentId: "human",
                   kind: "tool_start",
                   toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
                   toolCallId,
                   summary: qSummary || "Asked user a question",
                   waitingReason: "user",
@@ -2024,6 +2037,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               openToolCalls.push({
                 toolCallId,
                 toolName: tname,
+                ...(toolSignature ? { toolSignature } : {}),
                 summary: qSummary || "Asked user a question",
                 isSelfDaemon: false,
                 questionPrompt,
@@ -2042,6 +2056,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   agentId: senderId,
                   kind: isBoardMut ? "board_mutation" : "tool_start",
                   toolName: tname,
+                  ...(toolSignature ? { toolSignature } : {}),
                   toolCallId,
                   summary: actionText,
                   isSelfDaemon: selfDaemon,
@@ -2054,6 +2069,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               openToolCalls.push({
                 toolCallId,
                 toolName: tname,
+                ...(toolSignature ? { toolSignature } : {}),
                 summary: actionText,
                 isSelfDaemon: selfDaemon,
               });

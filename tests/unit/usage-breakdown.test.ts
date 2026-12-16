@@ -749,6 +749,59 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
     );
     assert.ok(shellIds.has("heavy_shell_output"));
     assert.ok(shellIds.has("repeated_tool_churn"));
+    const heavyShellIns = shellSnap.usage?.breakdown?.insights.find(
+      (i) => i.id === "heavy_shell_output",
+    );
+    assert.ok(heavyShellIns);
+    assert.match(heavyShellIns.detail, /\d[\d,]* fresh \/ \d[\d,]* total/);
+
+    // High cacheReadTokens on shell (< 8_000 freshTokens) must NOT trigger heavy_shell_output
+    const cachedShellEvents: EnrichedEvent[] = [
+      makeEv({ id: "cs0", epoch: t0, agentId: "root", kind: "user_input", summary: "Check" }),
+      makeEv({
+        id: "cs1",
+        epoch: t0 + 1,
+        agentId: "root",
+        kind: "tool_start",
+        toolName: "run_command",
+        summary: "Run quick check 1",
+      }),
+      makeEv({
+        id: "cs2",
+        epoch: t0 + 2,
+        agentId: "root",
+        kind: "tool_start",
+        toolName: "run_command",
+        summary: "Run quick check 2",
+      }),
+      makeEv({
+        id: "cs-end",
+        epoch: t0 + 5,
+        agentId: "root",
+        kind: "assistant_turn_end",
+        summary: "Done",
+        usageDelta: {
+          model: "claude-sonnet-4.6",
+          modelSource: "exact",
+          usageSource: "exact",
+          inputTokens: 2_000,
+          outputTokens: 500,
+          cacheReadTokens: 120_000,
+          cacheWriteTokens: 0,
+          cachedTokens: 120_000,
+          isTotal: true,
+        },
+      }),
+    ];
+    const cachedShellSnap = buildSessionSnapshot(cachedShellEvents, {
+      sessionId: "cached-shell-sess",
+      ide: "claude-code",
+    });
+    assert.ok(
+      !(cachedShellSnap.usage?.breakdown?.insights ?? []).some(
+        (i) => i.id === "heavy_shell_output",
+      ),
+    );
 
     // Clean, efficient session -> triggers ZERO insights
     const cleanEvents: EnrichedEvent[] = [

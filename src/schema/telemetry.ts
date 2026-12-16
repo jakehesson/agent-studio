@@ -51,6 +51,7 @@ export const NormalizedEventSchema = z.object({
   parentAgentId: z.string().optional(),
   kind: EventKindSchema,
   toolName: z.string().optional(),
+  toolSignature: z.string().min(1).max(160).optional(),
   summary: z.string(),
   payload: z.record(z.string(), z.unknown()).optional(),
   bodyLength: z.number().int().nonnegative().optional(),

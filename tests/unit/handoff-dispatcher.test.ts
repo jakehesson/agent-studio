@@ -239,6 +239,10 @@ describe("Handoff Dispatcher — Hybrid IDE-Aware Context Advisories", () => {
 describe("Handoff Dispatcher — Read-Only Hook Enforcement & Multi-IDE Compilation", () => {
   it("denies edit/shell tools for handoff-dispatcher via PreToolUse hook", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "av-handoff-hook-"));
+    const repoTelemetryPath = path.join(process.cwd(), ".agent-studio", "telemetry.jsonl");
+    const repoTelemetryBefore = fs.existsSync(repoTelemetryPath)
+      ? fs.statSync(repoTelemetryPath).size
+      : null;
     try {
       scaffoldAgentTeam(dir, {
         projectId: "demo-hook",
@@ -247,6 +251,7 @@ describe("Handoff Dispatcher — Read-Only Hook Enforcement & Multi-IDE Compilat
         force: true,
       });
 
+      let fetchCalls = 0;
       let stdoutText = "";
       const res = await runHookEmit(
         [
@@ -270,12 +275,14 @@ describe("Handoff Dispatcher — Read-Only Hook Enforcement & Multi-IDE Compilat
           },
           stderr: () => {},
           fetchImpl: async () => {
+            fetchCalls++;
             throw new Error("offline");
           },
         },
       );
       assert.equal(res.denied, true);
       assert.equal(res.exitCode, 0);
+      assert.equal(res.deliveredVia, "file");
       assert.match(stdoutText, /"permissionDecision":"deny"/);
       assert.match(stdoutText, /Handoff Dispatcher is read-only/);
 
@@ -300,11 +307,13 @@ describe("Handoff Dispatcher — Read-Only Hook Enforcement & Multi-IDE Compilat
           stdout: () => {},
           stderr: () => {},
           fetchImpl: async () => {
+            fetchCalls++;
             throw new Error("offline");
           },
         },
       );
       assert.equal(bashRes.denied, true);
+      assert.equal(bashRes.deliveredVia, "file");
 
       // PreCompact emits Claude Code flat-nesting + compact focus advisory
       let preCompactOut = "";
@@ -328,12 +337,33 @@ describe("Handoff Dispatcher — Read-Only Hook Enforcement & Multi-IDE Compilat
           },
           stderr: () => {},
           fetchImpl: async () => {
+            fetchCalls++;
             throw new Error("offline");
           },
         },
       );
       assert.equal(pcRes.denied, false);
+      assert.equal(pcRes.deliveredVia, "file");
       assert.match(preCompactOut, /claude --agent handoff-dispatcher/);
+
+      // --no-http skips HTTP entirely and --workspace isolates telemetry fallback to `dir`
+      assert.equal(fetchCalls, 0);
+      const isolatedTelemetryPath = path.join(dir, ".agent-studio", "telemetry.jsonl");
+      assert.ok(fs.existsSync(isolatedTelemetryPath));
+      const lines = fs
+        .readFileSync(isolatedTelemetryPath, "utf8")
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => JSON.parse(line) as { sessionId?: string });
+      assert.deepEqual(
+        lines.map((l) => l.sessionId),
+        ["sess-hd-1", "sess-hd-2", "sess-hd-3"],
+      );
+
+      const repoTelemetryAfter = fs.existsSync(repoTelemetryPath)
+        ? fs.statSync(repoTelemetryPath).size
+        : null;
+      assert.equal(repoTelemetryAfter, repoTelemetryBefore);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

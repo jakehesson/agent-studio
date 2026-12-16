@@ -5,6 +5,35 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-16
+
+### Added
+- **Telemetry Efficiency Hardening Specification (`S1-167`):**
+  - Added [`docs/specs/telemetry-efficiency-hardening.md`](docs/specs/telemetry-efficiency-hardening.md) detailing arg-aware PII-free `toolSignature` computation, fresh-token efficiency thresholds, grouped UI agent pills, quiet `CP0` execution, and 2-strike hook guardrails.
+- **Arg-Aware `toolSignature` & State-Reset Efficiency Tracking (`S1-168`):**
+  - Added optional `NormalizedEventSchema.toolSignature` (`<= 160` chars, PII-free & secret-redacted) in `src/schema/telemetry.ts` (`web/src/types.ts` parity), implemented `computeToolSignature()`, `isAskHumanReattachEvent()`, `isStateQueryEvent()`, `isStateMutatingTransition()`, and `getChurnSignature()` in `src/telemetry/types.ts`, and propagated `toolSignature` across `antigravity`, `claude-code`, `copilot-vscode`, `normalizer.ts`, and `push-bus.ts`.
+  - Added unit test suites `tests/unit/telemetry-efficiency-a1.test.ts`, `tests/unit/web-usage-pills.test.ts`, `tests/unit/hook-emit-guardrails.test.ts`, and `tests/unit/bug62-mcp-hardening.test.ts`.
+- **Quiet Unit Test Runner & 2-Strike Hook Guardrails (`S1-170`):**
+  - Added `scripts/run-tests.mjs` (`--test-reporter=dot` default with `--verbose` / `AGENT_STUDIO_VERBOSE_TESTS=1` override and positional file filters) wired into `package.json` `scripts.test`.
+  - Added atomic symlink-safe per-session `PostToolUseFailure` 2-strike circuit-breaker advisories (`<workspaceRoot>/.agent-studio/hook-state/<sha256>.json`, 64-key cap, 24h pruning, success reset) and non-blocking `PreToolUse` verbose-test tips in `src/cli/commands/hook-emit.ts`.
+
+### Changed
+- **Grouped Efficiency Insights Agent Pills & Fresh-Token Reporting (`S1-168`, `S1-169`):**
+  - Updated `src/telemetry/breakdown.ts` and `src/telemetry/insights.ts` to prefer `toolSignature`, exclude legitimate `ask_human({ promptId })` re-attaches, reset read churn across mutating state epochs, deduplicate error counts by `toolCallId`, and evaluate `heavy_shell_output` against fresh (uncached) tokens (`freshTokens` / `freshSharePercent`).
+  - Added `groupAffectedAgentsForInsight()` (`web/src/utils.ts`) and updated `web/src/components/UsageDashboard.ts`, `web/src/views/Usage.ts`, and `web/src/styles/{base,views,mcp-app-theme}.css` to render grouped `×N` agent pills with click-to-cycle step state, insight-scoped focus restore, `.sr-only` accessibility, WCAG AA light/dark & Forced Colors parity, Galaxy Z Fold 7 three-tier support, and `Save ~<N> fresh` copy.
+- **Deduplicated `CP0` & Multi-IDE Sync (`S1-170`):**
+  - Streamlined `CP0` to `npm run check && npm test` across `.agent-team/team.yaml`, `.agent-team/agents/{backend-engineer,code-reviewer,qa-validator}.md`, `AGENTS.md`, and compiled IDE adapters (`98` synced files).
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.34.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.34.x`).
+
+### Fixed
+- **`hook-emit` `--workspace` & `--no-http` Isolation (`S1-170`):**
+  - Fixed `src/cli/commands/hook-emit.ts` to honor `--workspace` and `--no-http` (`AGENT_STUDIO_HOOK_NO_HTTP=1`, `AGENT_STUDIO_HOOK_NO_TELEMETRY_FALLBACK=1`), eliminating test-time `execute`/`Edit` error leakage into the repository's `.agent-studio/telemetry.jsonl`.
+- **`ask_human` Boolean Coercion & `open_studio` Antigravity Stub Verification (`BUG-62`):**
+  - Added `questionsJson` fallback and actionable boolean-coercion remediation errors in `resolveAskHumanQuestions()` (`src/mcp/server.ts`), and enabled `open_studio({ createStub: true })` for Antigravity with mandatory `mockupId` validation and symlink-safe `verifyStubFileOnDisk()` verification.
+- **Model Index `withFileLock` Stale-Lock Reclaim & Unlock Race (`BUG-63`):**
+  - Hardened `withFileLock()` in `src/models/store.ts` with token-owned lock release (`releaseOwnedLockFile`), atomic `tryAcquireExclusiveLockFile`, and Windows transient-error unlink retries to prevent TOCTOU stale-lock reclaim and late-unlock races under parallel writes (matching `BUG-61`).
+
 ## [0.33.0] - 2026-12-15
 
 ### Added

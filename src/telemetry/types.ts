@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import os from "node:os";
 import path from "node:path";
+import { redactSecrets } from "./redact.js";
 import type {
   AgentBreakdownEntry,
   AgentEdgeSnapshot,
@@ -1052,6 +1054,25 @@ export function parseMcpArguments(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+const AGENT_STUDIO_MCP_TOOLS = new Set([
+  "board",
+  "testrun",
+  "projects",
+  "telemetry",
+  "context_pool",
+  "ask_human",
+  "open_studio",
+]);
+
+function matchKnownMcpSuffix(low: string): string | null {
+  for (const tool of AGENT_STUDIO_MCP_TOOLS) {
+    if (low === tool || low.endsWith(`__${tool}`) || low.endsWith(`_${tool}`) || low.endsWith(`/${tool}`)) {
+      return tool;
+    }
+  }
+  return null;
+}
+
 function resolveMcpToolAndArgs(
   tname: string,
   args: Record<string, unknown>,
@@ -1062,18 +1083,512 @@ function resolveMcpToolAndArgs(
     const innerArgs = parseMcpArguments(args.Arguments ?? args.arguments);
     return { mcpTool: innerTool, mcpArgs: innerArgs };
   }
-  if (low === "board" || low === "testrun" || low === "projects" || low === "telemetry") {
+  if (AGENT_STUDIO_MCP_TOOLS.has(low)) {
     return { mcpTool: low, mcpArgs: args };
   }
+  if (low.startsWith("agent_studio_") || low.startsWith("agent-studio/")) {
+    const known = matchKnownMcpSuffix(low);
+    if (known) {
+      return { mcpTool: known, mcpArgs: args };
+    }
+  }
   if (low.startsWith("mcp__") || low.startsWith("mcp_")) {
+    const known = matchKnownMcpSuffix(low);
+    if (known) {
+      return { mcpTool: known, mcpArgs: args };
+    }
     const parts = low.startsWith("mcp__") ? low.slice(5).split("__") : low.slice(4).split("_");
     const innerTool = parts[parts.length - 1] ?? "";
-    if (["board", "testrun", "projects", "telemetry"].includes(innerTool)) {
-      return { mcpTool: innerTool, mcpArgs: args };
-    }
     return { mcpTool: innerTool || low, mcpArgs: args };
   }
   return null;
+}
+
+export function canonicalDedupToolName(toolName?: string): string {
+  const low = (toolName ?? "").trim().toLowerCase();
+  if (!low) return "";
+  if (
+    low === "read" ||
+    low === "read_file" ||
+    low === "view" ||
+    low === "view_file" ||
+    low === "copilot_readfile"
+  ) {
+    return "fs_read";
+  }
+  if (
+    low === "bash" ||
+    low === "powershell" ||
+    low === "run_command" ||
+    low === "run_in_terminal" ||
+    low === "execute" ||
+    low === "execute/runinterminal"
+  ) {
+    return "shell";
+  }
+  if (
+    low === "edit" ||
+    low === "edit_file" ||
+    low === "multiedit" ||
+    low === "write" ||
+    low === "write_file" ||
+    low === "apply_patch" ||
+    low === "create" ||
+    low === "str_replace" ||
+    low === "str_replace_editor" ||
+    low === "copilot_applypatch" ||
+    low === "copilot_edit" ||
+    low === "copilot_replacestring" ||
+    low === "copilot_multireplacestring" ||
+    low === "copilot_createfile" ||
+    low === "replace_file_content" ||
+    low === "multi_replace_file_content" ||
+    low === "edit/editfiles" ||
+    low === "edit/createfile"
+  ) {
+    return "fs_edit";
+  }
+  if (
+    low === "web_fetch" ||
+    low === "webfetch" ||
+    low === "read_url_content" ||
+    low === "copilot_fetchwebpage" ||
+    low === "vscode_fetchwebpage_internal"
+  ) {
+    return "web_fetch";
+  }
+  if (
+    low === "grep" ||
+    low === "grep_search" ||
+    low === "rg" ||
+    low === "copilot_findtextinfiles"
+  ) {
+    return "fs_search";
+  }
+  if (
+    low === "glob" ||
+    low === "find_by_name" ||
+    low === "copilot_findfiles"
+  ) {
+    return "fs_glob";
+  }
+  if (
+    low === "agent" ||
+    low === "task" ||
+    low === "invoke_subagent" ||
+    low === "runsubagent" ||
+    low === "agent/runsubagent"
+  ) {
+    return "subagent";
+  }
+  return low;
+}
+
+function shortSha(text: string, len = 8): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, len);
+}
+
+function clampToolSignature(sig: string): string {
+  const clean = sig.replace(/[\r\n\t]+/g, " ").trim();
+  if (clean.length <= 160) return clean;
+  return `${clean.slice(0, 151)}#${shortSha(clean, 8)}`;
+}
+
+export function formatRelPathForSig(
+  rawPath: string,
+  workspaceRoot?: string,
+): string {
+  const unquoted = unquoteArg(rawPath).trim();
+  if (!unquoted) return "file";
+  let p = normalizeWsPath(unquoted);
+  if (!p) return "file";
+
+  if (workspaceRoot) {
+    const normRoot = normalizeWsPath(workspaceRoot);
+    if (normRoot) {
+      const isWin = /^[a-z]:\//.test(normRoot) || /^[a-z]:\//.test(p);
+      const cmpP = isWin ? p.toLowerCase() : p;
+      const cmpR = isWin ? normRoot.toLowerCase() : normRoot;
+      if (cmpP === cmpR) {
+        p = ".";
+      } else if (cmpP.startsWith(cmpR + "/")) {
+        p = p.slice(normRoot.length + 1);
+      }
+    }
+  }
+
+  const normHome = normalizeWsPath(os.homedir());
+  if (normHome) {
+    const isWin = /^[a-z]:\//.test(normHome) || /^[a-z]:\//.test(p);
+    const cmpP = isWin ? p.toLowerCase() : p;
+    const cmpH = isWin ? normHome.toLowerCase() : normHome;
+    if (cmpP === cmpH) {
+      p = "~";
+    } else if (cmpP.startsWith(cmpH + "/")) {
+      p = "~/" + p.slice(normHome.length + 1);
+    }
+  }
+
+  p = p
+    .replace(/^[a-z]:\/users\/[^/]+(?=\/|$)/i, "~")
+    .replace(/^\/(?:home|users)\/[^/]+(?=\/|$)/i, "~");
+
+  if (/^(?:[a-z]:)?\//i.test(p)) {
+    const segs = p.replace(/^[a-z]:/i, "").split("/").filter(Boolean);
+    if (segs.length > 3) {
+      p = ".../" + segs.slice(-3).join("/");
+    }
+  }
+
+  if (p.length > 80) {
+    p = "..." + p.slice(-77);
+  }
+  return p || "file";
+}
+
+function escapeRegExpForSig(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseQuestionsArrayForSig(mcpArgs: Record<string, unknown>): unknown[] | null {
+  if (Array.isArray(mcpArgs.questions)) {
+    return mcpArgs.questions;
+  }
+  const rawJson =
+    typeof mcpArgs.questionsJson === "string"
+      ? mcpArgs.questionsJson
+      : typeof mcpArgs.questions === "string"
+        ? mcpArgs.questions
+        : "";
+  const trimmed = unquoteArg(rawJson).trim();
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+  return null;
+}
+
+/**
+ * Computes a deterministic, PII-free tool call signature (<= 160 chars) that
+ * distinguishes paginated reads, distinct edit hunks, distinct shell commands,
+ * and MCP operations without storing raw file contents, prompts, or secrets.
+ */
+export function computeToolSignature(
+  tname: string,
+  args: Record<string, unknown>,
+  opts?: { workspaceRoot?: string },
+): string | undefined {
+  const cleanName = (tname ?? "").trim();
+  if (!cleanName) return undefined;
+  const lowTool = cleanName.toLowerCase();
+  const canon = canonicalDedupToolName(cleanName);
+  const safeArgs = args && typeof args === "object" ? args : {};
+
+  // 1. MCP tools
+  const mcp = resolveMcpToolAndArgs(cleanName, safeArgs);
+  if (mcp) {
+    const op = unquoteArg(mcp.mcpArgs.op).trim().toLowerCase();
+    if (mcp.mcpTool === "ask_human") {
+      const promptId = unquoteArg(
+        mcp.mcpArgs.promptId ?? mcp.mcpArgs.prompt_id,
+      ).trim();
+      if (promptId) {
+        return clampToolSignature(
+          `mcp:ask_human:reattach:${promptId.slice(0, 80)}`,
+        );
+      }
+      const qs = parseQuestionsArrayForSig(mcp.mcpArgs);
+      const firstObj =
+        qs && qs.length > 0 && qs[0] && typeof qs[0] === "object"
+          ? (qs[0] as Record<string, unknown>)
+          : undefined;
+      const qDigest = shortSha(
+        JSON.stringify({
+          title: unquoteArg(mcp.mcpArgs.title),
+          q: qs ? qs.length : 1,
+          first: unquoteArg(firstObj?.header ?? firstObj?.question),
+        }),
+        8,
+      );
+      return clampToolSignature(`mcp:ask_human:ask:${qDigest}`);
+    }
+    if (mcp.mcpTool === "context_pool") {
+      const keysStr = Array.isArray(mcp.mcpArgs.keys)
+        ? mcp.mcpArgs.keys
+            .map((k) => unquoteArg(k).trim())
+            .filter(Boolean)
+            .join(",")
+        : "";
+      const target =
+        unquoteArg(mcp.mcpArgs.key).trim() ||
+        keysStr ||
+        unquoteArg(mcp.mcpArgs.mode).trim() ||
+        unquoteArg(mcp.mcpArgs.pathPrefix).trim() ||
+        unquoteArg(mcp.mcpArgs.sprint).trim() ||
+        "all";
+      return clampToolSignature(
+        `mcp:context_pool:${op || "call"}:${target.toLowerCase()}`,
+      );
+    }
+    if (mcp.mcpTool === "telemetry") {
+      const effOp = op || "emit";
+      const target =
+        effOp === "emit" || effOp === "handoff"
+          ? unquoteArg(mcp.mcpArgs.kind).trim().toLowerCase() || "message"
+          : unquoteArg(mcp.mcpArgs.window).trim().toLowerCase() || "7d";
+      return clampToolSignature(`mcp:telemetry:${effOp}:${target}`);
+    }
+    if (
+      mcp.mcpTool === "board" ||
+      mcp.mcpTool === "testrun" ||
+      mcp.mcpTool === "open_studio" ||
+      mcp.mcpTool === "projects"
+    ) {
+      const target =
+        unquoteArg(
+          mcp.mcpArgs.id ??
+            mcp.mcpArgs.itemId ??
+            mcp.mcpArgs.runId ??
+            mcp.mcpArgs.run_id ??
+            mcp.mcpArgs.mockupId ??
+            mcp.mcpArgs.state ??
+            mcp.mcpArgs.sprint ??
+            mcp.mcpArgs.view,
+        )
+          .trim()
+          .toLowerCase() || "all";
+      return clampToolSignature(
+        `mcp:${mcp.mcpTool}:${op || "call"}:${target}`,
+      );
+    }
+    const sortedNonPiiKeys = Object.keys(mcp.mcpArgs).sort().join(",");
+    return clampToolSignature(
+      `mcp:${mcp.mcpTool}:${op || shortSha(sortedNonPiiKeys, 8)}`,
+    );
+  }
+
+  // 2. Reads (including str_replace_editor command=view, view_file_outline, view_code_item)
+  const strReplaceCmd =
+    lowTool === "str_replace_editor"
+      ? unquoteArg(safeArgs.command ?? safeArgs.Command).trim().toLowerCase()
+      : "";
+  if (
+    canon === "fs_read" ||
+    lowTool === "view_file_outline" ||
+    lowTool === "view_code_item" ||
+    (lowTool === "str_replace_editor" && strReplaceCmd === "view")
+  ) {
+    const rawPath = unquoteArg(
+      safeArgs.TargetFile ??
+        safeArgs.Path ??
+        safeArgs.file_path ??
+        safeArgs.path ??
+        safeArgs.filePath ??
+        safeArgs.target_file ??
+        safeArgs.targetFile ??
+        safeArgs.uri,
+    );
+    const relPath = formatRelPathForSig(rawPath, opts?.workspaceRoot);
+    let range = "full";
+    if (lowTool === "view_file_outline") {
+      range = "outline";
+    } else if (lowTool === "view_code_item") {
+      const itemRaw = unquoteArg(
+        safeArgs.NodePath ??
+          safeArgs.nodePath ??
+          safeArgs.ItemName ??
+          safeArgs.itemName ??
+          safeArgs.symbol ??
+          safeArgs.name,
+      )
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_.:-]+/g, "_")
+        .slice(0, 40);
+      range = `item:${itemRaw || "item"}`;
+    } else {
+      const startVal =
+        safeArgs.StartLine ??
+        safeArgs.start_line ??
+        safeArgs.startLine ??
+        safeArgs.offset;
+      const endVal =
+        safeArgs.EndLine ??
+        safeArgs.end_line ??
+        safeArgs.endLine ??
+        safeArgs.limit;
+      const byteOff =
+        safeArgs.ByteOffset ?? safeArgs.byte_offset ?? safeArgs.byteOffset;
+      const hasStart =
+        startVal !== undefined &&
+        startVal !== null &&
+        String(startVal).trim() !== "";
+      const hasEnd =
+        endVal !== undefined &&
+        endVal !== null &&
+        String(endVal).trim() !== "";
+      const hasByte =
+        byteOff !== undefined &&
+        byteOff !== null &&
+        String(byteOff).trim() !== "";
+      if (hasStart || hasEnd) {
+        const sStr = hasStart ? String(startVal).trim() : "1";
+        const eStr = hasEnd ? String(endVal).trim() : "end";
+        range = `${sStr}-${eStr}${hasByte ? `+b${String(byteOff).trim()}` : ""}`;
+      } else if (hasByte) {
+        range = `b${String(byteOff).trim()}`;
+      }
+    }
+    return clampToolSignature(`read:${relPath}@${range}`);
+  }
+
+  // 3. Edits / Writes
+  if (canon === "fs_edit") {
+    const isWrite =
+      lowTool === "write_file" ||
+      lowTool === "write" ||
+      lowTool === "create" ||
+      lowTool === "copilot_createfile" ||
+      lowTool === "edit/createfile" ||
+      (lowTool === "str_replace_editor" && strReplaceCmd === "create");
+    const verb = isWrite ? "write" : "edit";
+    let rawPath = unquoteArg(
+      safeArgs.TargetFile ??
+        safeArgs.Path ??
+        safeArgs.file_path ??
+        safeArgs.path ??
+        safeArgs.filePath ??
+        safeArgs.target_file ??
+        safeArgs.targetFile ??
+        safeArgs.uri,
+    );
+    if (!rawPath && lowTool === "apply_patch") {
+      const patchText = unquoteArg(safeArgs.patch ?? safeArgs.input);
+      const m = /\*\*\*\s+(?:Update|Add|Delete)\s+File:\s+([^\r\n]+)/i.exec(
+        patchText,
+      );
+      if (m?.[1]) rawPath = m[1].trim();
+    }
+    const relPath = formatRelPathForSig(rawPath, opts?.workspaceRoot);
+    const editDigest = shortSha(
+      JSON.stringify({
+        StartLine: safeArgs.StartLine ?? safeArgs.start_line,
+        EndLine: safeArgs.EndLine ?? safeArgs.end_line,
+        StartByte: safeArgs.StartByte,
+        EndByte: safeArgs.EndByte,
+        TargetContent: safeArgs.TargetContent,
+        ReplacementContent: safeArgs.ReplacementContent,
+        old_string: safeArgs.old_string ?? safeArgs.oldString,
+        new_string: safeArgs.new_string ?? safeArgs.newString,
+        patch: safeArgs.patch,
+        content: safeArgs.content,
+        CodeContent: safeArgs.CodeContent,
+        Instruction: safeArgs.Instruction,
+        edits: safeArgs.edits ?? safeArgs.ReplacementChunks,
+      }),
+      8,
+    );
+    return clampToolSignature(`${verb}:${relPath}#${editDigest}`);
+  }
+
+  // 4. Shell
+  if (canon === "shell") {
+    const rawCmd = unquoteArg(
+      safeArgs.CommandLine ??
+        safeArgs.command ??
+        safeArgs.cmd ??
+        safeArgs.script,
+    ).trim();
+    let safeCmd = redactSecrets(rawCmd);
+    safeCmd = safeCmd.replace(/\?[^\s"'`]+/g, "");
+    if (opts?.workspaceRoot) {
+      const normWs = normalizeWsPath(opts.workspaceRoot);
+      const variants = new Set<string>([
+        opts.workspaceRoot.trim(),
+        normWs,
+        normWs.replace(/\//g, "\\"),
+      ]);
+      for (const v of variants) {
+        if (!v) continue;
+        safeCmd = safeCmd.replace(
+          new RegExp(escapeRegExpForSig(v) + "[\\\\/]?", "gi"),
+          "",
+        );
+      }
+    }
+    const homeDir = os.homedir();
+    if (homeDir) {
+      const normHome = normalizeWsPath(homeDir);
+      for (const v of new Set([homeDir, normHome, normHome.replace(/\//g, "\\")])) {
+        if (!v) continue;
+        safeCmd = safeCmd.replace(
+          new RegExp(escapeRegExpForSig(v), "gi"),
+          "~",
+        );
+      }
+    }
+    safeCmd = safeCmd
+      .replace(/[a-zA-Z]:[\\/]Users[\\/][^\\/\s"']+/gi, "~")
+      .replace(/\/(?:home|users)\/[^/\s"']+/gi, "~")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    return clampToolSignature(
+      `shell:${safeCmd.slice(0, 96)}#${shortSha(safeCmd, 8)}`,
+    );
+  }
+
+  // 5. Searches / Listings
+  if (
+    canon === "fs_search" ||
+    canon === "fs_glob" ||
+    lowTool === "list_dir" ||
+    lowTool === "copilot_listdirectory" ||
+    lowTool === "copilot_searchcodebase" ||
+    lowTool === "copilot_geterrors"
+  ) {
+    const fp =
+      safeArgs.SearchPath ??
+      safeArgs.DirectoryPath ??
+      safeArgs.path ??
+      safeArgs.dirPath ??
+      safeArgs.filePath ??
+      safeArgs.includePattern ??
+      (Array.isArray(safeArgs.filePaths) ? safeArgs.filePaths[0] : undefined);
+    const fpStr = fp !== undefined ? unquoteArg(fp).trim() : "";
+    const relPathOrRoot = fpStr
+      ? formatRelPathForSig(fpStr, opts?.workspaceRoot)
+      : ".";
+    if (lowTool === "list_dir" || lowTool === "copilot_listdirectory") {
+      return clampToolSignature(`list:${relPathOrRoot}`);
+    }
+    const q = unquoteArg(
+      safeArgs.query ??
+        safeArgs.Query ??
+        safeArgs.pattern ??
+        safeArgs.Pattern ??
+        safeArgs.regex ??
+        safeArgs.includePattern ??
+        "",
+    );
+    return clampToolSignature(`search:${relPathOrRoot}#${shortSha(q, 8)}`);
+  }
+
+  // 6. Other tools (fallback)
+  const sortedKeys = Object.keys(safeArgs).sort();
+  const argShape = sortedKeys
+    .map((k) => {
+      const v = safeArgs[k];
+      return `${k}:${Array.isArray(v) ? "arr" : typeof v}`;
+    })
+    .join("|");
+  return clampToolSignature(
+    `${lowTool}:${shortSha(`${sortedKeys.join(",")}:${argShape}`, 8)}`,
+  );
 }
 
 const MUTATING_BOARD_OPS = new Set(["add", "move", "note", "owner", "plan"]);
@@ -1199,8 +1714,107 @@ export function summarizeToolCall(
       return "Listed / checked registered projects";
     }
 
+    if (mcp.mcpTool === "context_pool") {
+      const key = unquoteArg(mcp.mcpArgs.key).trim();
+      const title = unquoteArg(mcp.mcpArgs.title).trim();
+      const sprint = unquoteArg(mcp.mcpArgs.sprint).trim();
+      const mode = unquoteArg(mcp.mcpArgs.mode).trim();
+      if (op === "pack") {
+        return cleanHumanSummary(
+          `Packed context pool${sprint ? ` (${sprint})` : ""}`,
+          140,
+        );
+      }
+      if (op === "get") {
+        return cleanHumanSummary(`Read context pool: ${key || "entry"}`, 140);
+      }
+      if (op === "put") {
+        return cleanHumanSummary(
+          `Published context note: ${key || title || "entry"}`,
+          140,
+        );
+      }
+      if (op === "list") return "Listed context pool entries";
+      if (op === "invalidate") {
+        return cleanHumanSummary(
+          `Invalidated context pool (${mode || "stale"})`,
+          140,
+        );
+      }
+      if (op === "prune") return "Pruned stale context pool entries";
+      if (op === "stats") return "Checked context pool stats";
+      return cleanHumanSummary(`Context pool (${op || "query"})`, 140);
+    }
+
+    if (mcp.mcpTool === "ask_human") {
+      const promptId = unquoteArg(
+        mcp.mcpArgs.promptId ?? mcp.mcpArgs.prompt_id,
+      ).trim();
+      if (promptId) {
+        return cleanHumanSummary(
+          `Re-attached ask_human (${cleanHumanSummary(promptId, 32)})`,
+          140,
+        );
+      }
+      const qs = parseQuestionsArrayForSig(mcp.mcpArgs);
+      const firstQ =
+        qs && qs.length > 0
+          ? typeof qs[0] === "string"
+            ? qs[0]
+            : qs[0] && typeof qs[0] === "object"
+              ? unquoteArg(
+                  (qs[0] as Record<string, unknown>).question ??
+                    (qs[0] as Record<string, unknown>).header ??
+                    (qs[0] as Record<string, unknown>).title,
+                )
+              : ""
+          : "";
+      const qLabel = cleanHumanSummary(
+        unquoteArg(mcp.mcpArgs.title) ||
+          firstQ ||
+          unquoteArg(
+            mcp.mcpArgs.question ?? mcp.mcpArgs.prompt ?? mcp.mcpArgs.message,
+          ),
+        90,
+      );
+      return qLabel
+        ? cleanHumanSummary(`Ask user: ${qLabel}`, 120)
+        : "Asked user in Studio";
+    }
+
+    if (mcp.mcpTool === "open_studio") {
+      const view = unquoteArg(mcp.mcpArgs.view).trim();
+      const mockupId = unquoteArg(mcp.mcpArgs.mockupId).trim();
+      return cleanHumanSummary(
+        mockupId
+          ? `Opened Studio (${view || "mockups"}: ${mockupId})`
+          : `Opened Studio (${view || "topology"})`,
+        140,
+      );
+    }
+
     if (mcp.mcpTool === "telemetry") {
       const sum = cleanHumanSummary(unquoteArg(mcp.mcpArgs.summary), 120);
+      const window = unquoteArg(mcp.mcpArgs.window).trim();
+      if (op === "insights") {
+        return cleanHumanSummary(
+          `Queried usage insights (${window || "7d"})`,
+          140,
+        );
+      }
+      if (op === "breakdown") {
+        return cleanHumanSummary(
+          `Queried token breakdown (${window || "session"})`,
+          140,
+        );
+      }
+      if (op === "retrospective") return "Loaded session retrospective";
+      if (op === "handoff") {
+        return cleanHumanSummary(
+          sum ? `Handoff: ${sum}` : "Recorded agent handoff telemetry",
+          140,
+        );
+      }
       return sum || "Emitted live telemetry event";
     }
 
@@ -1850,4 +2464,141 @@ export function computePendingPromptId(
     return `prompt:${agentId}:${toolCallId.trim()}`;
   }
   return `prompt:${agentId}:${eventId ?? "pending"}`;
+}
+
+function extractRawArgsObject(
+  payload: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!payload || typeof payload !== "object") return {};
+  const candidates = [
+    payload.args,
+    payload.input,
+    payload.toolArgs,
+    payload.toolInput,
+    payload.toolSpecificData,
+  ];
+  for (const c of candidates) {
+    if (c && typeof c === "object" && !Array.isArray(c)) {
+      return c as Record<string, unknown>;
+    }
+  }
+  return payload;
+}
+
+/**
+ * Returns `true` when an event is a legitimate `ask_human({ promptId })`
+ * 150s transport re-attach call (which must not count as repeated tool churn).
+ */
+export function isAskHumanReattachEvent(
+  ev: Pick<EnrichedEvent, "toolName" | "toolSignature" | "summary" | "payload">,
+): boolean {
+  if (ev.toolSignature?.startsWith("mcp:ask_human:reattach:")) {
+    return true;
+  }
+  if (/^re-?attached\s+ask_human\b/i.test((ev.summary ?? "").trim())) {
+    return true;
+  }
+  const rawArgs = extractRawArgsObject(ev.payload);
+  const resolved = ev.toolName
+    ? resolveMcpToolAndArgs(ev.toolName, rawArgs)
+    : null;
+  const isAskHuman =
+    resolved?.mcpTool === "ask_human" ||
+    Boolean(ev.toolSignature?.startsWith("mcp:ask_human:"));
+  if (!isAskHuman) return false;
+  const argsObj = resolved?.mcpArgs ?? rawArgs;
+  const promptId = unquoteArg(argsObj.promptId ?? argsObj.prompt_id).trim();
+  const qs = parseQuestionsArrayForSig(argsObj);
+  const hasQuestions = Boolean(
+    (qs && qs.length > 0) ||
+      unquoteArg(argsObj.question ?? argsObj.prompt).trim(),
+  );
+  if (promptId && !hasQuestions) {
+    return true;
+  }
+  return /re-?attach/i.test(ev.summary ?? "");
+}
+
+/**
+ * Returns `true` for state-sensitive read queries (`board status`, `board next`,
+ * `git status`) whose churn epoch resets after intervening mutations or subagent turns.
+ */
+export function isStateQueryEvent(
+  ev: Pick<EnrichedEvent, "toolSignature" | "summary">,
+): boolean {
+  const sig = ev.toolSignature ?? "";
+  if (
+    sig.startsWith("mcp:board:status") ||
+    sig.startsWith("mcp:board:next") ||
+    sig.startsWith("shell:git status")
+  ) {
+    return true;
+  }
+  return /^Checked (?:sprint board status|next ready work items|git status)$/i.test(
+    (ev.summary ?? "").trim(),
+  );
+}
+
+/**
+ * Returns `true` when an event mutates board/code/subagent state and therefore
+ * advances the state-query churn epoch.
+ */
+export function isStateMutatingTransition(
+  ev: Pick<EnrichedEvent, "kind" | "toolName" | "summary" | "payload">,
+): boolean {
+  if (
+    ev.kind === "board_mutation" ||
+    ev.kind === "subagent_spawn" ||
+    ev.kind === "subagent_done"
+  ) {
+    return true;
+  }
+  if (ev.kind === "tool_start" || ev.kind === "tool_end") {
+    const low = (ev.toolName ?? "").trim().toLowerCase();
+    if (!low) return false;
+    if (low === "str_replace_editor") {
+      const argsObj = extractRawArgsObject(ev.payload);
+      const cmd = unquoteArg(argsObj.command ?? argsObj.Command)
+        .trim()
+        .toLowerCase();
+      if (cmd === "view" || (!cmd && /\bview\b/i.test(ev.summary ?? ""))) {
+        return false;
+      }
+      return true;
+    }
+    return (
+      canonicalDedupToolName(low) === "fs_edit" ||
+      low === "copilot_createdirectory" ||
+      low.startsWith("edit/")
+    );
+  }
+  return false;
+}
+
+/**
+ * Computes the canonical churn signature for repeat-call detection, excluding
+ * `ask_human` re-attaches (`null`) and scoping state queries to `stateEpoch`.
+ */
+export function getChurnSignature(
+  ev: Pick<
+    EnrichedEvent,
+    "agentId" | "toolName" | "toolSignature" | "summary" | "payload"
+  >,
+  stateEpoch: number,
+): string | null {
+  if (isAskHumanReattachEvent(ev)) {
+    return null;
+  }
+  const sig = ev.toolSignature?.trim();
+  const base = sig
+    ? `${ev.agentId}::${sig}`
+    : `${ev.agentId}::${
+        canonicalDedupToolName(ev.toolName) ||
+        (ev.toolName ?? "").trim().toLowerCase()
+      }::${(ev.summary ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .slice(0, 120)}`;
+  return isStateQueryEvent(ev) ? `${base}::e${stateEpoch}` : base;
 }

@@ -55,6 +55,7 @@ export interface NormalizedEvent {
   kind: NormalizedEventKind;
   toolName?: string;
   toolCallId?: string;
+  toolSignature?: string;
   targetAgentId?: string;
   summary: string;
   bodyLength?: number;

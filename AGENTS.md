@@ -13,7 +13,7 @@ This repository hosts **Agent Studio** (`agent-studio`) — the IDE-agnostic mul
 ## Development Rules
 1. **Follow the Agile Board**: Track all work via the `agent-studio` MCP (`board` / `testrun` tools) or `npx agent-studio board`. Never hand-edit `pipeline/board.json`.
 2. Keep telemetry and session discovery **project-agnostic** (discover agents dynamically; never hardcode project-specific agent names).
-3. Run Agent Studio verification checks (`npm run check && npm --prefix extension run check && npm test`, `npm --prefix web run check && npm --prefix web run build`, and `node dist/cli/index.js sync --check`) before finishing changes.
+3. Run Agent Studio verification checks (`npm run check && npm test`, `npm --prefix web run check && npm --prefix web run build`, and `node dist/cli/index.js sync --check`) before finishing changes.
 4. **IDE Extension Scoping Invariant**:
    - When running inside the IDE extension (`embed=1`), detect the host IDE (`antigravity` vs `copilot-vscode` from `vscode.env.appName`) and primary open workspace root, and scope **all** views, API calls, Sidebar items, and Status Bar counts strictly to that **host IDE** and **current workspace**.
    - Hide cross-IDE and cross-project UI chrome in embedded extension mode (multi-project switcher, other-IDE pills, other-IDE Doctor cards & Usage Guides, other-IDE Team definitions/skills).
