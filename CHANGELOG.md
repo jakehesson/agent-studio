@@ -5,6 +5,27 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-15
+
+### Added
+- **Per-Project Process & Architecture Profiles (`S1-151`–`S1-158`):**
+  - Added canonical `ArchitectureProfile` & `ProcessProfile` Zod schemas and Layer 0 preset catalog (`src/schema/{methodology,methodology-presets,primitives,team}.ts`) featuring 6 architecture presets (`idesign`, `clean-hexagonal`, `modular-monolith`, `layered`, `vertical-slice`, `custom`), 5 process presets (`idesign-project-design`, `agile-scrum`, `shape-up`, `spec-lite`, `custom`), and tiered ceremony rigor (`trivial`, `standard`, `architectural`) with zero-bloat defaults.
+  - Added `agent-studio methodology` CLI (`presets`, `show`, `apply-preset`, `set`, `generate-fitness`, `scan-layers`, `companions`) in `src/cli/commands/methodology.ts` (`src/cli/index.ts`), `--arch-preset` / `--process-preset` flags on `agent-studio init` (`src/cli/commands/init.ts`), and static fitness / AppMap presence diagnostics in `agent-studio doctor` (`src/templates/fitness.ts`, `src/cli/commands/doctor.ts`).
+  - Added bundled `adr` (`docs/adr/NNNN-<slug>.md`) and `volatility-audit` skills (`src/templates/{skills,prompts,manifest}.ts`, `.agent-team/skills/{adr,volatility-audit}/SKILL.md`) plus `GET / PATCH /api/team/methodology` (`src/server/http-server.ts`, `src/telemetry/definitions.ts`).
+  - Added the **Process & Architecture** workbench sub-tab inside Web Studio's **Agent Team** view (`web/src/views/Team.ts`, `web/src/views/TeamMethodologyPanel.ts`, `web/src/styles/{views,responsive,mcp-app-theme}.css`) with inline SVG layer diagrams, interactive call-matrix editing, preset switching, `embed=1` scoping, read-only MCP App CLI guidance, and Galaxy Z Fold 7 three-tier responsive support.
+- **Zero-Bloat IDesign Additions (`S1-159`–`S1-166`):**
+  - **Boundary Linter Config Codegen (`S1-160`):** Added `src/templates/fitness-codegen.ts` and `POST /api/team/methodology/generate-fitness` to compile architecture layer call rules into stack-native configs (`dependency-cruiser`, `import-linter`, `archunit`, `netarchtest`) with managed markers and path containment.
+  - **Built-In Zero-Install Layer Import Scanner (`S1-161`):** Added `src/templates/layer-scanner.ts` (`fitness.linter: "builtin-ts"`), `POST /api/team/methodology/scan-layers`, and bounded `doctor` diagnostics for zero-dependency static layer-boundary checking with baseline suppression.
+  - **Agile Board Critical Path, Float & Earned Value (`S1-162`):** Added `src/board/critical-path.ts`, MCP `board { op: "critical_path" }` (`src/mcp/server.ts`), CLI `agent-studio board critical-path`, `GET /api/board/critical-path`, and the Project Design CPM/EVM strip (critical-path chain, slack/float, SPI / completion ratio, and bottleneck alerts) in `web/src/views/AgileBoard.ts`.
+  - **Companion Registry & MCP Context-Tax Guard (`S1-163`):** Added `COMPANION_CATALOG` (`appmap`, `d2`, `serena`, `excalidraw`, `codescene`) and `src/compiler/mcp-companions.ts` to deterministically sync/prune opt-in companion MCP entries across `.mcp.json`, `.vscode/mcp.json`, and Antigravity `mcp_config.json` with zero schema-token tax when disabled.
+  - **Optional On-Demand Domain Glossary (`S1-164`):** Added `src/templates/glossary.ts` and `POST /api/team/methodology/scaffold-glossary` to scaffold `docs/GLOSSARY.md` with at most a 1-line pointer when enabled.
+
+### Changed
+- **Token-Capped Multi-IDE Methodology Compilation & Upgrade Preservation (`S1-153`–`S1-155`):**
+  - Updated `src/compiler/{shared,index,antigravity,claude-code,copilot-vscode,merge}.ts` to emit a token-capped (`<= 1,800` chars, `0` bytes when unconfigured) `Process & Architecture` rules block across Antigravity, Claude Code, and VS Code Copilot, and updated `src/cli/commands/upgrade.ts` to preserve user methodology profiles across upgrades.
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.33.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.33.x`), refreshed `docs/media/team-model-routing.png` and `docs/media/agile-board.png`, and added `docs/media/team-process-architecture.png`.
+
 ## [0.32.0] - 2026-12-15
 
 ### Added
