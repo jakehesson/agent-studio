@@ -35,7 +35,14 @@ import {
   truncateWords,
 } from "../utils.js";
 import { renderMarkdown } from "../utils/markdown.js";
-import { renderIcon } from "../utils/icons.js";
+import { renderIcon, type IconName } from "../utils/icons.js";
+import {
+  formatSettingChipLabel,
+  hasClosedUserRequestTag,
+  resolveMessageDisplay,
+  type MessageContextItem,
+  type MessageEnvelopeMeta,
+} from "../utils/messageEnvelope.js";
 import { QuestionCard } from "./QuestionCard.js";
 import { UsageDashboard } from "./UsageDashboard.js";
 import {
@@ -326,6 +333,131 @@ export function smsPromptPanelDomId(promptId: string): string {
   return `sms-prompt-panel-${smsPromptDomSuffix(promptId)}`;
 }
 
+function cleanActivitySummary(ev: NormalizedEvent, fallback: string, maxLen = 200): string {
+  const raw = (ev.summary ?? "").trim();
+  const rawBody = typeof ev.payload?.body === "string" ? ev.payload.body.trim() : "";
+  const source = raw || rawBody;
+  if (source.includes("<") || ev.payload?.messageMeta) {
+    const resolved = resolveMessageDisplay(source, ev.payload?.messageMeta);
+    const cleaned = cleanSummaryText(resolved.text);
+    if (cleaned) return truncateWords(cleaned, maxLen);
+  }
+  const cleaned = cleanSummaryText(source);
+  return truncateWords(cleaned || fallback, maxLen);
+}
+
+function contextItemIcon(kind: MessageContextItem["kind"]): IconName {
+  switch (kind) {
+    case "opened_file":
+      return "copy";
+    case "editor":
+      return "feed";
+    case "selection":
+      return "filter";
+    case "workspace":
+      return "studio";
+    case "task":
+      return "check";
+    default:
+      return "info";
+  }
+}
+
+function renderBubbleMetaHtml(
+  evId: string,
+  displayMd: string,
+  meta: MessageEnvelopeMeta | undefined,
+  isNotesOpen: boolean
+): string {
+  if (!meta) return "";
+
+  const chips: string[] = [];
+
+  if (meta.slashCommand) {
+    const cmdFull = meta.slashCommand.args
+      ? `${meta.slashCommand.name} ${meta.slashCommand.args}`
+      : meta.slashCommand.name;
+    const trimmedBody = displayMd.trim();
+    if (trimmedBody !== cmdFull && trimmedBody !== meta.slashCommand.name) {
+      chips.push(
+        `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-command" title="${escHtml(cmdFull)}">${renderIcon("chevronRight", { size: 11 })}<span>${escHtml(cmdFull)}</span></span></li>`
+      );
+    }
+  }
+
+  for (const sc of meta.settingsChanges ?? []) {
+    const { shortLabel, tooltip } = formatSettingChipLabel(sc);
+    chips.push(
+      `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-setting" title="${escHtml(tooltip)}">${renderIcon("sliders", { size: 11 })}<span>${escHtml(shortLabel)}</span></span></li>`
+    );
+  }
+
+  const atts = meta.attachments ?? [];
+  const shownAtts = atts.slice(0, 3);
+  const extraAtts = atts.slice(3);
+  for (const att of shownAtts) {
+    const icon: IconName = att.kind === "image" ? "mockups" : "copy";
+    chips.push(
+      `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-attachment" title="${escHtml(att.path || att.label)}">${renderIcon(icon, { size: 11 })}<span>${escHtml(att.label)}</span></span></li>`
+    );
+  }
+  if (extraAtts.length > 0) {
+    const extraTitle = extraAtts.map((a) => a.path || a.label).join(", ");
+    chips.push(
+      `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-attachment is-more" title="${escHtml(extraTitle)}">+${extraAtts.length} more</span></li>`
+    );
+  }
+
+  const ctxItems = meta.contextItems ?? [];
+  const shownCtx = ctxItems.slice(0, 4);
+  const extraCtx = ctxItems.slice(4);
+  for (const ctx of shownCtx) {
+    chips.push(
+      `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-context" title="${escHtml(ctx.detail || ctx.label)}">${renderIcon(contextItemIcon(ctx.kind), { size: 11 })}<span>${escHtml(ctx.label)}</span></span></li>`
+    );
+  }
+  if (extraCtx.length > 0) {
+    const extraTitle = extraCtx.map((c) => c.label).join(", ");
+    chips.push(
+      `<li class="bubble-meta-chip-item"><span class="bubble-meta-chip is-context is-more" title="${escHtml(extraTitle)}">+${extraCtx.length} context</span></li>`
+    );
+  }
+
+  const rawNotes = meta.notes ?? [];
+  const notes =
+    rawNotes.length === 1 && displayMd.trim() === rawNotes[0]!.text.trim()
+      ? []
+      : rawNotes;
+  const notesDrawerId = `bubble-meta-notes-${evId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  if (notes.length > 0) {
+    const notesLabel =
+      notes.length === 1 ? notes[0]!.label : `Notes (${notes.length})`;
+    chips.push(
+      `<li class="bubble-meta-chip-item"><button type="button" class="bubble-meta-chip is-notes-toggle ${isNotesOpen ? "is-expanded" : ""}" data-toggle-meta-notes="${escHtml(evId)}" aria-expanded="${isNotesOpen ? "true" : "false"}"${isNotesOpen ? ` aria-controls="${escHtml(notesDrawerId)}"` : ""}>${renderIcon("info", { size: 11 })}<span>${escHtml(notesLabel)}</span>${renderIcon(isNotesOpen ? "chevronUp" : "chevron", { size: 11 })}</button></li>`
+    );
+  }
+
+  if (chips.length === 0) return "";
+
+  const drawerHtml =
+    isNotesOpen && notes.length > 0
+      ? `<div id="${escHtml(notesDrawerId)}" class="bubble-meta-notes-drawer">
+          ${notes
+            .map(
+              (n) => `
+                <div class="bubble-meta-note-item is-${escHtml(n.kind)}">
+                  <div class="bubble-meta-note-head">${escHtml(n.label)}</div>
+                  <div class="bubble-meta-note-body" role="region" aria-label="${escHtml(n.label)}" tabindex="0">${escHtml(n.text)}</div>
+                </div>
+              `
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  return `<ul class="bubble-meta-chips" role="list" aria-label="Message metadata">${chips.join("")}</ul>${drawerHtml}`;
+}
+
 export class ActivityFeed {
   private static readonly MAX_CACHED_BODIES = 64;
   private container: HTMLElement;
@@ -356,6 +488,7 @@ export class ActivityFeed {
   private expandedBursts = new Set<string>();
   private expandedBubbleTools = new Set<string>();
   private expandedMessageIds = new Set<string>();
+  private expandedMetaNoteEventIds = new Set<string>();
   private fetchedBodiesByEventId = new Map<string, string>();
   private loadingBodyEventIds = new Set<string>();
   private sessionResetSeq = 0;
@@ -1046,6 +1179,25 @@ export class ActivityFeed {
         return;
       }
 
+      const metaNotesBtn = target.closest<HTMLButtonElement>("[data-toggle-meta-notes]");
+      if (metaNotesBtn) {
+        e.stopPropagation();
+        const evId = metaNotesBtn.dataset.toggleMetaNotes;
+        if (evId) {
+          if (this.expandedMetaNoteEventIds.has(evId)) {
+            this.expandedMetaNoteEventIds.delete(evId);
+          } else {
+            this.expandedMetaNoteEventIds.add(evId);
+          }
+          this.renderSmsStream(false, true);
+          const nextBtn = this.smsStreamItemsEl.querySelector<HTMLButtonElement>(
+            `[data-toggle-meta-notes="${CSS.escape(evId)}"]`
+          );
+          nextBtn?.focus({ preventScroll: true });
+        }
+        return;
+      }
+
       const behindBtn = target.closest<HTMLButtonElement>("[data-open-behind]");
       if (behindBtn) {
         const evId = behindBtn.dataset.openBehind;
@@ -1388,6 +1540,7 @@ export class ActivityFeed {
     this.expandedBursts.clear();
     this.expandedBubbleTools.clear();
     this.expandedMessageIds.clear();
+    this.expandedMetaNoteEventIds.clear();
     this.expandedMilestones.clear();
     this.execStepsUserToggled = false;
     this.execStepsCollapsed = false;
@@ -1942,7 +2095,7 @@ export class ActivityFeed {
           badge: cls.badge,
           cssClass: cls.cssClass,
           isLowSignal: cls.isLowSignal,
-          summaryText: truncateWords(cleanSummaryText(ev.summary) || cls.humanTitle, 200),
+          summaryText: cleanActivitySummary(ev, cls.humanTitle, 200),
           protoTag,
         };
       });
@@ -2002,7 +2155,7 @@ export class ActivityFeed {
         badge: cls.badge,
         cssClass: cls.cssClass,
         isLowSignal: cls.isLowSignal,
-        summaryText: truncateWords(cleanSummaryText(ev.summary) || cls.humanTitle, 200),
+        summaryText: cleanActivitySummary(ev, cls.humanTitle, 200),
       });
       i += 1;
     }
@@ -2090,7 +2243,7 @@ export class ActivityFeed {
       .map((ev) => {
         const cls = classifyEventReadable(ev);
         const isSel = ev.id === this.selectedEventId;
-        const text = truncateWords(cleanSummaryText(ev.summary) || cls.humanTitle, 180);
+        const text = cleanActivitySummary(ev, cls.humanTitle, 180);
         return `
           <button
             type="button"
@@ -2161,16 +2314,42 @@ export class ActivityFeed {
     const m = entry;
     const isInspected = Boolean(this.inspectedEventId && m.event.id === this.inspectedEventId);
     const cachedBody = this.fetchedBodiesByEventId.get(m.event.id);
+    const resolvedDisplay = cachedBody
+      ? resolveMessageDisplay(cachedBody, m.messageMeta)
+      : { text: m.fullMarkdownText, meta: m.messageMeta, parsedFromRaw: false };
     const displayMd =
-      cachedBody && cachedBody.length > m.fullMarkdownText.length
-        ? cachedBody
+      cachedBody && resolvedDisplay.text.trim().length > 0
+        ? resolvedDisplay.text
         : m.fullMarkdownText;
+    const displayMeta = resolvedDisplay.meta ?? m.messageMeta;
+    const rawInlineText =
+      (typeof m.event.payload?.body === "string" && m.event.payload.body) ||
+      (typeof m.event.payload?.text === "string" && m.event.payload.text) ||
+      (typeof m.event.payload?.message === "string" && m.event.payload.message) ||
+      (typeof m.event.payload?.Message === "string" && m.event.payload.Message) ||
+      (typeof m.event.payload?.prompt === "string" && m.event.payload.prompt) ||
+      "";
     const lineCount = displayMd.split(/\r?\n/).length;
-    const isLong = lineCount > 6 || displayMd.length > 360 || m.event.bodyTruncated === true;
+    const isShortText = lineCount <= 6 && displayMd.length <= 360;
+    const resolvedFromRawShort =
+      isShortText &&
+      (Boolean(cachedBody) ||
+        (Boolean(rawInlineText) && hasClosedUserRequestTag(rawInlineText)));
+    const isLong =
+      lineCount > 6 ||
+      displayMd.length > 360 ||
+      (m.event.bodyTruncated === true && !resolvedFromRawShort);
     const isExpanded = this.expandedMessageIds.has(m.event.id);
     const isClamped = isLong && !isExpanded;
     const isFetchingBody = this.loadingBodyEventIds.has(m.event.id);
     const renderedMd = renderMarkdown(displayMd, { enableFileLinks: true });
+    const isNotesOpen = this.expandedMetaNoteEventIds.has(m.event.id);
+    const metaStripHtml = renderBubbleMetaHtml(
+      m.event.id,
+      displayMd,
+      displayMeta,
+      isNotesOpen
+    );
 
     const replyQuoteHtml = m.replyToEntryId
       ? `<button
@@ -2260,6 +2439,7 @@ export class ActivityFeed {
               : ""
           }
         </div>
+        ${metaStripHtml}
         ${optionsHtml}
         ${behindBarHtml}
         ${

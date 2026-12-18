@@ -14,12 +14,14 @@ import {
   computeDeterministicEventId,
   computeMergeKey,
   computeToolSignature,
+  extractCleanMessageText,
   extractProviderUsageDetails,
   isBoardMutationToolCall,
   isSelfDaemonCommand,
   normalizePendingQuestions,
   normalizeWsPath,
   parseEpochSeconds,
+  parseMessageEnvelope,
   prettifyAgentLabel,
   prettifyModelName,
   sanitizeExecutionSteps,
@@ -548,7 +550,7 @@ function detectRootName(rows: AntigravityRow[]): { id: string; role: string } {
 function detectTitle(rows: AntigravityRow[], fallbackId: string): string {
   for (const row of rows.slice(0, 10)) {
     if (row.type === "USER_INPUT" && row.content) {
-      const clean = row.content
+      const clean = extractCleanMessageText(row.content)
         .replace(/<[^>]+>/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -780,7 +782,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
             try {
               const row = JSON.parse(line) as AntigravityRow;
               if (row.type === "USER_INPUT" && row.content) {
-                const clean = row.content
+                const clean = extractCleanMessageText(row.content)
                   .replace(/<[^>]+>/g, " ")
                   .replace(/\s+/g, " ")
                   .trim();
@@ -1509,9 +1511,11 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 (tc.toolName === "notify_user" && tc.blockedOnUser),
             );
           pruneStaleNotify();
-          const clean = cleanHumanSummary(content, 130);
-          if (clean) {
-            const inlineBody = content.slice(0, 1400);
+          const parsed = parseMessageEnvelope(content);
+          const cleanBody = parsed.body.trim();
+          const clean = cleanHumanSummary(cleanBody, 130);
+          if (clean || cleanBody) {
+            const inlineBody = cleanBody.slice(0, 1400);
             rawEvents.push(
               makeEvent({
                 epoch,
@@ -1521,10 +1525,11 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 ...(openAsk
                   ? { toolCallId: `${openAsk.toolCallId}:answer` }
                   : {}),
-                summary: `Human: ${clean}`,
+                summary: `Human: ${clean || cleanBody.slice(0, 130)}`,
                 payload: {
                   body: inlineBody,
                   conv: cid,
+                  ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
                   ...(openAsk
                     ? {
                         isHumanAnswer: true,
@@ -1536,7 +1541,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                       }
                     : {}),
                 },
-                fullBody: content,
+                fullBody: cleanBody,
                 inlineBody,
               }),
             );

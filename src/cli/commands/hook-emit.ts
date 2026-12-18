@@ -24,6 +24,7 @@ import {
   normalizeCopilotUsage,
   normalizePendingQuestions,
   normalizeWsPath,
+  parseMessageEnvelope,
   prettifyModelName,
   summarizeToolCall,
   toIsoUtc,
@@ -1480,7 +1481,7 @@ export async function runHookEmit(
     }
   }
 
-  const promptText =
+  const rawPromptText =
     strField(
       payload,
       "prompt",
@@ -1497,6 +1498,16 @@ export async function runHookEmit(
           !Array.isArray(payload.message)
         ? strField(payload.message as Record<string, unknown>, "text", "content")
         : undefined);
+
+  const parsedPrompt =
+    (hookCanon === "userPromptSubmitted" || hookCanon === "userPromptTransformed") &&
+    rawPromptText !== undefined
+      ? parseMessageEnvelope(rawPromptText)
+      : undefined;
+  const promptText =
+    parsedPrompt !== undefined
+      ? parsedPrompt.body.trim() || rawPromptText
+      : rawPromptText;
 
   const isStopLifecycle =
     hookCanon === "subagentStop" || hookCanon === "agentStop";
@@ -1652,7 +1663,13 @@ export async function runHookEmit(
     ...(agentTranscriptPath !== undefined ? { agentTranscriptPath } : {}),
     ...(modelRaw !== undefined ? { model: modelRaw } : {}),
     ...(promptText !== undefined
-      ? { prompt: promptText, body: promptText }
+      ? {
+          prompt: promptText,
+          body: promptText,
+          ...(parsedPrompt?.meta
+            ? { messageMeta: redactJsonValue(parsedPrompt.meta) }
+            : {}),
+        }
       : fullBodyText !== undefined
         ? { body: fullBodyText }
         : {}),

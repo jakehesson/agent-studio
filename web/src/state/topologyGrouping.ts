@@ -10,6 +10,10 @@ import type {
   TeamRosterRef,
 } from "../types.js";
 import {
+  resolveMessageDisplay,
+  type MessageEnvelopeMeta,
+} from "../utils/messageEnvelope.js";
+import {
   classifyEventReadable,
   classifyExternalTarget,
   cleanSummaryText,
@@ -163,6 +167,7 @@ export interface SmsMessageItem {
   timeLabel: string;
   text: string;
   fullMarkdownText: string;
+  messageMeta?: MessageEnvelopeMeta;
   tools: string[];
   toolGroups: ToolCategoryGroup[];
   runId?: string;
@@ -1838,7 +1843,12 @@ export function extractSmsStreamWithMeta(
               ? `${baseRole} · ${status}`
               : baseRole;
 
-    const fullMarkdownText = extractFullMessageMarkdown(ev);
+    const resolvedMsg = resolveMessageDisplay(
+      extractFullMessageMarkdown(ev),
+      ev.payload?.messageMeta
+    );
+    const fullMarkdownText = resolvedMsg.text;
+    const messageMeta = resolvedMsg.meta;
     const questions = isHumanQuestion ? extractQuestionsFromPayload(ev) : undefined;
 
     let replyToEntryId: string | undefined;
@@ -1889,8 +1899,12 @@ export function extractSmsStreamWithMeta(
       if (matchedQuestion) {
         replyToEntryId = matchedQuestion.event.id;
         replyToActorLabel = matchedQuestion.fromLabel;
-        const rawQuote =
+        const rawQuoteRaw =
           matchedQuestion.questions?.[0]?.question || matchedQuestion.fullMarkdownText;
+        const rawQuote = resolveMessageDisplay(
+          rawQuoteRaw,
+          matchedQuestion.messageMeta
+        ).text;
         replyToQuote = truncateWords(cleanSummaryText(rawQuote), 100);
         matchedQuestion.chosenAnswerText = fullMarkdownText;
       }
@@ -1913,6 +1927,7 @@ export function extractSmsStreamWithMeta(
       timeLabel: fmtClock(ev.ts || ev.epoch),
       text: truncateWords(fullMarkdownText, 320),
       fullMarkdownText,
+      ...(messageMeta ? { messageMeta } : {}),
       tools,
       toolGroups,
       runId,

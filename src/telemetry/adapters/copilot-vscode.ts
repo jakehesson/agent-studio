@@ -17,6 +17,7 @@ import {
   computeMergeKey,
   computePendingPromptId,
   computeToolSignature,
+  extractCleanMessageText,
   extractProviderUsageDetails,
   formatRelPathForSig,
   isBoardMutationToolCall,
@@ -27,6 +28,7 @@ import {
   normalizeWsPath,
   parseEpochSeconds,
   parseMcpArguments,
+  parseMessageEnvelope,
   prettifyAgentLabel,
   prettifyModelName,
   summarizeToolCall,
@@ -1463,9 +1465,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           const sessionId =
             state.sessionId || fname.replace(/\.jsonl?$/i, "");
 
-          const firstPrompt = requests[0]?.message?.text
-            ?.replace(/\s+/g, " ")
-            .trim();
+          const rawFirstPrompt = requests[0]?.message?.text;
+          const firstPrompt = rawFirstPrompt
+            ? extractCleanMessageText(rawFirstPrompt)
+                .replace(/\s+/g, " ")
+                .trim()
+            : undefined;
           const title =
             state.customTitle?.trim() ||
             firstPrompt?.slice(0, 80) ||
@@ -1698,7 +1703,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 (typeof row.content === "string" && row.content) ||
                 (typeof row.prompt === "string" && row.prompt) ||
                 "";
-              const clean = txt.replace(/\s+/g, " ").trim();
+              const clean = extractCleanMessageText(txt)
+                .replace(/\s+/g, " ")
+                .trim();
               if (clean) title = clean.slice(0, 80);
             }
           }
@@ -2457,28 +2464,37 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           acc.estInputChars += txt.length;
           acc.currTurnProseChars += txt.length;
           acc.currTurnChars += txt.length;
-          const inlineBody = txt.slice(0, 1400);
-          if (agentId !== "root") {
-            emit({
-              kind: "thinking_start",
-              summary: cleanHumanSummary(txt, 130) || "Starting task…",
-              payload: { body: inlineBody, prompt: inlineBody },
-              fullBody: txt,
-              inlineBody,
-            });
-          } else {
-            emit({
-              kind: "user_input",
-              targetAgentId: agentId,
-              summary: `Human: ${cleanHumanSummary(txt, 130)}`,
-              payload: {
-                body: inlineBody,
-                prompt: inlineBody,
-                _passiveSource: "transcript",
-              },
-              fullBody: txt,
-              inlineBody,
-            });
+          const parsed = parseMessageEnvelope(txt);
+          const cleanBody = parsed.body.trim();
+          if (cleanBody) {
+            const inlineBody = cleanBody.slice(0, 1400);
+            if (agentId !== "root") {
+              emit({
+                kind: "thinking_start",
+                summary: cleanHumanSummary(cleanBody, 130) || "Starting task…",
+                payload: {
+                  body: inlineBody,
+                  prompt: inlineBody,
+                  ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+                },
+                fullBody: cleanBody,
+                inlineBody,
+              });
+            } else {
+              emit({
+                kind: "user_input",
+                targetAgentId: agentId,
+                summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                payload: {
+                  body: inlineBody,
+                  prompt: inlineBody,
+                  ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+                  _passiveSource: "transcript",
+                },
+                fullBody: cleanBody,
+                inlineBody,
+              });
+            }
           }
         }
       } else if (rtype === "assistant.turn_start") {
@@ -3504,20 +3520,25 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       // 1. User prompt
       const promptText = req.message?.text?.trim() ?? "";
       if (promptText) {
-        const inlineBody = promptText.slice(0, 1400);
-        emit({
-          epoch: reqEpoch,
-          kind: "user_input",
-          targetAgentId: agentId,
-          summary: `Human: ${cleanHumanSummary(promptText, 130)}`,
-          payload: {
-            body: inlineBody,
-            requestId: req.requestId,
-            _passiveSource: "chatSessions",
-          },
-          fullBody: promptText,
-          inlineBody,
-        });
+        const parsed = parseMessageEnvelope(promptText);
+        const cleanBody = parsed.body.trim();
+        if (cleanBody) {
+          const inlineBody = cleanBody.slice(0, 1400);
+          emit({
+            epoch: reqEpoch,
+            kind: "user_input",
+            targetAgentId: agentId,
+            summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+            payload: {
+              body: inlineBody,
+              ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+              requestId: req.requestId,
+              _passiveSource: "chatSessions",
+            },
+            fullBody: cleanBody,
+            inlineBody,
+          });
+        }
       }
 
       // 2. Response items

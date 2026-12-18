@@ -5395,6 +5395,7 @@ body[data-resizing="drawer"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .sms-drafts-region {
@@ -5417,6 +5418,7 @@ body[data-resizing="drawer"] {
 
 .bubble {
   flex-shrink: 0;
+  min-width: 0;
   max-width: 88%;
   padding: 9px 11px;
   border-radius: var(--radius-md);
@@ -6035,6 +6037,7 @@ body[data-resizing="drawer"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .sms-prompt-dock {
@@ -6928,6 +6931,197 @@ body[data-resizing="drawer"] {
   background: color-mix(in srgb, var(--sky) 15%, var(--panel));
   border-color: var(--sky);
   color: var(--text-strong);
+}
+
+/* Message Envelope Metadata Chips & Collapsible Notes Drawer */
+.bubble-meta-chips {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bubble-meta-chip-item {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bubble-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  font-family: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble-meta-chip > svg {
+  flex-shrink: 0;
+}
+
+.bubble-meta-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble-meta-chip.is-setting {
+  border-color: color-mix(in srgb, var(--amber) 36%, var(--border));
+  background: color-mix(in srgb, var(--amber) 11%, var(--panel-2));
+  color: var(--text);
+}
+
+.bubble-meta-chip.is-setting > svg {
+  color: var(--amber);
+}
+
+.bubble-meta-chip.is-attachment {
+  border-color: color-mix(in srgb, var(--human-accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--human-accent) 10%, var(--panel-2));
+  color: var(--text);
+}
+
+.bubble-meta-chip.is-attachment > svg {
+  color: var(--human-accent);
+}
+
+.bubble-meta-chip.is-command {
+  font-family: var(--font-mono);
+  border-color: color-mix(in srgb, var(--sky) 36%, var(--border));
+  background: color-mix(in srgb, var(--sky) 11%, var(--panel-2));
+  color: var(--text);
+}
+
+.bubble-meta-chip.is-command > svg {
+  color: var(--sky);
+}
+
+.bubble-meta-chip.is-context {
+  border-color: var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.bubble-meta-chip.is-notes-toggle {
+  cursor: pointer;
+  min-block-size: 26px;
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.bubble-meta-chip.is-notes-toggle:hover,
+.bubble-meta-chip.is-notes-toggle.is-expanded {
+  border-color: var(--sky);
+  background: color-mix(in srgb, var(--sky) 16%, var(--panel-2));
+  color: var(--text-strong);
+}
+
+.bubble-meta-chip.is-notes-toggle:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.bubble-meta-notes-drawer {
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel-2) 85%, var(--panel));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bubble-meta-note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bubble-meta-note-item + .bubble-meta-note-item {
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.bubble-meta-note-head {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.bubble-meta-note-item.is-command_error .bubble-meta-note-head {
+  color: var(--status-err-fg);
+}
+
+.bubble-meta-note-item.is-command_output .bubble-meta-note-head {
+  color: var(--sky);
+}
+
+.bubble-meta-note-body {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.bubble-meta-note-body:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+@media (pointer: coarse) {
+  .bubble-meta-chip.is-notes-toggle {
+    min-block-size: 44px;
+    padding: 6px 11px;
+  }
+}
+
+@media (forced-colors: active) {
+  .bubble-meta-chip,
+  .bubble-meta-notes-drawer {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .bubble-meta-chip.is-notes-toggle.is-expanded {
+    outline: 2px solid Highlight;
+  }
+  .bubble-meta-chip.is-notes-toggle:focus-visible,
+  .bubble-meta-chip.is-notes-toggle.is-expanded:focus-visible,
+  .bubble-meta-note-body:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .question-options-list {

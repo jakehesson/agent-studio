@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { extractCleanMessageText } from "./message-envelope.js";
 import { redactSecrets } from "./redact.js";
+export * from "./message-envelope.js";
 import type {
   AgentBreakdownEntry,
   AgentEdgeSnapshot,
@@ -982,7 +984,7 @@ export function classifyExternalTool(
 
 export function cleanHumanSummary(text: string, maxLen = 140): string {
   if (!text) return "";
-  let s = unquoteArg(text).trim();
+  let s = extractCleanMessageText(unquoteArg(text).trim()).trim();
   // Strip stray unmatched leading/trailing quotes from truncated JSON args
   if (s.startsWith('"') && !s.slice(1).includes('"')) {
     s = s.slice(1);

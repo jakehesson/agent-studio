@@ -150,11 +150,15 @@ function loadTranspiledTsModule<T>(
 const webUtils = loadTranspiledTsModule<Record<string, unknown>>(
   "web/src/utils.ts"
 );
+const webMessageEnvelope = loadTranspiledTsModule<Record<string, unknown>>(
+  "web/src/utils/messageEnvelope.ts"
+);
 
 const topologyGrouping = loadTranspiledTsModule<TopologyGroupingExports>(
   "web/src/state/topologyGrouping.ts",
   (specifier) => {
     if (specifier === "../utils.js") return webUtils;
+    if (specifier === "../utils/messageEnvelope.js") return webMessageEnvelope;
     throw new Error(`Unexpected import ${specifier} in web/src/state/topologyGrouping.ts`);
   }
 );

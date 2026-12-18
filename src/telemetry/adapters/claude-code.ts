@@ -13,12 +13,14 @@ import {
   computeDeterministicEventId,
   computeMergeKey,
   computeToolSignature,
+  extractCleanMessageText,
   extractProviderUsageDetails,
   isBoardMutationToolCall,
   isSelfDaemonCommand,
   normalizePendingQuestions,
   normalizeWsPath,
   parseEpochSeconds,
+  parseMessageEnvelope,
   prettifyAgentLabel,
   prettifyModelName,
   summarizeToolCall,
@@ -395,7 +397,9 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
               isMultiAgent = true;
             }
             if (row.type === "user" && title.startsWith("Claude ")) {
-              const txt = extractTextFromContent(row.message?.content)
+              const txt = extractCleanMessageText(
+                extractTextFromContent(row.message?.content),
+              )
                 .replace(/\s+/g, " ")
                 .trim();
               if (txt) title = txt.slice(0, 80);
@@ -987,26 +991,40 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             });
             const txt = extractTextFromContent(content).trim();
             if (!hadToolResult && txt) {
-              const inlineBody = txt.slice(0, 1400);
+              const parsed = parseMessageEnvelope(txt);
+              const cleanBody = parsed.body.trim();
+              if (cleanBody) {
+                const inlineBody = cleanBody.slice(0, 1400);
+                emit({
+                  kind: "user_input",
+                  targetAgentId: agentId,
+                  summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                  payload: {
+                    body: inlineBody,
+                    ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+                  },
+                  fullBody: cleanBody,
+                  inlineBody,
+                });
+              }
+            }
+          } else if (typeof content === "string" && content.trim()) {
+            const parsed = parseMessageEnvelope(content.trim());
+            const cleanBody = parsed.body.trim();
+            if (cleanBody) {
+              const inlineBody = cleanBody.slice(0, 1400);
               emit({
                 kind: "user_input",
                 targetAgentId: agentId,
-                summary: `Human: ${cleanHumanSummary(txt, 130)}`,
-                payload: { body: inlineBody },
-                fullBody: txt,
+                summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                payload: {
+                  body: inlineBody,
+                  ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+                },
+                fullBody: cleanBody,
                 inlineBody,
               });
             }
-          } else if (typeof content === "string" && content.trim()) {
-            const inlineBody = content.slice(0, 1400);
-            emit({
-              kind: "user_input",
-              targetAgentId: agentId,
-              summary: `Human: ${cleanHumanSummary(content, 130)}`,
-              payload: { body: inlineBody },
-              fullBody: content,
-              inlineBody,
-            });
           }
         } else if (rtype === "assistant") {
           const content = row.message?.content;

@@ -22,6 +22,7 @@ import {
   normalizeSubagentLabel,
   normalizeWsPath,
   parseEpochSeconds,
+  parseMessageEnvelope,
   prettifyModelName,
   toIsoUtc,
   type DiscoveredSession,
@@ -1024,11 +1025,47 @@ export class PushBus extends EventEmitter {
 
     for (const raw of rawItems) {
       const ev = coerceToEnrichedEvent(raw);
+      let rawBody = extractRawBodyText(raw);
+
+      if (
+        (ev.kind === "user_input" ||
+          (ev.kind === "thinking_start" &&
+            typeof ev.payload?.prompt === "string")) &&
+        rawBody &&
+        rawBody.includes("<") &&
+        ev.payload?.messageMeta === undefined
+      ) {
+        const parsed = parseMessageEnvelope(rawBody);
+        if (parsed.hadEnvelope) {
+          const cleanBody = parsed.body.trim();
+          if (cleanBody) {
+            rawBody = cleanBody;
+            const inlineBody = cleanBody.slice(0, 1400);
+            ev.payload = {
+              ...(ev.payload ?? {}),
+              body: inlineBody,
+              ...(typeof ev.payload?.prompt === "string"
+                ? { prompt: inlineBody }
+                : {}),
+              ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
+            };
+            ev.bodyLength = cleanBody.length;
+            ev.bodyTruncated = cleanBody.length > inlineBody.length;
+            if (ev.kind === "user_input") {
+              const clean =
+                cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130);
+              ev.summary = `Human: ${clean}`;
+            } else {
+              ev.summary = cleanHumanSummary(cleanBody, 130) || "Starting task…";
+            }
+          }
+        }
+      }
+
       ev.summary = redactSecrets(ev.summary);
       if (ev.payload) {
         ev.payload = redactJsonValue(ev.payload) as Record<string, unknown>;
       }
-      const rawBody = extractRawBodyText(raw);
 
       // Re-home events belonging to a known subagent session (or carrying explicit parentSessionId)
       const originalSessionId = ev.sessionId;

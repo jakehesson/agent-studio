@@ -5,6 +5,22 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-17
+
+### Added
+- **IDE & Harness Message Envelope Parser (`S1-173`):**
+  - Added linear-time (`O(n)`), code-fence- and inline-code-aware allowlisted envelope parsing in `src/telemetry/message-envelope.ts` (`parseMessageEnvelope`, `extractCleanMessageText`, `MessageEnvelopeMeta`) supporting **Antigravity** (`<USER_REQUEST>`, `<ADDITIONAL_METADATA>`, `<USER_SETTINGS_CHANGE>`, `<EPHEMERAL_MESSAGE>`, `<SYSTEM_MESSAGE>`, `<USER_INFORMATION>`, `<ACTIVE_EDITOR>`, `<WORKSPACE_CONTEXT>`), **Claude Code** (`<command-name>`/`<command-message>`/`<command-args>`, `<local-command-stdout>`/`<stderr>`/`<caveat>`, `<ide_opened_file>`, `<ide_selection>`, `<system-reminder>`, `<task-notification>`), and **VS Code / GitHub Copilot** (`<attachments>`/`<attachment>`, `<editorContext>`, `<context>`, `<current_file>`, `<selection>`, `<reminderInstructions>`, `<workspace_info>`, `<environment_info>`).
+  - Preserves raw HTML/JSX and fenced/inline code blocks, handles truncated/unclosed trailing tags cleanly, falls back safely so note-only or pure-boilerplate envelopes never collapse to empty strings, and redacts secrets on `payload.messageMeta`.
+  - Added unit and adapter integration tests in `tests/unit/message-envelope.test.ts` and compiled frontend tests in `tests/unit/web-message-envelope.test.ts`.
+
+### Changed
+- **Human-Readable Telemetry Summaries, Adapter Titles & Hook Prompts (`S1-173`):**
+  - Wired `parseMessageEnvelope` / `extractCleanMessageText` into `cleanHumanSummary` (`src/telemetry/types.ts`), `AntigravityAdapter` (`src/telemetry/adapters/antigravity.ts`, preserving raw `MODEL_SELECTION_RE` detection), `ClaudeCodeAdapter` (`src/telemetry/adapters/claude-code.ts`), `CopilotVSCodeAdapter` (`src/telemetry/adapters/copilot-vscode.ts`), and `hook-emit` / `PushBus` (`src/cli/commands/hook-emit.ts`, `src/telemetry/push-bus.ts`) so `payload.body`, `fullBody`, `summary`, session titles, and `bodyTruncated` reflect clean human text alongside bounded `payload.messageMeta`.
+- **Messages View Envelope Rendering & Compact Metadata Chips (`S1-174`):**
+  - Added `web/src/utils/messageEnvelope.ts` (`resolveMessageDisplay`) and updated `web/src/state/topologyGrouping.ts` (`SmsMessageItem`), `web/src/components/ActivityFeed.ts`, `web/src/styles/studio.css`, and `web/src/styles/mcp-app-theme.css` (plus `tests/unit/web-sms-stream.test.ts` and `tests/unit/web-working-drafts.test.ts`) to strip legacy/live harness XML from **Messages** bubbles and `/api/event-body` expansions, compute `Show more/less` clamping on clean text, render compact scannable metadata chips (settings/model changes, attachments, slash commands, IDE context), and provide an accessible collapsible notes drawer (`role="region"`, `tabindex="0"`, `aria-controls`) with WCAG AA light/dark contrast, `@media (forced-colors: active)`, `44px` coarse-pointer hit targets, and Galaxy Z Fold 7 three-tier wrapping.
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.35.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.35.x`).
+
 ## [0.34.0] - 2026-12-16
 
 ### Added
