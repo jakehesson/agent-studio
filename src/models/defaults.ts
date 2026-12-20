@@ -134,9 +134,9 @@ export function inferModelTier(
 ): ModelTier {
   const combined = `${id} ${family ?? ""}`.toLowerCase();
 
-  // Reasoning signals (checked before "mini" / "hydrogen" so o3-mini/o4-mini and xhigh stay reasoning)
+  // Reasoning signals (checked before "mini" / "hydrogen" / "helium" so o3-mini/o4-mini and xhigh stay reasoning)
   if (
-    /\b(opus|thinking|reason|reasoner|argon|neon|pro)\b/.test(combined) ||
+    /\b(opus|thinking|reason|reasoner|carbon|argon|neon|astra|pro)\b/.test(combined) ||
     /(?:^|[^a-z0-9])xhigh(?:$|[^a-z0-9])/.test(combined) ||
     /\bo[134](?:[-_ ]|$)/.test(combined) ||
     /gpt[-_ ]?5\.4/.test(combined)
@@ -145,12 +145,12 @@ export function inferModelTier(
   }
 
   // Fast / lightweight signals
-  const isFastHydrogen =
-    /(?:^|[^a-z0-9])hydrogen(?:$|[^a-z0-9])/.test(combined) &&
+  const isFastGeminiElement =
+    /(?:^|[^a-z0-9])(?:hydrogen|helium)(?:$|[^a-z0-9])/.test(combined) &&
     /(?:^|[^a-z0-9])(?:low|lite|fast)(?:$|[^a-z0-9])/.test(combined);
   if (
-    isFastHydrogen ||
-    /\b(haiku|flash[-_ ]?lite|flash|mini|nano|lite|instant|small|fast)\b/.test(
+    isFastGeminiElement ||
+    /\b(haiku|flash[-_ ]?lite|flash|mini|nano|lite|instant|small|fast|luna)\b/.test(
       combined,
     ) ||
     /4o[-_ ]?mini|gpt[-_ ]?4\.1[-_ ]?mini|gpt[-_ ]?5[-_ ]?mini/.test(combined)
@@ -160,7 +160,7 @@ export function inferModelTier(
 
   // Balanced signals
   if (
-    /\b(sonnet|carbon|hydrogen|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?5|codex|mai)\b/.test(
+    /\b(sonnet|helium|hydrogen|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?5|gpt[-_ ]?6|sol|codex|mai)\b/.test(
       combined,
     ) ||
     /^mai[-_]/.test(combined)
@@ -199,7 +199,7 @@ export function inferModelCapabilities(
   ) {
     caps.add("coding");
   }
-  if (/gemini|claude[-_ ]?(?:sonnet|opus|haiku)?[-_ ]?[34]|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?5/.test(combined)) {
+  if (/gemini|claude[-_ ]?(?:sonnet|opus|haiku)?[-_ ]?[345]|gpt[-_ ]?4\.1|gpt[-_ ]?4o|gpt[-_ ]?[56]/.test(combined)) {
     caps.add("multimodal");
   }
   if (typeof maxInputTokens === "number" && maxInputTokens >= 400_000) {
@@ -221,13 +221,22 @@ export function accuracyScore(entry: ModelCatalogEntry): number {
     return entry.accuracyRank;
   }
   const combined = `${entry.id} ${entry.family ?? ""} ${entry.label}`.toLowerCase();
+  if (/claude[-_ ]?opus[-_ ]?5[.-]5|\bopus[-_ ]?5[.-]5\b/.test(combined)) return 105;
+  if (/gemini[-_ ]?4[-_ ]?carbon/.test(combined)) return 102;
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?astra/.test(combined)) return 101;
   if (/claude[-_ ]?opus[-_ ]?4[.-]6|\bopus[-_ ]?4[.-]6\b/.test(combined)) return 100;
   if (/gpt[-_ ]?5[.-]4/.test(combined)) return 96;
+  if (/claude[-_ ]?sonnet[-_ ]?5[.-]5|\bsonnet[-_ ]?5[.-]5\b/.test(combined)) return 95;
+  if (/gemini[-_ ]?4[-_ ]?neon/.test(combined)) return 94;
   if (/claude[-_ ]?opus[-_ ]?4[.-]5|\bopus[-_ ]?4[.-]5\b/.test(combined)) return 93;
-  if (/gemini[-_ ]?3[.-]1[-_ ]?pro|gemini[-_ ]?4[-_ ]?(?:neon|argon)/.test(combined)) return 90;
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?sol|gpt[-_ ]?6\b/.test(combined)) return 92;
+  if (/gemini[-_ ]?3[.-]1[-_ ]?pro|gemini[-_ ]?4[-_ ]?argon/.test(combined)) return 90;
   if (/claude[-_ ]?sonnet[-_ ]?4[.-]6|\bsonnet[-_ ]?4[.-]6\b/.test(combined)) return 88;
+  if (/gemini[-_ ]?(?:4[-_ ]?)?helium/.test(combined)) return 86;
   if (/\bmai[-_ ]?code[-_ ]?2\b(?!.*flash)/.test(combined)) return 85;
   if (/claude[-_ ]?sonnet[-_ ]?4[.-]5|\bsonnet[-_ ]?4[.-]5\b/.test(combined)) return 82;
+  if (/gemini[-_ ]?4[-_ ]?hydrogen/.test(combined)) return 82;
+  if (/claude[-_ ]?haiku[-_ ]?5[.-]5|\bhaiku[-_ ]?5[.-]5\b/.test(combined)) return 80;
   if (/gpt[-_ ]?5[.-]3[-_ ]?codex|gpt[-_ ]?5(?!.*mini)/.test(combined)) return 80;
   if (/gemini[-_ ]?3[-_ ]?pro|gemini[-_ ]?3[.-]8/.test(combined)) return 79;
   if (/gemini[-_ ]?3[-_ ]?flash/.test(combined)) return 78;
@@ -237,7 +246,7 @@ export function accuracyScore(entry: ModelCatalogEntry): number {
   if (/claude[-_ ]?opus[-_ ]?4[.-]1/.test(combined)) return 72;
   if (/gpt[-_ ]?4[.-]1/.test(combined)) return 70;
   if (/claude[-_ ]?sonnet[-_ ]?4\b/.test(combined)) return 68;
-  if (/gemini[-_ ]?4[-_ ]?carbon|\bpro\b/.test(combined)) return 66;
+  if (/\bpro\b/.test(combined)) return 66;
   if (/\bopus\b/.test(combined)) return 90;
   if (/\bsonnet\b/.test(combined)) return 80;
   if (/\bflash\b/.test(combined)) return 60;
@@ -255,9 +264,11 @@ export function defaultCostMultiplier(entry: ModelCatalogEntry): number {
   }
   const combined = `${entry.id} ${entry.family ?? ""}`.toLowerCase();
   if (/opus[-_ ]?4\.1/.test(combined)) return 10;
-  if (/opus/.test(combined)) return 3;
-  if (/sonnet|gemini[-_ ]?(?:2\.5|3\.1)[-_ ]?pro|gpt[-_ ]?5\.4|gpt[-_ ]?5\b/.test(combined)) return 1;
-  if (/haiku|flash|mai/.test(combined)) return 0.33;
+  if (/opus|astra/.test(combined)) return 3;
+  if (/gemini[-_ ]?4[-_ ]?carbon/.test(combined)) return 2;
+  if (/sonnet|gemini[-_ ]?(?:2\.5|3\.1)[-_ ]?pro|gemini[-_ ]?4[-_ ]?neon|gpt[-_ ]?5\.4|gpt[-_ ]?5\b|gpt[-_ ]?6/.test(combined)) return 1;
+  if (/gemini[-_ ]?(?:4[-_ ]?)?helium/.test(combined)) return 0.5;
+  if (/haiku|flash|mai|gemini[-_ ]?4[-_ ]?hydrogen/.test(combined)) return 0.33;
   if (/mini|gpt[-_ ]?4\.1/.test(combined)) return 0;
   return entry.tier === "reasoning" ? 2 : entry.tier === "balanced" ? 1 : 0.33;
 }

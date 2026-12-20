@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-14T03:50:12.865Z",
+  "updatedAt": "2026-12-20T16:20:00.000Z",
   "updatedBy": "user",
   "notes": "Workspace Agent Studio model index (.agent-team/model-index.json). Agents and Web Studio may update tier bindings, role recommendations, and catalog metadata deterministically.",
   "selectionPriority": [
@@ -74,22 +74,26 @@
           "notes": "Portable fast tier enum for read-only routing and QA verification."
         },
         "balanced": {
-          "primary": "gemini-4-hydrogen",
+          "primary": "gemini-4-helium",
           "fallback": [
+            "gemini-4-helium",
+            "gemini-4-hydrogen",
             "flash",
             "pro",
             "inherit"
           ],
-          "notes": "Portable balanced tier enum for daily implementation throughput."
+          "notes": "Gemini 4 Helium for high-frequency coding, parallel subagents, and low output-token overhead."
         },
         "reasoning": {
           "primary": "gemini-4-neon",
           "fallback": [
+            "gemini-4-neon",
+            "gemini-4-carbon",
             "pro",
             "flash",
             "inherit"
           ],
-          "notes": "Portable high-reasoning tier enum for architecture & UX audits."
+          "notes": "Gemini 4 Neon primary with Gemini 4 Carbon flagship fallback for deep architecture & UX audits."
         }
       },
       "catalog": [
@@ -191,30 +195,20 @@
           "label": "Gemini 4 Carbon",
           "vendor": "google",
           "family": "gemini-4",
-          "tier": "balanced",
-          "capabilities": [
-            "coding",
-            "reasoning",
-            "multimodal"
-          ],
-          "contextWindow": 1000000,
-          "available": true,
-          "source": "built-in"
-        },
-        {
-          "id": "gemini-4-argon",
-          "label": "Gemini 4 Argon",
-          "vendor": "google",
-          "family": "gemini-4",
           "tier": "reasoning",
           "capabilities": [
             "reasoning",
             "coding",
-            "orchestration"
+            "orchestration",
+            "multimodal",
+            "long-context"
           ],
           "contextWindow": 1000000,
+          "accuracyRank": 100,
+          "speedRank": 50,
           "available": true,
-          "source": "built-in"
+          "source": "built-in",
+          "notes": "Flagship heavy reasoning model for long-horizon planning, architecture, and complex verification."
         },
         {
           "id": "gemini-4-neon",
@@ -229,8 +223,30 @@
             "long-context"
           ],
           "contextWindow": 1000000,
+          "accuracyRank": 96,
+          "speedRank": 70,
           "available": true,
-          "source": "built-in"
+          "source": "built-in",
+          "notes": "High-performance near-frontier reasoning model for agentic coding and faster end-to-end completion."
+        },
+        {
+          "id": "gemini-4-helium",
+          "label": "Gemini 4 Helium",
+          "vendor": "google",
+          "family": "gemini-4",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "fast",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 86,
+          "speedRank": 88,
+          "available": true,
+          "source": "built-in",
+          "notes": "Successor to Gemini 4 Hydrogen; optimized for high-frequency coding, parallel subagents, and low output-token overhead."
         },
         {
           "id": "gemini-4-hydrogen",
@@ -241,11 +257,33 @@
           "capabilities": [
             "coding",
             "fast",
-            "search"
+            "search",
+            "multimodal",
+            "long-context"
           ],
           "contextWindow": 1000000,
+          "accuracyRank": 80,
+          "speedRank": 86,
           "available": true,
-          "source": "built-in"
+          "source": "built-in",
+          "notes": "Everyday rapid execution model available on all plans (default on Free)."
+        },
+        {
+          "id": "gemini-4-argon",
+          "label": "Gemini 4 Argon",
+          "vendor": "google",
+          "family": "gemini-4",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration"
+          ],
+          "contextWindow": 1000000,
+          "deprecated": true,
+          "available": true,
+          "source": "built-in",
+          "notes": "Deprecated early preview; automatically routes to Gemini 4 Carbon."
         }
       ],
       "syncSource": "built-in"
@@ -306,11 +344,13 @@
           "capabilities": [
             "fast",
             "search",
-            "orchestration"
+            "orchestration",
+            "long-context"
           ],
-          "contextWindow": 200000,
+          "contextWindow": 1000000,
           "available": true,
-          "source": "built-in"
+          "source": "built-in",
+          "notes": "Tracks latest Claude Haiku family (Claude Haiku 5.5, 1M context)."
         },
         {
           "id": "sonnet",
@@ -321,11 +361,13 @@
           "capabilities": [
             "coding",
             "reasoning",
-            "multimodal"
+            "multimodal",
+            "long-context"
           ],
-          "contextWindow": 200000,
+          "contextWindow": 1000000,
           "available": true,
-          "source": "built-in"
+          "source": "built-in",
+          "notes": "Tracks latest Claude Sonnet family (Claude Sonnet 5.5, 1M context)."
         },
         {
           "id": "opus",
@@ -337,9 +379,66 @@
             "reasoning",
             "coding",
             "orchestration",
-            "multimodal"
+            "multimodal",
+            "long-context"
           ],
-          "contextWindow": 200000,
+          "contextWindow": 1000000,
+          "available": true,
+          "source": "built-in",
+          "notes": "Tracks latest Claude Opus family (Claude Opus 5.5, 1M context)."
+        },
+        {
+          "id": "claude-opus-5-5",
+          "label": "Claude Opus 5.5",
+          "vendor": "anthropic",
+          "family": "opus",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 105,
+          "speedRank": 50,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "label": "Claude Sonnet 5.5",
+          "vendor": "anthropic",
+          "family": "sonnet",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 95,
+          "speedRank": 75,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "label": "Claude Haiku 5.5",
+          "vendor": "anthropic",
+          "family": "haiku",
+          "tier": "fast",
+          "capabilities": [
+            "fast",
+            "search",
+            "orchestration",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 80,
+          "speedRank": 95,
           "available": true,
           "source": "built-in"
         }
@@ -350,37 +449,103 @@
       "mode": "picker-array",
       "tiers": {
         "fast": {
-          "primary": "gemini-3-flash",
+          "primary": "gemini-4-hydrogen",
           "fallback": [
-            "mai-code-2",
-            "gpt-5-mini",
-            "gpt-4.1"
+            "gemini-4-hydrogen",
+            "claude-haiku-5.5",
+            "gemini-3-flash",
+            "mai-code-2-flash",
+            "gpt-5-mini"
           ],
           "omitOnDefer": true,
           "notes": "Emits model-policy: preferred unless policy is pinned; omitted on defer-to-host for Fusion/Auto."
         },
         "balanced": {
-          "primary": "claude-sonnet-4.6",
+          "primary": "claude-sonnet-5.5",
           "fallback": [
-            "gpt-5.4",
-            "mai-code-2",
-            "claude-sonnet-4.5"
+            "claude-sonnet-5.5",
+            "gemini-4-helium",
+            "gpt-6.2-sol",
+            "claude-sonnet-4.6",
+            "gpt-5.4"
           ],
           "omitOnDefer": true,
           "notes": "Emits model-policy: preferred unless policy is pinned; omitted on defer-to-host for Fusion/Auto."
         },
         "reasoning": {
-          "primary": "claude-opus-4.6",
+          "primary": "claude-opus-5.5",
           "fallback": [
-            "gpt-5.4",
-            "gemini-3.1-pro",
-            "claude-opus-4.5"
+            "claude-opus-5.5",
+            "gemini-4-carbon",
+            "gemini-4-neon",
+            "claude-opus-4.6",
+            "gpt-5.4"
           ],
           "omitOnDefer": true,
           "notes": "Emits model-policy: preferred unless policy is pinned; omitted on defer-to-host for Fusion/Auto."
         }
       },
       "catalog": [
+        {
+          "id": "claude-opus-5.5",
+          "label": "Claude Opus 5.5",
+          "vendor": "copilot",
+          "family": "claude-opus-5.5",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 3,
+          "accuracyRank": 105,
+          "speedRank": 50,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "label": "Gemini 4 Carbon",
+          "vendor": "copilot",
+          "family": "gemini-4-carbon",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 2,
+          "accuracyRank": 102,
+          "speedRank": 52,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "label": "GPT-6.3 Astra",
+          "vendor": "copilot",
+          "family": "gpt-6.3-astra",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 3,
+          "accuracyRank": 101,
+          "speedRank": 55,
+          "available": true,
+          "source": "built-in"
+        },
         {
           "id": "claude-opus-4.6",
           "label": "Claude Opus 4.6",
@@ -459,6 +624,63 @@
           "source": "built-in"
         },
         {
+          "id": "claude-sonnet-5.5",
+          "label": "Claude Sonnet 5.5",
+          "vendor": "copilot",
+          "family": "claude-sonnet-5.5",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 1,
+          "accuracyRank": 95,
+          "speedRank": 75,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gemini-4-neon",
+          "label": "Gemini 4 Neon",
+          "vendor": "copilot",
+          "family": "gemini-4-neon",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 1,
+          "accuracyRank": 94,
+          "speedRank": 72,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "label": "GPT-6.2 Sol",
+          "vendor": "copilot",
+          "family": "gpt-6.2-sol",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 1,
+          "accuracyRank": 92,
+          "speedRank": 74,
+          "available": true,
+          "source": "built-in"
+        },
+        {
           "id": "claude-sonnet-4.6",
           "label": "Claude Sonnet 4.6",
           "vendor": "copilot",
@@ -473,6 +695,25 @@
           "premiumMultiplier": 1,
           "accuracyRank": 88,
           "speedRank": 70,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gemini-4-helium",
+          "label": "Gemini 4 Helium",
+          "vendor": "copilot",
+          "family": "gemini-4-helium",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "fast",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 0.5,
+          "accuracyRank": 86,
+          "speedRank": 88,
           "available": true,
           "source": "built-in"
         },
@@ -509,6 +750,44 @@
           "premiumMultiplier": 1,
           "accuracyRank": 82,
           "speedRank": 68,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "label": "Gemini 4 Hydrogen",
+          "vendor": "copilot",
+          "family": "gemini-4-hydrogen",
+          "tier": "fast",
+          "capabilities": [
+            "fast",
+            "coding",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 0.33,
+          "accuracyRank": 82,
+          "speedRank": 90,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-haiku-5.5",
+          "label": "Claude Haiku 5.5",
+          "vendor": "copilot",
+          "family": "claude-haiku-5.5",
+          "tier": "fast",
+          "capabilities": [
+            "fast",
+            "search",
+            "orchestration",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 0.33,
+          "accuracyRank": 80,
+          "speedRank": 95,
           "available": true,
           "source": "built-in"
         },

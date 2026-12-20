@@ -128,6 +128,14 @@ function matchModelFamilyRates(
     .replace(/^(?:copilot|anthropic|google|openai|xai)\//i, "");
 
   // Anthropic Claude family
+  if (/opus[-_ ]?5[.-]5/.test(m)) {
+    return {
+      inputPer1M: 4,
+      outputPer1M: 20,
+      cacheReadPer1M: 0.2,
+      cacheWritePer1M: 5,
+    };
+  }
   if (/opus[-_ ]?4[.-][01](?:[^0-9]|$)|\bclaude[-_ ]?opus[-_ ]?4(?![.-]\d)/.test(m)) {
     return {
       inputPer1M: 15,
@@ -144,12 +152,28 @@ function matchModelFamilyRates(
       cacheWritePer1M: 6.25,
     };
   }
+  if (/sonnet[-_ ]?5[.-]5/.test(m)) {
+    return {
+      inputPer1M: 2,
+      outputPer1M: 10,
+      cacheReadPer1M: 0.1,
+      cacheWritePer1M: 2.5,
+    };
+  }
   if (/sonnet/.test(m)) {
     return {
       inputPer1M: 3,
       outputPer1M: 15,
       cacheReadPer1M: 0.3,
       cacheWritePer1M: 3.75,
+    };
+  }
+  if (/haiku[-_ ]?5[.-]5/.test(m)) {
+    return {
+      inputPer1M: 0.1,
+      outputPer1M: 0.5,
+      cacheReadPer1M: 0.01,
+      cacheWritePer1M: 0.125,
     };
   }
   if (/haiku[-_ ]?3/.test(m)) {
@@ -169,10 +193,34 @@ function matchModelFamilyRates(
     };
   }
 
-  // Google Gemini family
+  // Google Gemini family (Gemini 4 published API rates + Gemini 2.5/3.x legacy)
+  if (/gemini[-_ ]?4[-_ ]?(?:carbon|argon)|\bcarbon\b/.test(m)) {
+    return {
+      inputPer1M: 4,
+      outputPer1M: 20,
+      cacheReadPer1M: 0.2,
+      cacheWritePer1M: 4,
+    };
+  }
+  if (/gemini[-_ ]?4[-_ ]?neon|\bneon\b/.test(m)) {
+    return {
+      inputPer1M: 3,
+      outputPer1M: 15,
+      cacheReadPer1M: 0.15,
+      cacheWritePer1M: 3,
+    };
+  }
+  if (/gemini[-_ ]?(?:4[-_ ]?)?(?:helium|hydrogen)|\b(?:helium|hydrogen)\b/.test(m)) {
+    return {
+      inputPer1M: 1.5,
+      outputPer1M: 7.5,
+      cacheReadPer1M: 0.075,
+      cacheWritePer1M: 1.5,
+    };
+  }
   if (
-    /gemini.*pro|gemini[-_ ]?4[-_ ]?(?:argon|neon)|\bpro\b/.test(m) ||
-    (/(?:^|[^a-z0-9])xhigh(?:$|[^a-z0-9])/.test(m) && /gemini|hydrogen/.test(m))
+    /gemini.*pro|\bpro\b/.test(m) ||
+    (/(?:^|[^a-z0-9])xhigh(?:$|[^a-z0-9])/.test(m) && /gemini/.test(m))
   ) {
     return {
       inputPer1M: 1.25,
@@ -181,11 +229,7 @@ function matchModelFamilyRates(
       cacheWritePer1M: 1.25,
     };
   }
-  if (
-    /flash[-_ ]?lite/.test(m) ||
-    (/hydrogen/.test(m) &&
-      /(?:^|[^a-z0-9])(?:low|lite|fast)(?:$|[^a-z0-9])/.test(m))
-  ) {
+  if (/flash[-_ ]?lite/.test(m)) {
     return {
       inputPer1M: 0.1,
       outputPer1M: 0.4,
@@ -193,7 +237,7 @@ function matchModelFamilyRates(
       cacheWritePer1M: 0.1,
     };
   }
-  if (/gemini.*flash|\bflash\b|gemini[-_ ]?4[-_ ]?carbon|hydrogen/.test(m)) {
+  if (/gemini.*flash|\bflash\b/.test(m)) {
     return {
       inputPer1M: 0.3,
       outputPer1M: 2.5,
@@ -220,7 +264,23 @@ function matchModelFamilyRates(
     };
   }
 
-  // OpenAI GPT-5.x & GPT-4.x
+  // OpenAI GPT-6, GPT-5.x & GPT-4.x
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?astra/.test(m)) {
+    return {
+      inputPer1M: 8,
+      outputPer1M: 40,
+      cacheReadPer1M: 0.4,
+      cacheWritePer1M: 8,
+    };
+  }
+  if (/gpt[-_ ]?6/.test(m)) {
+    return {
+      inputPer1M: 2,
+      outputPer1M: 10,
+      cacheReadPer1M: 0.2,
+      cacheWritePer1M: 2,
+    };
+  }
   if (/gpt[-_ ]?5[-_ ]?(?:mini|nano)/.test(m)) {
     return {
       inputPer1M: 0.25,

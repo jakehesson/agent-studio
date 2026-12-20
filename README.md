@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.35.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.35.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -228,7 +228,7 @@ flowchart LR
 | [IDesign Zero-Bloat Additions Spec](docs/specs/idesign-zero-bloat-additions.md) | Stack-native boundary config codegen, built-in `builtin-ts` layer scanner, board CPM/EVM critical path, companion MCP context-tax guard, and domain glossary. |
 | [Security Hardening Spec](docs/specs/security-hardening.md) | Five-boundary defense-in-depth security specification (Bearer auth, isolated mockup sandbox, containment, Workspace Trust, launcher/hooks). |
 | [Telemetry & Efficiency Hardening Spec](docs/specs/telemetry-efficiency-hardening.md) | Arg-aware `toolSignature`, fresh-token efficiency thresholds, grouped UI agent pills, quiet `CP0` runner, and 2-strike hook guardrails. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.35.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.35.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

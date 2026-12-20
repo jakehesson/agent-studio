@@ -2126,15 +2126,16 @@ export function inferContextWindow(model: string, ide?: IdeSource): number {
     low.includes("gpt-4.1") ||
     low.includes("gpt 4.1") ||
     low.includes("gpt-5.4") ||
-    low.includes("gpt 5.4")
+    low.includes("gpt 5.4") ||
+    low.includes("gpt-6") ||
+    low.includes("gpt 6") ||
+    /claude[-_ ]?(?:opus|sonnet|haiku|fable)[-_ ]?5/.test(low)
   ) {
     return 1_000_000;
   }
   if (
     low.includes("gpt-5") ||
-    low.includes("gpt 5") ||
-    low.includes("gpt-6") ||
-    low.includes("gpt 6")
+    low.includes("gpt 5")
   ) {
     return 400_000;
   }
@@ -2215,7 +2216,7 @@ export function prettifyModelName(raw: string): string {
   if (low === "opus") return "Claude Opus" + suffix;
 
   // Match Gemini tier suffix pattern e.g. "gemini-4-neon-high" -> "Gemini 4 Neon (High)"
-  const geminiTierMatch = /^gemini[-_](\d+(?:\.\d+)?)[-_]([a-z0-9]+)[-_](high|medium|low)$/i.exec(
+  const geminiTierMatch = /^gemini[-_](\d+(?:\.\d+)?)[-_]([a-z0-9]+)[-_](xhigh|high|medium|low)$/i.exec(
     core,
   );
   if (geminiTierMatch?.[1] && geminiTierMatch[2] && geminiTierMatch[3]) {
@@ -2223,9 +2224,11 @@ export function prettifyModelName(raw: string): string {
     const variant =
       geminiTierMatch[2].charAt(0).toUpperCase() +
       geminiTierMatch[2].slice(1).toLowerCase();
+    const rawTier = geminiTierMatch[3].toLowerCase();
     const tier =
-      geminiTierMatch[3].charAt(0).toUpperCase() +
-      geminiTierMatch[3].slice(1).toLowerCase();
+      rawTier === "xhigh"
+        ? "XHigh"
+        : rawTier.charAt(0).toUpperCase() + rawTier.slice(1);
     return `Gemini ${ver} ${variant} (${tier})${suffix}`;
   }
 

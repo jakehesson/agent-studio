@@ -82,15 +82,16 @@ export function inferContextWindow(model?: string, ide?: IdeSource): number {
     low.includes("gpt-4.1") ||
     low.includes("gpt 4.1") ||
     low.includes("gpt-5.4") ||
-    low.includes("gpt 5.4")
+    low.includes("gpt 5.4") ||
+    low.includes("gpt-6") ||
+    low.includes("gpt 6") ||
+    /claude[-_ ]?(?:opus|sonnet|haiku|fable)[-_ ]?5/.test(low)
   ) {
     return 1_000_000;
   }
   if (
     low.includes("gpt-5") ||
-    low.includes("gpt 5") ||
-    low.includes("gpt-6") ||
-    low.includes("gpt 6")
+    low.includes("gpt 5")
   ) {
     return 400_000;
   }

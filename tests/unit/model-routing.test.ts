@@ -444,7 +444,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       DEFAULT_MODEL_INDEX,
     );
     assert.equal(vscOrchOptOut.omit, false);
-    assert.equal(vscOrchOptOut.primaryModel, "claude-sonnet-4.6");
+    assert.equal(vscOrchOptOut.primaryModel, "claude-sonnet-5.5");
 
     // Check Claude Code architect -> opus
     const ccArchFm = parseYaml(
@@ -481,7 +481,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       ).frontmatter ?? "",
     ) as { model?: unknown; "model-policy"?: string };
     assert.ok(Array.isArray(vscRevFm.model));
-    assert.equal((vscRevFm.model as string[])[0], "claude-opus-4.6");
+    assert.equal((vscRevFm.model as string[])[0], "claude-opus-5.5");
     assert.equal(vscRevFm["model-policy"], "preferred");
 
     // Check Copilot backend-engineer -> picker array + model-policy: preferred; orchestrator handoffs omitted in copilot mode
@@ -494,7 +494,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       ).frontmatter ?? "",
     ) as { model?: unknown; "model-policy"?: string };
     assert.ok(Array.isArray(vscBackendFm.model));
-    assert.equal((vscBackendFm.model as string[])[0], "claude-sonnet-4.6");
+    assert.equal((vscBackendFm.model as string[])[0], "claude-sonnet-5.5");
     assert.equal(vscBackendFm["model-policy"], "preferred");
 
     assert.equal(
@@ -585,7 +585,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
         ),
       ).frontmatter ?? "",
     ) as { model?: unknown; "model-policy"?: unknown };
-    assert.equal(vscPinned.model, "claude-sonnet-4.6");
+    assert.equal(vscPinned.model, "claude-sonnet-5.5");
     assert.equal(vscPinned["model-policy"], "required");
 
     // In legacy-local harness mode, copilotHandoffModels: true emits model on handoffs
@@ -680,7 +680,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       (d) => d.source_ide === "copilot-vscode" && d.id === "backend-engineer",
     );
     assert.ok(vscBackend);
-    assert.equal(vscBackend.model, "claude-sonnet-4.6");
+    assert.equal(vscBackend.model, "claude-sonnet-5.5");
     assert.ok(
       Array.isArray(vscBackend.modelFallbacks) && vscBackend.modelFallbacks.length >= 2,
     );
@@ -718,6 +718,12 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
     assert.equal(inferModelTier("hydrogen-low"), "fast");
     assert.equal(inferModelTier("hydrogen-fast"), "fast");
     assert.equal(inferModelTier("Gemini 4 Hydrogen (Low)"), "fast");
+    assert.equal(inferModelTier("Gemini 4 Carbon"), "reasoning");
+    assert.equal(inferModelTier("gemini-4-carbon"), "reasoning");
+    assert.equal(inferModelTier("Gemini 4 Helium"), "balanced");
+    assert.equal(inferModelTier("gemini-4-helium"), "balanced");
+    assert.equal(inferModelTier("Gemini 4 Helium (Low)"), "fast");
+    assert.equal(inferModelTier("Gemini 4 Helium (XHigh)"), "reasoning");
     assert.equal(inferModelTier("flash_lite"), "fast");
 
     // 1. CLI discover into global via stdinText
@@ -824,7 +830,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       DEFAULT_MODEL_INDEX.ides["copilot-vscode"].catalog,
       "fast",
     );
-    assert.equal(rankedFast[0]?.id, "gemini-3-flash");
+    assert.equal(rankedFast[0]?.id, "gemini-4-hydrogen");
     assert.ok(
       rankedFast.findIndex((m) => m.id === "claude-haiku-4.5") >
         rankedFast.findIndex((m) => m.id === "gpt-5-mini"),
@@ -881,8 +887,8 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
           "copilot-vscode": {
             catalog: [
               {
-                id: "claude-sonnet-4.6",
-                label: "Claude Sonnet 4.6",
+                id: "claude-sonnet-5.5",
+                label: "Claude Sonnet 5.5",
                 tier: "balanced",
                 capabilities: ["coding"],
                 available: false,
@@ -899,9 +905,9 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
       "copilot-vscode",
       filteredIdx,
     );
-    assert.equal(resolvedBackend.primaryModel, "gpt-5.4");
+    assert.equal(resolvedBackend.primaryModel, "gemini-4-helium");
     assert.ok(
-      !resolvedBackend.fallbackModels.includes("claude-sonnet-4.6"),
+      !resolvedBackend.fallbackModels.includes("claude-sonnet-5.5"),
     );
 
     // 4. applyDiscoveredModels auto-ranks untouched tiers and preserves explicit user overrides
@@ -918,11 +924,11 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
             maxInputTokens: 921_805,
           },
           {
-            id: "claude-sonnet-4.6",
-            label: "Claude Sonnet 4.6",
+            id: "claude-sonnet-5.5",
+            label: "Claude Sonnet 5.5",
             vendor: "copilot",
-            family: "claude-sonnet-4.6",
-            maxInputTokens: 200_000,
+            family: "claude-sonnet-5.5",
+            maxInputTokens: 1_000_000,
           },
         ]),
       },
@@ -933,7 +939,7 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
     });
     assert.equal(
       afterDiscover.ides["copilot-vscode"].tiers.balanced.primary,
-      "claude-sonnet-4.6",
+      "claude-sonnet-5.5",
     );
 
     // Explicit user override via set-tier must NOT be overwritten by subsequent discovery

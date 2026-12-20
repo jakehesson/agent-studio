@@ -100,23 +100,46 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
 
     const gemHydXhigh = resolveModelPricing("Gemini 4 Hydrogen Tiered Xhigh", "antigravity");
     assert.equal(gemHydXhigh.tier, "reasoning");
-    assert.equal(gemHydXhigh.inputPer1M, 1.25);
+    assert.equal(gemHydXhigh.inputPer1M, 1.5);
 
     const gemHydHigh = resolveModelPricing("Gemini 4 Hydrogen Tiered High", "antigravity");
     assert.equal(gemHydHigh.tier, "balanced");
-    assert.equal(gemHydHigh.inputPer1M, 0.3);
+    assert.equal(gemHydHigh.inputPer1M, 1.5);
 
     const gemHyd = resolveModelPricing("Gemini 4 Hydrogen", "antigravity");
     assert.equal(gemHyd.tier, "balanced");
-    assert.equal(gemHyd.inputPer1M, 0.3);
+    assert.equal(gemHyd.inputPer1M, 1.5);
 
     const gemHydLow = resolveModelPricing("Gemini 4 Hydrogen (Low)", "antigravity");
     assert.equal(gemHydLow.tier, "fast");
-    assert.equal(gemHydLow.inputPer1M, 0.1);
+    assert.equal(gemHydLow.inputPer1M, 1.5);
+
+    const gemHelium = resolveModelPricing("Gemini 4 Helium", "antigravity");
+    assert.equal(gemHelium.tier, "balanced");
+    assert.equal(gemHelium.inputPer1M, 1.5);
+    assert.equal(gemHelium.outputPer1M, 7.5);
 
     const gemNeon = resolveModelPricing("Gemini 4 Neon", "antigravity");
     assert.equal(gemNeon.tier, "reasoning");
-    assert.equal(gemNeon.inputPer1M, 1.25);
+    assert.equal(gemNeon.inputPer1M, 3);
+    assert.equal(gemNeon.outputPer1M, 15);
+
+    const gemCarbon = resolveModelPricing("Gemini 4 Carbon", "antigravity");
+    assert.equal(gemCarbon.tier, "reasoning");
+    assert.equal(gemCarbon.inputPer1M, 4);
+    assert.equal(gemCarbon.outputPer1M, 20);
+
+    const claudeOpus55 = resolveModelPricing("claude-opus-5-5", "claude-code");
+    assert.equal(claudeOpus55.tier, "reasoning");
+    assert.equal(claudeOpus55.inputPer1M, 4);
+
+    const claudeSonnet55 = resolveModelPricing("claude-sonnet-5-5", "claude-code");
+    assert.equal(claudeSonnet55.tier, "balanced");
+    assert.equal(claudeSonnet55.inputPer1M, 2);
+
+    const claudeHaiku55 = resolveModelPricing("claude-haiku-5-5", "claude-code");
+    assert.equal(claudeHaiku55.tier, "fast");
+    assert.equal(claudeHaiku55.inputPer1M, 0.1);
 
     const gpt5Mini = resolveModelPricing("gpt-5-mini", "copilot-vscode");
     assert.equal(gpt5Mini.tier, "fast");

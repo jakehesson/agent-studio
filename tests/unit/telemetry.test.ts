@@ -3795,7 +3795,9 @@ describe("Hybrid Telemetry Adapters, Deduplication, State Machine & hook-emit", 
     // inferContextWindow alignment
     assert.equal(inferContextWindow("GPT-5.2 Astra"), 400_000);
     assert.equal(inferContextWindow("gpt 5 mini"), 400_000);
-    assert.equal(inferContextWindow("gpt-6-preview"), 400_000);
+    assert.equal(inferContextWindow("gpt-6-preview"), 1_000_000);
+    assert.equal(inferContextWindow("claude-opus-5-5"), 1_000_000);
+    assert.equal(inferContextWindow("gemini-4-helium"), 1_000_000);
     assert.equal(inferContextWindow("gpt-4.1"), 1_000_000);
     assert.equal(inferContextWindow("gpt-4o"), 128_000);
     assert.equal(inferContextWindow("o4-mini"), 128_000);

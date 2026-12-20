@@ -5,6 +5,23 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.1] - 2026-12-20
+
+### Added
+- **2026-12 Model Index Refresh (Gemini 4 Helium, Claude 5.5, GPT-6):**
+  - Added **Gemini 4 Helium** (`gemini-4-helium`, 1M context, balanced coding & parallel subagent successor to Hydrogen) to Layer 0 (`src/schema/model-index.ts`) and Layer 2 (`.agent-team/model-index.json`) catalogs across Antigravity and GitHub Copilot.
+  - Added **Claude 5.5** (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` in Claude Code; `claude-opus-5.5`, `claude-sonnet-5.5`, `claude-haiku-5.5` in Copilot), **Gemini 4** (`gemini-4-carbon`, `gemini-4-neon`, `gemini-4-helium`, `gemini-4-hydrogen`), and **GPT-6** (`gpt-6.3-astra`, `gpt-6.2-sol`) with 1M context windows to built-in and workspace catalogs.
+  - Added published API pricing rates in `src/models/pricing.ts` for Gemini 4 (Carbon $4/$20, Neon $3/$15, Helium & Hydrogen $1.50/$7.50), Claude 5.5 (Opus $4/$20, Sonnet $2/$10, Haiku $0.10/$0.50), and GPT-6 (Astra $8/$40, Sol $2/$10).
+
+### Changed
+- **Tier Routing, Heuristics & Context Windows:**
+  - Promoted `gemini-4-carbon` from `balanced` to `reasoning` (flagship heavy reasoning) and marked `gemini-4-argon` as `deprecated: true` (routes to Gemini 4 Carbon).
+  - Updated workspace Antigravity `balanced` tier to `gemini-4-helium` (with `gemini-4-hydrogen` fallback), Antigravity `reasoning` fallback to include `gemini-4-carbon`, Claude Code family aliases to 1M context, and Copilot default tiers to `claude-opus-5.5` / `claude-sonnet-5.5` / `gemini-4-hydrogen`.
+  - Updated `inferModelTier`, `inferModelCapabilities`, `accuracyScore`, and `defaultCostMultiplier` in `src/models/defaults.ts`, aligned `inferContextWindow` across `src/telemetry/types.ts` and `web/src/state/snapshot.ts` (1M context for Claude 5.x and GPT-6), and added `xhigh` suffix formatting in `prettifyModelName`.
+  - Re-synced `.agent-team/` across Antigravity, Claude Code, and VS Code Copilot (`98` files in sync) and updated unit tests in `tests/unit/{model-routing,usage-breakdown,telemetry,contract-parity}.test.ts`.
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.35.1` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md`.
+
 ## [0.35.0] - 2026-12-17
 
 ### Added
