@@ -4074,6 +4074,48 @@ export async function openFeedbackExternalUrl(
   return win !== null;
 }
 
+/**
+ * Opens an external HTTPS URL across all three Agent Studio runtimes:
+ * - Embedded VS Code / Antigravity extension (`embed=1`): forwards via postMessage to `vscode.env.openExternal`
+ * - Native Antigravity MCP App (`app.html`): calls `mcpTransport.openLink`
+ * - Standalone browser: `window.open(..., "_blank", "noopener,noreferrer")`
+ */
+export async function openExternalUrl(
+  rawUrl: string,
+  embedMode: boolean
+): Promise<boolean> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") {
+    return false;
+  }
+  const safeUrl = parsed.toString();
+
+  if (embedMode && typeof window !== "undefined" && window.parent !== window) {
+    postMessageToHostParent({
+      type: "agentStudio:openExternalUrl",
+      url: safeUrl,
+    });
+    return true;
+  }
+
+  if (mcpTransport?.openLink) {
+    try {
+      const res = await mcpTransport.openLink({ url: safeUrl });
+      if (!res?.isError) return true;
+    } catch {
+      // Fall back to window.open below
+    }
+  }
+
+  const win = window.open(safeUrl, "_blank", "noopener,noreferrer");
+  return win !== null;
+}
+
 export interface StreamOptions {
   session?: string;
   ide?: IdeFilter;

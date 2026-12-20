@@ -58,6 +58,25 @@ export const IdeModelModeSchema = z.enum([
 ]);
 export type IdeModelMode = z.infer<typeof IdeModelModeSchema>;
 
+export const ModelEvidenceLinkKindSchema = z.enum([
+  "docs",
+  "pricing",
+  "benchmark",
+  "release-notes",
+]);
+export type ModelEvidenceLinkKind = z.infer<typeof ModelEvidenceLinkKindSchema>;
+
+export const ModelEvidenceLinkSchema = z
+  .object({
+    label: z.string().min(1),
+    url: z.string().url().refine((u) => /^https:\/\//i.test(u), {
+      message: "Evidence links must use https://",
+    }),
+    kind: ModelEvidenceLinkKindSchema.optional(),
+  })
+  .passthrough();
+export type ModelEvidenceLink = z.infer<typeof ModelEvidenceLinkSchema>;
+
 export const ModelCatalogEntrySchema = z
   .object({
     id: z.string().min(1),
@@ -75,6 +94,8 @@ export const ModelCatalogEntrySchema = z
     source: ModelSourceTagSchema.default("built-in"),
     discoveredAt: z.string().optional(),
     notes: z.string().optional(),
+    scoreRationale: z.string().optional(),
+    evidenceLinks: z.array(ModelEvidenceLinkSchema).optional(),
   })
   .passthrough();
 export type ModelCatalogEntry = z.infer<typeof ModelCatalogEntrySchema>;
@@ -339,6 +360,11 @@ export const DEFAULT_MODEL_INDEX: ModelIndex = ModelIndexSchema.parse({
           available: true,
           source: "built-in",
           notes: "Flagship heavy reasoning model for long-horizon planning, architecture, and complex verification.",
+          scoreRationale: "Flagship Google reasoning model (Acc 100, 1M unified context) reserved for architecture, security verification, and hard debugging; slower throughput (Spd 50) and higher cost ($4/$20 per 1M) than Neon/Helium.",
+          evidenceLinks: [
+            { label: "Antigravity Models", url: "https://antigravity.google/docs/models", kind: "docs" },
+            { label: "Gemini API Pricing", url: "https://ai.google.dev/gemini-api/docs/pricing", kind: "pricing" },
+          ],
         },
         {
           id: "gemini-4-neon",
@@ -353,6 +379,11 @@ export const DEFAULT_MODEL_INDEX: ModelIndex = ModelIndexSchema.parse({
           available: true,
           source: "built-in",
           notes: "High-performance near-frontier reasoning model for agentic coding and faster end-to-end completion.",
+          scoreRationale: "Near-frontier reasoning (Acc 96) with 40% higher speed score (Spd 70) and lower cost ($3/$15 per 1M) than Carbon; ideal primary for interactive reasoning and Orchestrator planning.",
+          evidenceLinks: [
+            { label: "Antigravity Models", url: "https://antigravity.google/docs/models", kind: "docs" },
+            { label: "Gemini API Pricing", url: "https://ai.google.dev/gemini-api/docs/pricing", kind: "pricing" },
+          ],
         },
         {
           id: "gemini-4-helium",
@@ -367,6 +398,12 @@ export const DEFAULT_MODEL_INDEX: ModelIndex = ModelIndexSchema.parse({
           available: true,
           source: "built-in",
           notes: "Successor to Gemini 4 Hydrogen; optimized for high-frequency coding, parallel subagents, and low output-token overhead.",
+          scoreRationale: "Direct successor to Hydrogen with stronger coding accuracy (Acc 86 vs 80), high throughput (Spd 88), 1M context, and lower output-token overhead at $1.50/$7.50 per 1M.",
+          evidenceLinks: [
+            { label: "Antigravity Models", url: "https://antigravity.google/docs/models", kind: "docs" },
+            { label: "Gemini API Models", url: "https://ai.google.dev/gemini-api/docs/models", kind: "docs" },
+            { label: "Gemini API Pricing", url: "https://ai.google.dev/gemini-api/docs/pricing", kind: "pricing" },
+          ],
         },
         {
           id: "gemini-4-hydrogen",
@@ -381,6 +418,11 @@ export const DEFAULT_MODEL_INDEX: ModelIndex = ModelIndexSchema.parse({
           available: true,
           source: "built-in",
           notes: "Everyday rapid execution model available on all plans (default on Free).",
+          scoreRationale: "Broadly available rapid execution baseline (Acc 80, Spd 86, 1M context, $1.50/$7.50 per 1M); retained as universal fallback behind Helium.",
+          evidenceLinks: [
+            { label: "Antigravity Models", url: "https://antigravity.google/docs/models", kind: "docs" },
+            { label: "Antigravity Plans", url: "https://antigravity.google/docs/plans", kind: "pricing" },
+          ],
         },
         {
           id: "gemini-4-argon",
@@ -394,6 +436,10 @@ export const DEFAULT_MODEL_INDEX: ModelIndex = ModelIndexSchema.parse({
           available: true,
           source: "built-in",
           notes: "Deprecated early preview; automatically routes to Gemini 4 Carbon.",
+          scoreRationale: "Deprecated preview alias; excluded from automatic primary selection in favor of Gemini 4 Carbon.",
+          evidenceLinks: [
+            { label: "Antigravity Models", url: "https://antigravity.google/docs/models", kind: "docs" },
+          ],
         },
       ],
     },

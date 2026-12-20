@@ -5,6 +5,21 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2026-12-20
+
+### Added
+- **Model Index Evidence & Charts Page:**
+  - Added an **Evidence & Charts** tab (`web/src/components/ModelIndexEvidence.ts`, wired into `web/src/components/ModelIndexDialog.ts` and styled in `web/src/styles/team.css`) inside the Model Index Inspector & Editor modal.
+  - Displays a `@container`-responsive KPI summary strip (active models, 1M+ context share, accuracy leader, routing priority & update date), a collapsible **How Scores & Routing Decisions Are Calculated** methodology rubric, IDE/tier/deprecated filter controls (automatically hiding multi-IDE pills in `embed=1` mode), an inline SVG **Accuracy vs. Speed Pareto Frontier** scatter plot, ranked accuracy/cost comparison bars, per-IDE tier binding decision cards ("why chosen" rationale + evidence links), and a sortable sticky-header **Model Evidence & Capabilities Matrix** (`aria-sort`, `role="region" tabindex="0"`, `Catalog` vs. `Heuristic` provenance tags, per-model score explanations, verified `https://` provider evidence links, light/dark WCAG AA, `@media (forced-colors: active)`, `44px` coarse-pointer targets, and Galaxy Z Fold 7 three-tier responsive layout).
+  - Added optional `scoreRationale` and `https://`-validated `evidenceLinks` fields to `ModelCatalogEntrySchema` (`src/schema/model-index.ts`, `web/src/types.ts`, `web/src/state/modelIndex.ts`) and unit tests in `tests/unit/web-model-evidence.test.ts`.
+- **Model Index Specialist Agent & Pre-Release Audit Handoff:**
+  - Added `model-specialist` (`.agent-team/agents/model-specialist.md`, registered in `.agent-team/team.yaml` and `.agent-team/model-index.json`) to own cross-provider model research, Layer 0/2 model index & pricing maintenance, and direct pre-release model index audits with `release-engineer`.
+  - Updated `.agent-team/agents/release-engineer.md` and `.agent-team/skills/release-management/SKILL.md` (Step 0) to require a pre-release Model Index Audit & Review via `model-specialist` before every release, and synced all 3 IDE adapters (`101` files in sync).
+
+### Changed
+- **SemVer Lockstep & Documentation:**
+  - Bumped `0.36.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.36.x`).
+
 ## [0.35.1] - 2026-12-20
 
 ### Added

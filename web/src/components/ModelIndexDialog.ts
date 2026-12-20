@@ -1,4 +1,4 @@
-import { patchModelIndex, putModelIndex } from "../api.js";
+import { openExternalUrl, patchModelIndex, putModelIndex } from "../api.js";
 import type {
   EmbedScope,
   HostIde,
@@ -14,8 +14,13 @@ import type {
 } from "../types.js";
 import { copyTextSafe, escHtml, fmtContextWindow, getIdeMeta } from "../utils.js";
 import { renderIcon } from "../utils/icons.js";
+import {
+  renderModelIndexEvidenceTab,
+  type EvidenceFilterState,
+  type EvidenceSortKey,
+} from "./ModelIndexEvidence.js";
 
-type DialogTab = HostIde | "roles" | "raw-json";
+type DialogTab = HostIde | "roles" | "evidence" | "raw-json";
 type TierFilter = "all" | ModelTier;
 type SourceFilter = "all" | ModelSourceTag;
 
@@ -99,6 +104,13 @@ export class ModelIndexDialog {
   private syncOnSave = true;
   private tierFilter: TierFilter = "all";
   private sourceFilter: SourceFilter = "all";
+  private evidenceState: EvidenceFilterState = {
+    ideFilter: "all",
+    tierFilter: "all",
+    showDeprecated: false,
+    sortKey: "accuracy",
+    sortDir: "desc",
+  };
   private draftTiers: Record<HostIde, Record<ModelTier, IdeTierBinding>> | null = null;
   private draftRoles: Record<string, RoleRecommendation> = {};
 
@@ -253,7 +265,7 @@ export class ModelIndexDialog {
   }
 
   private isTabAllowed(tab: DialogTab): boolean {
-    if (tab === "roles" || tab === "raw-json") return true;
+    if (tab === "roles" || tab === "evidence" || tab === "raw-json") return true;
     return this.getVisibleIdes().includes(tab);
   }
 
@@ -297,6 +309,7 @@ export class ModelIndexDialog {
     const tabs: Array<{ id: DialogTab; label: string }> = [
       ...visibleIdes.map((ide) => ({ id: ide as DialogTab, label: getIdeMeta(ide).label })),
       { id: "roles", label: "Role Defaults" },
+      { id: "evidence", label: "Evidence & Charts" },
       { id: "raw-json", label: "Raw JSON" },
     ];
 
@@ -305,7 +318,7 @@ export class ModelIndexDialog {
     const cliCmd =
       this.activeTab === "roles"
         ? `agent-studio models set-role architect --tier reasoning --sync`
-        : this.activeTab === "raw-json"
+        : this.activeTab === "evidence" || this.activeTab === "raw-json"
           ? `agent-studio models show --ide ${cliTargetIde} --json`
           : `agent-studio models set-tier ${this.activeTab} balanced ${shellQuote(this.draftTiers[this.activeTab].balanced.primary)} ${cliScopeFlag} --sync`;
 
@@ -400,9 +413,15 @@ export class ModelIndexDialog {
         ${
           this.activeTab === "roles"
             ? this.renderRolesTab(isMcp)
-            : this.activeTab === "raw-json"
-              ? this.renderRawJsonTab()
-              : this.renderIdeTab(this.activeTab, isMcp)
+            : this.activeTab === "evidence"
+              ? renderModelIndexEvidenceTab(
+                  this.view.effective,
+                  visibleIdes,
+                  this.evidenceState,
+                )
+              : this.activeTab === "raw-json"
+                ? this.renderRawJsonTab()
+                : this.renderIdeTab(this.activeTab, isMcp)
         }
       </div>
     `;
@@ -996,6 +1015,68 @@ export class ModelIndexDialog {
       const btn = ev.currentTarget as HTMLButtonElement;
       await this.copyWithFeedback(btn, this.getScopedRawJson(), "Copy JSON");
     });
+
+    if (this.activeTab === "evidence") {
+      body.querySelectorAll<HTMLButtonElement>("[data-mi-ev-ide]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.miEvIde as "all" | HostIde | undefined;
+          if (val && val !== this.evidenceState.ideFilter) {
+            this.evidenceState = { ...this.evidenceState, ideFilter: val };
+            this.render(`[data-mi-ev-ide="${val}"]`);
+          }
+        });
+      });
+
+      body.querySelectorAll<HTMLButtonElement>("[data-mi-ev-tier]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.miEvTier as "all" | ModelTier | undefined;
+          if (val && val !== this.evidenceState.tierFilter) {
+            this.evidenceState = { ...this.evidenceState, tierFilter: val };
+            this.render(`[data-mi-ev-tier="${val}"]`);
+          }
+        });
+      });
+
+      body
+        .querySelector<HTMLInputElement>("[data-mi-ev-deprecated]")
+        ?.addEventListener("change", (ev) => {
+          const checked = (ev.currentTarget as HTMLInputElement).checked;
+          this.evidenceState = { ...this.evidenceState, showDeprecated: checked };
+          this.render("[data-mi-ev-deprecated]");
+        });
+
+      body.querySelectorAll<HTMLButtonElement>("[data-mi-ev-sort]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.miEvSort as EvidenceSortKey | undefined;
+          if (!key) return;
+          const nextDir =
+            this.evidenceState.sortKey === key
+              ? this.evidenceState.sortDir === "desc"
+                ? "asc"
+                : "desc"
+              : key === "label" || key === "cost"
+                ? "asc"
+                : "desc";
+          this.evidenceState = {
+            ...this.evidenceState,
+            sortKey: key,
+            sortDir: nextDir,
+          };
+          this.render(`[data-mi-ev-sort="${key}"]`);
+        });
+      });
+
+      body.querySelectorAll<HTMLAnchorElement>("a.mi-ev-link[href]").forEach((anchor) => {
+        anchor.addEventListener("click", (ev) => {
+          const href = anchor.getAttribute("href") ?? "";
+          if (!href) return;
+          if (this.embedScope.embedMode || this.embedScope.mcpAppMode) {
+            ev.preventDefault();
+            void openExternalUrl(href, Boolean(this.embedScope.embedMode));
+          }
+        });
+      });
+    }
 
     if (
       this.activeTab === "antigravity" ||

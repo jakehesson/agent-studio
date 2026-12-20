@@ -838,6 +838,18 @@ export type IdeModelMode = "tier-enum" | "family-alias" | "picker-array";
 
 export type ModelSelectionCriterion = "accuracy" | "cost" | "speed";
 
+export type ModelEvidenceLinkKind =
+  | "docs"
+  | "pricing"
+  | "benchmark"
+  | "release-notes";
+
+export interface ModelEvidenceLink {
+  label: string;
+  url: string;
+  kind?: ModelEvidenceLinkKind;
+}
+
 export interface ModelCatalogEntry {
   id: string;
   label: string;
@@ -854,6 +866,8 @@ export interface ModelCatalogEntry {
   source: ModelSourceTag;
   discoveredAt?: string;
   notes?: string;
+  scoreRationale?: string;
+  evidenceLinks?: ModelEvidenceLink[];
 }
 
 export interface IdeTierBinding {

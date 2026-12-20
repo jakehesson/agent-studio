@@ -55,6 +55,10 @@
       "tier": "balanced",
       "rationale": "Deterministic checkpoint runs, MCP testrun recording, and accurate pass/fail bug triage."
     },
+    "model-specialist": {
+      "tier": "balanced",
+      "rationale": "Model lineup research, Layer 0/2 catalog updates, pricing/context-window parity, and pre-release audit handoffs with release-engineer."
+    },
     "team-setup": {
       "tier": "balanced",
       "rationale": "Repo inspection, user interview, deterministic init/sync/doctor onboarding."

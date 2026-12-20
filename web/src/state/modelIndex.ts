@@ -4,6 +4,8 @@ import type {
   IdeTierBinding,
   ModelCapabilityTag,
   ModelCatalogEntry,
+  ModelEvidenceLink,
+  ModelEvidenceLinkKind,
   ModelIndex,
   ModelIndexHealth,
   ModelIndexLayersInfo,
@@ -624,6 +626,27 @@ function normalizeCatalogEntry(raw: unknown): ModelCatalogEntry | null {
     source: src,
     discoveredAt: typeof rec.discoveredAt === "string" ? rec.discoveredAt : undefined,
     notes: typeof rec.notes === "string" ? rec.notes : undefined,
+    scoreRationale: typeof rec.scoreRationale === "string" ? rec.scoreRationale : undefined,
+    evidenceLinks: Array.isArray(rec.evidenceLinks)
+      ? rec.evidenceLinks
+          .map((item) => {
+            const obj = asRecord(item);
+            const label = typeof obj.label === "string" ? obj.label.trim() : "";
+            const url = typeof obj.url === "string" ? obj.url.trim() : "";
+            if (!label || !/^https:\/\//i.test(url)) return null;
+            const rawKind = obj.kind;
+            const kind: ModelEvidenceLinkKind | undefined =
+              rawKind === "docs" ||
+              rawKind === "pricing" ||
+              rawKind === "benchmark" ||
+              rawKind === "release-notes"
+                ? rawKind
+                : undefined;
+            const link: ModelEvidenceLink = kind ? { label, url, kind } : { label, url };
+            return link;
+          })
+          .filter((x): x is ModelEvidenceLink => x !== null)
+      : undefined,
   };
 }
 

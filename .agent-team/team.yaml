@@ -260,6 +260,21 @@ roster:
     description: GitHub Actions CI/CD workflows, SemVer lockstep releases, CHANGELOG
       curation, and pre-release packaging verification.
     modelTier: balanced
+  - id: model-specialist
+    name: Model Index Specialist
+    roleType: specialist
+    boardRole: dev
+    promptFile: agents/model-specialist.md
+    capabilities:
+      - read
+      - search
+      - edit
+      - shell
+      - mcp_board
+    description: Researches latest IDE/provider models, maintains Layer 0 & Layer 2
+      model indexes, pricing, and context-window heuristics, and coordinates
+      pre-release audits directly with release-engineer.
+    modelTier: balanced
   - id: team-setup
     name: Team Setup Agent
     roleType: setup

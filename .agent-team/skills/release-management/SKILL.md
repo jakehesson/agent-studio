@@ -20,6 +20,10 @@ description: Step-by-step playbook for preparing an Agent Studio release (SemVer
 
 Follow this sequence whenever preparing a new **Agent Studio** release:
 
+0. **Pre-Release Model Index Audit & Review (Coordinate Directly with `model-specialist`)**
+   - Before bumping versions or curating `CHANGELOG.md`, request a pre-release Model Index Audit & Review directly from `model-specialist` (auditing Layer 0 `src/schema/model-index.ts`, Layer 2 `.agent-team/model-index.json`, `src/models/{defaults,pricing}.ts`, and `inferContextWindow` parity in `src/telemetry/types.ts` & `web/src/state/snapshot.ts` against current Antigravity/Gemini, Claude Code, and GitHub Copilot lineups).
+   - If `model-specialist` applies updates, ensure `.agent-team/` is re-synced, QA validation covers the changes, and the updates are documented in `CHANGELOG.md`; otherwise note `"Model index audited by model-specialist — up to date"` in the release summary.
+
 1. **Confirm Target Version (SemVer)**
    - Minor bump (`0.x.0 -> 0.(x+1).0`) for new features; patch bump (`0.x.y -> 0.x.(y+1)`) for standalone bug fixes.
    - Update `"version"` in strict lockstep across:

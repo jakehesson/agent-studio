@@ -537,6 +537,23 @@ async function handleSharedWebviewMessage(
     await vscode.env.openExternal(vscode.Uri.parse(checked.url));
     return true;
   }
+  if (msg?.type === "agentStudio:openExternalUrl") {
+    const raw = typeof msg.url === "string" ? msg.url.trim() : "";
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || parsed.protocol !== "https:") {
+      void vscode.window.showWarningMessage(
+        "Blocked unsafe external URL (only https:// links are allowed).",
+      );
+      return true;
+    }
+    await vscode.env.openExternal(vscode.Uri.parse(parsed.toString()));
+    return true;
+  }
   if (msg?.type === "agentStudio:replyToAgent") {
     const reply = await handleReplyToAgent(msg, {
       writeClipboard: async (text) => {
@@ -908,6 +925,11 @@ export function renderEmbeddedIframeHtml(opts: {
       } else if (data.type === "agentStudio:openFeedbackUrl" && typeof data.url === "string") {
         vscode.postMessage({
           type: "agentStudio:openFeedbackUrl",
+          url: data.url,
+        });
+      } else if (data.type === "agentStudio:openExternalUrl" && typeof data.url === "string") {
+        vscode.postMessage({
+          type: "agentStudio:openExternalUrl",
           url: data.url,
         });
       } else if (data.type === "agentStudio:replyToAgent") {
