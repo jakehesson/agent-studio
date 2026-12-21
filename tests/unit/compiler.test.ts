@@ -2014,3 +2014,152 @@ describe("BUG-28 & BUG-30: Schema Path Containment, Symlink Guard & sync --force
     assert.ok(verifyGeneratedMarkdownHash(fs.readFileSync(compiledAgent, "utf8")));
   });
 });
+
+describe("S1-176: Tier 1 Skills, Compiler Frontmatter & Prompt Guardrails", () => {
+  it("preserves disable-model-invocation: true verbatim across Antigravity, Claude Code, and Copilot SKILL.md outputs and leaves auto-skills unset", () => {
+    const repo = makeTempDir("av-s1-176-fm-");
+    scaffoldAgentTeam(repo, { projectId: "fm-app", projectTitle: "FM App" });
+    compileTeam(repo);
+    assert.equal(checkTeamDrift(repo).ok, true);
+
+    const agyPluginDir = path.join(repo, ".agents", "plugins", "fm-app-team");
+    const restrictedSkills = ["learn", "team-setup", "session-retrospective"];
+    const autoSkills = [
+      "ux-review",
+      "code-review",
+      "qa-validation",
+      "grill-me",
+      "adr",
+      "token-efficiency",
+      "model-routing",
+      "handoff",
+    ];
+
+    for (const skillId of restrictedSkills) {
+      const paths = [
+        path.join(agyPluginDir, "skills", skillId, "SKILL.md"),
+        path.join(repo, ".claude", "skills", skillId, "SKILL.md"),
+        path.join(repo, ".github", "skills", skillId, "SKILL.md"),
+      ];
+      for (const filePath of paths) {
+        const raw = fs.readFileSync(filePath, "utf8");
+        assert.equal(verifyGeneratedMarkdownHash(raw), true);
+        const fm = parseYaml(splitFrontmatter(raw).frontmatter ?? "") as Record<
+          string,
+          unknown
+        >;
+        assert.equal(
+          fm["disable-model-invocation"],
+          true,
+          `${filePath} must preserve disable-model-invocation: true`,
+        );
+      }
+    }
+
+    for (const skillId of autoSkills) {
+      const paths = [
+        path.join(agyPluginDir, "skills", skillId, "SKILL.md"),
+        path.join(repo, ".claude", "skills", skillId, "SKILL.md"),
+        path.join(repo, ".github", "skills", skillId, "SKILL.md"),
+      ];
+      for (const filePath of paths) {
+        const raw = fs.readFileSync(filePath, "utf8");
+        const fmText = splitFrontmatter(raw).frontmatter ?? "";
+        assert.equal(
+          /^disable-model-invocation\s*:/m.test(fmText),
+          false,
+          `${filePath} must keep disable-model-invocation unset`,
+        );
+      }
+    }
+
+    // Repo-local release-management skill also sets disable-model-invocation: true
+    const repoReleaseRaw = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "skills", "release-management", "SKILL.md"),
+      "utf8",
+    );
+    const repoReleaseFm = parseYaml(
+      splitFrontmatter(repoReleaseRaw).frontmatter ?? "",
+    ) as Record<string, unknown>;
+    assert.equal(repoReleaseFm["disable-model-invocation"], true);
+  });
+
+  it("emits Simplicity first & surgical changes rule in renderSharedTeamRules", () => {
+    const repo = makeTempDir("av-s1-176-rules-");
+    const { manifest } = buildDefaultTeamManifest(repo, {
+      projectId: "rules-s1-176",
+      projectTitle: "Rules S1-176",
+    });
+    const rules = renderSharedTeamRules(manifest);
+    assert.match(rules, /14\. \*\*Simplicity first & surgical changes:\*\*/);
+    assert.match(rules, /reuse existing codebase helpers -> stdlib\/platform -> existing deps/);
+    assert.match(rules, /never strip accessibility or test coverage/);
+  });
+
+  it("ships anti-rationalization tables, Impeccable vocabulary, a11y/webperf checks, and ui-ux-pro-max CSP guardrails", () => {
+    const repo = makeTempDir("av-s1-176-skills-");
+    const { manifest } = buildDefaultTeamManifest(repo, {
+      projectId: "skills-s1-176",
+      projectTitle: "Skills S1-176",
+    });
+    const defaultSkills = getDefaultSkills(undefined, manifest);
+
+    const uxReview = defaultSkills.find((s) => s.id === "ux-review");
+    const codeReview = defaultSkills.find((s) => s.id === "code-review");
+    const qaValidation = defaultSkills.find((s) => s.id === "qa-validation");
+    assert.ok(uxReview && codeReview && qaValidation);
+
+    for (const skill of [uxReview, codeReview, qaValidation]) {
+      assert.match(skill.content, /## Anti-Rationalization Table/);
+      assert.ok(
+        Buffer.byteLength(skill.content, "utf8") < 8192,
+        `${skill.id}/SKILL.md must stay under 8 KB`,
+      );
+    }
+
+    for (const keyword of ["critique", "audit", "polish", "harden", "quieter", "a11y", "webperf", "CLS", "content-visibility"]) {
+      assert.ok(
+        uxReview.content.includes(keyword),
+        `ux-review missing "${keyword}"`,
+      );
+    }
+
+    // Repo canonical skills stay aligned with upgrades
+    for (const id of ["ux-review", "code-review", "qa-validation"]) {
+      const repoRaw = fs.readFileSync(
+        path.join(process.cwd(), ".agent-team", "skills", id, "SKILL.md"),
+        "utf8",
+      );
+      assert.match(repoRaw, /## Anti-Rationalization Table/);
+      assert.ok(
+        Buffer.byteLength(repoRaw, "utf8") < 8192,
+        `repo ${id}/SKILL.md must stay under 8 KB`,
+      );
+    }
+    const repoUxRaw = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "skills", "ux-review", "SKILL.md"),
+      "utf8",
+    );
+    for (const keyword of ["critique", "audit", "polish", "harden", "quieter", "a11y", "webperf", "CLS", "content-visibility"]) {
+      assert.ok(
+        repoUxRaw.includes(keyword),
+        `repo ux-review missing "${keyword}"`,
+      );
+    }
+
+    const uxPrompt = renderUxDesignerPrompt(manifest);
+    assert.match(uxPrompt, /ui-ux-pro-max/);
+    assert.match(uxPrompt, /--domain ux\|color/);
+    assert.match(uxPrompt, /--tokens css/);
+    assert.match(uxPrompt, /--density 8/);
+    assert.match(uxPrompt, /NEVER inject Google Fonts `<link>` tags/);
+    assert.match(uxPrompt, /vanilla CSS custom properties and system font stacks/);
+
+    const repoUxDesigner = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "agents", "ux-designer.md"),
+      "utf8",
+    );
+    assert.match(repoUxDesigner, /--domain ux\|color/);
+    assert.match(repoUxDesigner, /NEVER inject Google Fonts `<link>` tags/);
+  });
+});

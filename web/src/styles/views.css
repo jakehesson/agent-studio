@@ -258,7 +258,7 @@
 }
 
 .kpi-lbl {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -286,7 +286,7 @@
 }
 
 .kpi-pts {
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: var(--muted);
 }
@@ -535,7 +535,7 @@
   color: var(--muted);
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   cursor: pointer;
   min-block-size: calc(var(--target-size) - 4px);
@@ -604,7 +604,7 @@
   border-radius: 99px;
   background: var(--panel-elevated);
   border: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: var(--muted);
 }
@@ -697,13 +697,13 @@
 
 .k-id {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--sky);
 }
 
 .k-type-tag {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -716,7 +716,7 @@
 .k-pts {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 5px;
@@ -740,13 +740,13 @@
 }
 
 .k-role {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
 }
 
 .k-owner {
-  font-size: 10px;
+  font-size: 11px;
   color: #c4b5fd;
   background: rgba(168, 85, 247, 0.14);
   padding: 1px 6px;
@@ -754,7 +754,7 @@
 }
 
 .k-ac-chip {
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: var(--muted);
   background: var(--panel-elevated);
@@ -764,7 +764,7 @@
 }
 
 .dep-tag {
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: #93c5fd;
   background: rgba(56, 189, 248, 0.12);
@@ -778,7 +778,7 @@
 .qa-chip {
   display: inline-flex;
   align-items: center;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.03em;
   padding: 1px 6px;
@@ -1224,7 +1224,7 @@ dialog.board-sheet-dialog .sheet-body {
 
 .cp-table th {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -1237,7 +1237,7 @@ dialog.board-sheet-dialog .sheet-body {
   display: inline-block;
   padding: 1px 7px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 750;
 }
 
@@ -1383,7 +1383,7 @@ dialog.board-sheet-dialog .sheet-body {
   height: 18px;
   padding: 0 5px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 750;
   background: var(--panel-3);
   color: var(--text-strong);
@@ -1497,7 +1497,7 @@ dialog.board-sheet-dialog .sheet-body {
   gap: 5px;
   padding: 2px 8px;
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   border: 1px solid var(--border-strong);
   background: var(--panel-2);
@@ -1608,7 +1608,7 @@ dialog.board-sheet-dialog .sheet-body {
   align-items: center;
   padding: 1px 6px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.4;
@@ -1645,7 +1645,7 @@ dialog.board-sheet-dialog .sheet-body {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   min-width: 0;
 }
 
@@ -1982,7 +1982,7 @@ dialog.board-sheet-dialog .sheet-body {
 .msc-scope-pill {
   padding: 4px 8px;
   border-radius: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: #bae6fd;
   background: rgba(56, 189, 248, 0.12);
@@ -2108,7 +2108,7 @@ dialog.board-sheet-dialog .sheet-body {
 
 .msc-msg-time {
   margin-inline-start: auto;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -2123,7 +2123,7 @@ dialog.board-sheet-dialog .sheet-body {
   align-items: center;
   padding: 1px 6px;
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: 11px;
   background: var(--panel-3);
   border: 1px solid var(--border-strong);
   color: var(--text);
@@ -2268,7 +2268,7 @@ dialog.board-sheet-dialog .sheet-body {
   padding: 1px 7px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--status-wait-fg);
   border: 1px solid var(--status-wait-border);
@@ -2336,7 +2336,7 @@ dialog.board-sheet-dialog .sheet-body {
 
 .msc-working-steps summary::before {
   content: "▸";
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
   color: var(--muted);
 }
@@ -2394,7 +2394,7 @@ dialog.board-sheet-dialog .sheet-body {
   white-space: nowrap;
   padding: 0 4px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 11px;
   background: var(--panel-3);
   border: 1px solid var(--border);
   color: #bae6fd;
@@ -2816,7 +2816,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .ide-path {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
   background: #080c15;
   padding: 5px 8px;
@@ -2832,7 +2832,7 @@ dialog.msc-target-sheet::backdrop {
 
 .check-tag {
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -3157,7 +3157,7 @@ dialog.msc-target-sheet::backdrop {
 
 .guide-table th {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -3462,7 +3462,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .roster-id {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--sky);
 }
 
@@ -3479,7 +3479,7 @@ dialog.msc-target-sheet::backdrop {
   align-items: center;
   padding: 1px 7px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 750;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -3531,7 +3531,7 @@ dialog.msc-target-sheet::backdrop {
 
 .cap-chip {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   background: var(--surface-sunken);
   border: 1px solid var(--border);
@@ -3540,7 +3540,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .handoff-pill {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: #a5b4fc;
   background: rgba(129, 140, 248, 0.14);
@@ -3565,7 +3565,7 @@ dialog.msc-target-sheet::backdrop {
 
 .token-est {
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -3695,7 +3695,7 @@ dialog.msc-target-sheet::backdrop {
   align-items: center;
   padding: 1px 7px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -3734,7 +3734,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .def-tile-name code {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--sky);
   overflow-wrap: anywhere;
 }
@@ -3752,7 +3752,7 @@ dialog.msc-target-sheet::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
   padding-top: 6px;
   border-top: 1px solid var(--border);
@@ -3821,7 +3821,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .td-path-sm {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -4020,7 +4020,7 @@ dialog.msc-target-sheet::backdrop {
   padding: 1px 8px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   border: 1px solid transparent;
@@ -4081,7 +4081,7 @@ dialog.msc-target-sheet::backdrop {
   padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
 }
 
@@ -4090,7 +4090,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .rm-cue {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .roster-foot-actions {
@@ -4406,7 +4406,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .mi-fb-rank {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -4510,7 +4510,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .mi-cat-id {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--sky);
 }
 
@@ -4576,7 +4576,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .mi-help {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .mi-cap-fieldset {
@@ -5150,7 +5150,7 @@ dialog.msc-target-sheet::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -5229,7 +5229,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .insight-target {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--sky);
 }
 
@@ -5371,7 +5371,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .trend-lbl {
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: var(--muted);
   white-space: nowrap;
@@ -5514,7 +5514,7 @@ dialog.msc-target-sheet::backdrop {
 .data-table th {
   text-align: left;
   padding: 7px 10px;
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -5593,7 +5593,7 @@ dialog.msc-target-sheet::backdrop {
   }
   .data-table td::before {
     content: attr(data-label);
-    font-size: 10.5px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.03em;
     color: var(--muted);
@@ -5634,7 +5634,7 @@ dialog.msc-target-sheet::backdrop {
 }
 
 .mini-stat span {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -5646,7 +5646,7 @@ dialog.msc-target-sheet::backdrop {
 
 .session-row-sub {
   font-weight: 500;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -5812,7 +5812,7 @@ dialog.retro-dialog::backdrop {
 
 .cmd-box-label {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 700;
@@ -5891,7 +5891,6 @@ dialog.retro-dialog::backdrop {
   }
 
   .primary-tab[aria-current="page"],
-  .cover-nav-btn[aria-current="page"],
   .seg-btn[aria-pressed="true"],
   .chip-toggle[aria-pressed="true"] {
     outline: 2px solid Highlight;
@@ -5965,7 +5964,7 @@ dialog.retro-dialog::backdrop {
 }
 
 .woc-label {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -6452,7 +6451,7 @@ dialog.uninstall-dialog::backdrop {
   padding: 2px 6px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   border: 1px solid var(--border-strong);
 }
@@ -7013,7 +7012,7 @@ dialog.uninstall-dialog::backdrop {
 }
 
 .ctxpool-section-label {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -7064,7 +7063,7 @@ dialog.uninstall-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -8474,7 +8473,7 @@ legend.gi-group-title {
   padding: 6px 5px;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
@@ -8519,7 +8518,7 @@ legend.gi-group-title {
   border-radius: var(--radius-xs);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;

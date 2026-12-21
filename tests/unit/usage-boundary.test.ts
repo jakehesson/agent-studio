@@ -600,8 +600,13 @@ describe("S1-98 Live Studio boundary, Usage tab, and extension scoping", () => {
     assert.match(ctxSrc, /aria-current/);
 
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, "web/src/app.ts"), "utf8");
-    assert.match(appSrc, /\{ id: "usage", label: "Usage", icon: "usage" \}/);
+    const coverNavSrc = fs.readFileSync(
+      path.join(REPO_ROOT, "web/src/state/coverNav.ts"),
+      "utf8"
+    );
+    assert.match(appSrc, /COVER_TABS/);
     assert.match(appSrc, /data-panel="usage"/);
+    assert.match(coverNavSrc, /id:\s*"usage"[\s\S]*?label:\s*"Usage"[\s\S]*?icon:\s*"usage"/);
 
     const mcpEntrySrc = fs.readFileSync(
       path.join(REPO_ROOT, "web/src/mcp-app-entry.ts"),

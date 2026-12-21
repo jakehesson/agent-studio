@@ -36,6 +36,7 @@ import type { IdeSource } from "../schema/telemetry.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import { buildDoctorReport, runDoctor } from "./commands/doctor.js";
 import { runContextPoolCli } from "./commands/context-pool.js";
+import { runGraphifyCli } from "./commands/graphify.js";
 import { emitWorkspaceGuardError } from "./commands/guard.js";
 import { runHookEmit } from "./commands/hook-emit.js";
 import { runInit } from "./commands/init.js";
@@ -43,6 +44,7 @@ import { runMethodologyCli } from "./commands/methodology.js";
 import { runModelsCli } from "./commands/models.js";
 import { runServe } from "./commands/serve.js";
 import { runSync } from "./commands/sync.js";
+import { runUiLintCli } from "./commands/ui-lint.js";
 import { runUninstall } from "./commands/uninstall.js";
 import { runUpgrade } from "./commands/upgrade.js";
 
@@ -152,6 +154,8 @@ function printHelp(): void {
       "  models <op> [options]                            Manage Model Index & routing (show|set-tier|set-role|set-policy|set-questions|upsert|discover|adopt|reset)",
       "  methodology <op> [options]                       Manage architecture & process methodology (presets|show|apply-preset|set)",
       "  doctor [--project <id|dir>] [--json] [--gitignore ...] Validate schemas, drift, MCP/hooks & solo gitignore",
+      "  ui-lint [--dir <path>] [--mockups-only] [--strict] [--warn-only] [--json] Static CSS & mockup CSP lint",
+      "  graphify [--dir <path>] [--json] [--svg [out]]   Load local graph.json AST summary & CSP-safe SVG",
       "  serve [--port 8767] [--host 127.0.0.1] [--open]  Launch unified single-port Web Studio (Live, Board, Mockups, Doctor)",
       "  mcp [--project <id|path>]                        Run stdio MCP server (JSON-RPC 2.0)",
       "  hook-emit --ide <ide> --event <type> [--port N]  Fast IDE hook telemetry & PreToolUse guardrail bridge",
@@ -700,6 +704,16 @@ async function main(): Promise<void> {
 
   if (cmd === "context-pool") {
     await runContextPoolCli(rest);
+    return;
+  }
+
+  if (cmd === "ui-lint") {
+    await runUiLintCli(rest);
+    return;
+  }
+
+  if (cmd === "graphify") {
+    await runGraphifyCli(rest);
     return;
   }
 

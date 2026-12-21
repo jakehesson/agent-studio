@@ -2,6 +2,7 @@ import { sanitizeManagedMarkdownField } from "../compiler/shared.js";
 import type { TeamManifest } from "../schema/team.js";
 import type { DetectedRepoInfo } from "./detect.js";
 import { formatGlossarySummaryMeta } from "./glossary.js";
+import { resolveSkillPackSkills, type SkillPackId } from "./presets.js";
 
 export interface SkillTemplate {
   id: string;
@@ -19,6 +20,35 @@ function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function tableCell(val: string): string {
+  return sanitizeManagedMarkdownField(val, { tableCell: true });
+}
+
+function codeCell(val: string): string {
+  return `\`${sanitizeManagedMarkdownField(val, { inlineCode: true, tableCell: true })}\``;
+}
+
+function formatSkillFrontmatter(opts: {
+  name: string;
+  description: string;
+  argumentHint?: string;
+  disableModelInvocation?: boolean;
+}): string[] {
+  const lines = [
+    "---",
+    `name: ${opts.name}`,
+    `description: ${opts.description}`,
+  ];
+  if (opts.argumentHint) {
+    lines.push(`argument-hint: ${JSON.stringify(opts.argumentHint)}`);
+  }
+  if (opts.disableModelInvocation) {
+    lines.push("disable-model-invocation: true");
+  }
+  lines.push("---");
+  return lines;
+}
+
 export function renderArchitectureReviewSkillTemplate(
   detected?: DetectedRepoInfo,
   manifest?: TeamManifest,
@@ -29,10 +59,11 @@ export function renderArchitectureReviewSkillTemplate(
     items && items.length > 0 ? items.map((i) => `\`${i}\``).join(", ") : fallback;
 
   const lines: string[] = [
-    "---",
-    "name: architecture-review",
-    "description: Repository-specific architecture profile, module boundaries, state/concurrency contracts, invariants, and P0/P1/P2 conformance rubric.",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "architecture-review",
+      description:
+        "Repository-specific architecture profile, module boundaries, state/concurrency contracts, invariants, and P0/P1/P2 conformance rubric.",
+    }),
     "",
     "# Architecture Review Profile & Conformance Rubric",
     "",
@@ -90,29 +121,13 @@ export function renderArchitectureReviewSkillTemplate(
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
       );
       for (const layer of sortedLayers) {
-        const id = sanitizeManagedMarkdownField(layer.id, {
-          inlineCode: true,
-          tableCell: true,
-        });
-        const label = sanitizeManagedMarkdownField(layer.label, {
-          tableCell: true,
-        });
-        const role = sanitizeManagedMarkdownField(layer.role, {
-          inlineCode: true,
-          tableCell: true,
-        });
         const rank = layer.rank !== undefined ? String(layer.rank) : "-";
         const patterns =
           layer.pathPatterns.length > 0
-            ? layer.pathPatterns
-                .map(
-                  (p) =>
-                    `\`${sanitizeManagedMarkdownField(p, { inlineCode: true, tableCell: true })}\``,
-                )
-                .join(", ")
+            ? layer.pathPatterns.map((p) => codeCell(p)).join(", ")
             : "_none_";
         lines.push(
-          `| \`${id}\` | ${label} | \`${role}\` | ${rank} | ${layer.isCrossCutting ? "yes" : "no"} | ${patterns} |`,
+          `| ${codeCell(layer.id)} | ${tableCell(layer.label)} | ${codeCell(layer.role)} | ${rank} | ${layer.isCrossCutting ? "yes" : "no"} | ${patterns} |`,
         );
       }
     }
@@ -131,22 +146,10 @@ export function renderArchitectureReviewSkillTemplate(
         "| :--- | :--- | :--- | :--- |",
       );
       for (const rule of sortedRules) {
-        const from = sanitizeManagedMarkdownField(rule.from, {
-          inlineCode: true,
-          tableCell: true,
-        });
-        const to = sanitizeManagedMarkdownField(rule.to, {
-          inlineCode: true,
-          tableCell: true,
-        });
-        const mode = sanitizeManagedMarkdownField(rule.mode, {
-          inlineCode: true,
-          tableCell: true,
-        });
-        const note = rule.note
-          ? sanitizeManagedMarkdownField(rule.note, { tableCell: true })
-          : "-";
-        lines.push(`| \`${from}\` | \`${to}\` | \`${mode}\` | ${note} |`);
+        const note = rule.note ? tableCell(rule.note) : "-";
+        lines.push(
+          `| ${codeCell(rule.from)} | ${codeCell(rule.to)} | ${codeCell(rule.mode)} | ${note} |`,
+        );
       }
     }
 
@@ -161,31 +164,12 @@ export function renderArchitectureReviewSkillTemplate(
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
       );
       for (const axis of sortedAxes) {
-        const id = sanitizeManagedMarkdownField(axis.id, {
-          inlineCode: true,
-          tableCell: true,
-        });
-        const name = sanitizeManagedMarkdownField(axis.name, {
-          tableCell: true,
-        });
-        const driver = sanitizeManagedMarkdownField(axis.changeDriver, {
-          tableCell: true,
-        });
-        const layer = sanitizeManagedMarkdownField(axis.encapsulatedByLayer, {
-          inlineCode: true,
-          tableCell: true,
-        });
         const mods =
           axis.encapsulatedModules.length > 0
-            ? axis.encapsulatedModules
-                .map(
-                  (m) =>
-                    `\`${sanitizeManagedMarkdownField(m, { inlineCode: true, tableCell: true })}\``,
-                )
-                .join(", ")
+            ? axis.encapsulatedModules.map((m) => codeCell(m)).join(", ")
             : "_none_";
         lines.push(
-          `| \`${id}\` | ${name} | ${driver} | \`${layer}\` | ${mods} | \`${axis.likelihood}\` |`,
+          `| ${codeCell(axis.id)} | ${tableCell(axis.name)} | ${tableCell(axis.changeDriver)} | ${codeCell(axis.encapsulatedByLayer)} | ${mods} | \`${axis.likelihood}\` |`,
         );
       }
     }
@@ -305,10 +289,11 @@ export function renderAdrSkillTemplate(manifest?: TeamManifest): string {
     manifest?.process?.adr?.requireForRigorTiers?.join(", ") || "architectural";
 
   return [
-    "---",
-    "name: adr",
-    "description: Author and verify Architecture Decision Records (MADR-inspired) in docs/adr/NNNN-<slug>.md with status lifecycle and reverse consistency checks.",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "adr",
+      description:
+        "Author and verify Architecture Decision Records (MADR-inspired) in docs/adr/NNNN-<slug>.md with status lifecycle and reverse consistency checks.",
+    }),
     "",
     "# Architecture Decision Records (`skills/adr`)",
     "",
@@ -354,11 +339,12 @@ export function renderVolatilityAuditSkillTemplate(
       : `\`${primaryMockupDir}/volatility-audit-<YYYY-MM-DD>/mockup.html\``;
 
   return [
-    "---",
-    "name: volatility-audit",
-    "description: Opt-in IDesign volatility-based decomposition & call-chain review combined with git-churn-targeted deep-module audit, outputting a CSP-safe ephemeral HTML report before /grill-me handoff.",
-    "disable-model-invocation: true",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "volatility-audit",
+      description:
+        "Opt-in IDesign volatility-based decomposition & call-chain review combined with git-churn-targeted deep-module audit, outputting a CSP-safe ephemeral HTML report before /grill-me handoff.",
+      disableModelInvocation: true,
+    }),
     "",
     "# Volatility & Deep-Module Churn Audit (`/volatility-audit`)",
     "",
@@ -374,6 +360,7 @@ export function renderVolatilityAuditSkillTemplate(
     "   - Detect **synchronous Manager-to-Manager coupling** or **closed-layer skips** (e.g., `clients -> resources`, `engines -> clients`).",
     "   - Identify **unencapsulated change drivers** where a single volatility leaks across multiple layers or files.",
     "3. **Write Ephemeral CSP-Safe Report (Zero Prompt Bloat):**",
+    "   - Optional AST graph check: if `graph.json` or `.graphify/graph.json` exists, run `agent-studio graphify --json` (hub/coupling summary) and `agent-studio graphify --svg` to embed a CSP-safe inline `<svg>` call graph directly inside the HTML report (degrades silently with zero warnings when absent).",
     `   - Write a self-contained report to ${outputTarget}.`,
     "   - For HTML reports, obey strict iframe CSP (`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'`): use inline CSS and inline SVG churn/call-chain diagrams ONLY (zero external `<link>`, `<script>`, or network calls).",
     "   - Keep persistent docs clean—do not dump raw multi-page analysis into `AGENTS.md` or system prompts.",
@@ -402,10 +389,11 @@ export function renderArchitectureSpecSkillTemplate(
   }
 
   return [
-    "---",
-    "name: architecture-spec",
-    "description: Author concise, implementation-ready technical specifications, data contracts, and verification criteria before engineering work.",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "architecture-spec",
+      description:
+        "Author concise, implementation-ready technical specifications, data contracts, and verification criteria before engineering work.",
+    }),
     "",
     "# Architecture Specification Skill",
     "",
@@ -453,10 +441,11 @@ export function renderCodeReviewSkillTemplate(
   }
 
   return [
-    "---",
-    "name: code-review",
-    "description: Universal 5-pillar code review rubric covering syntax/types, security, architecture conformance, performance/concurrency, and test coverage before QA gate sign-off.",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "code-review",
+      description:
+        "Universal 5-pillar code review rubric covering syntax/types, security, architecture conformance, performance/concurrency, and test coverage before QA gate sign-off.",
+    }),
     "",
     "# Code Review Skill (5-Pillar Rubric)",
     "",
@@ -485,6 +474,14 @@ export function renderCodeReviewSkillTemplate(
     "- Post a structured review summary (`CODE REVIEW PASS` or `CODE REVIEW CHANGES REQUESTED` with `file:line` citations) via `board { op: \"note\" }`.",
     "- On `CODE REVIEW CHANGES REQUESTED` with blockers, file bugs and transition the item back to `dev`; on `CODE REVIEW PASS`, clear for `qa-validator`.",
     "",
+    "## Anti-Rationalization Table",
+    "| Excuse | Required Rule |",
+    "| :--- | :--- |",
+    '| "It\'s a small change, tests aren\'t needed" | Require boundary and failure-path test coverage for changed logic (`[P1 Required]`); never accept skipped or relaxed assertions. |',
+    '| "Swallowing the error keeps it resilient" | Flag silent `catch {}` or unlogged fallbacks; propagate, surface typed errors, or handle expected codes (e.g. `ENOENT`) explicitly. |',
+    '| "We might need this abstraction later" | Reject speculative wrappers, dead flags, and unrelated drive-by refactors; keep diffs minimal and strictly scoped. |',
+    '| "Mocks pass, so the integration works" | Verify mock shapes match real schemas/contracts and check edge/error paths that mocks can hide. |',
+    "",
   ].join("\n");
 }
 
@@ -495,10 +492,12 @@ export function renderTeamSetupSkillTemplate(options?: {
   const includeMethodology = options?.includeMethodology !== false;
 
   const lines = [
-    "---",
-    "name: team-setup",
-    "description: Onboard, upgrade, or re-evaluate any brownfield, greenfield, multi-tool pipeline, or already-initialized repository for IDE-agnostic multi-agent orchestration (Antigravity, Claude Code, GitHub Copilot / VS Code) using agent-studio.",
-    "---",
+    ...formatSkillFrontmatter({
+      name: "team-setup",
+      description:
+        "Onboard, upgrade, or re-evaluate any brownfield, greenfield, multi-tool pipeline, or already-initialized repository for IDE-agnostic multi-agent orchestration (Antigravity, Claude Code, GitHub Copilot / VS Code) using agent-studio.",
+      disableModelInvocation: true,
+    }),
     "",
     "# Agent Studio Team Setup Skill",
     "",
@@ -542,13 +541,14 @@ export function renderTeamSetupSkillTemplate(options?: {
       "1. **Preset Selection Wizard (`ask_human`):** Offer the 6 Architecture presets (`idesign`, `clean-hexagonal`, `modular-monolith`, `layered`, `vertical-slice`, `custom`), 5 Process presets (`idesign-project-design`, `agile-scrum`, `shape-up`, `spec-lite`, `custom`), and default rigor tier (`trivial | standard | architectural`) via `ask_human`, then apply with `agent-studio methodology apply-preset --arch <id> --process <id> --sync` (or `--confirm` when overwriting custom rules).",
       "2. **Curated Brownfield Standards Discovery (`process.standardsDiscovery.discoveredStandards`):** Capture short, high-signal repo convention pointers (e.g. `docs/specs/*.md`, `docs/adr/`, error/lock patterns) rather than copying whole files into system prompts.",
       "3. **Fitness Linter & AppMap Confirmation:** Recommend stack-native static boundary linters (`dependency-cruiser`, `eslint-plugin-boundaries`, `import-linter`, `ArchUnit`, `NetArchTest` — starting in `warn` mode + `baselineFile` for brownfield repos) and optional AppMap runtime verification when `appmap.yml` or `appmap-*` skills are present.",
+      "4. **Opt-In Domain Skill-Pack Presets (`ui-ux-pro-max`, `impeccable-ui-lint`, `graphify-ast`):** Inspect `detected.recommendedSkillPacks` (triggered by concrete UI/CSS/mockup or `graph.json`/multi-module signals) and confirm via `ask_human` before opting in (`agent-studio init --skill-packs <csv>` or appending `skills/<pack>` in `.agent-team/team.yaml` + `agent-studio sync`). Never bloat non-UI or small repos by default.",
     );
     const glossaryMeta = formatGlossarySummaryMeta(
       options?.manifest?.architecture?.glossary,
     );
     if (glossaryMeta) {
       lines.push(
-        `4. **Optional Domain Glossary (\`${glossaryMeta.safePath}\`):** Scaffold and maintain via \`agent-studio methodology set --glossary-enabled true --scaffold-glossary --sync\` (keep \`<= ${glossaryMeta.maxBytes} B\`; consulted on-demand in \`design\` and review).`,
+        `5. **Optional Domain Glossary (\`${glossaryMeta.safePath}\`):** Scaffold and maintain via \`agent-studio methodology set --glossary-enabled true --scaffold-glossary --sync\` (keep \`<= ${glossaryMeta.maxBytes} B\`; consulted on-demand in \`design\` and review).`,
       );
     }
     lines.push("");
@@ -574,16 +574,18 @@ export function renderTeamSetupSkillTemplate(options?: {
 export function getDefaultSkills(
   detected?: DetectedRepoInfo,
   manifest?: TeamManifest,
+  skillPacks?: readonly SkillPackId[],
 ): SkillTemplate[] {
   const skills: SkillTemplate[] = [
     {
       id: "agile-board-workflow",
       relDir: "skills/agile-board-workflow",
       content: [
-        "---",
-        "name: agile-board-workflow",
-        "description: Manage sprints, backlog items, bugs, and QA-gated lifecycle transitions via the agent-studio MCP server.",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "agile-board-workflow",
+          description:
+            "Manage sprints, backlog items, bugs, and QA-gated lifecycle transitions via the agent-studio MCP server.",
+        }),
         "",
         "# Agile Board Workflow",
         "",
@@ -620,10 +622,11 @@ export function getDefaultSkills(
       id: "ux-review",
       relDir: "skills/ux-review",
       content: [
-        "---",
-        "name: ux-review",
-        "description: Audit UI usability, layout/overflow integrity, accessibility (WCAG AA / Forced Colors), empty/error states, and Galaxy Z Fold 7 three-tier responsive ergonomics alongside frontend implementation.",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "ux-review",
+          description:
+            "Audit UI usability, layout/overflow integrity, accessibility (WCAG AA / Forced Colors), empty/error states, and Galaxy Z Fold 7 three-tier responsive ergonomics alongside frontend implementation.",
+        }),
         "",
         "# UX Review & Usability Engineering Skill",
         "",
@@ -642,6 +645,19 @@ export function getDefaultSkills(
         "6. **Standalone Web vs. Embedded IDE Extension Scoping:**",
         "   - In **embedded IDE extension mode (`embed=1`)**, scope all views, sessions, sidebar items, and status bar counters strictly to the detected **host IDE** (`antigravity` or `copilot-vscode`) and **current workspace**, hiding cross-IDE and cross-project UI chrome (multi-project switcher, other-IDE filter pills, other-IDE Doctor cards/usage guides, and other-IDE Team definitions/skills).",
         "   - In **standalone Web Studio mode** (browser without `embed=1`), preserve full multi-IDE and multi-project switching across all registered workspaces.",
+        "",
+        "## Design Vocabulary (`critique`, `audit`, `polish`, `harden`, `quieter`) & WebPerf / A11y",
+        "- **Review Modes:** Use **`critique`** (hierarchy, rhythm, affordance, user flow), **`audit`** (systematic `a11y` / responsive / state gaps), **`polish`** (spacing, alignment, micro-copy), **`harden`** (overflow, long labels, edge states, `forced-colors`), and **`quieter`** (restraint—strip decorative badges, competing borders, and visual noise).",
+        "- **WebPerf & A11y (`a11y` / `webperf`):** Reserve explicit media dimensions/aspect-ratios to prevent **CLS**, gate heavy off-screen panels with `content-visibility: auto` + `contain-intrinsic-size`, enforce keyboard `:focus-visible` rings, and honor `prefers-reduced-motion: reduce`.",
+        "",
+        "## Anti-Rationalization Table",
+        "| Excuse | Required Rule |",
+        "| :--- | :--- |",
+        '| "Looks fine on my desktop screen" | Test `< 640px` Fold Cover, `640px–1020px` Fold Open, and `>= 1021px` Desktop; never skip narrow widths. |',
+        '| "Tiny 9–10px label saves space" | Enforce the `>= 11px` floor; fix hierarchy or density with `quieter` restraint instead of shrinking text. |',
+        '| "Color alone shows the active/error state" | Pair color with `2px` border, `aria-current="page"`, icon, or text label so color-blind & Forced Colors users see it. |',
+        '| "Overflow is minor / only on long names" | `harden` flex/grid containers with `min-width: 0` and scrollable `role="region" tabindex="0"` wrappers—zero clipping. |',
+        '| "Quick Google Fonts CDN link makes the mockup prettier" | Mockup iframes enforce strict CSP (`default-src \'none\'`); external links fail/block—use system font stacks & inline SVGs only. |',
         "",
         "## Mockup Delivery & 10-Minute Feedback Loop",
         "1. **Stub-First Live Drafting:** Before writing full HTML, immediately create a draft stub via `open_studio({ view: \"mockups\", mockupId: \"<slug>\", createStub: true, title: \"...\", summary: \"...\", agentId: \"ux-designer\" })` (or write a minimal `<!-- agent-studio:stub -->` file to `<mockupsDir>/<slug>/mockup.html`) so the draft appears in the Mockups gallery right away and the user can stay in Mockup Chat.",
@@ -674,10 +690,11 @@ export function getDefaultSkills(
       id: "qa-validation",
       relDir: "skills/qa-validation",
       content: [
-        "---",
-        "name: qa-validation",
-        "description: Execute verification checkpoints, record formal testruns via agent-studio MCP, and enforce the test-to-done QA gate.",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "qa-validation",
+          description:
+            "Execute verification checkpoints, record formal testruns via agent-studio MCP, and enforce the test-to-done QA gate.",
+        }),
         "",
         "# QA Validation Skill",
         "",
@@ -690,16 +707,25 @@ export function getDefaultSkills(
         "6. Close the testrun: `testrun { op: \"close\", runId }`.",
         "7. On pass: move item `test -> done` (or notify `orchestrator`). On failure: file a bug with reproduction steps and move the item back to `dev`.",
         "",
+        "## Anti-Rationalization Table",
+        "| Excuse | Required Rule |",
+        "| :--- | :--- |",
+        '| "Looks fine visually / should pass" | Never certify without running declared checkpoints and observing actual command exit codes and output. |',
+        '| "Only one unrelated test failed, skip it" | Every failing checkpoint blocks `test -> done`; capture concise repro evidence, file a bug, and return to `dev`. |',
+        '| "I checked part of the diff earlier" | Verify all acceptance criteria against the final diff after the last edit—stale pre-edit runs do not count. |',
+        '| "Reported pass in chat, no testrun needed" | Always `start`, `record` each checkpoint (`CP0`, `CP1`, ...), and `close` the formal MCP `testrun` before `test -> done`. |',
+        "",
       ].join("\n"),
     },
     {
       id: "token-efficiency",
       relDir: "skills/token-efficiency",
       content: [
-        "---",
-        "name: token-efficiency",
-        "description: Core playbook for minimizing token and context usage across all agents: cheap orientation, targeted search/read commands (PowerShell & bash), delegation discipline, workspace quickref memory, and script hygiene.",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "token-efficiency",
+          description:
+            "Core playbook for minimizing token and context usage across all agents: cheap orientation, targeted search/read commands (PowerShell & bash), delegation discipline, workspace quickref memory, and script hygiene.",
+        }),
         "",
         "# Token & Context Efficiency Playbook (Core — All Agents)",
         "",
@@ -763,10 +789,11 @@ export function getDefaultSkills(
       id: "model-routing",
       relDir: "skills/model-routing",
       content: [
-        "---",
-        "name: model-routing",
-        "description: Select or reroute models using 10 ordered decision rules, expected_cost, smart-zone decomposition, 11 rerouting triggers, or structured routing JSON; or inspect and update Agent Studio's 3-layer Model Index (model-index.json) and host policies.",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "model-routing",
+          description:
+            "Select or reroute models using 10 ordered decision rules, expected_cost, smart-zone decomposition, 11 rerouting triggers, or structured routing JSON; or inspect and update Agent Studio's 3-layer Model Index (model-index.json) and host policies.",
+        }),
         "",
         "# Model Routing & Agent-Readable Model Index Skill",
         "",
@@ -935,12 +962,13 @@ export function getDefaultSkills(
       id: "learn",
       relDir: "skills/learn",
       content: [
-        "---",
-        "name: learn",
-        "description: Capture durable session learnings (user corrections, bug root causes, invariants, repeated workflows) into AGENTS.md, .agent-team/ agents, or quickref skills and re-sync IDEs.",
-        'argument-hint: "[optional focus]"',
-        "disable-model-invocation: true",
-        "---",
+        ...formatSkillFrontmatter({
+          name: "learn",
+          description:
+            "Capture durable session learnings (user corrections, bug root causes, invariants, repeated workflows) into AGENTS.md, .agent-team/ agents, or quickref skills and re-sync IDEs.",
+          argumentHint: "[optional focus]",
+          disableModelInvocation: true,
+        }),
         "",
         "# Session Learning & Knowledge Capture (`/learn`)",
         "",
@@ -986,11 +1014,12 @@ export function getDefaultSkills(
       id: "grill-me",
       relDir: "skills/grill-me",
       content: [
-        "---",
-        "name: grill-me",
-        "description: Relentlessly interview the user about every branch of a plan, architecture, or design until reaching shared understanding, routing all questions through Agent Studio's ask_human override.",
-        'argument-hint: "[topic, plan, or design to interrogate]"',
-        "---",
+        ...formatSkillFrontmatter({
+          name: "grill-me",
+          description:
+            "Relentlessly interview the user about every branch of a plan, architecture, or design until reaching shared understanding, routing all questions through Agent Studio's ask_human override.",
+          argumentHint: "[topic, plan, or design to interrogate]",
+        }),
         "",
         "# Plan & Design Interrogation (`/grill-me`)",
         "",
@@ -1044,11 +1073,13 @@ export function getDefaultSkills(
       id: "session-retrospective",
       relDir: "skills/session-retrospective",
       content: [
-        "---",
-        "name: session-retrospective",
-        "description: Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.",
-        'argument-hint: "[optional sessionId or focus]"',
-        "---",
+        ...formatSkillFrontmatter({
+          name: "session-retrospective",
+          description:
+            "Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.",
+          argumentHint: "[optional sessionId or focus]",
+          disableModelInvocation: true,
+        }),
         "",
         "# Session Retrospective (`/session-retrospective`)",
         "",
@@ -1107,11 +1138,12 @@ export function getDefaultSkills(
       id: "handoff",
       relDir: "skills/handoff",
       content: [
-        "---",
-        "name: handoff",
-        "description: Checkpoint context-budget handoffs, inspect pending handoff/split queues via board handoff_pack, and dispatch fresh-context workers via handoff-dispatcher respecting per-IDE nesting and native compact rules.",
-        'argument-hint: "[optional itemId or queue]"',
-        "---",
+        ...formatSkillFrontmatter({
+          name: "handoff",
+          description:
+            "Checkpoint context-budget handoffs, inspect pending handoff/split queues via board handoff_pack, and dispatch fresh-context workers via handoff-dispatcher respecting per-IDE nesting and native compact rules.",
+          argumentHint: "[optional itemId or queue]",
+        }),
         "",
         "# Context Handoff & Dispatcher Playbook (`/handoff`)",
         "",
@@ -1141,6 +1173,15 @@ export function getDefaultSkills(
       relDir: "skills/volatility-audit",
       content: renderVolatilityAuditSkillTemplate(manifest),
     });
+  }
+  if (skillPacks && skillPacks.length > 0) {
+    const existingIds = new Set(skills.map((s) => s.id));
+    for (const packSkill of resolveSkillPackSkills(skillPacks, manifest)) {
+      if (!existingIds.has(packSkill.id)) {
+        existingIds.add(packSkill.id);
+        skills.push(packSkill);
+      }
+    }
   }
   return skills;
 }

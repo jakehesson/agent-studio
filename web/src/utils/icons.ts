@@ -17,6 +17,8 @@ export const ICONS = {
     '<rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/>',
   doctor:
     '<path d="M10 3.2l5.5 2.2v4.4c0 3.6-2.3 6.2-5.5 7-3.2-.8-5.5-3.4-5.5-7V5.4L10 3.2z"/><path d="M6.8 10h1.6l1.1-2.1 1.4 4.2 1-2.1h1.5"/>',
+  more:
+    '<circle cx="4.5" cy="10" r="1.25" fill="currentColor"/><circle cx="10" cy="10" r="1.25" fill="currentColor"/><circle cx="15.5" cy="10" r="1.25" fill="currentColor"/>',
 
   // Theme & Shell Controls
   sun: '<circle cx="10" cy="10" r="3.2"/><path d="M10 3v1.8M10 15.2V17M3 10h1.8M15.2 10H17M5.1 5.1l1.3 1.3M13.6 13.6l1.3 1.3M14.9 5.1l-1.3 1.3M6.4 13.6l-1.3 1.3"/>',

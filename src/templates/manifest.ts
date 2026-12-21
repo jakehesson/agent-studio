@@ -36,6 +36,11 @@ import {
 } from "../schema/upgrade-state.js";
 import { detectRepoStack, type DetectedRepoInfo } from "./detect.js";
 import {
+  parseSkillPackIds,
+  resolveSkillPackSkills,
+  type SkillPackId,
+} from "./presets.js";
+import {
   renderArchitectPrompt,
   renderBackendEngineerPrompt,
   renderCodeReviewerPrompt,
@@ -57,6 +62,7 @@ export interface BuildManifestOptions {
   archPreset?: ArchitecturePresetId;
   processPreset?: ProcessPresetId;
   rigorTier?: RigorTier;
+  skillPacks?: SkillPackId[];
 }
 
 export interface ScaffoldTeamOptions extends BuildManifestOptions {
@@ -118,6 +124,17 @@ export function buildDefaultTeamManifest(
   }
   if (processProfile?.volatilityAudit?.enabled) {
     defaultSkills.push("skills/volatility-audit");
+  }
+  const normalizedSkillPacks =
+    options?.skillPacks && options.skillPacks.length > 0
+      ? parseSkillPackIds(options.skillPacks)
+      : [];
+  if (normalizedSkillPacks.length > 0) {
+    for (const packSkill of resolveSkillPackSkills(normalizedSkillPacks)) {
+      if (!defaultSkills.includes(packSkill.relDir)) {
+        defaultSkills.push(packSkill.relDir);
+      }
+    }
   }
 
   const manifest = TeamManifestSchema.parse({
@@ -545,7 +562,7 @@ export function scaffoldAgentTeam(
     writeIfAllowed(root, relPath, content, force, created, skipped, tracker);
   }
 
-  for (const skill of getDefaultSkills(detected, manifest)) {
+  for (const skill of getDefaultSkills(detected, manifest, options?.skillPacks)) {
     const relPath = `.agent-team/${skill.relDir}/SKILL.md`;
     stockMarkdownEntries.push([relPath, skill.content]);
     writeIfAllowed(

@@ -35,6 +35,10 @@ import {
   type ScaffoldTeamResult,
 } from "../../templates/manifest.js";
 import {
+  parseSkillPackIds,
+  type SkillPackId,
+} from "../../templates/presets.js";
+import {
   buildDoctorReport,
   type DoctorReport,
 } from "./doctor.js";
@@ -113,6 +117,7 @@ function parseInitArgs(args: string[]): {
   archPreset?: ArchitecturePresetId;
   processPreset?: ProcessPresetId;
   rigorTier?: RigorTier;
+  skillPacks?: SkillPackId[];
   json: boolean;
   quiet: boolean;
 } {
@@ -126,6 +131,7 @@ function parseInitArgs(args: string[]): {
   let archPreset: ArchitecturePresetId | undefined;
   let processPreset: ProcessPresetId | undefined;
   let rigorTier: RigorTier | undefined;
+  const rawSkillPacks: string[] = [];
   let json = false;
   let quiet = false;
 
@@ -170,8 +176,21 @@ function parseInitArgs(args: string[]): {
       rigorTier = parseRigorTier(requireFlagValue("--rigor", args[++i]));
     } else if (token.startsWith("--rigor=")) {
       rigorTier = parseRigorTier(token.slice("--rigor=".length));
+    } else if (token === "--skill-packs" || token === "--skill-pack") {
+      rawSkillPacks.push(requireFlagValue(token, args[++i]));
+    } else if (token.startsWith("--skill-packs=")) {
+      const val = token.slice("--skill-packs=".length);
+      if (!val.trim()) throw new Error("Missing value for --skill-packs=.");
+      rawSkillPacks.push(val);
+    } else if (token.startsWith("--skill-pack=")) {
+      const val = token.slice("--skill-pack=".length);
+      if (!val.trim()) throw new Error("Missing value for --skill-pack=.");
+      rawSkillPacks.push(val);
     }
   }
+
+  const skillPacks =
+    rawSkillPacks.length > 0 ? parseSkillPackIds(rawSkillPacks) : undefined;
 
   return {
     projectDir,
@@ -184,6 +203,7 @@ function parseInitArgs(args: string[]): {
     archPreset,
     processPreset,
     rigorTier,
+    ...(skillPacks && skillPacks.length > 0 ? { skillPacks } : {}),
     json,
     quiet,
   };
@@ -245,6 +265,7 @@ export async function runInit(
     ...(parsed.archPreset ? { archPreset: parsed.archPreset } : {}),
     ...(parsed.processPreset ? { processPreset: parsed.processPreset } : {}),
     ...(parsed.rigorTier ? { rigorTier: parsed.rigorTier } : {}),
+    ...(parsed.skillPacks ? { skillPacks: parsed.skillPacks } : {}),
   });
 
   const boardRelPath = assertSafeRelativeKey(scaffold.manifest.workflow.boardPath);

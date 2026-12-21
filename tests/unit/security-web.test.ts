@@ -1324,6 +1324,9 @@ describe("S1-128 Web Studio Security Hardening", () => {
         update() {}
         dispose() {}
       };
+      const webCoverNav = loadTranspiledTsModule<Record<string, unknown>>(
+        "web/src/state/coverNav.ts"
+      );
       const loadAppClass = () =>
         loadTranspiledTsModule<{
           AgentStudioApp: new (
@@ -1337,6 +1340,7 @@ describe("S1-128 Web Studio Security Hardening", () => {
           if (s === "./utils/icons.js") return { renderBrandGlyph: () => "", renderIcon: () => "" };
           if (s === "./utils/theme.js") return { initTheme: () => "dark" };
           if (s === "./state/snapshot.js") return webSnapshot;
+          if (s === "./state/coverNav.js") return webCoverNav;
           if (s === "./components/ContextBar.js") return { ContextBar: noopClass };
           if (s === "./components/FeedbackDialog.js") return { FeedbackDialog: noopClass };
           if (s === "./components/KonamiEasterEgg.js") return { KonamiEasterEgg: noopClass };

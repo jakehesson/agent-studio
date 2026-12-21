@@ -18,6 +18,7 @@ Combines **IDesign Volatility-Based Decomposition & Closed-Layer Call-Chain Audi
    - Detect **synchronous Manager-to-Manager coupling** or **closed-layer skips** (e.g., `clients -> resources`, `engines -> clients`).
    - Identify **unencapsulated change drivers** where a single volatility leaks across multiple layers or files.
 3. **Write Ephemeral CSP-Safe Report (Zero Prompt Bloat):**
+   - Optional AST graph check: if `graph.json` or `.graphify/graph.json` exists, run `agent-studio graphify --json` (hub/coupling summary) and `agent-studio graphify --svg` to embed a CSP-safe inline `<svg>` call graph directly inside the HTML report (degrades silently with zero warnings when absent).
    - Write a self-contained report to `docs/mockups/volatility-audit-<YYYY-MM-DD>/mockup.html`.
    - For HTML reports, obey strict iframe CSP (`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'`): use inline CSS and inline SVG churn/call-chain diagrams ONLY (zero external `<link>`, `<script>`, or network calls).
    - Keep persistent docs clean—do not dump raw multi-page analysis into `AGENTS.md` or system prompts.

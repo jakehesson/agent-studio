@@ -53,8 +53,8 @@ describe("S1-99: Session Retrospective Skill, Templates & ask_human Guardrail", 
     assert.equal(fm["argument-hint"], "[optional sessionId or focus]");
     assert.equal(
       fm["disable-model-invocation"],
-      undefined,
-      "disable-model-invocation must remain unset so orchestrator/architect can invoke it",
+      true,
+      "disable-model-invocation must be true per writing-for-agents audit so high-side-effect retros do not auto-fire unprompted",
     );
 
     // 5-step playbook checks
@@ -153,7 +153,7 @@ describe("S1-99: Session Retrospective Skill, Templates & ask_human Guardrail", 
         unknown
       >;
       assert.equal(fm.name, "session-retrospective");
-      assert.equal(fm["disable-model-invocation"], undefined);
+      assert.equal(fm["disable-model-invocation"], true);
     }
 
     // Default "copilot" harness omits .github/prompts/retro.prompt.md in favor of .github/skills/session-retrospective/SKILL.md

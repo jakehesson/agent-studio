@@ -33,7 +33,7 @@
   }
   .legend {
     gap: 7px;
-    font-size: 10.5px;
+    font-size: 11px;
   }
   .auto-pill {
     display: none;
@@ -132,10 +132,6 @@
     backdrop-filter: blur(8px);
   }
 
-  .app-shell[data-hide-mockups="1"] .cover-bottom-nav {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
   .cover-nav-btn {
     position: relative;
     display: flex;
@@ -150,37 +146,51 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-muted);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
   }
 
-  .cover-nav-btn span:last-child {
+  .cover-nav-btn .cover-nav-label {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .cover-nav-btn.active,
-  .cover-nav-btn[aria-current="page"] {
+  .cover-nav-btn[aria-current="page"],
+  .cover-nav-more-btn[data-overflow-active="true"] {
     background: var(--surface-2);
     border-color: var(--border);
     color: var(--text-primary);
   }
 
   .cover-nav-btn.active svg,
-  .cover-nav-btn[aria-current="page"] svg {
+  .cover-nav-btn[aria-current="page"] svg,
+  .cover-nav-more-btn[data-overflow-active="true"] svg {
     color: var(--accent-text);
   }
 
   .cover-nav-btn.active::before,
-  .cover-nav-btn[aria-current="page"]::before {
+  .cover-nav-btn[aria-current="page"]::before,
+  .cover-nav-more-btn[data-overflow-active="true"]::before {
     content: "";
     position: absolute;
     inset: 0 6px auto;
     border-block-start: 2px solid var(--accent);
+  }
+
+  .cover-more-badge {
+    position: absolute;
+    top: 5px;
+    right: calc(50% - 14px);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    pointer-events: none;
   }
 
   .cover-nav-ico {
@@ -216,6 +226,14 @@
    Preserves 2-column 1fr 1fr split inside 100dvh instead of stacking vertically!
    ========================================================================== */
 @media (max-width: 1020px) and (min-width: 640px) {
+  .app-shell[data-hide-mockups="1"] .cover-bottom-nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .cover-nav-more-btn {
+    display: none;
+  }
+
   .context-bar {
     padding: max(8px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px
       max(12px, env(safe-area-inset-left, 0px));
@@ -394,9 +412,6 @@
     min-width: 0;
     max-width: 100%;
   }
-  .kbd-hint {
-    display: none;
-  }
   .topo-checklist-popover {
     max-width: min(340px, calc(env(viewport-segment-width 0 0, 48vw) - 24px));
   }
@@ -416,8 +431,12 @@
     max-width: 100%;
   }
   /* Full-viewport split shells map directly to physical display segments */
-  .panel-resizer {
+  .panel-resizer,
+  .mockups-sidebar {
     display: none !important;
+  }
+  .mockups-gallery-trigger {
+    display: inline-flex;
   }
   .studio-workspace,
   .studio-workspace.has-behind-drawer,
@@ -685,15 +704,24 @@
     max-height: 54dvh;
   }
 
-  .cover-bottom-nav {
+  .cover-bottom-nav,
+  .app-shell[data-hide-mockups="1"] .cover-bottom-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2px;
     padding: 5px max(4px, env(safe-area-inset-right, 0px))
       max(8px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
   }
 
+  .cover-nav-btn[data-cover-overflow="1"] {
+    display: none;
+  }
+
+  .cover-nav-more-btn {
+    display: flex;
+  }
+
   .cover-nav-btn {
     padding: 4px 2px;
-    font-size: 9.5px;
   }
 
   /* Cover Bottom Sheet for "Behind This Response" Drawer */
@@ -1125,10 +1153,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     flex-shrink: 0;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 3px;
   }
 
   .mockups-cover-tabs .cover-subtab-btn {
@@ -1329,14 +1353,6 @@
   }
 }
 
-@media (max-width: 420px) {
-  .cover-nav-btn {
-    font-size: 9px;
-    padding: 4px 1px;
-    letter-spacing: -0.015em;
-  }
-}
-
 @media (max-width: 400px) {
   .ctx-status-wrap {
     flex-wrap: wrap;
@@ -1344,76 +1360,21 @@
   }
 }
 
-/* Narrow embed=1 / MCP App side-panel (<560px) uses bottom-sheet swimlanes & compact bar */
+/* Narrow embed=1 / MCP App side-panel (<560px) deltas over <=639px shared bottom-sheet rules */
 @media (max-width: 560px) {
   .app-shell[data-embed="1"] .timeline-deck,
   .app-shell[data-mcp-app="1"] .timeline-deck {
     --rail-w: 104px;
   }
-  .app-shell[data-embed="1"] .lane-role-btn,
-  .app-shell[data-mcp-app="1"] .lane-role-btn {
-    padding: 2px 4px;
-    gap: 3px;
-  }
-  .app-shell[data-embed="1"] .lane-role-btn .lane-depth-dot,
-  .app-shell[data-mcp-app="1"] .lane-role-btn .lane-depth-dot {
-    display: none;
-  }
   .app-shell[data-embed="1"] .swimlane-drawer,
   .app-shell[data-mcp-app="1"] .swimlane-drawer {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 100%;
     height: max(160px, min(62dvh, calc(100dvh - var(--timeline-deck-h, 96px) - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))));
     max-height: max(160px, min(62dvh, calc(100dvh - var(--timeline-deck-h, 96px) - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))));
-    z-index: 50;
-    border-top: 2px solid var(--border-strong);
-    border-radius: 14px 14px 0 0;
-    box-shadow: var(--shadow-popover);
-  }
-  .app-shell[data-embed="1"] .swimlane-drawer .drawer-resizer,
-  .app-shell[data-mcp-app="1"] .swimlane-drawer .drawer-resizer {
-    cursor: default;
-  }
-  .app-shell[data-embed="1"] .swimlane-drawer .drawer-resizer::after,
-  .app-shell[data-mcp-app="1"] .swimlane-drawer .drawer-resizer::after {
-    content: none;
   }
   .app-shell[data-embed="1"] .compact-bar,
   .app-shell[data-mcp-app="1"] .compact-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
     padding: 6px max(10px, env(safe-area-inset-right, 0px))
       max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
-  }
-  .app-shell[data-embed="1"] .tl-center,
-  .app-shell[data-mcp-app="1"] .tl-center {
-    flex: 1 0 100%;
-    order: 1;
-  }
-  .app-shell[data-embed="1"] .tl-transport,
-  .app-shell[data-mcp-app="1"] .tl-transport {
-    order: 2;
-    flex-wrap: wrap;
-    gap: 4px;
-    min-width: 0;
-  }
-  .app-shell[data-embed="1"] .tl-right,
-  .app-shell[data-mcp-app="1"] .tl-right {
-    order: 3;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    margin-left: auto;
-    gap: 4px;
-    min-width: 0;
-  }
-  .app-shell[data-embed="1"] .tl-timecode,
-  .app-shell[data-mcp-app="1"] .tl-timecode {
-    display: none;
   }
 }
 
@@ -1676,6 +1637,7 @@
   .exec-expand-sheet-btn,
   .milestone-diff summary,
   .open-thread-btn,
+  .sheet-close,
   .sheet-close-btn,
   .k-card,
   .bug-row,
@@ -1709,6 +1671,9 @@
   .cover-nav-btn {
     min-block-size: 44px;
     min-inline-size: 0;
+  }
+  .cover-more-item {
+    min-block-size: 48px;
   }
   .usage-search-input,
   .usage-sort-select,
@@ -1906,13 +1871,43 @@
   .working-draft-card.is-inspected,
   .behind-bar[aria-expanded="true"],
   .subtle-toggle-pill[aria-pressed="true"],
-  .cover-nav-btn.active,
-  .cover-nav-btn[aria-current="page"],
   .primary-tab[aria-current="page"],
   .q-option-pill.is-chosen,
   .qc-option.is-checked,
   .qc-step-pill.is-active {
     outline: 2px solid Highlight;
+  }
+  dialog.cover-more-dialog,
+  .cover-more-item,
+  .cover-more-item-ico,
+  .cover-more-item-tag {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .cover-nav-btn.active,
+  .cover-nav-btn[aria-current="page"],
+  .cover-nav-more-btn[data-overflow-active="true"],
+  .cover-more-item[aria-current="page"] {
+    border: 2px solid Highlight;
+    outline: none;
+  }
+  .cover-nav-btn.active::before,
+  .cover-nav-btn[aria-current="page"]::before,
+  .cover-nav-more-btn[data-overflow-active="true"]::before {
+    border-block-start: 2px solid Highlight;
+  }
+  .cover-nav-btn:focus-visible,
+  .cover-nav-more-btn:focus-visible,
+  .cover-more-item:focus-visible,
+  dialog.cover-more-dialog .sheet-close:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    z-index: 2;
+  }
+  .cover-more-badge {
+    background: Highlight;
+    border: 1px solid CanvasText;
   }
   .behind-bar:focus-visible,
   .working-draft-card:focus-visible,
@@ -1981,6 +1976,7 @@
   dialog.checklist-sheet,
   .exec-agent-pill,
   .open-thread-btn,
+  .sheet-close,
   .sheet-close-btn,
   .exec-expand-sheet-btn,
   .draft-step-chip,

@@ -5,6 +5,34 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2026-12-20
+
+### Added
+- **Static UI Lint CLI & Engine (`agent-studio ui-lint`):**
+  - Added zero-dependency static CSS and mockup HTML linter (`src/templates/ui-lint.ts`, `src/cli/commands/ui-lint.ts`, registered in `src/cli/index.ts`) supporting `--dir`/`--project`, `--paths`, `--mockups-only`, `--rules`, `--min-font-px`, `--strict`, `--fail-on`, `--warn-only`, and `--json`, with symlink containment checks (`assertContainedPath`, `isSymlinkEscapingBase`).
+- **Opt-In Graphify AST Adapter & CSP-Safe SVG Renderer (`agent-studio graphify`):**
+  - Added zero-dependency `graph.json` loader/validator and CSP-safe inline SVG renderer (`EXTRACTED` vs `INFERRED` edge styling) in `src/templates/graphify.ts` and `src/cli/commands/graphify.ts` (`--dir`, `--input`, `--json`, `--svg [out]`, `--out`, `--max-nodes`, `--max-edges`, `--title`).
+- **Opt-In `team-setup` Skill-Pack Presets:**
+  - Added `src/templates/presets.ts` and wired `--skill-packs` / `--skill-pack` (`ui-ux-pro-max`, `impeccable-ui-lint`, `graphify-ast`) into `src/templates/detect.ts`, `src/templates/manifest.ts`, `src/templates/index.ts`, and `src/cli/commands/init.ts`.
+- **Galaxy Z Fold 7 Cover 5-Slot Nav, Accessible More Sheet & Visual Verification:**
+  - Added `web/src/state/coverNav.ts` and updated `web/src/app.ts`, `web/src/utils/icons.ts`, and Web Studio stylesheets to render a `<= 5`-slot `< 640px` Fold 7 Cover bottom nav (`Studio`, `Feed`, `Board`, `Usage`, `More`) paired with an accessible `<dialog id="coverMoreSheet">` (`Team`, `Mockups`, `Doctor`) with `Escape` focus restoration, `aria-expanded`/`aria-current` state management, `data-hide-mockups` / `embed=1` parity, and `>= 44px` touch targets.
+  - Added opt-in Playwright verification harness `scripts/verify-fold7-visual.mjs` (`npm --prefix web run verify:fold7`) and unit tests in `tests/unit/{cover-nav,ui-lint,graphify,skill-presets,mockups}.test.ts`.
+- **Specifications & Session Retrospective:**
+  - Added [`docs/specs/tier1-tier2-skill-upgrades.md`](docs/specs/tier1-tier2-skill-upgrades.md) and recorded session retrospective learnings (`2026-12-20-ba5f4a20`).
+
+### Changed
+- **Skill, Rule & Prompt Upgrades:**
+  - Added rule `#14` (*Simplicity first & surgical changes*) in `renderSharedTeamRules()` (`src/compiler/shared.ts`).
+  - Added anti-rationalization tables, `a11y`/`webperf` checks, and Impeccable review vocabulary across `ux-review`, `code-review`, and `qa-validation` (`src/templates/skills.ts` and `.agent-team/skills/`).
+  - Audited and applied `disable-model-invocation: true` across manual/high-side-effect skills (`team-setup`, `session-retrospective`, `release-management`, `learn`, `volatility-audit`).
+  - Reinforced `ui-ux-pro-max` CSP and vanilla-CSS guardrails in `ux-designer` (`src/templates/prompts.ts` and `.agent-team/agents/ux-designer.md`), and applied retrospective improvements to `.agent-team/agents/{ux-designer,orchestrator,backend-engineer}.md` (`101` files in sync across Antigravity, Claude Code, and VS Code Copilot).
+- **Web Studio Typography, Contrast & Backend Cleanup:**
+  - Raised all 165 `< 11px` CSS `font-size` declarations across `web/src/styles/{base,mcp-app-theme,mockups,responsive,studio,team,views}.css` to `>= 11px`, cleaned up Ponytail CSS debt, and fixed Light Mode `>= 4.5:1` contrast and `@media (forced-colors: active)` focus-ring precedence.
+  - Consolidated safe entry containment and manifest mockup-dir parsing in `src/server/mockups.ts` (`assertContainedRegularEntry`, `readTeamManifestMockupsDirs`).
+- **Model Index Audit & SemVer Lockstep:**
+  - Model index audited by `model-specialist` — up to date (`2026-12-20`).
+  - Bumped `0.37.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, `SECURITY.md` (`0.37.x`), and refreshed `docs/media/foldable-cover.png` & `docs/media/foldable-unfolded.png`.
+
 ## [0.36.0] - 2026-12-20
 
 ### Added

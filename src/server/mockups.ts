@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { listProjects } from "../board/registry.js";
+import { listProjects, slugifyProjectId } from "../board/registry.js";
 import { withFileLock } from "../models/store.js";
 import {
   deriveMockupSlug,
@@ -48,6 +48,7 @@ const MOCKUP_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MOCKUP_CAPABILITY_TTL_MS = 15 * 60 * 1000;
 export const MAX_MOCKUP_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_MOCKUP_FEEDBACK_BYTES = MAX_FEEDBACK_BYTES;
+const MAX_TEAM_YAML_BYTES = 1024 * 1024;
 export const MOCKUP_SAFE_ASSET_EXTS = new Set([
   ".css",
   ".js",
@@ -81,19 +82,85 @@ export const STATIC_WEB_ASSET_EXTS = new Set([
   ".txt",
 ]);
 
-function realpathNativeSync(targetPath: string): string {
-  return typeof fsSync.realpathSync.native === "function"
-    ? fsSync.realpathSync.native(targetPath)
-    : fsSync.realpathSync(targetPath);
+export function isEnoent(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null | undefined)?.code === "ENOENT";
 }
 
+export type ContainedEntryStatus =
+  | "ok"
+  | "missing"
+  | "symlink"
+  | "wrong_kind"
+  | "escape"
+  | "too_large"
+  | "error";
+
+export type ContainedEntryResult =
+  | {
+      status: "ok";
+      stat: fsSync.Stats;
+      realPath: string;
+    }
+  | {
+      status: Exclude<ContainedEntryStatus, "ok">;
+      error?: unknown;
+    };
+
+/**
+ * Verifies that `targetPath` is a non-symlink regular file or directory whose
+ * resolved realpath remains contained within `baseReal` (when provided).
+ */
+export async function assertContainedRegularEntry(
+  baseReal: string | null,
+  targetPath: string,
+  kind: "file" | "dir",
+  options?: { maxBytes?: number },
+): Promise<ContainedEntryResult> {
+  let lst: fsSync.Stats;
+  try {
+    lst = await fs.lstat(targetPath);
+  } catch (err) {
+    return isEnoent(err)
+      ? { status: "missing", error: err }
+      : { status: "error", error: err };
+  }
+  if (lst.isSymbolicLink()) {
+    return { status: "symlink" };
+  }
+  if (kind === "dir" ? !lst.isDirectory() : !lst.isFile()) {
+    return { status: "wrong_kind" };
+  }
+  if (options?.maxBytes !== undefined && lst.size > options.maxBytes) {
+    return { status: "too_large" };
+  }
+  let realPath: string;
+  try {
+    realPath = await fs.realpath(targetPath);
+  } catch (err) {
+    return isEnoent(err)
+      ? { status: "missing", error: err }
+      : { status: "error", error: err };
+  }
+  if (baseReal && !pathMatchesRoot(realPath, baseReal)) {
+    return { status: "escape" };
+  }
+  return { status: "ok", stat: lst, realPath };
+}
+
+// Intentionally distinct from compiler/shared.ts resolveRealWithMissingTail:
+// isProtectedWorkspaceRoot and workspace filters require a non-throwing fallback
+// to the nearest resolvable ancestor when encountering dangling symlinks.
 function resolveRealWithAncestorSync(targetPath: string): string {
+  const realFn =
+    typeof fsSync.realpathSync.native === "function"
+      ? fsSync.realpathSync.native
+      : fsSync.realpathSync;
   const abs = path.resolve(targetPath);
   const trailing: string[] = [];
   let cur = abs;
   while (true) {
     try {
-      const real = realpathNativeSync(cur);
+      const real = realFn(cur);
       return trailing.length > 0 ? path.join(real, ...trailing) : real;
     } catch {
       const parent = path.dirname(cur);
@@ -452,16 +519,6 @@ export interface MockupDiscoveryResult {
   server_time: string;
 }
 
-function slugifyProject(raw: string): string {
-  return (
-    raw
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "project"
-  );
-}
-
 function prettifyMockupName(
   relPath: string,
   themeMeta: Record<string, unknown> | null,
@@ -495,17 +552,11 @@ function isMockupHtmlFile(
 }
 
 async function isSafeScanRoot(dirPath: string): Promise<boolean> {
-  try {
-    const rp = path.resolve(dirPath);
-    if (isProtectedWorkspaceRoot(rp)) return false;
-    const lst = await fs.lstat(rp);
-    if (lst.isSymbolicLink() || !lst.isDirectory()) return false;
-    const real = await fs.realpath(rp);
-    if (isProtectedWorkspaceRoot(real)) return false;
-    return true;
-  } catch {
-    return false;
-  }
+  const rp = path.resolve(dirPath);
+  if (isProtectedWorkspaceRoot(rp)) return false;
+  const res = await assertContainedRegularEntry(null, rp, "dir");
+  if (res.status !== "ok") return false;
+  return !isProtectedWorkspaceRoot(res.realPath);
 }
 
 function getEntryMtimeMsSync(entry: MockupEntry): number {
@@ -646,24 +697,13 @@ async function walkMockups(
   out: MockupEntry[],
 ): Promise<void> {
   const maxDepth = 4;
-  let realRootDir: string;
-  try {
-    const rootLst = await fs.lstat(rootDir);
-    if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) return;
-    realRootDir = await fs.realpath(rootDir);
-  } catch {
-    return;
-  }
+  const rootCheck = await assertContainedRegularEntry(null, rootDir, "dir");
+  if (rootCheck.status !== "ok") return;
+  const realRootDir = rootCheck.realPath;
 
   const visit = async (curDir: string, relParts: string[]): Promise<void> => {
-    try {
-      const curLst = await fs.lstat(curDir);
-      if (curLst.isSymbolicLink() || !curLst.isDirectory()) return;
-      const realCur = await fs.realpath(curDir);
-      if (!pathMatchesRoot(realCur, realRootDir)) return;
-    } catch {
-      return;
-    }
+    const curCheck = await assertContainedRegularEntry(realRootDir, curDir, "dir");
+    if (curCheck.status !== "ok") return;
 
     let entries;
     try {
@@ -687,14 +727,12 @@ async function walkMockups(
       } else if (ent.isFile()) {
         if (!isMockupHtmlFile(ent.name, relParts, isExplicit)) continue;
         const absFile = path.resolve(curDir, ent.name);
-        try {
-          const fLst = await fs.lstat(absFile);
-          if (fLst.isSymbolicLink() || !fLst.isFile()) continue;
-          const realFile = await fs.realpath(absFile);
-          if (!pathMatchesRoot(realFile, realRootDir)) continue;
-        } catch {
-          continue;
-        }
+        const fileCheck = await assertContainedRegularEntry(
+          realRootDir,
+          absFile,
+          "file",
+        );
+        if (fileCheck.status !== "ok") continue;
         const fkey = normalizeWsPath(absFile);
         if (seenFiles.has(fkey)) continue;
         seenFiles.add(fkey);
@@ -726,45 +764,62 @@ async function walkMockups(
   await visit(rootDir, []);
 }
 
-async function readManifestMockupDirs(
+async function readTeamManifestMockupsDirs(
   rootDir: string,
   teamPath = ".agent-team/team.yaml",
-): Promise<string[]> {
+): Promise<{
+  resolvedRoot: string;
+  realRoot: string;
+  mockupsDirs: string[];
+} | null> {
   try {
     const resolvedRoot = path.resolve(rootDir);
     const realRoot = await fs.realpath(resolvedRoot);
     const teamYamlPath = path.resolve(resolvedRoot, teamPath);
     if (!pathMatchesRoot(teamYamlPath, resolvedRoot)) {
-      return [];
+      return null;
     }
-    const lst = await fs.lstat(teamYamlPath);
-    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > 1024 * 1024) {
-      return [];
-    }
-    const realTeamPath = await fs.realpath(teamYamlPath);
-    if (!pathMatchesRoot(realTeamPath, realRoot)) {
-      return [];
+    const yamlCheck = await assertContainedRegularEntry(
+      realRoot,
+      teamYamlPath,
+      "file",
+      { maxBytes: MAX_TEAM_YAML_BYTES },
+    );
+    if (yamlCheck.status !== "ok") {
+      return null;
     }
     const raw = await fs.readFile(teamYamlPath, "utf8");
     const manifest = parseTeamYaml(raw);
-    const contained: string[] = [];
-    for (const relMockDir of manifest.project.mockupsDirs ?? []) {
-      const candidate = path.resolve(resolvedRoot, relMockDir);
-      if (!pathMatchesRoot(candidate, resolvedRoot)) continue;
-      try {
-        const mlst = await fs.lstat(candidate);
-        if (mlst.isSymbolicLink() || !mlst.isDirectory()) continue;
-        const realMock = await fs.realpath(candidate);
-        if (!pathMatchesRoot(realMock, realRoot)) continue;
-        contained.push(candidate);
-      } catch {
-        // Skip non-existent or unreadable mockupsDirs
-      }
-    }
-    return contained;
+    return {
+      resolvedRoot,
+      realRoot,
+      mockupsDirs: manifest.project.mockupsDirs ?? [],
+    };
   } catch {
-    return [];
+    return null;
   }
+}
+
+async function readManifestMockupDirs(
+  rootDir: string,
+  teamPath = ".agent-team/team.yaml",
+): Promise<string[]> {
+  const loaded = await readTeamManifestMockupsDirs(rootDir, teamPath);
+  if (!loaded) return [];
+  const contained: string[] = [];
+  for (const relMockDir of loaded.mockupsDirs) {
+    const candidate = path.resolve(loaded.resolvedRoot, relMockDir);
+    if (!pathMatchesRoot(candidate, loaded.resolvedRoot)) continue;
+    const dirCheck = await assertContainedRegularEntry(
+      loaded.realRoot,
+      candidate,
+      "dir",
+    );
+    if (dirCheck.status === "ok") {
+      contained.push(candidate);
+    }
+  }
+  return contained;
 }
 
 export async function scanMockupEntries(options?: {
@@ -793,7 +848,7 @@ export async function scanMockupEntries(options?: {
     seenRoots.add(key);
     candidates.push({
       root: rp,
-      projectId: slugifyProject(projectId),
+      projectId: slugifyProjectId(projectId),
       projectName: projectName.trim() || path.basename(rp),
       isExplicit,
     });
@@ -955,16 +1010,19 @@ export async function hydrateMockup(
     capabilitySecret?: Buffer | string;
   },
 ): Promise<HydratedMockup | null> {
-  let st;
-  try {
-    st = await fs.lstat(entry.file_path);
-    if (st.isSymbolicLink() || !st.isFile()) return null;
-    const realDir = await fs.realpath(path.resolve(entry.abs_dir));
-    const realFile = await fs.realpath(path.resolve(entry.file_path));
-    if (!pathMatchesRoot(realFile, realDir)) return null;
-  } catch {
-    return null;
-  }
+  const dirCheck = await assertContainedRegularEntry(
+    null,
+    path.resolve(entry.abs_dir),
+    "dir",
+  );
+  if (dirCheck.status !== "ok") return null;
+  const fileCheck = await assertContainedRegularEntry(
+    dirCheck.realPath,
+    path.resolve(entry.file_path),
+    "file",
+  );
+  if (fileCheck.status !== "ok") return null;
+  const st = fileCheck.stat;
 
   let mtime = st.mtimeMs / 1000;
   try {
@@ -1252,27 +1310,33 @@ export async function resolveMockupAsset(
     return { status: 403 };
   }
 
-  try {
-    const baseLst = await fs.lstat(base);
-    if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) {
-      return { status: 403 };
-    }
-    const st = await fs.lstat(target);
-    if (st.isSymbolicLink()) return { status: 403 };
-    if (!st.isFile()) return { status: 404 };
-    const maxBytes = options?.maxBytes ?? MAX_MOCKUP_ASSET_BYTES;
-    if (st.size > maxBytes) {
-      return { status: 403 };
-    }
-    const realBase = await fs.realpath(base);
-    const realTarget = await fs.realpath(target);
-    if (!pathMatchesRoot(realTarget, realBase)) {
-      return { status: 403 };
-    }
-    return { status: 200, filePath: target, size: st.size };
-  } catch {
-    return { status: 404 };
+  const baseRes = await assertContainedRegularEntry(null, base, "dir");
+  if (baseRes.status !== "ok") {
+    return {
+      status:
+        baseRes.status === "symlink" || baseRes.status === "wrong_kind"
+          ? 403
+          : 404,
+    };
   }
+  const maxBytes = options?.maxBytes ?? MAX_MOCKUP_ASSET_BYTES;
+  const targetRes = await assertContainedRegularEntry(
+    baseRes.realPath,
+    target,
+    "file",
+    { maxBytes },
+  );
+  if (targetRes.status !== "ok") {
+    return {
+      status:
+        targetRes.status === "symlink" ||
+        targetRes.status === "too_large" ||
+        targetRes.status === "escape"
+          ? 403
+          : 404,
+    };
+  }
+  return { status: 200, filePath: target, size: targetRes.stat.size };
 }
 
 export async function appendMockupFeedback(
@@ -1291,14 +1355,12 @@ export async function appendMockupFeedback(
   const feedback = await withFileLock(
     path.join(absDir, MOCKUP_CHAT_LOCK_TARGET),
     async () => {
-      try {
-        const fbLst = await fs.lstat(fbPath);
-        if (fbLst.isSymbolicLink() || !fbLst.isFile()) {
-          throw new MockupStubError("FEEDBACK.md must not be a symlink", 403);
-        }
-      } catch (err) {
-        if (err instanceof MockupStubError) throw err;
-        if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+      const fbCheck = await assertContainedRegularEntry(null, fbPath, "file");
+      if (fbCheck.status === "symlink" || fbCheck.status === "wrong_kind") {
+        throw new MockupStubError("FEEDBACK.md must not be a symlink", 403);
+      }
+      if (fbCheck.status === "error") {
+        throw fbCheck.error;
       }
       await fs.appendFile(fbPath, block, "utf8");
       const fbStat = await fs.lstat(fbPath);
@@ -1475,6 +1537,22 @@ function buildMockupStubHtml(opts: {
 `;
 }
 
+function throwIfUnsafeStubEntry(
+  res: ContainedEntryResult,
+  symlinkOrWrongKindMsg: string,
+  escapeMsg: string,
+): void {
+  if (res.status === "symlink" || res.status === "wrong_kind") {
+    throw new MockupStubError(symlinkOrWrongKindMsg, 403);
+  }
+  if (res.status === "escape") {
+    throw new MockupStubError(escapeMsg, 403);
+  }
+  if (res.status === "error") {
+    throw res.error;
+  }
+}
+
 export async function createMockupStub(
   workspaceRoot: string,
   opts: {
@@ -1519,16 +1597,8 @@ export async function createMockupStub(
 
   let primaryDirConfig = opts.mockupsDirs?.[0]?.trim();
   if (!primaryDirConfig) {
-    try {
-      const teamYamlRaw = await fs.readFile(
-        path.join(wsRoot, ".agent-team", "team.yaml"),
-        "utf8",
-      );
-      const manifest = parseTeamYaml(teamYamlRaw);
-      primaryDirConfig = manifest.project.mockupsDirs?.[0]?.trim();
-    } catch {
-      // fallback to default docs/mockups
-    }
+    const loaded = await readTeamManifestMockupsDirs(wsRoot);
+    primaryDirConfig = loaded?.mockupsDirs[0]?.trim();
   }
   const relOrPrimary = primaryDirConfig || "docs/mockups";
   if (relOrPrimary.includes("\u0000") || relOrPrimary.split(/[\\/]/).includes("..")) {
@@ -1559,40 +1629,36 @@ export async function createMockupStub(
 
   // Ensure existing path segments inside workspace are not symlinks
   const realWsRoot = await fs.realpath(wsRoot).catch(() => wsRoot);
-  try {
-    const primaryLstat = await fs.lstat(primaryMockupsDir);
-    if (primaryLstat.isSymbolicLink() || !primaryLstat.isDirectory()) {
-      throw new MockupStubError("Primary mockups directory must not be a symlink", 403);
-    }
-    const realPrimary = await fs.realpath(primaryMockupsDir);
-    if (!pathMatchesRoot(realPrimary, realWsRoot)) {
-      throw new MockupStubError("Primary mockups directory escapes workspace", 403);
-    }
-  } catch (err) {
-    if (err instanceof MockupStubError) throw err;
-    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
-  }
+  const primaryCheck = await assertContainedRegularEntry(
+    realWsRoot,
+    primaryMockupsDir,
+    "dir",
+  );
+  throwIfUnsafeStubEntry(
+    primaryCheck,
+    "Primary mockups directory must not be a symlink",
+    "Primary mockups directory escapes workspace",
+  );
 
-  try {
-    const dirLstat = await fs.lstat(targetDir);
-    if (dirLstat.isSymbolicLink() || !dirLstat.isDirectory()) {
-      throw new MockupStubError("Mockup directory must not be a symlink", 403);
-    }
-  } catch (err) {
-    if (err instanceof MockupStubError) throw err;
-    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
-  }
+  const dirCheck = await assertContainedRegularEntry(
+    realWsRoot,
+    targetDir,
+    "dir",
+  );
+  throwIfUnsafeStubEntry(
+    dirCheck,
+    "Mockup directory must not be a symlink",
+    "Mockup directory escapes primary mockups directory",
+  );
 
-  try {
-    const fileLstat = await fs.lstat(targetFile);
-    if (fileLstat.isSymbolicLink() || !fileLstat.isFile()) {
-      throw new MockupStubError("Mockup target must be a regular file", 403);
-    }
-    const realPrimary = await fs.realpath(primaryMockupsDir);
-    const realFile = await fs.realpath(targetFile);
-    if (!pathMatchesRoot(realFile, realPrimary)) {
-      throw new MockupStubError("Mockup file escapes primary mockups directory", 403);
-    }
+  const realPrimary =
+    primaryCheck.status === "ok" ? primaryCheck.realPath : null;
+  const fileCheck = await assertContainedRegularEntry(
+    realPrimary,
+    targetFile,
+    "file",
+  );
+  if (fileCheck.status === "ok") {
     const isStub = await detectMockupStub(targetFile);
     return {
       created: false,
@@ -1601,41 +1667,54 @@ export async function createMockupStub(
       slug,
       isStub,
     };
-  } catch (err) {
-    if (err instanceof MockupStubError) throw err;
-    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
   }
+  throwIfUnsafeStubEntry(
+    fileCheck,
+    "Mockup target must be a regular file",
+    "Mockup file escapes primary mockups directory",
+  );
 
   // Walk up from targetDir to nearest existing ancestor and verify realpath stays inside workspace
   let probeDir = targetDir;
   while (true) {
-    try {
-      const ancLstat = await fs.lstat(probeDir);
-      if (ancLstat.isSymbolicLink() || !ancLstat.isDirectory()) {
-        throw new MockupStubError("Mockup ancestor directory must not be a symlink", 403);
-      }
-      const realAnc = await fs.realpath(probeDir);
-      if (!pathMatchesRoot(realAnc, realWsRoot)) {
-        throw new MockupStubError("Mockup ancestor directory escapes workspace root", 403);
-      }
+    const ancCheck = await assertContainedRegularEntry(
+      realWsRoot,
+      probeDir,
+      "dir",
+    );
+    if (ancCheck.status === "ok") {
       break;
-    } catch (err) {
-      if (err instanceof MockupStubError) throw err;
-      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
-      const parent = path.dirname(probeDir);
-      if (parent === probeDir || !pathMatchesRoot(parent, wsRoot)) {
-        throw new MockupStubError("Mockup ancestor directory escapes workspace root", 403);
-      }
-      probeDir = parent;
     }
+    throwIfUnsafeStubEntry(
+      ancCheck,
+      "Mockup ancestor directory must not be a symlink",
+      "Mockup ancestor directory escapes workspace root",
+    );
+    const parent = path.dirname(probeDir);
+    if (parent === probeDir || !pathMatchesRoot(parent, wsRoot)) {
+      throw new MockupStubError("Mockup ancestor directory escapes workspace root", 403);
+    }
+    probeDir = parent;
   }
 
   await fs.mkdir(targetDir, { recursive: true });
-  const realPrimaryAfter = await fs.realpath(primaryMockupsDir);
-  const realTargetDirAfter = await fs.realpath(targetDir);
+  const primaryAfter = await assertContainedRegularEntry(
+    realWsRoot,
+    primaryMockupsDir,
+    "dir",
+  );
+  const targetDirAfter =
+    primaryAfter.status === "ok"
+      ? await assertContainedRegularEntry(
+          primaryAfter.realPath,
+          targetDir,
+          "dir",
+        )
+      : null;
   if (
-    !pathMatchesRoot(realPrimaryAfter, realWsRoot) ||
-    !pathMatchesRoot(realTargetDirAfter, realPrimaryAfter)
+    primaryAfter.status !== "ok" ||
+    !targetDirAfter ||
+    targetDirAfter.status !== "ok"
   ) {
     throw new MockupStubError("Mockup directory escapes primary mockups directory", 403);
   }

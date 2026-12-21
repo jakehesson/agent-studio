@@ -3,6 +3,10 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { slugifyProjectId } from "../board/registry.js";
 import type { CheckpointDefinition } from "../schema/team.js";
+import {
+  detectRecommendedSkillPacks,
+  type SkillPackRecommendation,
+} from "./presets.js";
 
 export type RepoStack = "node" | "python" | "rust" | "go" | "generic";
 
@@ -38,6 +42,7 @@ export interface DetectedRepoInfo {
   suites: Record<string, string[]>;
   detectedFiles: string[];
   architecture: DetectedArchitectureSignals;
+  recommendedSkillPacks: SkillPackRecommendation[];
 }
 
 function tryReadJson(filePath: string): Record<string, unknown> | null {
@@ -176,7 +181,7 @@ export function detectRepoStack(projectRoot: string): DetectedRepoInfo {
     goMod,
   });
 
-  return {
+  const baseInfo = {
     stack,
     projectId,
     projectTitle,
@@ -186,6 +191,11 @@ export function detectRepoStack(projectRoot: string): DetectedRepoInfo {
     suites,
     detectedFiles,
     architecture,
+  };
+
+  return {
+    ...baseInfo,
+    recommendedSkillPacks: detectRecommendedSkillPacks(root, baseInfo),
   };
 }
 

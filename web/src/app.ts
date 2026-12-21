@@ -44,7 +44,13 @@ import {
   isTrustedHostParentEvent,
   postToHostParent,
 } from "./utils/hostBridge.js";
-import { renderBrandGlyph, renderIcon, type IconName } from "./utils/icons.js";
+import {
+  COVER_TABS,
+  computeCoverNavState,
+  coverPaneToPrimaryView,
+  parseHideMockupsParam,
+} from "./state/coverNav.js";
+import { renderBrandGlyph, renderIcon } from "./utils/icons.js";
 import { initTheme } from "./utils/theme.js";
 import { AgileBoardView } from "./views/AgileBoard.js";
 import { DoctorView } from "./views/Doctor.js";
@@ -52,16 +58,6 @@ import { LiveStudioView } from "./views/LiveStudio.js";
 import { MockupsView } from "./views/Mockups.js";
 import { TeamView } from "./views/Team.js";
 import { UsageView } from "./views/Usage.js";
-
-const COVER_TABS: Array<{ id: CoverPane; label: string; icon: IconName }> = [
-  { id: "studio", label: "Studio", icon: "studio" },
-  { id: "feed", label: "Feed", icon: "feed" },
-  { id: "usage", label: "Usage", icon: "usage" },
-  { id: "team", label: "Team", icon: "team" },
-  { id: "board", label: "Board", icon: "board" },
-  { id: "mockups", label: "Mockups", icon: "mockups" },
-  { id: "doctor", label: "Doctor", icon: "doctor" },
-];
 
 export interface AgentStudioBootOptions {
   mcpAppMode?: boolean;
@@ -123,6 +119,12 @@ export class AgentStudioApp {
 
   private panels: Record<PrimaryView, HTMLElement>;
   private bottomNav: HTMLElement;
+  private coverMoreTrigger: HTMLButtonElement;
+  private coverMoreBadge: HTMLElement;
+  private coverMoreDialog: HTMLDialogElement;
+  private pendingMoreSelectionFocusPanel: PrimaryView | null = null;
+  private coverMoreMediaQuery: MediaQueryList | null = null;
+  private onCoverMoreMediaChange: ((e: MediaQueryListEvent) => void) | null = null;
   private shellEl: HTMLElement;
   private pendingOpenWaiting = false;
   private pendingUsageDeepLink: { focusSessionId?: string; openRetro?: boolean } | null = null;
@@ -175,12 +177,12 @@ export class AgentStudioApp {
         <header class="context-bar" data-context-bar></header>
 
         <main class="view-host">
-          <section class="view-panel" data-panel="studio" aria-label="Live Studio"></section>
-          <section class="view-panel" data-panel="usage" aria-label="Usage Insights" hidden></section>
-          <section class="view-panel" data-panel="team" aria-label="Agent Team" hidden></section>
-          <section class="view-panel" data-panel="board" aria-label="Agile Board" hidden></section>
-          <section class="view-panel" data-panel="mockups" aria-label="Mockups" hidden></section>
-          <section class="view-panel" data-panel="doctor" aria-label="Doctor" hidden></section>
+          <section class="view-panel" data-panel="studio" aria-label="Live Studio" tabindex="-1"></section>
+          <section class="view-panel" data-panel="usage" aria-label="Usage Insights" tabindex="-1" hidden></section>
+          <section class="view-panel" data-panel="team" aria-label="Agent Team" tabindex="-1" hidden></section>
+          <section class="view-panel" data-panel="board" aria-label="Agile Board" tabindex="-1" hidden></section>
+          <section class="view-panel" data-panel="mockups" aria-label="Mockups" tabindex="-1" hidden></section>
+          <section class="view-panel" data-panel="doctor" aria-label="Doctor" tabindex="-1" hidden></section>
         </main>
 
         <nav class="cover-bottom-nav" data-cover-nav aria-label="Mobile navigation">
@@ -190,20 +192,77 @@ export class AgentStudioApp {
                 type="button"
                 class="cover-nav-btn ${t.id === "studio" ? "active" : ""}"
                 data-cover-target="${t.id}"
+                ${t.tier1Slot === "overflow" ? 'data-cover-overflow="1"' : ""}
                 ${t.id === "studio" ? 'aria-current="page"' : ""}
               >
                 <span class="cover-nav-ico" aria-hidden="true">${renderIcon(t.icon, { size: 18 })}</span>
-                <span>${t.label}</span>
+                <span class="cover-nav-label">${t.label}</span>
               </button>
             `
           ).join("")}
+          <button
+            type="button"
+            class="cover-nav-btn cover-nav-more-btn"
+            data-cover-more-trigger
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="coverMoreSheet"
+            aria-label="More views"
+          >
+            <span class="cover-nav-ico" aria-hidden="true">${renderIcon("more", { size: 18 })}</span>
+            <span class="cover-nav-label">More</span>
+            <span class="cover-more-badge" data-cover-more-badge aria-hidden="true" hidden></span>
+          </button>
         </nav>
+
+        <dialog
+          id="coverMoreSheet"
+          class="bottom-sheet-dialog cover-more-dialog"
+          closedby="any"
+          aria-labelledby="coverMoreTitle"
+        >
+          <div class="sheet-shell">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <div class="sheet-head">
+              <h2 id="coverMoreTitle">More views</h2>
+              <button
+                type="button"
+                class="sheet-close"
+                data-cover-more-close
+                aria-label="Close more views"
+              >${renderIcon("close", { size: 16 })}</button>
+            </div>
+            <div class="sheet-body cover-more-list">
+              ${COVER_TABS.filter((t) => t.tier1Slot === "overflow")
+                .map(
+                  (t) => `
+                    <button
+                      type="button"
+                      class="cover-more-item"
+                      data-cover-target="${t.id}"
+                    >
+                      <span class="cover-more-item-ico" aria-hidden="true">${renderIcon(t.icon, { size: 18 })}</span>
+                      <span class="cover-more-item-copy">
+                        <span class="cover-more-item-label">${t.label}</span>
+                        <span class="cover-more-item-sub">${t.subtitle}</span>
+                      </span>
+                      <span class="cover-more-item-tag" aria-hidden="true" hidden>Current</span>
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          </div>
+        </dialog>
       </div>
     `;
 
     this.shellEl = mountEl.querySelector("[data-app-shell]") as HTMLElement;
     const ctxEl = mountEl.querySelector("[data-context-bar]") as HTMLElement;
     this.bottomNav = mountEl.querySelector("[data-cover-nav]") as HTMLElement;
+    this.coverMoreTrigger = mountEl.querySelector("[data-cover-more-trigger]") as HTMLButtonElement;
+    this.coverMoreBadge = mountEl.querySelector("[data-cover-more-badge]") as HTMLElement;
+    this.coverMoreDialog = mountEl.querySelector("#coverMoreSheet") as HTMLDialogElement;
     this.panels = {
       studio: mountEl.querySelector('[data-panel="studio"]') as HTMLElement,
       usage: mountEl.querySelector('[data-panel="usage"]') as HTMLElement,
@@ -281,14 +340,7 @@ export class AgentStudioApp {
       onCoverSubPaneChange: (pane) => {
         const coverTarget: CoverPane = pane === "feed" ? "feed" : "studio";
         this.coverPane = coverTarget;
-        this.bottomNav
-          .querySelectorAll<HTMLButtonElement>("[data-cover-target]")
-          .forEach((btn) => {
-            const active = btn.dataset.coverTarget === coverTarget;
-            btn.classList.toggle("active", active);
-            if (active) btn.setAttribute("aria-current", "page");
-            else btn.removeAttribute("aria-current");
-          });
+        this.syncCoverNav();
       },
       getReplyCapabilities: () => this.getReplyCapabilities(),
       onReplyToHost: (req) => this.sendReplyToHost(req),
@@ -411,6 +463,18 @@ export class AgentStudioApp {
     }
     this.unsubscribeAuthRequired?.();
     this.unsubscribeAuthRequired = null;
+    if (this.coverMoreMediaQuery && this.onCoverMoreMediaChange && typeof this.coverMoreMediaQuery.removeEventListener === "function") {
+      this.coverMoreMediaQuery.removeEventListener("change", this.onCoverMoreMediaChange);
+    }
+    this.coverMoreMediaQuery = null;
+    this.onCoverMoreMediaChange = null;
+    if (this.coverMoreDialog?.open && typeof this.coverMoreDialog.close === "function") {
+      try {
+        this.coverMoreDialog.close();
+      } catch {
+        this.coverMoreDialog.removeAttribute("open");
+      }
+    }
     this.unlockDialog?.remove();
     this.unlockDialog = null;
     this.stream.dispose();
@@ -795,26 +859,182 @@ export class AgentStudioApp {
 
     if (this.mcpAppMode) this.shellEl.setAttribute("data-mcp-app", "1");
     else this.shellEl.removeAttribute("data-mcp-app");
+
+    this.syncCoverNav();
+  }
+
+  private activateCoverTarget(target: CoverPane): void {
+    if (target === "mockups" && this.hideMockups) return;
+    this.coverPane = target;
+    if (target === "studio") {
+      this.studioView.setCoverSubPane("topology");
+      this.setView("studio", "studio");
+    } else if (target === "feed") {
+      this.studioView.setCoverSubPane("feed");
+      this.setView("studio", "feed");
+    } else {
+      this.setView(target, target);
+    }
+  }
+
+  private syncCoverNav(): void {
+    const state = computeCoverNavState(this.coverPane, this.hideMockups);
+
+    this.bottomNav.querySelectorAll?.<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
+      const target = btn.dataset.coverTarget as CoverPane | undefined;
+      const active = target === state.activePane;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+      if (target === "mockups") {
+        btn.hidden = this.hideMockups;
+      }
+    });
+
+    this.coverMoreDialog.querySelectorAll?.<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
+      const target = btn.dataset.coverTarget as CoverPane | undefined;
+      const active = target === state.activePane;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+      const tag = btn.querySelector<HTMLElement>(".cover-more-item-tag");
+      if (tag) {
+        tag.hidden = !active;
+      }
+      if (target === "mockups") {
+        btn.hidden = this.hideMockups;
+      }
+    });
+
+    if (state.overflowActive) {
+      this.coverMoreTrigger.setAttribute("data-overflow-active", "true");
+    } else {
+      this.coverMoreTrigger.removeAttribute("data-overflow-active");
+    }
+    this.coverMoreTrigger.removeAttribute("aria-current");
+    this.coverMoreTrigger.setAttribute("aria-label", state.moreAriaLabel);
+    this.coverMoreBadge.hidden = !state.overflowActive;
+  }
+
+  private openCoverMoreSheet(): void {
+    const dlg = this.coverMoreDialog;
+    if (!dlg || dlg.open) return;
+    this.pendingMoreSelectionFocusPanel = null;
+    this.syncCoverNav();
+
+    if (typeof dlg.showModal === "function") {
+      try {
+        dlg.showModal();
+      } catch {
+        dlg.setAttribute("open", "");
+      }
+    } else {
+      dlg.setAttribute("open", "");
+    }
+    this.coverMoreTrigger.setAttribute("aria-expanded", "true");
+
+    const activeRow = dlg.querySelector<HTMLButtonElement>(
+      '.cover-more-item[aria-current="page"]:not([hidden])'
+    );
+    const firstRow = dlg.querySelector<HTMLButtonElement>(".cover-more-item:not([hidden])");
+    (activeRow ?? firstRow)?.focus({ preventScroll: true });
+  }
+
+  private closeCoverMoreSheet(): void {
+    const dlg = this.coverMoreDialog;
+    if (!dlg) return;
+    if (dlg.open && typeof dlg.close === "function") {
+      try {
+        dlg.close();
+        return;
+      } catch {
+        // Fall through to attribute close
+      }
+    }
+    if (dlg.hasAttribute("open")) {
+      dlg.removeAttribute("open");
+      this.handleCoverMoreClosed();
+    }
+  }
+
+  private handleCoverMoreClosed(): void {
+    this.coverMoreTrigger.setAttribute("aria-expanded", "false");
+    const targetView = this.pendingMoreSelectionFocusPanel;
+    this.pendingMoreSelectionFocusPanel = null;
+    if (targetView) {
+      this.panels[targetView]?.focus({ preventScroll: true });
+      return;
+    }
+    if (this.coverMoreMediaQuery?.matches) {
+      this.panels[this.activeView]?.focus({ preventScroll: true });
+      return;
+    }
+    this.coverMoreTrigger.focus({ preventScroll: true });
   }
 
   private bindCoverNav(): void {
-    this.bottomNav.querySelectorAll<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
+    this.bottomNav.querySelectorAll?.<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.coverTarget as CoverPane | undefined;
+        if (!target) return;
+        this.activateCoverTarget(target);
+      });
+    });
+
+    this.coverMoreTrigger.addEventListener("click", () => {
+      this.openCoverMoreSheet();
+    });
+
+    const dlg = this.coverMoreDialog;
+    dlg.querySelector?.("[data-cover-more-close]")?.addEventListener("click", () => {
+      this.closeCoverMoreSheet();
+    });
+
+    dlg.querySelectorAll?.<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = btn.dataset.coverTarget as CoverPane | undefined;
         if (!target) return;
         if (target === "mockups" && this.hideMockups) return;
-        this.coverPane = target;
-        if (target === "studio") {
-          this.studioView.setCoverSubPane("topology");
-          this.setView("studio", "studio");
-        } else if (target === "feed") {
-          this.studioView.setCoverSubPane("feed");
-          this.setView("studio", "feed");
-        } else {
-          this.setView(target, target);
-        }
+        this.pendingMoreSelectionFocusPanel = coverPaneToPrimaryView(target, this.hideMockups);
+        this.activateCoverTarget(target);
+        this.closeCoverMoreSheet();
       });
     });
+
+    if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e: PointerEvent) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener("pointerdown", (e) => {
+        pressedOutside = outside(e);
+      });
+      dlg.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e)) {
+          this.closeCoverMoreSheet();
+        }
+        pressedOutside = false;
+      });
+    }
+
+    dlg.addEventListener("close", () => {
+      this.handleCoverMoreClosed();
+    });
+
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      const mql = window.matchMedia("(min-width: 640px)");
+      const onChange = (e: MediaQueryListEvent) => {
+        if (e.matches && this.coverMoreDialog?.open) {
+          this.closeCoverMoreSheet();
+        }
+      };
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", onChange);
+        this.coverMoreMediaQuery = mql;
+        this.onCoverMoreMediaChange = onChange;
+      }
+    }
   }
 
   private setView(view: PrimaryView, explicitCover?: CoverPane): void {
@@ -837,12 +1057,7 @@ export class AgentStudioApp {
       this.mockupsView.onDeactivate();
     }
 
-    this.bottomNav.querySelectorAll<HTMLButtonElement>("[data-cover-target]").forEach((btn) => {
-      const active = btn.dataset.coverTarget === this.coverPane;
-      btn.classList.toggle("active", active);
-      if (active) btn.setAttribute("aria-current", "page");
-      else btn.removeAttribute("aria-current");
-    });
+    this.syncCoverNav();
 
     this.syncUrlState();
     this.refreshContextBar();
@@ -1699,6 +1914,9 @@ export class AgentStudioApp {
     }
     const embedRaw = (sp.get("embed") ?? "").trim().toLowerCase();
     this.embedMode = this.embedMode || embedRaw === "1" || embedRaw === "true";
+    if (parseHideMockupsParam(sp.get("hideMockups"))) {
+      this.hideMockups = true;
+    }
 
     const v = (sp.get("tab") ?? sp.get("view")) as PrimaryView | null;
     const rawP = (sp.get("project") ?? "").trim();
@@ -1749,6 +1967,7 @@ export class AgentStudioApp {
     try {
       const sp = new URLSearchParams();
       if (this.embedMode) sp.set("embed", "1");
+      if (this.hideMockups) sp.set("hideMockups", "1");
       if (this.activeView !== "studio") sp.set("view", this.activeView);
       if (this.selectedProject) sp.set("project", this.selectedProject);
       if (this.lockedWorkspace) sp.set("workspace", this.lockedWorkspace);

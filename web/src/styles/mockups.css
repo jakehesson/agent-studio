@@ -1741,43 +1741,6 @@ dialog.msc-target-sheet::backdrop {
   }
 }
 
-@container question-card (inline-size < 370px) {
-  .msc-shell .sms-prompt-dock .qc-primary-btn {
-    width: 100%;
-  }
-}
-
-@media (max-width: 1020px) and (min-width: 640px) {
-  .mockups-sidebar,
-  .mockups-view .panel-resizer {
-    display: none;
-  }
-  .mockups-gallery-trigger {
-    display: inline-flex;
-  }
-  .mockups-view,
-  .mockups-view[data-gallery-collapsed="true"] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-  }
-}
-
-@media (horizontal-viewport-segments: 2) {
-  .mockups-sidebar,
-  .mockups-view .panel-resizer {
-    display: none;
-  }
-  .mockups-gallery-trigger {
-    display: inline-flex;
-  }
-  .mockups-view,
-  .mockups-view[data-gallery-collapsed="true"] {
-    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
-    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
-    padding-inline: 0;
-  }
-}
-
 @media (max-width: 639px) {
   .mockups-cover-tabs {
     background: var(--surface-1);

@@ -24,3 +24,11 @@ description: Universal 5-pillar code review rubric covering syntax/types, securi
 ## Board Handoff
 - Post a structured review summary (`CODE REVIEW PASS` or `CODE REVIEW CHANGES REQUESTED` with `file:line` citations) via `board { op: "note" }`.
 - On `CODE REVIEW CHANGES REQUESTED` with blockers, file bugs and transition the item back to `dev`; on `CODE REVIEW PASS`, clear for `qa-validator`.
+
+## Anti-Rationalization Table
+| Excuse | Required Rule |
+| :--- | :--- |
+| "It's a small change, tests aren't needed" | Require boundary and failure-path test coverage for changed logic (`[P1 Required]`); never accept skipped or relaxed assertions. |
+| "Swallowing the error keeps it resilient" | Flag silent `catch {}` or unlogged fallbacks; propagate, surface typed errors, or handle expected codes (e.g. `ENOENT`) explicitly. |
+| "We might need this abstraction later" | Reject speculative wrappers, dead flags, and unrelated drive-by refactors; keep diffs minimal and strictly scoped. |
+| "Mocks pass, so the integration works" | Verify mock shapes match real schemas/contracts and check edge/error paths that mocks can hide. |

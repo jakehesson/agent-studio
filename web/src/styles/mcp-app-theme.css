@@ -612,10 +612,6 @@ body {
   border-color: var(--border-strong);
 }
 
-:root[data-theme="light"] .cover-bottom-nav {
-  background: rgba(248, 250, 252, 0.96);
-}
-
 :root[data-theme="light"] .session-popover,
 :root[data-theme="light"] .bottom-sheet-dialog,
 :root[data-theme="light"] .inspector-dialog,
@@ -1336,10 +1332,75 @@ body {
   color: var(--muted);
 }
 
-:root[data-theme="light"] .cover-nav-btn.active {
+:root[data-theme="light"] .cover-nav-btn.active,
+:root[data-theme="light"] .cover-nav-btn[aria-current="page"],
+:root[data-theme="light"] .cover-nav-more-btn[data-overflow-active="true"] {
   background: #dbeafe;
-  border-color: #0284c7;
+  border-color: #0369a1;
   color: #0f172a;
+}
+
+:root[data-theme="light"] .cover-nav-btn.active svg,
+:root[data-theme="light"] .cover-nav-btn[aria-current="page"] svg,
+:root[data-theme="light"] .cover-nav-more-btn[data-overflow-active="true"] svg {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .cover-nav-btn.active::before,
+:root[data-theme="light"] .cover-nav-btn[aria-current="page"]::before,
+:root[data-theme="light"] .cover-nav-more-btn[data-overflow-active="true"]::before {
+  border-block-start-color: #0369a1;
+}
+
+:root[data-theme="light"] .cover-more-badge {
+  background: #0369a1;
+}
+
+:root[data-theme="light"] dialog.cover-more-dialog {
+  background: var(--panel);
+  color: #0f172a;
+  border-top-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .cover-more-item {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .cover-more-item:hover {
+  background: var(--panel-3);
+}
+
+:root[data-theme="light"] .cover-more-item[aria-current="page"] {
+  background: #dbeafe;
+  border-color: #0369a1;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .cover-more-item-ico {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .cover-more-item[aria-current="page"] .cover-more-item-ico {
+  color: #0369a1;
+  border-color: #0369a1;
+}
+
+:root[data-theme="light"] .cover-more-item-label {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .cover-more-item-sub {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .cover-more-item-tag {
+  background: #e0f2fe;
+  border-color: #0369a1;
+  color: #0369a1;
 }
 
 :root[data-theme="light"] .subtle-toggle-pill {

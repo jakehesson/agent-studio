@@ -2,6 +2,7 @@
 name: session-retrospective
 description: Analyze session telemetry vs workspace baseline, diagnose token/routing/churn/handoff bottlenecks, propose approved improvements to .agent-team/ configs and quickrefs, and persist compact retrospective learnings.
 argument-hint: "[optional sessionId or focus]"
+disable-model-invocation: true
 ---
 
 # Session Retrospective (`/session-retrospective`)

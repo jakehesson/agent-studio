@@ -1,6 +1,7 @@
 ---
 name: release-management
 description: Step-by-step playbook for preparing an Agent Studio release (SemVer lockstep, CHANGELOG.md curation, full CI/packaging verification, release.yml verification, incremental session-scoped task/milestone commits, and pre-push checklist).
+disable-model-invocation: true
 ---
 
 # Release Management Playbook

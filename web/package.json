@@ -1,6 +1,6 @@
 {
   "name": "agent-studio-web",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,8 @@
     "dev": "vite",
     "check": "tsc --noEmit",
     "build:mcp-app": "tsc --noEmit && vite build --config vite.mcp-app.config.ts",
-    "build": "tsc --noEmit && vite build && vite build --config vite.mcp-app.config.ts"
+    "build": "tsc --noEmit && vite build && vite build --config vite.mcp-app.config.ts",
+    "verify:fold7": "node ../scripts/verify-fold7-visual.mjs"
   },
   "dependencies": {
     "@jakehesson/agent-studio": "file:..",
