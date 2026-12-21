@@ -200,7 +200,9 @@ export class MockupsView {
   private pendingDebouncedAssetMtimeMs: number | null = null;
   private lastRenderedIframeId: string | null = null;
   private lastRenderedAssetMtimeMs = 0;
+  private lastRenderedSafeUrl: string | null = null;
   private lastListRefreshAt = 0;
+  private sawConnectionDrop = false;
   private bannerMockupId: string | null = null;
   private dismissedStubBannerIds = new Set<string>();
   private justFinishedStub = false;
@@ -314,6 +316,9 @@ export class MockupsView {
     this.sessionChat?.dispose();
     this.sessionChat = null;
     this.shellMounted = false;
+    this.lastRenderedIframeId = null;
+    this.lastRenderedAssetMtimeMs = 0;
+    this.lastRenderedSafeUrl = null;
     this.viewEl = null;
     this.stubBannerEl = null;
     this.stubBannerTextEl = null;
@@ -358,9 +363,43 @@ export class MockupsView {
     sessions?: DiscoveredSessionSummary[];
     connection?: ConnectionState;
   }): void {
+    const prevConnection = this.connection;
     if (ctx.snapshot !== undefined) this.snapshot = ctx.snapshot;
     if (ctx.sessions !== undefined) this.sessions = ctx.sessions;
-    if (ctx.connection !== undefined) this.connection = ctx.connection;
+    if (ctx.connection !== undefined) {
+      const nextConnection = ctx.connection;
+      const nextRaw = String(nextConnection);
+      const prevRaw = String(prevConnection);
+      const isDropState =
+        nextRaw === "reconnecting" ||
+        nextRaw === "offline" ||
+        nextRaw === "disconnected" ||
+        nextRaw === "error";
+      const isLiveState = nextRaw === "live" || nextRaw === "connected";
+      const wasDropState =
+        prevRaw === "reconnecting" ||
+        prevRaw === "offline" ||
+        prevRaw === "disconnected" ||
+        prevRaw === "error";
+
+      this.connection = nextConnection;
+      if (isDropState) {
+        this.sawConnectionDrop = true;
+        if (this.mockups.length > 0) {
+          this.lastListRefreshAt = 0;
+        }
+      } else if (isLiveState && (this.sawConnectionDrop || wasDropState)) {
+        this.sawConnectionDrop = false;
+        if (this.mockups.length > 0) {
+          this.lastListRefreshAt = 0;
+          if (this.shellMounted) {
+            void this.refreshGalleryOnly();
+          }
+        }
+      } else if (isLiveState) {
+        this.sawConnectionDrop = false;
+      }
+    }
     this.sessionChat?.setScopeAndContext({
       project: this.currentProject,
       workspace: this.currentWorkspace,
@@ -390,18 +429,53 @@ export class MockupsView {
     ide?: IdeSource | IdeFilter
   ): Promise<void> {
     const seq = ++this.loadSeq;
+    const prevProject = this.currentProject;
+    const prevWorkspace = this.currentWorkspace;
+    const prevIde = this.currentIde;
     this.currentProject = projectId;
     if (workspace !== undefined) this.currentWorkspace = workspace;
     if (selectedId !== undefined) this.selectedId = selectedId || null;
     if (urlSessionId !== undefined) this.pendingUrlSessionId = urlSessionId;
     if (ide !== undefined) this.currentIde = ide;
 
-    this.loading = true;
     this.errorMsg = null;
-    if (!this.shellMounted && this.mockups.length === 0) {
-      this.renderPlaceholder();
+
+    const sameProject = prevProject === this.currentProject;
+    const sameWorkspace = workspace === undefined || prevWorkspace === this.currentWorkspace;
+    const sameIde = ide === undefined || prevIde === this.currentIde;
+    const optimisticMatch = this.selectedId
+      ? matchMockupByTarget(this.mockups, this.selectedId)
+      : undefined;
+    const isCapTokenFresh =
+      this.lastListRefreshAt > 0 &&
+      Date.now() - this.lastListRefreshAt <= CAP_TOKEN_REFRESH_THRESHOLD_MS;
+    const canOptimisticSwitch = Boolean(
+      this.shellMounted &&
+        sameProject &&
+        sameWorkspace &&
+        sameIde &&
+        optimisticMatch &&
+        isCapTokenFresh
+    );
+
+    if (canOptimisticSwitch && optimisticMatch) {
+      this.selectedId = optimisticMatch.id;
+      if (
+        this.bannerMockupId &&
+        this.selectedId &&
+        this.bannerMockupId.toLowerCase() === this.selectedId.toLowerCase()
+      ) {
+        this.bannerMockupId = null;
+      }
+      this.loading = false;
+      this.render();
     } else {
-      this.syncRefreshButtonsDisabled(true);
+      this.loading = true;
+      if (!this.shellMounted && this.mockups.length === 0) {
+        this.renderPlaceholder();
+      } else {
+        this.syncRefreshButtonsDisabled(true);
+      }
     }
 
     const prevActive = this.getActiveMockup();
@@ -409,6 +483,7 @@ export class MockupsView {
     const prevActiveWasStub = Boolean(prevActive?.is_stub);
 
     const effectiveIde = this.getEffectiveIde();
+    let needsFullRender = !canOptimisticSwitch;
     try {
       const res = await fetchMockups(
         projectId || undefined,
@@ -424,6 +499,7 @@ export class MockupsView {
         this.selectedId = matched.id;
       } else {
         this.selectedId = this.mockups[0]?.id ?? null;
+        needsFullRender = true;
         if (this.selectedId) {
           const hydrated = await fetchMockups(
             projectId || undefined,
@@ -453,19 +529,46 @@ export class MockupsView {
       ) {
         this.bannerMockupId = null;
       }
+
+      if (canOptimisticSwitch && !needsFullRender && nextActive) {
+        this.renderGalleryLists();
+        this.syncStubBanner();
+        if (nextActive.is_stub !== undefined) {
+          this.sessionChat?.setIsStub(Boolean(nextActive.is_stub));
+        }
+        if (nextActive.activity !== undefined) {
+          this.sessionChat?.setLiveActivity(nextActive.activity ?? null);
+        }
+        this.syncStageHeaderAndIframe(nextActive);
+        this.syncCoverTabStates();
+      }
     } catch (err) {
       if (seq !== this.loadSeq) return;
-      this.errorMsg = err instanceof Error ? err.message : String(err);
+      if (!canOptimisticSwitch) {
+        this.errorMsg = err instanceof Error ? err.message : String(err);
+      }
     } finally {
       if (seq === this.loadSeq) {
         this.loading = false;
-        this.render();
+        if (needsFullRender) {
+          this.render();
+        } else {
+          this.syncRefreshButtonsDisabled(false);
+        }
       }
     }
   }
 
   public handleMockupSseEvent(ev: MockupSseEvent): void {
+    const hasWorkspaceScope = Boolean(this.currentWorkspace.trim());
+    const evTargetId = ev.mockupId || ev.activity?.mockupId;
+    const matchesLoadedMockup = Boolean(
+      evTargetId &&
+        this.mockups.some((m) => m.id.toLowerCase() === evTargetId.toLowerCase())
+    );
     if (
+      !hasWorkspaceScope &&
+      !matchesLoadedMockup &&
       this.currentProject &&
       ev.projectId &&
       ev.projectId.toLowerCase() !== this.currentProject.toLowerCase()
@@ -667,6 +770,9 @@ export class MockupsView {
       if (this.shellMounted) {
         this.renderGalleryLists();
         this.syncStubBanner();
+        if (nextActive) {
+          this.syncStageHeaderAndIframe(nextActive);
+        }
       } else {
         this.render();
       }
@@ -1633,6 +1739,7 @@ export class MockupsView {
         this.pendingRestoreScrollPos = null;
         this.lastRenderedIframeId = null;
         this.lastRenderedAssetMtimeMs = 0;
+        this.lastRenderedSafeUrl = null;
         this.pendingRevisionMtimeMs = null;
         if (this.iframeEl.src !== "about:blank") {
           this.iframeEl.src = "about:blank";
@@ -1644,6 +1751,7 @@ export class MockupsView {
         this.pendingRestoreScrollPos = null;
         this.lastRenderedIframeId = active.id;
         this.lastRenderedAssetMtimeMs = assetMtime;
+        this.lastRenderedSafeUrl = safeUrl;
         this.pendingRevisionMtimeMs = null;
         this.iframeEl.src = buildIframeSrc(active, assetMtime || undefined);
       } else if (assetMtime > 0 && assetMtime !== this.lastRenderedAssetMtimeMs) {
@@ -1656,6 +1764,12 @@ export class MockupsView {
         } else {
           this.pendingRevisionMtimeMs = assetMtime;
         }
+      } else if (safeUrl !== this.lastRenderedSafeUrl && !this.pinMode) {
+        this.applyIframeReload(
+          active,
+          assetMtime || this.lastRenderedAssetMtimeMs || Date.now(),
+          true
+        );
       }
     }
     this.syncRevisionPills();
@@ -1700,7 +1814,7 @@ export class MockupsView {
     if (!active || !this.iframeEl) return;
 
     if (
-      this.lastListRefreshAt > 0 &&
+      this.lastListRefreshAt === 0 ||
       Date.now() - this.lastListRefreshAt > CAP_TOKEN_REFRESH_THRESHOLD_MS
     ) {
       void this.refreshBeforeReloadIframe(active.id, mtimeMs, preserveScroll, this.loadSeq);
@@ -1746,6 +1860,7 @@ export class MockupsView {
     if (!safeUrl) {
       this.lastRenderedIframeId = null;
       this.lastRenderedAssetMtimeMs = 0;
+      this.lastRenderedSafeUrl = null;
       this.pendingRevisionMtimeMs = null;
       if (this.iframeEl.src !== "about:blank") {
         this.iframeEl.src = "about:blank";
@@ -1784,6 +1899,7 @@ export class MockupsView {
     }
     this.lastRenderedIframeId = active.id;
     this.lastRenderedAssetMtimeMs = mtimeMs;
+    this.lastRenderedSafeUrl = safeUrl;
     this.pendingRevisionMtimeMs = null;
     this.iframeEl.src = buildIframeSrc(active, mtimeMs);
     if (this.savedChatScrollTop !== null) {

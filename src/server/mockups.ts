@@ -519,6 +519,94 @@ export interface MockupDiscoveryResult {
   server_time: string;
 }
 
+export async function scanRenderAssetStats(
+  absDir: string,
+  baseMtimeMs: number,
+  baseSize: number,
+  maxDepth = 2,
+  verifiedRealBaseDir?: string,
+): Promise<{ assetMtimeMs: number; assetSize: number }> {
+  let assetMtimeMs = baseMtimeMs;
+  let assetSize = baseSize;
+  let realBase = verifiedRealBaseDir;
+  if (!realBase) {
+    const baseCheck = await assertContainedRegularEntry(null, absDir, "dir");
+    if (baseCheck.status !== "ok") {
+      return { assetMtimeMs, assetSize };
+    }
+    realBase = baseCheck.realPath;
+  }
+
+  const visit = async (curDir: string, depth: number): Promise<void> => {
+    let children: fsSync.Dirent[];
+    try {
+      children = await fs.readdir(curDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of children) {
+      if (ent.isSymbolicLink() || ent.name.startsWith(".")) continue;
+      const childPath = path.join(curDir, ent.name);
+      if (ent.isDirectory()) {
+        if (depth < maxDepth && !SKIP_DIRS.has(ent.name.toLowerCase())) {
+          const subCheck = await assertContainedRegularEntry(
+            realBase,
+            childPath,
+            "dir",
+          );
+          if (subCheck.status === "ok") {
+            await visit(childPath, depth + 1);
+          }
+        }
+      } else if (ent.isFile()) {
+        const lower = ent.name.toLowerCase();
+        if (RENDER_ASSET_EXTS.some((ext) => lower.endsWith(ext))) {
+          const sst = await fs.lstat(childPath).catch(() => null);
+          if (sst && !sst.isSymbolicLink() && sst.isFile()) {
+            assetMtimeMs = Math.max(assetMtimeMs, sst.mtimeMs);
+            assetSize += sst.size;
+          }
+        }
+      }
+    }
+  };
+
+  await visit(absDir, 0);
+  return { assetMtimeMs, assetSize };
+}
+
+export async function readMockupThemeMeta(absDir: string): Promise<{
+  hasThemeJson: boolean;
+  themeMeta: Record<string, unknown> | null;
+}> {
+  let hasThemeJson = false;
+  let themeMeta: Record<string, unknown> | null = null;
+  try {
+    const tjPath = path.join(absDir, "theme.json");
+    const tjst = await fs.lstat(tjPath);
+    if (!tjst.isSymbolicLink() && tjst.isFile()) {
+      hasThemeJson = true;
+      if (tjst.size <= 65536) {
+        const rawTj = await fs.readFile(tjPath, "utf8");
+        const parsed: unknown = JSON.parse(rawTj);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          themeMeta = parsed as Record<string, unknown>;
+        }
+      }
+    }
+  } catch {
+    // no theme.json
+  }
+  return { hasThemeJson, themeMeta };
+}
+
+export async function readMockupDisplayName(
+  entry: Pick<MockupEntry, "abs_dir" | "rel_path">,
+): Promise<string> {
+  const { themeMeta } = await readMockupThemeMeta(entry.abs_dir);
+  return prettifyMockupName(entry.rel_path, themeMeta);
+}
+
 function prettifyMockupName(
   relPath: string,
   themeMeta: Record<string, unknown> | null,
@@ -903,7 +991,7 @@ export async function scanMockupEntries(options?: {
           await addCandidate(resolvedMockDir, proj.id, proj.title, true);
         }
       }
-      if (projInWs) {
+      if (projInWs && mockDirs.length === 0) {
         await addCandidate(proj.root, proj.id, proj.title, false);
       }
     }
@@ -919,20 +1007,30 @@ export async function scanMockupEntries(options?: {
         await addCandidate(resolvedMockDir, wsProjId, wsProjName, true);
       }
     }
-    await addCandidate(wsRoot, wsProjId, wsProjName, false);
+    if (wsMockDirs.length === 0) {
+      await addCandidate(wsRoot, wsProjId, wsProjName, false);
+    }
 
     for (const ws of options?.workspaceRoots ?? []) {
       const resolvedWs = path.resolve(ws);
+      const realWs = resolveRealWithAncestorSync(resolvedWs);
       if (
         pathMatchesRoot(resolvedWs, wsRoot) ||
-        pathMatchesRoot(resolveRealWithAncestorSync(resolvedWs), realWsRoot)
+        pathMatchesRoot(realWs, realWsRoot)
       ) {
-        await addCandidate(
-          resolvedWs,
-          path.basename(resolvedWs),
-          path.basename(resolvedWs),
-          false,
-        );
+        const wsExtraMockDirs = await readManifestMockupDirs(resolvedWs);
+        const wsExtraId = path.basename(resolvedWs);
+        for (const resolvedMockDir of wsExtraMockDirs) {
+          if (
+            pathMatchesRoot(resolvedMockDir, wsRoot) ||
+            pathMatchesRoot(resolveRealWithAncestorSync(resolvedMockDir), realWsRoot)
+          ) {
+            await addCandidate(resolvedMockDir, wsExtraId, wsExtraId, true);
+          }
+        }
+        if (wsExtraMockDirs.length === 0) {
+          await addCandidate(resolvedWs, wsExtraId, wsExtraId, false);
+        }
       }
     }
   } else {
@@ -962,11 +1060,38 @@ export async function scanMockupEntries(options?: {
           // ignore unresolvable dir
         }
       }
-      await addCandidate(proj.root, proj.id, proj.title, false);
+      if (mockDirs.length === 0) {
+        await addCandidate(proj.root, proj.id, proj.title, false);
+      }
     }
 
     for (const ws of options?.workspaceRoots ?? []) {
-      await addCandidate(ws, path.basename(ws), path.basename(ws), false);
+      const resolvedWs = path.resolve(ws);
+      if (!(await isSafeScanRoot(resolvedWs))) continue;
+      let realWsRoot: string;
+      try {
+        realWsRoot = await fs.realpath(resolvedWs);
+      } catch {
+        continue;
+      }
+      const wsMockDirs = await readManifestMockupDirs(resolvedWs);
+      const wsId = path.basename(resolvedWs);
+      for (const resolvedMockDir of wsMockDirs) {
+        try {
+          const realMockDir = await fs.realpath(resolvedMockDir);
+          if (
+            pathMatchesRoot(resolvedMockDir, resolvedWs) &&
+            pathMatchesRoot(realMockDir, realWsRoot)
+          ) {
+            await addCandidate(resolvedMockDir, wsId, wsId, true);
+          }
+        } catch {
+          // ignore unresolvable dir
+        }
+      }
+      if (wsMockDirs.length === 0) {
+        await addCandidate(resolvedWs, wsId, wsId, false);
+      }
     }
   }
 
@@ -1024,27 +1149,14 @@ export async function hydrateMockup(
   if (fileCheck.status !== "ok") return null;
   const st = fileCheck.stat;
 
-  let mtime = st.mtimeMs / 1000;
-  try {
-    const siblings = await fs.readdir(entry.abs_dir, { withFileTypes: true });
-    for (const sib of siblings) {
-      if (sib.isSymbolicLink()) continue;
-      const lower = sib.name.toLowerCase();
-      if (
-        sib.isFile() &&
-        RENDER_ASSET_EXTS.some((ext) => lower.endsWith(ext))
-      ) {
-        const sst = await fs
-          .lstat(path.join(entry.abs_dir, sib.name))
-          .catch(() => null);
-        if (sst && !sst.isSymbolicLink() && sst.isFile()) {
-          mtime = Math.max(mtime, sst.mtimeMs / 1000);
-        }
-      }
-    }
-  } catch {
-    // ignore
-  }
+  const { assetMtimeMs } = await scanRenderAssetStats(
+    entry.abs_dir,
+    st.mtimeMs,
+    st.size,
+    2,
+    dirCheck.realPath,
+  );
+  const mtime = assetMtimeMs / 1000;
 
   const fbPath = path.join(entry.abs_dir, "FEEDBACK.md");
   let hasFeedback = false;
@@ -1067,24 +1179,7 @@ export async function hydrateMockup(
     if (includeFeedback) feedbackText = "";
   }
 
-  let hasThemeJson = false;
-  let themeMeta: Record<string, unknown> | null = null;
-  try {
-    const tjPath = path.join(entry.abs_dir, "theme.json");
-    const tjst = await fs.lstat(tjPath);
-    if (!tjst.isSymbolicLink() && tjst.isFile()) {
-      hasThemeJson = true;
-      if (tjst.size <= 65536) {
-        const rawTj = await fs.readFile(tjPath, "utf8");
-        const parsed: unknown = JSON.parse(rawTj);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          themeMeta = parsed as Record<string, unknown>;
-        }
-      }
-    }
-  } catch {
-    // no theme.json
-  }
+  const { hasThemeJson, themeMeta } = await readMockupThemeMeta(entry.abs_dir);
 
   const slug = entry.slug || deriveMockupSlug(entry.rel_path);
   const includeChatMessages = options?.includeChat ?? includeFeedback;
@@ -1109,7 +1204,7 @@ export async function hydrateMockup(
     // Graceful fallback if chat file is unreadable/symlinked during listing
   }
 
-  const isStub = await detectMockupStub(entry.file_path);
+  const isStub = entry.is_stub ?? (await detectMockupStub(entry.file_path));
 
   const hydrated: HydratedMockup = {
     id: entry.id,
@@ -1153,6 +1248,52 @@ export async function hydrateMockup(
   return hydrated;
 }
 
+async function enrichHydratedSelection(
+  base: HydratedMockup,
+  entry: MockupEntry,
+  activePrompt: PendingHumanPrompt | null,
+): Promise<HydratedMockup> {
+  let feedbackText = "";
+  if (base.has_feedback) {
+    const fbPath = path.join(entry.abs_dir, "FEEDBACK.md");
+    try {
+      const fbst = await fs.lstat(fbPath);
+      if (!fbst.isSymbolicLink() && fbst.isFile()) {
+        feedbackText = await readBoundedTextTailSyncSafe(
+          fbPath,
+          fbst.size,
+          MAX_MOCKUP_FEEDBACK_BYTES,
+        );
+      }
+    } catch {
+      feedbackText = "";
+    }
+  }
+  let chatMessages: MockupChatMessage[] = [];
+  if (base.has_chat) {
+    try {
+      const summary = await readMockupChatSummary(
+        {
+          id: entry.id,
+          slug: base.slug,
+          abs_dir: entry.abs_dir,
+          scan_root: entry.scan_root,
+        },
+        { limit: DEFAULT_CHAT_LIMIT },
+      );
+      chatMessages = summary.messages;
+    } catch {
+      chatMessages = [];
+    }
+  }
+  return {
+    ...base,
+    feedback: feedbackText,
+    chat_messages: chatMessages,
+    active_prompt: activePrompt,
+  };
+}
+
 export async function discoverMockups(options?: {
   extraMockupDirs?: string[];
   workspaceRoots?: string[];
@@ -1163,39 +1304,23 @@ export async function discoverMockups(options?: {
   activePrompts?: PendingHumanPrompt[];
   getActivity?: (mockupId: string, ide?: string) => MockupAgentActivity | null;
   capabilitySecret?: Buffer | string;
+  prefetchedEntries?: MockupEntry[];
 }): Promise<MockupDiscoveryResult> {
-  const entries = await scanMockupEntries({
-    extraMockupDirs: options?.extraMockupDirs,
-    workspaceRoots: options?.workspaceRoots,
-    workspace: options?.workspace,
-  });
-  const allItems: HydratedMockup[] = [];
-  const entryById = new Map<string, MockupEntry>();
-
-  for (const e of entries) {
-    const h = await hydrateMockup(e, false, {
-      capabilitySecret: options?.capabilitySecret,
-    });
-    if (h) {
-      allItems.push(h);
-      entryById.set(h.id, e);
-    }
-  }
-
-  allItems.sort(
-    (a, b) =>
-      b.mtime - a.mtime ||
-      a.project_name.localeCompare(b.project_name) ||
-      a.rel_path.localeCompare(b.rel_path),
-  );
+  const entries =
+    options?.prefetchedEntries ??
+    (await scanMockupEntries({
+      extraMockupDirs: options?.extraMockupDirs,
+      workspaceRoots: options?.workspaceRoots,
+      workspace: options?.workspace,
+    }));
 
   const projMap = new Map<string, { id: string; name: string; count: number }>();
-  for (const m of allItems) {
-    const existing = projMap.get(m.project);
+  for (const e of entries) {
+    const existing = projMap.get(e.project);
     if (existing) {
       existing.count += 1;
     } else {
-      projMap.set(m.project, { id: m.project, name: m.project_name, count: 1 });
+      projMap.set(e.project, { id: e.project, name: e.project_name, count: 1 });
     }
   }
   const projects = [...projMap.values()].sort((a, b) =>
@@ -1206,57 +1331,102 @@ export async function discoverMockups(options?: {
   const wsScoped = Boolean(options?.workspace?.trim());
   const exactMatches =
     pf && pf.toUpperCase() !== "ALL"
-      ? allItems.filter(
-          (m) =>
-            m.project.toLowerCase() === pf.toLowerCase() ||
-            m.project_name.toLowerCase() === pf.toLowerCase(),
+      ? entries.filter(
+          (e) =>
+            e.project.toLowerCase() === pf.toLowerCase() ||
+            e.project_name.toLowerCase() === pf.toLowerCase(),
         )
-      : allItems;
+      : entries;
   // When workspace already scoped the scan (e.g. embed=1 in a worktree whose registered
   // project slug differs from .agent-team/team.yaml project.id), keep workspace items if pf has no exact match.
-  const rawFiltered =
-    exactMatches.length > 0 ? exactMatches : wsScoped ? allItems : [];
-  const filtered = options?.getActivity
-    ? rawFiltered.map((m) => ({
-        ...m,
-        activity: options.getActivity!(m.id, options.ide) ?? null,
-      }))
-    : rawFiltered;
+  const candidateEntries =
+    exactMatches.length > 0 ? exactMatches : wsScoped ? entries : [];
 
-  let selectedEntry: MockupEntry | null = null;
   const selId = options?.selectedId?.trim();
-  if (selId) {
-    const resolved = resolveMockupTarget(selId, entries, {
-      projectId: pf,
-      workspacePath: options?.workspace,
+  const explicitSelectedEntry = selId
+    ? resolveMockupTarget(selId, entries, {
+        projectId: pf,
+        workspacePath: options?.workspace,
+      })
+    : null;
+
+  const findActivePrompt = (entry: MockupEntry): PendingHumanPrompt | null =>
+    options?.activePrompts?.find(
+      (p) =>
+        p.status === "pending" &&
+        ((p.mockupId && p.mockupId.toLowerCase() === entry.id.toLowerCase()) ||
+          (p.mockupSlug &&
+            p.mockupSlug.toLowerCase() === entry.slug.toLowerCase())),
+    ) ?? null;
+
+  const preselectedId = explicitSelectedEntry
+    ? explicitSelectedEntry.id
+    : candidateEntries.length === 1
+      ? candidateEntries[0]!.id
+      : null;
+
+  const filtered: HydratedMockup[] = [];
+  const entryById = new Map<string, MockupEntry>();
+  let selected: HydratedMockup | null = null;
+
+  for (const e of candidateEntries) {
+    const isPreselected = preselectedId !== null && e.id === preselectedId;
+    const activity = options?.getActivity
+      ? (options.getActivity(e.id, options.ide) ?? null)
+      : undefined;
+    const h = await hydrateMockup(e, isPreselected, {
+      ...(isPreselected
+        ? { includeChat: true, activePrompt: findActivePrompt(e) }
+        : {}),
+      ...(activity !== undefined ? { activity } : {}),
+      capabilitySecret: options?.capabilitySecret,
     });
-    if (resolved && entryById.has(resolved.id)) {
-      selectedEntry = resolved;
+    if (h) {
+      entryById.set(h.id, e);
+      if (isPreselected) {
+        selected = h;
+        const {
+          feedback: _f,
+          chat_messages: _cm,
+          active_prompt: _ap,
+          ...listItem
+        } = h;
+        filtered.push(listItem);
+      } else {
+        filtered.push(h);
+      }
     }
   }
-  if (!selectedEntry && filtered[0]) {
-    selectedEntry = entryById.get(filtered[0].id) ?? null;
+
+  filtered.sort(
+    (a, b) =>
+      b.mtime - a.mtime ||
+      a.project_name.localeCompare(b.project_name) ||
+      a.rel_path.localeCompare(b.rel_path),
+  );
+
+  if (explicitSelectedEntry && !selected) {
+    const activity = options?.getActivity
+      ? (options.getActivity(explicitSelectedEntry.id, options.ide) ?? null)
+      : undefined;
+    selected = await hydrateMockup(explicitSelectedEntry, true, {
+      includeChat: true,
+      activePrompt: findActivePrompt(explicitSelectedEntry),
+      ...(activity !== undefined ? { activity } : {}),
+      capabilitySecret: options?.capabilitySecret,
+    });
   }
 
-  let selected: HydratedMockup | null = null;
-  if (selectedEntry) {
-    const activePrompt =
-      options?.activePrompts?.find(
-        (p) =>
-          p.status === "pending" &&
-          ((p.mockupId &&
-            p.mockupId.toLowerCase() === selectedEntry!.id.toLowerCase()) ||
-            (p.mockupSlug &&
-              p.mockupSlug.toLowerCase() === selectedEntry!.slug.toLowerCase())),
-      ) ?? null;
-    selected = await hydrateMockup(selectedEntry, true, {
-      includeChat: true,
-      activePrompt,
-      capabilitySecret: options?.capabilitySecret,
-      ...(options?.getActivity
-        ? { activity: options.getActivity(selectedEntry.id, options.ide) ?? null }
-        : {}),
-    });
+  if (!selected && filtered[0]) {
+    const top = filtered[0];
+    const topEntry = entryById.get(top.id);
+    if (topEntry) {
+      selected = await enrichHydratedSelection(
+        top,
+        topEntry,
+        findActivePrompt(topEntry),
+      );
+    }
   }
 
   return {
@@ -1749,22 +1919,38 @@ export async function createMockupStub(
   }
 }
 
-export async function listConfiguredMockupWatchDirs(options?: {
+export interface MockupWatchDirPlan {
+  recursiveDirs: string[];
+  shallowDirs: string[];
+}
+
+export async function listConfiguredMockupWatchPlan(options?: {
   extraMockupDirs?: string[];
   workspaceRoots?: string[];
-}): Promise<string[]> {
-  const dirs: string[] = [];
-  const seen = new Set<string>();
+  priorityWorkspaceRoots?: string[];
+}): Promise<MockupWatchDirPlan> {
+  const recursiveDirs: string[] = [];
+  const shallowDirs: string[] = [];
+  const seenRecursive = new Set<string>();
+  const seenShallow = new Set<string>();
 
-  const pushExistingDir = async (candidate: string): Promise<void> => {
+  const pushExistingDir = async (
+    candidate: string,
+    kind: "recursive" | "shallow",
+  ): Promise<void> => {
     const resolved = path.resolve(candidate);
     const key = normalizeWsPath(resolved);
+    const seen = kind === "recursive" ? seenRecursive : seenShallow;
     if (seen.has(key)) return;
     try {
       const st = await fs.stat(resolved);
       if (st.isDirectory() && (await isSafeScanRoot(resolved))) {
         seen.add(key);
-        dirs.push(resolved);
+        if (kind === "recursive") {
+          recursiveDirs.push(resolved);
+        } else {
+          shallowDirs.push(resolved);
+        }
       }
     } catch {
       // ignore missing
@@ -1795,23 +1981,31 @@ export async function listConfiguredMockupWatchDirs(options?: {
       } catch {
         // ignore missing
       }
-      await pushExistingDir(d);
+      await pushExistingDir(d, "recursive");
       // Also watch existing immediate parent (e.g. docs/) or root so creating docs/mockups/slug triggers
       const parent = path.dirname(d);
       if (pathMatchesRoot(parent, rootDir)) {
-        await pushExistingDir(parent);
+        await pushExistingDir(parent, "shallow");
       }
     }
-    await pushExistingDir(rootDir);
+    await pushExistingDir(rootDir, "shallow");
   };
 
+  // Prioritize active SSE client workspace roots first
+  for (const ws of options?.priorityWorkspaceRoots ?? []) {
+    await pushRootAndMockupDirs(ws);
+  }
   for (const d of options?.extraMockupDirs ?? []) {
-    await pushExistingDir(d);
+    await pushExistingDir(d, "recursive");
     try {
       const children = await fs.readdir(path.resolve(d), { withFileTypes: true });
       for (const ch of children) {
-        if (ch.isDirectory() && !ch.name.startsWith(".") && !SKIP_DIRS.has(ch.name.toLowerCase())) {
-          await pushExistingDir(path.join(d, ch.name));
+        if (
+          ch.isDirectory() &&
+          !ch.name.startsWith(".") &&
+          !SKIP_DIRS.has(ch.name.toLowerCase())
+        ) {
+          await pushExistingDir(path.join(d, ch.name), "shallow");
         }
       }
     } catch {
@@ -1824,5 +2018,22 @@ export async function listConfiguredMockupWatchDirs(options?: {
   for (const ws of options?.workspaceRoots ?? []) {
     await pushRootAndMockupDirs(ws);
   }
-  return dirs;
+  return { recursiveDirs, shallowDirs };
+}
+
+export async function listConfiguredMockupWatchDirs(options?: {
+  extraMockupDirs?: string[];
+  workspaceRoots?: string[];
+}): Promise<string[]> {
+  const plan = await listConfiguredMockupWatchPlan(options);
+  const combined: string[] = [];
+  const seen = new Set<string>();
+  for (const d of [...plan.recursiveDirs, ...plan.shallowDirs]) {
+    const key = normalizeWsPath(d);
+    if (!seen.has(key)) {
+      seen.add(key);
+      combined.push(d);
+    }
+  }
+  return combined;
 }

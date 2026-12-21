@@ -209,15 +209,18 @@ import {
   MOCKUP_SAFE_ASSET_EXTS,
   MockupStubError,
   STATIC_WEB_ASSET_EXTS,
+  assertContainedRegularEntry,
   createMockupStub,
   detectMockupStub,
   discoverMockups,
   hydrateMockup,
   isProtectedWorkspaceRoot,
-  listConfiguredMockupWatchDirs,
+  listConfiguredMockupWatchPlan,
+  readMockupDisplayName,
   resolveMockupAsset,
   resolveMockupTarget,
   scanMockupEntries,
+  scanRenderAssetStats,
   verifyMockupCapabilityToken,
   type MockupEntry,
 } from "./mockups.js";
@@ -2211,6 +2214,7 @@ export function createStudioServer(
 
   const mockupWatchers = new Set<fsSync.FSWatcher>();
   const mockupWatchedDirs = new Set<string>();
+  const mockupRecursiveWatchedDirs = new Set<string>();
   const mockupFingerprints = new Map<string, MockupFingerprint>();
   const mockupNotifyPending = new Map<
     string,
@@ -2225,6 +2229,9 @@ export function createStudioServer(
   >();
   let mockupWatchDebounceTimer: NodeJS.Timeout | null = null;
   let mockupPollInFlight = false;
+  let mockupPollPending = false;
+  let lastMockupActivityReconcileAtMs = 0;
+  let mockupActivityReconcileInFlight = false;
   let promptMirrorChain: Promise<void> = Promise.resolve();
   const mockupActivity = new MockupActivityTracker();
   const ACTIVE_SNAPSHOT_CACHE_TTL_MS = 1500;
@@ -2232,7 +2239,35 @@ export function createStudioServer(
     string,
     { mtimeMs: number; fetchedAtMs: number; snapshot: RichSessionSnapshot }
   >();
-  let cachedScanEntries: { atMs: number; entries: MockupEntry[] } | null = null;
+  const SCAN_CACHE_TTL_MS = 2500;
+  let scanCacheGen = 0;
+  const scanCacheByKey = new Map<
+    string,
+    { atMs: number; entries: MockupEntry[] }
+  >();
+  const scanInFlightByKey = new Map<
+    string,
+    { gen: number; promise: Promise<MockupEntry[]> }
+  >();
+  const AVAILABLE_TARGETS_CACHE_TTL_MS = 2500;
+  let availableTargetsCacheGen = 0;
+  const availableTargetsCache = new Map<
+    string,
+    { atMs: number; targets: MockupChatTarget[] }
+  >();
+  const availableTargetsInFlight = new Map<
+    string,
+    { gen: number; promise: Promise<MockupChatTarget[]> }
+  >();
+  let discoveredSessionTargetsCacheGen = 0;
+  const discoveredSessionTargetsCache = new Map<
+    string,
+    { atMs: number; targets: MockupChatTarget[] }
+  >();
+  const discoveredSessionTargetsInFlight = new Map<
+    string,
+    { gen: number; promise: Promise<MockupChatTarget[]> }
+  >();
 
   const snapshotHasActiveState = (snapshot: RichSessionSnapshot): boolean =>
     snapshot.agents.some(
@@ -2242,8 +2277,34 @@ export function createStudioServer(
         Boolean(a.activeTool),
     );
 
-  const MAX_MOCKUP_WATCHERS = 32;
-  const RENDER_ASSET_EXTS = [".css", ".js", ".mjs", ".svg"];
+  const MAX_MOCKUP_WATCHERS = 128;
+  const SUPPORTS_RECURSIVE_WATCH =
+    process.platform === "win32" || process.platform === "darwin";
+  const MOCKUP_ACTIVITY_RECONCILE_INTERVAL_MS = 5000;
+  const LINUX_NESTED_SKIP_DIRS = new Set([
+    "node_modules",
+    ".git",
+    "dist",
+    "dist-test",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "bin",
+    "obj",
+    "build",
+  ]);
+
+  const invalidateAvailableTargetsCache = (): void => {
+    availableTargetsCacheGen += 1;
+    availableTargetsCache.clear();
+    availableTargetsInFlight.clear();
+  };
+
+  const invalidateDiscoveredSessionTargetsCache = (): void => {
+    discoveredSessionTargetsCacheGen += 1;
+    discoveredSessionTargetsCache.clear();
+    discoveredSessionTargetsInFlight.clear();
+  };
 
   const isPromptVisibleForIde = (
     prompt: { ide?: string },
@@ -2273,17 +2334,65 @@ export function createStudioServer(
     }
   };
 
-  const getCachedScanEntries = async (): Promise<MockupEntry[]> => {
-    const nowMs = Date.now();
-    if (cachedScanEntries && nowMs - cachedScanEntries.atMs < 1500) {
-      return cachedScanEntries.entries;
+  const makeScanCacheKey = (workspace?: string): string => {
+    const wsNorm = workspace?.trim()
+      ? normalizeComparePath(path.resolve(workspace.trim()))
+      : "*";
+    const extraNorm = (options.extraWorkspaces ?? [])
+      .map((w) => normalizeComparePath(path.resolve(w)))
+      .sort();
+    return JSON.stringify([wsNorm, extraNorm]);
+  };
+
+  const setScanCacheEntry = (key: string, entries: MockupEntry[]): void => {
+    scanCacheByKey.set(key, { atMs: Date.now(), entries });
+    while (scanCacheByKey.size > 32) {
+      const oldest = scanCacheByKey.keys().next().value;
+      if (oldest === undefined) break;
+      scanCacheByKey.delete(oldest);
     }
-    const entries = await scanMockupEntries({
-      extraMockupDirs,
-      workspaceRoots: options.extraWorkspaces,
+  };
+
+  const invalidateScanCache = (): void => {
+    scanCacheGen += 1;
+    scanCacheByKey.clear();
+    scanInFlightByKey.clear();
+  };
+
+  const getCachedScanEntries = async (
+    workspace?: string,
+    scanOpts?: { forceRefresh?: boolean },
+  ): Promise<MockupEntry[]> => {
+    const key = makeScanCacheKey(workspace);
+    const nowMs = Date.now();
+    if (!scanOpts?.forceRefresh) {
+      const cached = scanCacheByKey.get(key);
+      if (cached && nowMs - cached.atMs < SCAN_CACHE_TTL_MS) {
+        return cached.entries;
+      }
+      const existingFlight = scanInFlightByKey.get(key);
+      if (existingFlight && existingFlight.gen === scanCacheGen) {
+        return existingFlight.promise;
+      }
+    }
+    const capturedGen = scanCacheGen;
+    const promise = (async () => {
+      const entries = await scanMockupEntries({
+        extraMockupDirs,
+        workspaceRoots: options.extraWorkspaces,
+        ...(workspace?.trim() ? { workspace: workspace.trim() } : {}),
+      });
+      if (capturedGen === scanCacheGen) {
+        setScanCacheEntry(key, entries);
+      }
+      return entries;
+    })().finally(() => {
+      if (scanInFlightByKey.get(key)?.promise === promise) {
+        scanInFlightByKey.delete(key);
+      }
     });
-    cachedScanEntries = { atMs: nowMs, entries };
-    return entries;
+    scanInFlightByKey.set(key, { gen: capturedGen, promise });
+    return promise;
   };
 
   const getSessionSnapshotCached = async (sess: {
@@ -2365,12 +2474,16 @@ export function createStudioServer(
     target: string,
     scope?: { project?: string; workspace?: string },
   ): Promise<MockupEntry | null> => {
-    const entries = await scanMockupEntries({
-      extraMockupDirs,
-      workspaceRoots: options.extraWorkspaces,
-      workspace: scope?.workspace,
+    const entries = await getCachedScanEntries(scope?.workspace);
+    const hit = resolveMockupTarget(target, entries, {
+      projectId: scope?.project,
+      workspacePath: scope?.workspace,
     });
-    return resolveMockupTarget(target, entries, {
+    if (hit) return hit;
+    const freshEntries = await getCachedScanEntries(scope?.workspace, {
+      forceRefresh: true,
+    });
+    return resolveMockupTarget(target, freshEntries, {
       projectId: scope?.project,
       workspacePath: scope?.workspace,
     });
@@ -2378,35 +2491,27 @@ export function createStudioServer(
 
   const computeEntryFingerprint = async (
     entry: MockupEntry,
+    opts?: { refreshStub?: boolean; realBaseDir?: string },
   ): Promise<MockupFingerprint | null> => {
     try {
       const htmlSt = await fs.lstat(entry.file_path);
       if (htmlSt.isSymbolicLink() || !htmlSt.isFile()) return null;
-      let assetMtimeMs = htmlSt.mtimeMs;
-      let assetSize = htmlSt.size;
-      const siblings = await fs
-        .readdir(entry.abs_dir, { withFileTypes: true })
-        .catch(() => []);
-      for (const sib of siblings) {
-        if (!sib.isFile() || sib.isSymbolicLink()) continue;
-        const low = sib.name.toLowerCase();
-        if (RENDER_ASSET_EXTS.some((ext) => low.endsWith(ext))) {
-          const sst = await fs
-            .lstat(path.join(entry.abs_dir, sib.name))
-            .catch(() => null);
-          if (sst && !sst.isSymbolicLink() && sst.isFile()) {
-            assetMtimeMs = Math.max(assetMtimeMs, sst.mtimeMs);
-            assetSize += sst.size;
-          }
-        }
-      }
+      const { assetMtimeMs, assetSize } = await scanRenderAssetStats(
+        entry.abs_dir,
+        htmlSt.mtimeMs,
+        htmlSt.size,
+        2,
+        opts?.realBaseDir,
+      );
       const chatSt = await fs
         .lstat(path.join(entry.abs_dir, "CHAT.jsonl"))
         .catch(() => null);
       const fbSt = await fs
         .lstat(path.join(entry.abs_dir, "FEEDBACK.md"))
         .catch(() => null);
-      const isStub = entry.is_stub ?? (await detectMockupStub(entry.file_path));
+      const isStub = opts?.refreshStub
+        ? await detectMockupStub(entry.file_path)
+        : (entry.is_stub ?? (await detectMockupStub(entry.file_path)));
       return {
         id: entry.id,
         slug: entry.slug,
@@ -2432,6 +2537,9 @@ export function createStudioServer(
       clearTimeout(mockupWatchDebounceTimer);
       mockupWatchDebounceTimer = null;
     }
+    mockupPollPending = false;
+    lastMockupActivityReconcileAtMs = 0;
+    mockupActivityReconcileInFlight = false;
     for (const pending of mockupNotifyPending.values()) {
       clearTimeout(pending.timer);
     }
@@ -2445,9 +2553,12 @@ export function createStudioServer(
       mockupWatchers.delete(w);
     }
     mockupWatchedDirs.clear();
+    mockupRecursiveWatchedDirs.clear();
     mockupFingerprints.clear();
     snapshotCacheBySession.clear();
-    cachedScanEntries = null;
+    invalidateScanCache();
+    invalidateAvailableTargetsCache();
+    invalidateDiscoveredSessionTargetsCache();
   };
 
   const removeSseClient = (client: SseClient): void => {
@@ -2470,13 +2581,16 @@ export function createStudioServer(
         removeSseClient(client);
         continue;
       }
+      let workspaceMatched = false;
       if (client.workspace) {
         const targetPath = entryAbsDir || fallbackWorkspacePath;
         if (!targetPath || !pathMatchesRoot(targetPath, client.workspace)) {
           continue;
         }
+        workspaceMatched = true;
       }
       if (
+        !workspaceMatched &&
         client.project &&
         client.project.toLowerCase() !== "all" &&
         event.projectId &&
@@ -2594,67 +2708,312 @@ export function createStudioServer(
     });
   };
 
-  const attachWatchersForDirs = (dirs: Iterable<string>): void => {
+  const getActiveAuthorizedSseWorkspaces = (): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const client of sseClients) {
+      if (client.res.writableEnded || client.res.destroyed) continue;
+      const ws = client.workspace?.trim();
+      if (!ws || !isAuthorizedWorkspaceRoot(ws, wsAuthOpts)) continue;
+      const resolved = path.resolve(ws);
+      const norm = normalizeComparePath(resolved);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(resolved);
+    }
+    return out;
+  };
+
+  const getMergedWatchWorkspaceRoots = (
+    activeSseWorkspaces: ReadonlyArray<string>,
+  ): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const ws of [...activeSseWorkspaces, ...(options.extraWorkspaces ?? [])]) {
+      const resolved = path.resolve(ws);
+      const norm = normalizeComparePath(resolved);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(resolved);
+    }
+    return out;
+  };
+
+  const isCoveredByRecursiveWatcher = (resolvedDir: string): boolean => {
+    if (!SUPPORTS_RECURSIVE_WATCH) return false;
+    for (const rw of mockupRecursiveWatchedDirs) {
+      if (pathMatchesRoot(resolvedDir, rw)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const attachWatchersForDirs = (
+    dirs: Iterable<string>,
+    recursive = false,
+  ): void => {
     if (sseClients.size === 0 || closed) return;
+    const useRecursive = recursive && SUPPORTS_RECURSIVE_WATCH;
+    const onWatchEvent = (): void => {
+      if (sseClients.size === 0 || closed) return;
+      invalidateScanCache();
+      if (mockupPollInFlight) {
+        mockupPollPending = true;
+      }
+      if (mockupWatchDebounceTimer) {
+        clearTimeout(mockupWatchDebounceTimer);
+      }
+      mockupWatchDebounceTimer = setTimeout(() => {
+        mockupWatchDebounceTimer = null;
+        void pollMockupChanges(false);
+      }, SSE_DEBOUNCE_MS);
+      mockupWatchDebounceTimer.unref();
+    };
     for (const dir of dirs) {
       if (mockupWatchers.size >= MAX_MOCKUP_WATCHERS) break;
       const resolved = path.resolve(dir);
       if (mockupWatchedDirs.has(resolved)) continue;
-      try {
-        const w = fsSync.watch(resolved, { persistent: false }, () => {
-          if (sseClients.size === 0 || closed) return;
-          if (mockupWatchDebounceTimer) return;
-          mockupWatchDebounceTimer = setTimeout(() => {
-            mockupWatchDebounceTimer = null;
-            void pollMockupChanges(false);
-          }, SSE_DEBOUNCE_MS);
-          mockupWatchDebounceTimer.unref();
-        });
-        w.on("error", () => {
-          try {
-            w.close();
-          } catch {
-            // ignore
+      if (isCoveredByRecursiveWatcher(resolved)) continue;
+
+      let w: fsSync.FSWatcher | null = null;
+      let attachedRecursive = false;
+      if (useRecursive) {
+        try {
+          w = fsSync.watch(
+            resolved,
+            { persistent: false, recursive: true },
+            onWatchEvent,
+          );
+          attachedRecursive = true;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
+          if (code === "ENOSPC" || code === "EMFILE") {
+            break;
           }
-          mockupWatchers.delete(w);
-          mockupWatchedDirs.delete(resolved);
-        });
-        mockupWatchers.add(w);
-        mockupWatchedDirs.add(resolved);
-      } catch {
-        // Ignore unwatched directory
+          // Fall back to non-recursive watch without adding to mockupRecursiveWatchedDirs
+        }
+      }
+      if (!w) {
+        try {
+          w = fsSync.watch(resolved, { persistent: false }, onWatchEvent);
+          attachedRecursive = false;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
+          if (code === "ENOSPC" || code === "EMFILE") {
+            break;
+          }
+          continue;
+        }
+      }
+
+      const watcher = w;
+      watcher.on("error", () => {
+        try {
+          watcher.close();
+        } catch {
+          // ignore
+        }
+        mockupWatchers.delete(watcher);
+        mockupWatchedDirs.delete(resolved);
+        mockupRecursiveWatchedDirs.delete(resolved);
+      });
+      mockupWatchers.add(watcher);
+      mockupWatchedDirs.add(resolved);
+      if (attachedRecursive) {
+        mockupRecursiveWatchedDirs.add(resolved);
       }
     }
   };
 
-  const pollMockupChanges = async (seedOnly: boolean): Promise<void> => {
-    if (sseClients.size === 0 || closed || mockupPollInFlight) return;
-    mockupPollInFlight = true;
+  const collectLinuxNestedAssetDirs = async (
+    baseDir: string,
+  ): Promise<string[]> => {
+    const nested: string[] = [];
+    const walk = async (curDir: string, depth: number): Promise<void> => {
+      if (depth >= 2) return;
+      const children = await fs
+        .readdir(curDir, { withFileTypes: true })
+        .catch(() => []);
+      for (const ch of children) {
+        if (!ch.isDirectory() || ch.isSymbolicLink()) continue;
+        if (
+          ch.name.startsWith(".") ||
+          LINUX_NESTED_SKIP_DIRS.has(ch.name.toLowerCase())
+        ) {
+          continue;
+        }
+        const sub = path.join(curDir, ch.name);
+        nested.push(sub);
+        await walk(sub, depth + 1);
+      }
+    };
+    await walk(baseDir, 0);
+    return nested;
+  };
+
+  const reconcileMockupSessionActivity = async (
+    entries: MockupEntry[],
+    fingerprintsSnapshot: Map<string, MockupFingerprint>,
+    alreadyNotifiedIds: Set<string>,
+  ): Promise<void> => {
+    if (
+      sseClients.size === 0 ||
+      closed ||
+      mockupActivityReconcileInFlight
+    ) {
+      return;
+    }
+    mockupActivityReconcileInFlight = true;
+    lastMockupActivityReconcileAtMs = Date.now();
     try {
-      const entries = await scanMockupEntries({
-        extraMockupDirs,
-        workspaceRoots: options.extraWorkspaces,
-      });
-      cachedScanEntries = { atMs: Date.now(), entries };
+      const nowMs = Date.now();
+      const FRESH_WINDOW_MS = 5 * 60_000;
+      const discovered = await aggregator
+        .discoverSessions({ limit: 20 })
+        .catch(() => []);
       if (sseClients.size === 0 || closed) return;
 
-      const watchCandidates = new Set<string>();
-      for (const e of entries) {
-        watchCandidates.add(e.abs_dir);
-        watchCandidates.add(path.dirname(e.abs_dir));
-        if (e.scan_root) watchCandidates.add(e.scan_root);
+      const changedFresh = discovered
+        .filter((s) => {
+          if (
+            s.sessionId.startsWith("prompt-") ||
+            s.sessionId.startsWith("mcp-")
+          ) {
+            return false;
+          }
+          if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) return false;
+          const cached = snapshotCacheBySession.get(s.sessionId);
+          const pushEvents = aggregator.pushBus.getSessionEvents(s.sessionId);
+          const lastPushMs =
+            pushEvents.length > 0
+              ? Math.round(pushEvents[pushEvents.length - 1]!.epoch * 1000)
+              : 0;
+          const effectiveMtime = Math.max(s.mtimeMs, lastPushMs);
+          const activeExpired =
+            cached !== undefined &&
+            snapshotHasActiveState(cached.snapshot) &&
+            nowMs - cached.fetchedAtMs >= ACTIVE_SNAPSHOT_CACHE_TTL_MS;
+          return !cached || effectiveMtime > cached.mtimeMs || activeExpired;
+        })
+        .slice(0, 3);
+      const snapshots: RichSessionSnapshot[] = [];
+      for (const s of changedFresh) {
+        const snap = await getSessionSnapshotCached(s).catch(() => null);
+        if (snap) snapshots.push(snap);
       }
-      const configuredWatchDirs = await listConfiguredMockupWatchDirs({
+      if (sseClients.size === 0 || closed) return;
+
+      for (const s of discovered) {
+        if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) continue;
+        if (snapshots.some((sn) => sn.sessionId === s.sessionId)) continue;
+        const cached = snapshotCacheBySession.get(s.sessionId);
+        if (cached) snapshots.push(cached.snapshot);
+      }
+
+      const reconciledIds = mockupActivity.reconcileFromSnapshots(
+        entries,
+        snapshots,
+        nowMs,
+      );
+      const staleIds = mockupActivity.checkStale(nowMs);
+      const activityChangedIds = new Set([...reconciledIds, ...staleIds]);
+      const entryById = new Map(entries.map((en) => [en.id, en]));
+      for (const id of activityChangedIds) {
+        if (alreadyNotifiedIds.has(id)) continue;
+        const en = entryById.get(id);
+        const act = mockupActivity.getActivity(id);
+        const fp = fingerprintsSnapshot.get(id);
+        emitMockupSseEvent(
+          {
+            type: "mockup_update",
+            ts: toIsoUtc(nowMs / 1000),
+            mockupId: id,
+            slug: en?.slug ?? deriveMockupSlug(id),
+            ...(en?.project ? { projectId: en.project } : {}),
+            reasons: ["activity"],
+            ...(en
+              ? { is_stub: Boolean(en.is_stub) }
+              : fp
+                ? { is_stub: fp.isStub }
+                : {}),
+            ...(fp
+              ? {
+                  assetMtimeMs: Math.round(fp.assetMtimeMs),
+                  chatMtimeMs: Math.round(fp.chatMtimeMs),
+                  feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
+                }
+              : {}),
+            ...(act ? { activity: act } : {}),
+          },
+          en?.abs_dir,
+        );
+      }
+    } catch {
+      // Non-fatal mockup activity reconcile error
+    } finally {
+      mockupActivityReconcileInFlight = false;
+    }
+  };
+
+  const pollMockupChanges = async (seedOnly: boolean): Promise<void> => {
+    if (sseClients.size === 0 || closed) return;
+    if (mockupPollInFlight) {
+      if (!seedOnly) {
+        mockupPollPending = true;
+      }
+      return;
+    }
+    mockupPollInFlight = true;
+    mockupPollPending = false;
+    const pollStartScanGen = scanCacheGen;
+    try {
+      const activeSseWorkspaces = getActiveAuthorizedSseWorkspaces();
+      const mergedWorkspaceRoots =
+        getMergedWatchWorkspaceRoots(activeSseWorkspaces);
+      const entries = await scanMockupEntries({
         extraMockupDirs,
-        workspaceRoots: options.extraWorkspaces,
+        workspaceRoots: mergedWorkspaceRoots,
       });
-      for (const d of configuredWatchDirs) {
-        watchCandidates.add(d);
+      if (sseClients.size === 0 || closed) return;
+
+      const watchPlan = await listConfiguredMockupWatchPlan({
+        extraMockupDirs,
+        workspaceRoots: mergedWorkspaceRoots,
+        priorityWorkspaceRoots: activeSseWorkspaces,
+      });
+      attachWatchersForDirs(watchPlan.recursiveDirs, true);
+
+      const activeEntryDirs: string[] = [];
+      const otherEntryDirs: string[] = [];
+      const parentAndRootDirs: string[] = [];
+      for (const e of entries) {
+        const isPriority = activeSseWorkspaces.some((ws) =>
+          pathMatchesRoot(e.abs_dir, ws),
+        );
+        if (isPriority) {
+          activeEntryDirs.push(e.abs_dir);
+        } else {
+          otherEntryDirs.push(e.abs_dir);
+        }
+        parentAndRootDirs.push(path.dirname(e.abs_dir));
+        if (e.scan_root) parentAndRootDirs.push(e.scan_root);
       }
-      attachWatchersForDirs(watchCandidates);
+      attachWatchersForDirs(activeEntryDirs, true);
+      attachWatchersForDirs(otherEntryDirs, true);
+      attachWatchersForDirs(parentAndRootDirs, false);
+      attachWatchersForDirs(watchPlan.shallowDirs, false);
+      if (!SUPPORTS_RECURSIVE_WATCH) {
+        for (const dir of [...activeEntryDirs, ...otherEntryDirs]) {
+          if (mockupWatchers.size >= MAX_MOCKUP_WATCHERS) break;
+          const nestedDirs = await collectLinuxNestedAssetDirs(dir);
+          attachWatchersForDirs(nestedDirs, false);
+        }
+      }
 
       const nextFingerprints = new Map<string, MockupFingerprint>();
       const alreadyNotifiedIds = new Set<string>();
+      let detectedFilesystemChange = false;
       for (const e of entries) {
         const fp = await computeEntryFingerprint(e);
         if (!fp) continue;
@@ -2662,6 +3021,7 @@ export function createStudioServer(
         const prev = mockupFingerprints.get(fp.id);
         if (seedOnly) continue;
         if (!prev) {
+          detectedFilesystemChange = true;
           if (fp.isStub) {
             mockupActivity.recordStubDetected(e, Date.now());
           } else {
@@ -2712,6 +3072,10 @@ export function createStudioServer(
           reasons.push("feedback");
         }
         if (reasons.length > 0) {
+          detectedFilesystemChange = true;
+          if (reasons.includes("chat")) {
+            invalidateAvailableTargetsCache();
+          }
           const summary = reasons.includes("chat")
             ? await readMockupChatSummary(e, { limit: 1 }).catch(() => null)
             : null;
@@ -2740,6 +3104,7 @@ export function createStudioServer(
       if (!seedOnly) {
         for (const [prevId, prevFp] of mockupFingerprints.entries()) {
           if (!nextFingerprints.has(prevId)) {
+            detectedFilesystemChange = true;
             emitMockupSseEvent(
               {
                 type: "mockup_update",
@@ -2753,100 +3118,245 @@ export function createStudioServer(
             );
           }
         }
+      }
 
-        // Reconcile fresh workspace sessions + check 120s inactivity timeout
-        const nowMs = Date.now();
-        const FRESH_WINDOW_MS = 5 * 60_000;
-        const discovered = await aggregator
-          .discoverSessions({ limit: 20 })
-          .catch(() => []);
-        const changedFresh = discovered
-          .filter((s) => {
-            if (
-              s.sessionId.startsWith("prompt-") ||
-              s.sessionId.startsWith("mcp-")
-            ) {
-              return false;
-            }
-            if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) return false;
-            const cached = snapshotCacheBySession.get(s.sessionId);
-            const pushEvents = aggregator.pushBus.getSessionEvents(s.sessionId);
-            const lastPushMs =
-              pushEvents.length > 0
-                ? Math.round(pushEvents[pushEvents.length - 1]!.epoch * 1000)
-                : 0;
-            const effectiveMtime = Math.max(s.mtimeMs, lastPushMs);
-            const activeExpired =
-              cached !== undefined &&
-              snapshotHasActiveState(cached.snapshot) &&
-              nowMs - cached.fetchedAtMs >= ACTIVE_SNAPSHOT_CACHE_TTL_MS;
-            return !cached || effectiveMtime > cached.mtimeMs || activeExpired;
-          })
-          .slice(0, 3);
-        const snapshots: RichSessionSnapshot[] = [];
-        for (const s of changedFresh) {
-          const snap = await getSessionSnapshotCached(s).catch(() => null);
-          if (snap) snapshots.push(snap);
-        }
-        for (const s of discovered) {
-          if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) continue;
-          if (snapshots.some((sn) => sn.sessionId === s.sessionId)) continue;
-          const cached = snapshotCacheBySession.get(s.sessionId);
-          if (cached) snapshots.push(cached.snapshot);
-        }
-
-        const reconciledIds = mockupActivity.reconcileFromSnapshots(
-          entries,
-          snapshots,
-          nowMs,
-        );
-        const staleIds = mockupActivity.checkStale(nowMs);
-        const activityChangedIds = new Set([...reconciledIds, ...staleIds]);
-        const entryById = new Map(entries.map((en) => [en.id, en]));
-        for (const id of activityChangedIds) {
-          if (alreadyNotifiedIds.has(id)) continue;
-          const en = entryById.get(id);
-          const act = mockupActivity.getActivity(id);
-          const fp = nextFingerprints.get(id);
-          emitMockupSseEvent(
-            {
-              type: "mockup_update",
-              ts: toIsoUtc(nowMs / 1000),
-              mockupId: id,
-              slug: en?.slug ?? deriveMockupSlug(id),
-              ...(en?.project ? { projectId: en.project } : {}),
-              reasons: ["activity"],
-              ...(en
-                ? { is_stub: Boolean(en.is_stub) }
-                : fp
-                  ? { is_stub: fp.isStub }
-                  : {}),
-              ...(fp
-                ? {
-                    assetMtimeMs: Math.round(fp.assetMtimeMs),
-                    chatMtimeMs: Math.round(fp.chatMtimeMs),
-                    feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
-                  }
-                : {}),
-              ...(act ? { activity: act } : {}),
-            },
-            en?.abs_dir,
-          );
-        }
+      if (detectedFilesystemChange) {
+        invalidateScanCache();
+      } else if (
+        activeSseWorkspaces.length === 0 &&
+        pollStartScanGen === scanCacheGen
+      ) {
+        setScanCacheEntry(makeScanCacheKey(undefined), entries);
       }
 
       mockupFingerprints.clear();
       for (const [k, v] of nextFingerprints.entries()) {
         mockupFingerprints.set(k, v);
       }
+
+      if (!seedOnly) {
+        const nowMs = Date.now();
+        if (
+          !mockupActivityReconcileInFlight &&
+          nowMs - lastMockupActivityReconcileAtMs >=
+            MOCKUP_ACTIVITY_RECONCILE_INTERVAL_MS
+        ) {
+          void reconcileMockupSessionActivity(
+            entries,
+            new Map(nextFingerprints),
+            alreadyNotifiedIds,
+          );
+        }
+      }
     } catch {
       // Non-fatal mockup poll error
     } finally {
       mockupPollInFlight = false;
+      if (mockupPollPending && sseClients.size > 0 && !closed) {
+        mockupPollPending = false;
+        queueMicrotask(() => {
+          if (sseClients.size > 0 && !closed) {
+            void pollMockupChanges(false);
+          }
+        });
+      }
     }
   };
 
-  const collectAvailableMockupTargets = async (
+  const seedWorkspaceMockups = async (workspacePath: string): Promise<void> => {
+    if (sseClients.size === 0 || closed) return;
+    if (!isAuthorizedWorkspaceRoot(workspacePath, wsAuthOpts)) return;
+    try {
+      const resolvedWs = path.resolve(workspacePath);
+      const entries = await scanMockupEntries({
+        extraMockupDirs,
+        workspaceRoots: [resolvedWs],
+        workspace: resolvedWs,
+      });
+      if (sseClients.size === 0 || closed) return;
+      const watchPlan = await listConfiguredMockupWatchPlan({
+        priorityWorkspaceRoots: [resolvedWs],
+      });
+      attachWatchersForDirs(watchPlan.recursiveDirs, true);
+      attachWatchersForDirs(
+        entries.map((e) => e.abs_dir),
+        true,
+      );
+      attachWatchersForDirs(
+        entries.flatMap((e) => [
+          path.dirname(e.abs_dir),
+          ...(e.scan_root ? [e.scan_root] : []),
+        ]),
+        false,
+      );
+      attachWatchersForDirs(watchPlan.shallowDirs, false);
+      if (!SUPPORTS_RECURSIVE_WATCH) {
+        for (const e of entries) {
+          if (mockupWatchers.size >= MAX_MOCKUP_WATCHERS) break;
+          const nestedDirs = await collectLinuxNestedAssetDirs(e.abs_dir);
+          attachWatchersForDirs(nestedDirs, false);
+        }
+      }
+      for (const e of entries) {
+        if (mockupFingerprints.has(e.id)) continue;
+        const fp = await computeEntryFingerprint(e);
+        if (fp) {
+          mockupFingerprints.set(fp.id, fp);
+        }
+      }
+    } catch {
+      // Non-fatal workspace seed error
+    }
+  };
+
+  const collectDiscoveredSessionTargets = async (
+    wsRoot: string | undefined,
+    projectId: string,
+    normIde: string | undefined,
+    hasIdeFilter: boolean,
+  ): Promise<MockupChatTarget[]> => {
+    const sessKey = JSON.stringify([
+      wsRoot ? normalizeComparePath(path.resolve(wsRoot)) : "",
+      projectId.toLowerCase(),
+      normIde ?? "",
+    ]);
+    const nowMs = Date.now();
+    const cached = discoveredSessionTargetsCache.get(sessKey);
+    if (cached && nowMs - cached.atMs < AVAILABLE_TARGETS_CACHE_TTL_MS) {
+      return cached.targets;
+    }
+    const existingFlight = discoveredSessionTargetsInFlight.get(sessKey);
+    if (existingFlight && existingFlight.gen === discoveredSessionTargetsCacheGen) {
+      return existingFlight.promise;
+    }
+    const capturedGen = discoveredSessionTargetsCacheGen;
+    const promise = (async () => {
+      const out: MockupChatTarget[] = [];
+      const discoveredSessions = await aggregator
+        .discoverSessions({
+          ...(wsRoot ? { workspace: wsRoot } : {}),
+          ...(hasIdeFilter ? { ide: normIde } : {}),
+          limit: 20,
+        })
+        .catch(() => []);
+      const activeSessions = discoveredSessions
+        .filter((s) => {
+          if (
+            s.sessionId.startsWith("prompt-") ||
+            s.sessionId.startsWith("mcp-")
+          ) {
+            return false;
+          }
+          if (hasIdeFilter && s.ide.toLowerCase() !== normIde) return false;
+          if (wsRoot) {
+            const allWs = [
+              ...(s.workspacePath ? [s.workspacePath] : []),
+              ...s.workspaces,
+            ];
+            const wsMatch = allWs.some(
+              (w) => pathMatchesRoot(w, wsRoot) || pathMatchesRoot(wsRoot, w),
+            );
+            if (wsMatch) return true;
+          }
+          return (
+            Boolean(s.projectId) &&
+            s.projectId!.toLowerCase() === projectId.toLowerCase()
+          );
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+      const nowTargetMs = Date.now();
+      for (let si = 0; si < Math.min(8, activeSessions.length); si++) {
+        const s = activeSessions[si]!;
+        let snapAgents: RichSessionSnapshot["agents"] | undefined;
+        if (
+          si < 3 &&
+          (nowTargetMs - s.mtimeMs <= 10 * 60_000 || s.isMultiAgent)
+        ) {
+          const snap = await getSessionSnapshotCached(s).catch(() => null);
+          if (snap && snap.agents.length > 0) {
+            snapAgents = snap.agents;
+          }
+        }
+        if (snapAgents && snapAgents.length > 0) {
+          for (const ag of snapAgents) {
+            if (
+              !ag.id ||
+              ag.id === "human" ||
+              ag.id === "system" ||
+              ag.id === "doctor"
+            ) {
+              continue;
+            }
+            out.push({
+              agentId: ag.id,
+              agentLabel: ag.label || prettifyAgentLabel(ag.id),
+              sessionId: s.sessionId,
+              ide: s.ide,
+              status: ag.status,
+              source: "active_session",
+            });
+          }
+          continue;
+        }
+
+        const events = aggregator.pushBus.getSessionEvents(s.sessionId);
+        let foundInSession = false;
+        for (let i = events.length - 1; i >= 0; i--) {
+          const ev = events[i]!;
+          if (
+            ev.agentId &&
+            ev.agentId !== "human" &&
+            ev.agentId !== "system" &&
+            ev.agentId !== "doctor"
+          ) {
+            foundInSession = true;
+            out.push({
+              agentId: ev.agentId,
+              agentLabel: ev.agentLabel || prettifyAgentLabel(ev.agentId),
+              sessionId: s.sessionId,
+              ide: s.ide,
+              ...(s.status ? { status: s.status } : {}),
+              source: "active_session",
+            });
+          }
+        }
+        if (!foundInSession) {
+          out.push({
+            agentId: "root",
+            agentLabel: s.title || "Main Agent",
+            sessionId: s.sessionId,
+            ide: s.ide,
+            ...(s.status ? { status: s.status } : {}),
+            source: "active_session",
+          });
+        }
+      }
+      if (capturedGen === discoveredSessionTargetsCacheGen) {
+        discoveredSessionTargetsCache.set(sessKey, {
+          atMs: Date.now(),
+          targets: out,
+        });
+        while (discoveredSessionTargetsCache.size > 50) {
+          const oldest = discoveredSessionTargetsCache.keys().next().value;
+          if (oldest === undefined) break;
+          discoveredSessionTargetsCache.delete(oldest);
+        }
+      }
+      return out;
+    })().finally(() => {
+      if (discoveredSessionTargetsInFlight.get(sessKey)?.promise === promise) {
+        discoveredSessionTargetsInFlight.delete(sessKey);
+      }
+    });
+    discoveredSessionTargetsInFlight.set(sessKey, {
+      gen: capturedGen,
+      promise,
+    });
+    return promise;
+  };
+
+  const collectAvailableMockupTargetsUncached = async (
     entry: MockupEntry,
     chatMessages: ReadonlyArray<MockupChatMessage>,
     workspaceScope?: string,
@@ -2951,104 +3461,16 @@ export function createStudioServer(
       }
     }
 
-    // 3. Active workspace discovered sessions + live RichAgentNode statuses
+    // 3. Active workspace discovered sessions + live RichAgentNode statuses (cached briefly)
     const wsRoot = workspaceScope?.trim() || entry.scan_root;
-    const discoveredSessions = await aggregator
-      .discoverSessions({
-        ...(wsRoot ? { workspace: wsRoot } : {}),
-        ...(hasIdeFilter ? { ide: normIde } : {}),
-        limit: 20,
-      })
-      .catch(() => []);
-    const activeSessions = discoveredSessions
-      .filter((s) => {
-        if (s.sessionId.startsWith("prompt-") || s.sessionId.startsWith("mcp-")) {
-          return false;
-        }
-        if (hasIdeFilter && s.ide.toLowerCase() !== normIde) return false;
-        if (wsRoot) {
-          const allWs = [
-            ...(s.workspacePath ? [s.workspacePath] : []),
-            ...s.workspaces,
-          ];
-          const wsMatch = allWs.some(
-            (w) => pathMatchesRoot(w, wsRoot) || pathMatchesRoot(wsRoot, w),
-          );
-          if (wsMatch) return true;
-        }
-        return (
-          Boolean(s.projectId) &&
-          s.projectId!.toLowerCase() === entry.project.toLowerCase()
-        );
-      })
-      .sort((a, b) => b.mtimeMs - a.mtimeMs);
-
-    const nowTargetMs = Date.now();
-    for (let si = 0; si < Math.min(8, activeSessions.length); si++) {
-      const s = activeSessions[si]!;
-      let snapAgents: RichSessionSnapshot["agents"] | undefined;
-      if (
-        si < 3 &&
-        (nowTargetMs - s.mtimeMs <= 10 * 60_000 || s.isMultiAgent)
-      ) {
-        const snap = await getSessionSnapshotCached(s).catch(() => null);
-        if (snap && snap.agents.length > 0) {
-          snapAgents = snap.agents;
-        }
-      }
-      if (snapAgents && snapAgents.length > 0) {
-        for (const ag of snapAgents) {
-          if (
-            !ag.id ||
-            ag.id === "human" ||
-            ag.id === "system" ||
-            ag.id === "doctor"
-          ) {
-            continue;
-          }
-          pushTarget({
-            agentId: ag.id,
-            agentLabel: ag.label || prettifyAgentLabel(ag.id),
-            sessionId: s.sessionId,
-            ide: s.ide,
-            status: ag.status,
-            source: "active_session",
-          });
-        }
-        continue;
-      }
-
-      const events = aggregator.pushBus.getSessionEvents(s.sessionId);
-      let foundInSession = false;
-      for (let i = events.length - 1; i >= 0; i--) {
-        const ev = events[i]!;
-        if (
-          ev.agentId &&
-          ev.agentId !== "human" &&
-          ev.agentId !== "system" &&
-          ev.agentId !== "doctor"
-        ) {
-          foundInSession = true;
-          pushTarget({
-            agentId: ev.agentId,
-            agentLabel: ev.agentLabel || prettifyAgentLabel(ev.agentId),
-            sessionId: s.sessionId,
-            ide: s.ide,
-            ...(s.status ? { status: s.status } : {}),
-            source: "active_session",
-          });
-        }
-      }
-      if (!foundInSession) {
-        pushTarget({
-          agentId: "root",
-          agentLabel: s.title || "Main Agent",
-          sessionId: s.sessionId,
-          ide: s.ide,
-          ...(s.status ? { status: s.status } : {}),
-          source: "active_session",
-        });
-      }
+    const sessionTargets = await collectDiscoveredSessionTargets(
+      wsRoot,
+      entry.project,
+      normIde,
+      hasIdeFilter,
+    );
+    for (const st of sessionTargets) {
+      pushTarget(st);
     }
 
     // 4. .agent-team/team.yaml roster agents for that project/workspace
@@ -3062,9 +3484,11 @@ export function createStudioServer(
       teamRoot = wsRoot;
     }
     if (teamRoot) {
-      const team = await discoverTeamDetailsCached([teamRoot], teamRoot, 15_000).catch(
-        () => null,
-      );
+      const team = await discoverTeamDetailsCached(
+        [teamRoot],
+        teamRoot,
+        15_000,
+      ).catch(() => null);
       for (const r of team?.roster ?? []) {
         pushTarget({
           agentId: r.id,
@@ -3075,6 +3499,55 @@ export function createStudioServer(
     }
 
     return targets;
+  };
+
+  const collectAvailableMockupTargets = async (
+    entry: MockupEntry,
+    chatMessages: ReadonlyArray<MockupChatMessage>,
+    workspaceScope?: string,
+    ideFilter?: string,
+  ): Promise<MockupChatTarget[]> => {
+    const cacheKey = JSON.stringify([
+      entry.id,
+      workspaceScope?.trim()
+        ? normalizeComparePath(path.resolve(workspaceScope.trim()))
+        : "",
+      ideFilter?.trim().toLowerCase() ?? "",
+    ]);
+    const nowMs = Date.now();
+    const cached = availableTargetsCache.get(cacheKey);
+    if (cached && nowMs - cached.atMs < AVAILABLE_TARGETS_CACHE_TTL_MS) {
+      return cached.targets;
+    }
+    const existingFlight = availableTargetsInFlight.get(cacheKey);
+    if (existingFlight && existingFlight.gen === availableTargetsCacheGen) {
+      return existingFlight.promise;
+    }
+    const capturedGen = availableTargetsCacheGen;
+    const promise = collectAvailableMockupTargetsUncached(
+      entry,
+      chatMessages,
+      workspaceScope,
+      ideFilter,
+    )
+      .then((targets) => {
+        if (capturedGen === availableTargetsCacheGen) {
+          availableTargetsCache.set(cacheKey, { atMs: Date.now(), targets });
+          while (availableTargetsCache.size > 50) {
+            const oldest = availableTargetsCache.keys().next().value;
+            if (oldest === undefined) break;
+            availableTargetsCache.delete(oldest);
+          }
+        }
+        return targets;
+      })
+      .finally(() => {
+        if (availableTargetsInFlight.get(cacheKey)?.promise === promise) {
+          availableTargetsInFlight.delete(cacheKey);
+        }
+      });
+    availableTargetsInFlight.set(cacheKey, { gen: capturedGen, promise });
+    return promise;
   };
 
   const pushStateToClient = async (
@@ -3135,6 +3608,8 @@ export function createStudioServer(
 
   const onPushIngest = (events?: EnrichedEvent[]): void => {
     broadcastDebounced();
+    invalidateAvailableTargetsCache();
+    invalidateDiscoveredSessionTargetsCache();
     if (!events || events.length === 0) return;
     void (async () => {
       try {
@@ -3161,6 +3636,7 @@ export function createStudioServer(
     mirrorToMockupChat?: boolean;
   }): void => {
     broadcastDebounced();
+    invalidateAvailableTargetsCache();
     const prompt = ev?.prompt;
     if (!prompt?.mockupId) return;
 
@@ -3324,13 +3800,74 @@ export function createStudioServer(
     return computePreviewOrigin(reqHostHeader, boundHost, getActualPort(), req);
   };
 
+  type MockupPathLookup =
+    | { kind: "exact"; entry: MockupEntry }
+    | { kind: "asset"; entry: MockupEntry; relAsset: string }
+    | {
+        kind: "parent_matches";
+        matches: Array<{ entry: MockupEntry; parentPrefix: string }>;
+      }
+    | { kind: "none" };
+
+  const matchMockupPathInEntries = (
+    entries: MockupEntry[],
+    rest: string,
+  ): MockupPathLookup => {
+    const exact = entries.find((e) => e.id === rest);
+    if (exact) return { kind: "exact", entry: exact };
+
+    const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
+    for (const e of sorted) {
+      if (rest.startsWith(e.id + "/")) {
+        return {
+          kind: "asset",
+          entry: e,
+          relAsset: rest.slice(e.id.length + 1),
+        };
+      }
+    }
+
+    const parentMatches = findMostSpecificParentMockupMatches(sorted, rest);
+    if (parentMatches.length > 0) {
+      return { kind: "parent_matches", matches: parentMatches };
+    }
+    return { kind: "none" };
+  };
+
+  const findEntryForMockupPath = async (
+    rest: string,
+  ): Promise<MockupPathLookup> => {
+    const cached = await getCachedScanEntries();
+    const hit = matchMockupPathInEntries(cached, rest);
+    if (hit.kind !== "none") return hit;
+
+    const nowMs = Date.now();
+    for (const cachedWs of scanCacheByKey.values()) {
+      if (nowMs - cachedWs.atMs >= SCAN_CACHE_TTL_MS) continue;
+      const wsHit = matchMockupPathInEntries(cachedWs.entries, rest);
+      if (wsHit.kind !== "none") return wsHit;
+    }
+
+    const activeSseWorkspaces = getActiveAuthorizedSseWorkspaces();
+    if (activeSseWorkspaces.length > 0) {
+      const freshWithSse = await scanMockupEntries({
+        extraMockupDirs,
+        workspaceRoots: getMergedWatchWorkspaceRoots(activeSseWorkspaces),
+      });
+      return matchMockupPathInEntries(freshWithSse, rest);
+    }
+    const fresh = await getCachedScanEntries(undefined, { forceRefresh: true });
+    return matchMockupPathInEntries(fresh, rest);
+  };
+
   const serveMockupAssetOrHtml = async (
     res: ServerResponse,
-    mockupId: string,
+    target: string | MockupEntry,
     previewOrigin: string,
     relAsset?: string,
   ): Promise<void> => {
-    const entry = await findMockupById(mockupId);
+    const entry =
+      typeof target === "string" ? await findMockupById(target) : target;
     if (!entry) {
       sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
       return;
@@ -3551,48 +4088,52 @@ export function createStudioServer(
         return;
       }
 
-      const entries = await scanMockupEntries({
-        extraMockupDirs,
-        workspaceRoots: options.extraWorkspaces,
-      });
       const previewOrigin = getPreviewOrigin(req);
+      const lookup = await findEntryForMockupPath(rest);
 
-      const exact = entries.find((e) => e.id === rest);
-      if (exact) {
-        if (!verifyMockupCapabilityToken(mockupCapSecret, capToken, exact.id)) {
+      if (lookup.kind === "exact") {
+        if (
+          !verifyMockupCapabilityToken(
+            mockupCapSecret,
+            capToken,
+            lookup.entry.id,
+          )
+        ) {
           sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
           return;
         }
-        await serveMockupAssetOrHtml(res, exact.id, previewOrigin);
+        await serveMockupAssetOrHtml(res, lookup.entry, previewOrigin);
         return;
       }
 
-      const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
-      for (const e of sorted) {
-        if (rest.startsWith(e.id + "/")) {
-          if (!verifyMockupCapabilityToken(mockupCapSecret, capToken, e.id)) {
-            sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
-            return;
-          }
-          await serveMockupAssetOrHtml(
-            res,
-            e.id,
-            previewOrigin,
-            rest.slice(e.id.length + 1),
-          );
+      if (lookup.kind === "asset") {
+        if (
+          !verifyMockupCapabilityToken(
+            mockupCapSecret,
+            capToken,
+            lookup.entry.id,
+          )
+        ) {
+          sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
           return;
         }
+        await serveMockupAssetOrHtml(
+          res,
+          lookup.entry,
+          previewOrigin,
+          lookup.relAsset,
+        );
+        return;
       }
 
-      const parentMatches = findMostSpecificParentMockupMatches(sorted, rest);
-      if (parentMatches.length > 0) {
-        for (const m of parentMatches) {
+      if (lookup.kind === "parent_matches") {
+        for (const m of lookup.matches) {
           if (
             verifyMockupCapabilityToken(mockupCapSecret, capToken, m.entry.id)
           ) {
             await serveMockupAssetOrHtml(
               res,
-              m.entry.id,
+              m.entry,
               previewOrigin,
               rest.slice(m.parentPrefix.length),
             );
@@ -4551,6 +5092,16 @@ export function createStudioServer(
         lastPayloadHash: "",
       };
       const wasEmpty = sseClients.size === 0;
+      const hadWorkspaceSeeded =
+        !wsParam ||
+        [...sseClients].some(
+          (c) =>
+            !c.res.writableEnded &&
+            !c.res.destroyed &&
+            c.workspace &&
+            (pathMatchesRoot(wsParam, c.workspace) ||
+              pathMatchesRoot(c.workspace, wsParam)),
+        );
       sseClients.add(client);
 
       req.on("close", () => {
@@ -4559,6 +5110,8 @@ export function createStudioServer(
 
       if (wasEmpty) {
         await pollMockupChanges(true);
+      } else if (!hadWorkspaceSeeded && wsParam) {
+        await seedWorkspaceMockups(wsParam);
       }
 
       await pushStateToClient(client, true);
@@ -6687,6 +7240,19 @@ export function createStudioServer(
       }
       const projectParam = url.searchParams.get("project") ?? undefined;
       const ideParam = url.searchParams.get("ide") ?? undefined;
+      const selectedIdParam = url.searchParams.get("id") ?? undefined;
+      let prefetchedEntries = await getCachedScanEntries(workspaceParam);
+      if (
+        selectedIdParam?.trim() &&
+        !resolveMockupTarget(selectedIdParam, prefetchedEntries, {
+          projectId: projectParam,
+          workspacePath: workspaceParam,
+        })
+      ) {
+        prefetchedEntries = await getCachedScanEntries(workspaceParam, {
+          forceRefresh: true,
+        });
+      }
       const activePrompts = aggregator.promptBridge
         .listPending({
           workspace: workspaceParam,
@@ -6699,11 +7265,12 @@ export function createStudioServer(
         workspace: workspaceParam,
         project: projectParam,
         ide: ideParam,
-        selectedId: url.searchParams.get("id") ?? undefined,
+        selectedId: selectedIdParam,
         activePrompts,
         getActivity: (mockupId, ide) =>
           mockupActivity.getActivity(mockupId, ide),
         capabilitySecret: mockupCapSecret,
+        prefetchedEntries,
       });
       sendJsonScoped(res, 200, result);
       return;
@@ -6771,14 +7338,34 @@ export function createStudioServer(
       }
 
       try {
-        await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
+        const realDir = await assertMockupDirSafe(
+          entry.abs_dir,
+          entry.scan_root,
+        );
+        const fileCheck = await assertContainedRegularEntry(
+          realDir,
+          entry.file_path,
+          "file",
+        );
+        if (fileCheck.status === "symlink" || fileCheck.status === "escape") {
+          throw new MockupChatSecurityError(
+            403,
+            "Mockup file containment check failed",
+          );
+        }
         const summary = await readMockupChatSummary(entry, {
           limit,
           unreadOnly,
         });
-        const hydrated = await hydrateMockup(entry, false, {
-          capabilitySecret: mockupCapSecret,
-        });
+        const [fp, displayName] = await Promise.all([
+          fileCheck.status === "ok"
+            ? computeEntryFingerprint(entry, {
+                refreshStub: true,
+                realBaseDir: realDir,
+              })
+            : Promise.resolve(null),
+          readMockupDisplayName(entry),
+        ]);
         const pending = aggregator.promptBridge
           .listPending({
             mockupId: entry.id,
@@ -6801,11 +7388,11 @@ export function createStudioServer(
             mockup: {
               id: entry.id,
               slug: entry.slug,
-              name: hydrated?.name ?? entry.slug,
+              name: displayName,
               project: entry.project,
               rel_path: entry.rel_path,
-              mtime: hydrated?.mtime ?? 0,
-              is_stub: Boolean(hydrated?.is_stub ?? entry.is_stub),
+              mtime: fp ? fp.assetMtimeMs / 1000 : 0,
+              is_stub: Boolean(fp ? fp.isStub : entry.is_stub),
               chat_mtime: summary.chatMtimeSec,
               unread_count: summary.unreadCount,
             },
@@ -7150,6 +7737,8 @@ export function createStudioServer(
                 }
               : {}),
           });
+          invalidateScanCache();
+          invalidateAvailableTargetsCache();
 
           if (delivery === "answered_prompt" && resolvedPrompt) {
             const promptRec = aggregator.promptBridge.getRecord(
@@ -7236,6 +7825,8 @@ export function createStudioServer(
             ? { markPriorHumanReadByAgentId: agentAuthorId }
             : {}),
         });
+        invalidateScanCache();
+        invalidateAvailableTargetsCache();
         notifyMockupChanged(entry.id, ["chat"], {
           slug: entry.slug,
           projectId: entry.project,
@@ -7349,6 +7940,8 @@ export function createStudioServer(
           upToEpochMs: data.upToEpochMs,
         });
         if (readRes.markedCount > 0) {
+          invalidateScanCache();
+          invalidateAvailableTargetsCache();
           const fallback = !data.sessionId
             ? await resolveFallbackSessionHint(
                 data.workspace ?? entry.scan_root,
@@ -7540,7 +8133,8 @@ export function createStudioServer(
         throw err;
       }
 
-      cachedScanEntries = null;
+      invalidateScanCache();
+      invalidateAvailableTargetsCache();
       let entry =
         (await resolveMockupEntryByTarget(stubRes.relPath, {
           project: resolvedProject.projectId ?? data.project,
@@ -7585,11 +8179,17 @@ export function createStudioServer(
       if (fp) {
         mockupFingerprints.set(fp.id, fp);
       }
-      attachWatchersForDirs([
-        entry.abs_dir,
-        path.dirname(entry.abs_dir),
-        ...(entry.scan_root ? [entry.scan_root] : []),
-      ]);
+      const stubParentDir = path.dirname(entry.abs_dir);
+      const recursiveStubDirs =
+        entry.scan_root &&
+        normalizeComparePath(stubParentDir) !== normalizeComparePath(entry.scan_root)
+          ? [stubParentDir, entry.abs_dir]
+          : [entry.abs_dir];
+      attachWatchersForDirs(recursiveStubDirs, true);
+      attachWatchersForDirs(
+        [stubParentDir, ...(entry.scan_root ? [entry.scan_root] : [])],
+        false,
+      );
 
       const scopedActivity = mockupActivity.getActivity(entry.id, data.ide);
       const allActivity = mockupActivity.getActivity(entry.id);
@@ -7673,9 +8273,13 @@ export function createStudioServer(
           return;
         }
       }
+      if (!resolvedEntry) {
+        sendBytes(res, 404, "text/plain; charset=utf-8", "Mockup Not Found");
+        return;
+      }
       await serveMockupAssetOrHtml(
         res,
-        id,
+        resolvedEntry,
         getPreviewOrigin(req),
         asset,
       );
@@ -7688,20 +8292,16 @@ export function createStudioServer(
         sendBytes(res, 403, "text/plain; charset=utf-8", "Forbidden");
         return;
       }
-      const entries = await scanMockupEntries({
-        extraMockupDirs,
-        workspaceRoots: options.extraWorkspaces,
-      });
       const previewOrigin = getPreviewOrigin(req);
-      const exact = entries.find((e) => e.id === rest);
-      if (exact) {
+      const lookup = await findEntryForMockupPath(rest);
+      if (lookup.kind === "exact") {
         if (
           !isAuthenticated &&
           (!legacyMockupCap ||
             !verifyMockupCapabilityToken(
               mockupCapSecret,
               legacyMockupCap,
-              exact.id,
+              lookup.entry.id,
             ))
         ) {
           sendJsonScoped(
@@ -7712,45 +8312,41 @@ export function createStudioServer(
           );
           return;
         }
-        await serveMockupAssetOrHtml(res, exact.id, previewOrigin);
+        await serveMockupAssetOrHtml(res, lookup.entry, previewOrigin);
         return;
       }
-      const sorted = [...entries].sort((a, b) => b.id.length - a.id.length);
-      for (const e of sorted) {
-        if (rest.startsWith(e.id + "/")) {
-          if (
-            !isAuthenticated &&
-            (!legacyMockupCap ||
-              !verifyMockupCapabilityToken(
-                mockupCapSecret,
-                legacyMockupCap,
-                e.id,
-              ))
-          ) {
-            sendJsonScoped(
-              res,
-              401,
-              { ok: false, error: "Unauthorized" },
-              { "WWW-Authenticate": "Bearer" },
-            );
-            return;
-          }
-          await serveMockupAssetOrHtml(
+      if (lookup.kind === "asset") {
+        if (
+          !isAuthenticated &&
+          (!legacyMockupCap ||
+            !verifyMockupCapabilityToken(
+              mockupCapSecret,
+              legacyMockupCap,
+              lookup.entry.id,
+            ))
+        ) {
+          sendJsonScoped(
             res,
-            e.id,
-            previewOrigin,
-            rest.slice(e.id.length + 1),
+            401,
+            { ok: false, error: "Unauthorized" },
+            { "WWW-Authenticate": "Bearer" },
           );
           return;
         }
+        await serveMockupAssetOrHtml(
+          res,
+          lookup.entry,
+          previewOrigin,
+          lookup.relAsset,
+        );
+        return;
       }
-      const parentMatches = findMostSpecificParentMockupMatches(sorted, rest);
-      if (parentMatches.length > 0) {
-        for (const m of parentMatches) {
+      if (lookup.kind === "parent_matches") {
+        for (const m of lookup.matches) {
           if (isAuthenticated) {
             await serveMockupAssetOrHtml(
               res,
-              m.entry.id,
+              m.entry,
               previewOrigin,
               rest.slice(m.parentPrefix.length),
             );
@@ -7766,7 +8362,7 @@ export function createStudioServer(
           ) {
             await serveMockupAssetOrHtml(
               res,
-              m.entry.id,
+              m.entry,
               previewOrigin,
               rest.slice(m.parentPrefix.length),
             );
@@ -7915,6 +8511,8 @@ export function createStudioServer(
             ? { markPriorHumanReadByAgentId: targetAgentId ?? "agent" }
             : {}),
         });
+        invalidateScanCache();
+        invalidateAvailableTargetsCache();
         if (delivery === "answered_prompt" && answeredPrompt) {
           const needsFallback =
             Boolean(cand?.autoAttributed) ||
@@ -8522,7 +9120,9 @@ export function createStudioServer(
     aggregator.promptBridge.off("change", onPromptChange);
     teardownMockupWatchers();
     snapshotCacheBySession.clear();
-    cachedScanEntries = null;
+    invalidateScanCache();
+    invalidateAvailableTargetsCache();
+    invalidateDiscoveredSessionTargetsCache();
     mockupActivity.clear();
     aggregator.dispose();
     if (debounceTimer) {
@@ -8547,7 +9147,9 @@ export function createStudioServer(
       server.closeIdleConnections?.();
     });
     snapshotCacheBySession.clear();
-    cachedScanEntries = null;
+    invalidateScanCache();
+    invalidateAvailableTargetsCache();
+    invalidateDiscoveredSessionTargetsCache();
     mockupActivity.clear();
   };
 
