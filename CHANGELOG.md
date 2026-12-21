@@ -5,6 +5,20 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.1] - 2026-12-21
+
+### Fixed
+- **Backend Mockup Scan Caching, Serving Performance & Auto-Reload (`BUG-65`):**
+  - Added cached mockup scan/hydration in `src/server/mockups.ts` (`readTeamManifestMockupsDirs` + per-target hydration cache), eliminated double-scan serving in `src/server/http-server.ts`, switched chat target resolution to lightweight metadata lookups, fingerprinted depth-2 mockup assets, and fixed workspace-scoped SSE + recursive `fs.watch` auto-reload reliability.
+- **Frontend Optimistic Mockup Switching & Reconnect Token Refresh (`BUG-66`):**
+  - Updated `web/src/views/Mockups.ts` with 0ms optimistic mockup switching guarded by `loadSeq` cancellation, worktree-aware SSE reload acceptance, and automatic `capToken` refresh on SSE reconnect after connection drops.
+  - Added unit tests in `tests/unit/mockups.test.ts` and `tests/unit/web-mockups.test.ts`.
+
+### Changed
+- **Model Index Audit & SemVer Lockstep:**
+  - Model index audited by `model-specialist` — up to date (`2026-12-21`).
+  - Bumped `0.37.1` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `README.md` (`SECURITY.md` lists `0.37.x`).
+
 ## [0.37.0] - 2026-12-20
 
 ### Added

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.37.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.37.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -231,7 +231,7 @@ flowchart LR
 | [Security Hardening Spec](docs/specs/security-hardening.md) | Five-boundary defense-in-depth security specification (Bearer auth, isolated mockup sandbox, containment, Workspace Trust, launcher/hooks). |
 | [Telemetry & Efficiency Hardening Spec](docs/specs/telemetry-efficiency-hardening.md) | Arg-aware `toolSignature`, fresh-token efficiency thresholds, grouped UI agent pills, quiet `CP0` runner, and 2-strike hook guardrails. |
 | [Tier 1 & Tier 2 Agent Skill Upgrades Spec](docs/specs/tier1-tier2-skill-upgrades.md) | Closed-layer spec for `ui-lint`, `graphify` AST/SVG adapter, `--skill-packs` presets, skill anti-rationalization tables, and backend mockup containment cleanup. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.37.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.37.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |
