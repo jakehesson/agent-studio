@@ -2245,6 +2245,9 @@ export function normalizeMockupEntry(raw: unknown): MockupEntry | null {
     ...(activePrompt !== undefined ? { active_prompt: activePrompt } : {}),
     ...(chatMessages !== undefined ? { chat_messages: chatMessages } : {}),
     ...(activity !== undefined ? { activity } : {}),
+    ...(r.controls && typeof r.controls === "object"
+      ? { controls: r.controls as MockupEntry["controls"] }
+      : {}),
   };
 }
 
@@ -2279,7 +2282,60 @@ export async function fetchMockups(
     .map(normalizeProjectEntry)
     .filter((p): p is RegisteredProject => p !== null);
 
-  return { mockups, projects };
+  const viewports =
+    data.viewports && typeof data.viewports === "object"
+      ? (data.viewports as MockupsApiResponse["viewports"])
+      : undefined;
+  const viewportsWritable =
+    typeof data.viewportsWritable === "boolean"
+      ? data.viewportsWritable
+      : undefined;
+
+  return {
+    mockups,
+    projects,
+    ...(viewports ? { viewports } : {}),
+    ...(viewportsWritable !== undefined ? { viewportsWritable } : {}),
+  };
+}
+
+export async function fetchMockupViewports(params?: {
+  project?: string;
+  workspace?: string;
+  embed?: boolean;
+}): Promise<import("./types.js").MockupViewportsApiResponse> {
+  return fetchJson<import("./types.js").MockupViewportsApiResponse>(
+    `/api/mockups/viewports${qs({
+      project: params?.project || undefined,
+      workspace: params?.workspace || undefined,
+      embed: params?.embed ? "1" : undefined,
+    })}`
+  );
+}
+
+export async function patchMockupViewports(body: {
+  project?: string;
+  workspace?: string;
+  embed?: boolean;
+  selected?: string[];
+  defaultPreset?: string;
+  defaultScale?: import("./types.js").MockupViewportScale;
+  customPresets?: import("./types.js").MockupViewportPreset[];
+  reset?: boolean;
+}): Promise<import("./types.js").MockupViewportsApiResponse> {
+  const { embed, ...payload } = body;
+  return fetchJson<import("./types.js").MockupViewportsApiResponse>(
+    `/api/mockups/viewports${qs({
+      project: body.project || undefined,
+      workspace: body.workspace || undefined,
+      embed: embed ? "1" : undefined,
+    })}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export async function postMockupFeedback(payload: {

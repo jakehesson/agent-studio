@@ -716,6 +716,56 @@ export interface MockupSseEvent {
   activity?: MockupAgentActivity;
 }
 
+export interface MockupControlOption {
+  value: string;
+  label: string;
+}
+
+export type MockupControl =
+  | {
+      id: string;
+      label: string;
+      type: "segmented" | "select";
+      options: MockupControlOption[];
+      default: string;
+      attr?: string;
+      shortcut?: string;
+    }
+  | {
+      id: string;
+      label: string;
+      type: "toggle";
+      default: boolean;
+      attr?: string;
+      shortcut?: string;
+    }
+  | {
+      id: string;
+      label: string;
+      type: "range";
+      min: number;
+      max: number;
+      step?: number;
+      unit?: string;
+      default: number;
+      attr?: string;
+      cssVar?: string;
+    };
+
+export interface MockupControlsBadge {
+  label: string;
+  tone?: "info" | "warn" | "ok" | "accent";
+}
+
+export interface MockupControlsConfig {
+  schemaVersion: 1;
+  title?: string;
+  subtitle?: string;
+  hints?: string[];
+  badge?: MockupControlsBadge;
+  controls: MockupControl[];
+}
+
 export interface MockupEntry {
   id: string;
   slug?: string;
@@ -736,14 +786,59 @@ export interface MockupEntry {
   active_prompt?: PendingHumanPrompt | null;
   chat_messages?: MockupChatMessage[];
   activity?: MockupAgentActivity | null;
+  controls?: MockupControlsConfig | null;
 }
 
 export type MockupItem = MockupEntry;
 export type HydratedMockup = MockupEntry;
 
+export type ViewportCategory =
+  | "mobile"
+  | "foldable"
+  | "tablet"
+  | "handheld"
+  | "desktop"
+  | "custom";
+
+export interface MockupViewportPreset {
+  id: string;
+  label: string;
+  shortLabel?: string;
+  category: ViewportCategory;
+  width: number | "100%";
+  height?: number | "100%";
+  foldCrease?: boolean;
+  devicePixelRatio?: number;
+  rotatable?: boolean;
+}
+
+export type MockupViewportScale = "fit" | "fit-width" | number;
+
+export interface ResolvedProjectMockupViewports {
+  selected: string[];
+  defaultPreset: string;
+  defaultScale: MockupViewportScale;
+  customPresets: MockupViewportPreset[];
+  presets: MockupViewportPreset[];
+  scaleOptions: MockupViewportScale[];
+  source: "team-yaml" | "default" | "local";
+}
+
+export interface MockupViewportsApiResponse {
+  ok: boolean;
+  projectId: string | null;
+  workspaceRoot: string | null;
+  writable: boolean;
+  teamYamlExists: boolean;
+  viewports: ResolvedProjectMockupViewports;
+  error?: string;
+}
+
 export interface MockupsApiResponse {
   mockups: MockupEntry[];
   projects?: RegisteredProject[];
+  viewports?: ResolvedProjectMockupViewports;
+  viewportsWritable?: boolean;
 }
 
 export interface MockupChatResponse {

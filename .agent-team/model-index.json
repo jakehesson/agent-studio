@@ -24,7 +24,7 @@
     },
     "ux-designer": {
       "tier": "reasoning",
-      "rationale": "Layout audits, visual hierarchy, multimodal UI inspection, and Z Fold 7 ergonomics.",
+      "rationale": "Layout audits, visual hierarchy, multimodal UI inspection, and configured viewport ergonomics.",
       "multimodalPreferred": true
     },
     "backend-engineer": {

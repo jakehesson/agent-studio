@@ -1,4 +1,7 @@
-import { fetchMockups } from "../api.js";
+import {
+  fetchMockups,
+  patchMockupViewports,
+} from "../api.js";
 import {
   MockupSessionChat,
   isIdeAllowedInEmbed,
@@ -13,29 +16,42 @@ import type {
   MockupElementContext,
   MockupEntry,
   MockupSseEvent,
+  MockupViewportPreset,
+  MockupViewportScale,
   ReplyCapabilities,
   ReplyToHostRequest,
   ReplyToHostResult,
+  ResolvedProjectMockupViewports,
   SessionSnapshot,
+  ViewportCategory,
 } from "../types.js";
 import { copyTextSafe, escHtml } from "../utils.js";
 import { createMockupInspector, type MockupInspectorHandle } from "../utils/mockupInspector.js";
+import {
+  BUILTIN_MOCKUP_VIEWPORT_PRESETS,
+  VIEWPORT_CATEGORY_LABELS,
+  canonicalizeViewportPresetId,
+  clampScaleValue,
+  computeEffectiveScale,
+  createDefaultViewportConfig,
+  formatScaleLabel,
+  formatViewportChatTag,
+  formatViewportReadout,
+  getEffectiveDimensions,
+  loadLocalViewportConfig,
+  mergeViewportConfig,
+  normalizeScaleOption,
+  saveLocalViewportConfig,
+  slugifyViewportId,
+} from "../utils/mockupViewports.js";
 import {
   attachMockupThreePaneResizers,
   type PanelResizerHandle,
 } from "../utils/panelResizer.js";
 
-const PRESETS: Array<{
-  id: ViewportPreset;
-  fullLabel: string;
-  shortLabel: string;
-  readout: string;
-  width: string;
-}> = [
-  { id: "cover", fullLabel: "390px Fold Cover", shortLabel: "390px", readout: "390px · Fold Cover", width: "390px" },
-  { id: "open", fullLabel: "780px Fold Open", shortLabel: "780px", readout: "780px · Fold Open", width: "780px" },
-  { id: "desktop", fullLabel: "100% Desktop", shortLabel: "100%", readout: "100% · Desktop", width: "100%" },
-];
+const BUILTIN_PRESET_IDS = new Set(
+  BUILTIN_MOCKUP_VIEWPORT_PRESETS.map((p) => p.id)
+);
 
 type MkIconName =
   | "mockups"
@@ -47,7 +63,12 @@ type MkIconName =
   | "check"
   | "external"
   | "close"
-  | "alert";
+  | "alert"
+  | "sliders"
+  | "rotate"
+  | "zoom"
+  | "plus"
+  | "trash";
 
 const MK_ICON_PATHS: Record<MkIconName, string> = {
   mockups: '<rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M8.5 3.5v13M3 7.5h5.5"/>',
@@ -60,6 +81,11 @@ const MK_ICON_PATHS: Record<MkIconName, string> = {
   external: '<path d="M11.5 3.5h5v5M16.5 3.5L9.5 10.5M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"/>',
   close: '<path d="M5 5l10 10M15 5L5 15"/>',
   alert: '<circle cx="10" cy="10" r="7"/><path d="M10 6.5v4.3M10 13.5h.01"/>',
+  sliders: '<path d="M3.5 6h13M3.5 10h13M3.5 14h13"/><circle cx="7" cy="6" r="1.5" fill="var(--surface-1)"/><circle cx="13" cy="10" r="1.5" fill="var(--surface-1)"/><circle cx="9" cy="14" r="1.5" fill="var(--surface-1)"/>',
+  rotate: '<rect x="4" y="6" width="8" height="10.5" rx="1.5"/><path d="M12 10h3a1.5 1.5 0 0 1 1.5 1.5v3.5A1.5 1.5 0 0 1 15 16.5h-3M14.5 3.5a4 4 0 0 1 2 3.5M16.5 7l-1.5-1.2M16.5 7l1.2-1.5"/>',
+  zoom: '<circle cx="9" cy="9" r="5"/><path d="M12.8 12.8l3.7 3.7M9 6.8v4.4M6.8 9h4.4"/>',
+  plus: '<path d="M10 4.5v11M4.5 10h11"/>',
+  trash: '<path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6M6.5 6l.5 9.5a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9L13.5 6"/>',
 };
 
 function mkIcon(name: MkIconName, size = 15, className = ""): string {
@@ -189,7 +215,21 @@ export class MockupsView {
   private mockups: MockupEntry[] = [];
   private selectedId: string | null = null;
   private pendingUrlSessionId = "";
-  private preset: ViewportPreset = "desktop";
+  private viewportConfig: ResolvedProjectMockupViewports = createDefaultViewportConfig();
+  private viewportsWritable = false;
+  private lastViewportProjectKey: string | null = null;
+  private preset: ViewportPreset = "desktop-1920";
+  private scale: MockupViewportScale = "fit";
+  private rotated = false;
+  private vpDialogCategory: ViewportCategory | "all" = "all";
+  private vpDialogQuery = "";
+  private vpDraftSelected = new Set<string>();
+  private vpDraftDefaultPreset = "desktop-1920";
+  private vpDraftDefaultScale: MockupViewportScale = "fit";
+  private vpDraftCustomPresets: MockupViewportPreset[] = [];
+  private vpSaving = false;
+  private stageResizeObserver: ResizeObserver | null = null;
+  private controlValuesByMockup = new Map<string, Record<string, string | boolean | number>>();
   private coverPane: CoverMockupPane = "canvas";
   private galleryCollapsed = false;
   private galleryQuery = "";
@@ -236,8 +276,23 @@ export class MockupsView {
   private galleryDialogEl: HTMLDialogElement | null = null;
   private galleryDialogListEl: HTMLElement | null = null;
   private iframeEl: HTMLIFrameElement | null = null;
+  private iframeStageEl: HTMLElement | null = null;
+  private frameScaleWrapEl: HTMLElement | null = null;
   private frameShellEl: HTMLElement | null = null;
   private foldGuideEl: HTMLElement | null = null;
+  private presetBarEl: HTMLElement | null = null;
+  private rotateBtnEl: HTMLButtonElement | null = null;
+  private scaleTriggerEl: HTMLButtonElement | null = null;
+  private scaleTriggerLabelEl: HTMLElement | null = null;
+  private scalePopoverEl: HTMLElement | null = null;
+  private scaleRangeEl: HTMLInputElement | null = null;
+  private scaleInputEl: HTMLInputElement | null = null;
+  private vpConfigBtnEl: HTMLButtonElement | null = null;
+  private vpDialogEl: HTMLDialogElement | null = null;
+  private vpDialogBodyEl: HTMLElement | null = null;
+  private vpDialogSubtitleEl: HTMLElement | null = null;
+  private vpDialogStatusEl: HTMLElement | null = null;
+  private controlsBarEl: HTMLElement | null = null;
   private stagePathLabelEl: HTMLElement | null = null;
   private stageDimLabelEl: HTMLElement | null = null;
   private stageTitleEl: HTMLElement | null = null;
@@ -309,6 +364,8 @@ export class MockupsView {
       window.removeEventListener("message", this.onBridgeMessage);
       this.bridgeMessageBound = false;
     }
+    this.stageResizeObserver?.disconnect();
+    this.stageResizeObserver = null;
     this.resizers?.destroy();
     this.resizers = null;
     this.inspector?.destroy();
@@ -326,8 +383,23 @@ export class MockupsView {
     this.stubBannerDismissEl = null;
     this.gallerySearchEl = null;
     this.iframeEl = null;
+    this.iframeStageEl = null;
+    this.frameScaleWrapEl = null;
     this.frameShellEl = null;
     this.foldGuideEl = null;
+    this.presetBarEl = null;
+    this.rotateBtnEl = null;
+    this.scaleTriggerEl = null;
+    this.scaleTriggerLabelEl = null;
+    this.scalePopoverEl = null;
+    this.scaleRangeEl = null;
+    this.scaleInputEl = null;
+    this.vpConfigBtnEl = null;
+    this.vpDialogEl = null;
+    this.vpDialogBodyEl = null;
+    this.vpDialogSubtitleEl = null;
+    this.vpDialogStatusEl = null;
+    this.controlsBarEl = null;
     this.stagePathLabelEl = null;
     this.stageDimLabelEl = null;
     this.rawLinkEl = null;
@@ -494,6 +566,7 @@ export class MockupsView {
       if (seq !== this.loadSeq) return;
       this.lastListRefreshAt = Date.now();
       this.mockups = res.mockups;
+      this.applyProjectViewportConfig(res.viewports, res.viewportsWritable);
       const matched = matchMockupByTarget(this.mockups, this.selectedId);
       if (matched) {
         this.selectedId = matched.id;
@@ -980,20 +1053,70 @@ export class MockupsView {
               </div>
 
               <div class="mockups-stage-controls" role="toolbar" aria-label="Preview stage controls">
-                <div class="preset-bar" role="group" aria-label="Viewport size presets">
-                  ${PRESETS.map(
-                    (p) => `
-                      <button
-                        type="button"
-                        class="preset-btn ${p.id === this.preset ? "active" : ""}"
-                        data-preset="${p.id}"
-                        aria-pressed="${p.id === this.preset ? "true" : "false"}"
-                      >
-                        <span class="preset-lbl-full">${escHtml(p.fullLabel)}</span>
-                        <span class="preset-lbl-short">${escHtml(p.shortLabel)}</span>
-                      </button>
-                    `
-                  ).join("")}
+                <div class="preset-bar" role="group" aria-label="Viewport size presets" data-mockup-preset-bar>
+                  ${this.renderPresetButtonsHtml()}
+                </div>
+
+                <div class="mk-viewport-tools" role="group" aria-label="Viewport orientation, scale, and configuration">
+                  <button type="button" class="btn-ghost is-icon mk-rotate-btn"
+                    data-mockup-rotate aria-pressed="false"
+                    aria-label="Rotate viewport orientation"
+                    title="Rotate portrait / landscape">
+                    ${mkIcon("rotate", 14)}
+                  </button>
+
+                  <button type="button" class="btn-ghost mk-scale-btn"
+                    data-mockup-scale-trigger
+                    popovertarget="mk-scale-popover"
+                    aria-label="Adjust preview scale"
+                    title="Preview scale &amp; custom zoom">
+                    ${mkIcon("zoom", 13)}
+                    <span class="mk-scale-label" data-mockup-scale-label>Fit · 100%</span>
+                  </button>
+
+                  <div id="mk-scale-popover" popover="auto" class="mk-scale-popover" data-mockup-scale-popover>
+                    <div class="mk-scale-pop-head">
+                      <span class="mk-scale-pop-title">Preview Scale</span>
+                      <button type="button" class="btn-ghost btn-xs" data-mockup-scale-opt="fit">Fit</button>
+                    </div>
+                    <div class="mk-scale-chips" role="group" aria-label="Preset scale levels">
+                      ${this.viewportConfig.scaleOptions
+                        .map((opt) => {
+                          const key =
+                            opt === "fit" || opt === "fit-width"
+                              ? opt
+                              : String(Math.round(opt * 100));
+                          const label =
+                            opt === "fit"
+                              ? "Fit"
+                              : opt === "fit-width"
+                                ? "Fit W"
+                                : `${Math.round(opt * 100)}%`;
+                          return `<button type="button" class="mk-scale-chip" data-mockup-scale-opt="${key}" aria-pressed="false">${label}</button>`;
+                        })
+                        .join("")}
+                    </div>
+                    <div class="mk-scale-custom-row">
+                      <button type="button" class="btn-ghost is-icon mk-scale-step" data-mockup-scale-step="-10" aria-label="Decrease scale 10%" title="Zoom out 10%">−</button>
+                      <input type="range" class="mk-scale-range" data-mockup-scale-range min="10" max="300" step="5" value="100" aria-label="Custom scale percentage" />
+                      <button type="button" class="btn-ghost is-icon mk-scale-step" data-mockup-scale-step="10" aria-label="Increase scale 10%" title="Zoom in 10%">+</button>
+                    </div>
+                    <div class="mk-scale-input-row">
+                      <label class="mk-scale-input-lbl" for="mk-scale-pct-input">Custom</label>
+                      <div class="mk-scale-pct-wrap">
+                        <input id="mk-scale-pct-input" type="number" class="mk-scale-pct-input" data-mockup-scale-input min="10" max="300" step="5" value="100" />
+                        <span class="mk-scale-pct-suffix">%</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button type="button" class="btn-ghost mk-vp-config-btn"
+                    data-mockup-vp-config-btn aria-haspopup="dialog"
+                    aria-label="Configure project viewports"
+                    title="Configure form factors &amp; default scale for this project">
+                    ${mkIcon("sliders", 14)}
+                    <span class="stage-action-label">Viewports</span>
+                  </button>
                 </div>
 
                 <div class="mockups-stage-actions">
@@ -1020,16 +1143,19 @@ export class MockupsView {
               </div>
             </header>
 
+            <div class="mk-controls-bar" data-mockup-controls-bar hidden
+              role="region" aria-label="Mockup configuration controls"></div>
+
             <div class="mockups-pin-banner" role="status" hidden data-mockup-pin-banner>
               <span><strong>Inspect DOM element:</strong> click any element inside the preview to attach its selector &amp; bounds to Session Chat.</span>
               <button type="button" class="btn-ghost btn-sm" data-mockup-pin-cancel>Cancel (Esc)</button>
             </div>
 
-            <div class="iframe-stage" role="region" tabindex="0"
+            <div class="iframe-stage" data-mockup-iframe-stage role="region" tabindex="0"
               aria-label="Sandboxed HTML mockup preview">
               <div class="stage-preset-readout">
                 <span class="stage-preset-path" data-mockup-stage-path></span>
-                <span class="stage-preset-dim" data-mockup-stage-dim>100% · Desktop</span>
+                <span class="stage-preset-dim" data-mockup-stage-dim>100% · Responsive (100%)</span>
               </div>
               <div class="mockup-stage-fallback" data-mockup-stage-fallback role="alert" hidden>
                 <p class="mockup-stage-fallback-title">Preview blocked or unavailable</p>
@@ -1040,10 +1166,12 @@ export class MockupsView {
                   Retry
                 </button>
               </div>
-              <div class="mockup-frame-shell" data-mockup-frame-shell>
-                <div class="canvas-fold-guide" data-mockup-fold-guide hidden aria-hidden="true"></div>
-                <iframe class="mockup-frame" sandbox="allow-scripts"
-                  title="Mockup preview" src="about:blank"></iframe>
+              <div class="mockup-frame-scale-wrap" data-mockup-scale-wrap>
+                <div class="mockup-frame-shell" data-mockup-frame-shell>
+                  <div class="canvas-fold-guide" data-mockup-fold-guide hidden aria-hidden="true"></div>
+                  <iframe class="mockup-frame" sandbox="allow-scripts"
+                    title="Mockup preview" src="about:blank"></iframe>
+                </div>
               </div>
             </div>
           </div>
@@ -1067,6 +1195,31 @@ export class MockupsView {
             <div class="sheet-body mockup-list" data-mk-gallery-dlg-list></div>
           </div>
         </dialog>
+
+        <dialog class="mk-vp-dialog" closedby="any"
+          aria-labelledby="mk-vp-dlg-title" data-mockup-vp-dialog>
+          <div class="sheet-shell mk-vp-shell">
+            <div class="sheet-head mk-vp-head">
+              <div class="mk-vp-head-copy">
+                <h1 id="mk-vp-dlg-title" class="msc-sheet-h1">Project Viewports</h1>
+                <p class="mk-vp-subtitle muted" data-mk-vp-subtitle>
+                  Choose form factors &amp; default scale for this project.
+                </p>
+              </div>
+              <button type="button" class="sheet-close" data-mk-vp-dlg-close autofocus
+                aria-label="Close viewport settings">${mkIcon("close", 15)}</button>
+            </div>
+            <div class="mk-vp-body" data-mk-vp-body></div>
+            <div class="mk-vp-foot">
+              <span class="mk-vp-status muted" data-mk-vp-status role="status"></span>
+              <div class="mk-vp-foot-actions">
+                <button type="button" class="btn-ghost" data-mk-vp-reset>Reset Defaults</button>
+                <button type="button" class="btn-ghost" data-mk-vp-cancel>Cancel</button>
+                <button type="button" class="btn-primary" data-mk-vp-save>Save Viewports</button>
+              </div>
+            </div>
+          </div>
+        </dialog>
       </div>
     `;
 
@@ -1082,8 +1235,23 @@ export class MockupsView {
     this.galleryDialogEl = this.root.querySelector("[data-mockups-gallery-dialog]");
     this.galleryDialogListEl = this.root.querySelector("[data-mk-gallery-dlg-list]");
     this.iframeEl = this.root.querySelector(".mockup-frame");
+    this.iframeStageEl = this.root.querySelector("[data-mockup-iframe-stage]");
+    this.frameScaleWrapEl = this.root.querySelector("[data-mockup-scale-wrap]");
     this.frameShellEl = this.root.querySelector("[data-mockup-frame-shell]");
     this.foldGuideEl = this.root.querySelector("[data-mockup-fold-guide]");
+    this.presetBarEl = this.root.querySelector("[data-mockup-preset-bar]");
+    this.rotateBtnEl = this.root.querySelector("[data-mockup-rotate]");
+    this.scaleTriggerEl = this.root.querySelector("[data-mockup-scale-trigger]");
+    this.scaleTriggerLabelEl = this.root.querySelector("[data-mockup-scale-label]");
+    this.scalePopoverEl = this.root.querySelector("[data-mockup-scale-popover]");
+    this.scaleRangeEl = this.root.querySelector("[data-mockup-scale-range]");
+    this.scaleInputEl = this.root.querySelector("[data-mockup-scale-input]");
+    this.vpConfigBtnEl = this.root.querySelector("[data-mockup-vp-config-btn]");
+    this.vpDialogEl = this.root.querySelector("[data-mockup-vp-dialog]");
+    this.vpDialogBodyEl = this.root.querySelector("[data-mk-vp-body]");
+    this.vpDialogSubtitleEl = this.root.querySelector("[data-mk-vp-subtitle]");
+    this.vpDialogStatusEl = this.root.querySelector("[data-mk-vp-status]");
+    this.controlsBarEl = this.root.querySelector("[data-mockup-controls-bar]");
     this.stagePathLabelEl = this.root.querySelector("[data-mockup-stage-path]");
     this.stageDimLabelEl = this.root.querySelector("[data-mockup-stage-dim]");
     this.stageTitleEl = this.root.querySelector("[data-mockup-title]");
@@ -1333,33 +1501,135 @@ export class MockupsView {
     bindGalleryClick(this.sidebarListEl);
     bindGalleryClick(this.galleryDialogListEl);
 
-    // Presets (update iframe width + fold crease guide + chat chip in place)
-    this.root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = btn.dataset.preset as ViewportPreset | undefined;
-        if (!p) return;
-        this.preset = p;
-        const meta = PRESETS.find((x) => x.id === p) ?? PRESETS[2]!;
-        if (this.iframeEl) {
-          this.iframeEl.style.width = meta.width;
-        }
-        if (this.frameShellEl) {
-          this.frameShellEl.style?.setProperty?.("--frame-w", meta.width);
-        }
-        if (this.foldGuideEl) {
-          this.foldGuideEl.hidden = p !== "open" || Boolean(this.iframeEl?.hidden);
-        }
-        if (this.stageDimLabelEl) {
-          this.stageDimLabelEl.textContent = meta.readout;
-        }
-        this.root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
-          const isAct = b.dataset.preset === p;
-          b.classList.toggle("active", isAct);
-          b.setAttribute("aria-pressed", isAct ? "true" : "false");
-        });
-        this.sessionChat?.setViewportPreset(p);
-      });
+    // Presets (delegated click handler so dynamic per-project preset changes work immediately)
+    this.presetBarEl?.addEventListener("click", (ev) => {
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-preset]");
+      const rawId = btn?.dataset.preset;
+      if (!rawId) return;
+      this.selectViewportPreset(rawId);
     });
+
+    // Rotate portrait / landscape toggle
+    this.rotateBtnEl?.addEventListener("click", () => {
+      const activePreset = this.getActiveViewportPreset();
+      const dims = getEffectiveDimensions(activePreset, this.rotated);
+      if (!dims.canRotate) return;
+      this.rotated = !this.rotated;
+      this.applyViewportAndScale();
+      this.announce(
+        `Viewport rotated to ${this.rotated ? "landscape" : "portrait"} (${activePreset.label}).`
+      );
+    });
+
+    // Scale popover positioning fallback when CSS Anchor Positioning is unavailable
+    this.scalePopoverEl?.addEventListener("toggle", (ev) => {
+      const toggleEv = ev as Event & { newState?: string };
+      if (toggleEv.newState !== "open") return;
+      const supportsAnchor =
+        typeof CSS !== "undefined" &&
+        typeof CSS.supports === "function" &&
+        CSS.supports("position-area", "block-end");
+      if (supportsAnchor || !this.scaleTriggerEl || !this.scalePopoverEl) return;
+      const t = this.scaleTriggerEl.getBoundingClientRect();
+      const m = this.scalePopoverEl.getBoundingClientRect();
+      const below = t.bottom + m.height + 8 <= window.innerHeight;
+      this.scalePopoverEl.style.top = `${Math.max(8, below ? t.bottom + 6 : t.top - m.height - 6)}px`;
+      this.scalePopoverEl.style.left = `${Math.max(8, Math.min(t.right - m.width, window.innerWidth - m.width - 8))}px`;
+    });
+
+    // Scale popover preset chips & step buttons
+    this.scalePopoverEl?.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      const optBtn = target?.closest<HTMLButtonElement>("[data-mockup-scale-opt]");
+      if (optBtn) {
+        const raw = optBtn.dataset.mockupScaleOpt;
+        if (raw) {
+          this.setScale(normalizeScaleOption(raw));
+        }
+        return;
+      }
+      const stepBtn = target?.closest<HTMLButtonElement>("[data-mockup-scale-step]");
+      if (stepBtn) {
+        const deltaPct = Number(stepBtn.dataset.mockupScaleStep ?? "0");
+        if (Number.isFinite(deltaPct) && deltaPct !== 0) {
+          const curPct = Math.round(this.getCurrentEffectiveScale() * 100);
+          const nextPct = Math.max(10, Math.min(300, curPct + deltaPct));
+          this.setScale(clampScaleValue(nextPct / 100));
+        }
+      }
+    });
+
+    this.scaleRangeEl?.addEventListener("input", () => {
+      const val = Number(this.scaleRangeEl?.value ?? "100");
+      if (Number.isFinite(val)) {
+        this.setScale(clampScaleValue(val / 100));
+      }
+    });
+
+    this.scaleInputEl?.addEventListener("change", () => {
+      const val = Number(this.scaleInputEl?.value ?? "100");
+      if (Number.isFinite(val)) {
+        this.setScale(clampScaleValue(val / 100));
+      }
+    });
+
+    // Project Viewport Configurator Dialog
+    this.vpConfigBtnEl?.addEventListener("click", () => {
+      this.openViewportConfigDialog();
+    });
+    this.root.querySelector("[data-mk-vp-dlg-close]")?.addEventListener("click", () => {
+      this.closeViewportConfigDialog();
+    });
+    this.root.querySelector("[data-mk-vp-cancel]")?.addEventListener("click", () => {
+      this.closeViewportConfigDialog();
+    });
+    this.root.querySelector("[data-mk-vp-reset]")?.addEventListener("click", () => {
+      void this.resetProjectViewports();
+    });
+    this.root.querySelector("[data-mk-vp-save]")?.addEventListener("click", () => {
+      void this.saveProjectViewports();
+    });
+    this.vpDialogEl?.addEventListener("click", (ev) => {
+      if (ev.target === this.vpDialogEl) {
+        this.closeViewportConfigDialog();
+      }
+    });
+    this.vpDialogBodyEl?.addEventListener("click", (ev) => {
+      this.handleViewportDialogClick(ev);
+    });
+    this.vpDialogBodyEl?.addEventListener("change", (ev) => {
+      this.handleViewportDialogChange(ev);
+    });
+    this.vpDialogBodyEl?.addEventListener("input", (ev) => {
+      const target = ev.target as HTMLInputElement | null;
+      if (target?.matches("[data-mk-vp-search]")) {
+        this.vpDialogQuery = target.value;
+        this.renderViewportDialogGridOnly();
+      }
+    });
+
+    // Studio-hosted Mockup Controls Bar interactions
+    this.controlsBarEl?.addEventListener("click", (ev) => {
+      this.handleMockupControlClick(ev);
+    });
+    this.controlsBarEl?.addEventListener("change", (ev) => {
+      this.handleMockupControlChange(ev);
+    });
+    this.controlsBarEl?.addEventListener("input", (ev) => {
+      this.handleMockupControlInput(ev);
+    });
+
+    // ResizeObserver for live "Fit" / "Fit W" scaling
+    if (typeof ResizeObserver !== "undefined" && this.iframeStageEl) {
+      this.stageResizeObserver = new ResizeObserver(() => {
+        if (this.scale === "fit" || this.scale === "fit-width") {
+          this.applyViewportAndScale();
+        }
+      });
+      this.stageResizeObserver.observe(this.iframeStageEl);
+    }
+
+    this.applyViewportAndScale();
 
     // Copy Path (non-disabled data-copied="true" + live status announcement)
     this.copyPathBtnEl?.addEventListener("click", () => {
@@ -1665,6 +1935,7 @@ export class MockupsView {
           // Ignore detached iframe
         }
       }
+      this.pushMockupControlsToIframe(null);
     }
   };
 
@@ -1703,32 +1974,30 @@ export class MockupsView {
     if (this.iframeEl) {
       this.iframeEl.hidden = blocked;
     }
+    if (this.frameScaleWrapEl) {
+      this.frameScaleWrapEl.hidden = blocked;
+    }
     if (this.frameShellEl) {
       this.frameShellEl.hidden = blocked;
     }
     if (this.foldGuideEl) {
-      this.foldGuideEl.hidden = blocked || this.preset !== "open";
+      const activePreset = this.getActiveViewportPreset();
+      this.foldGuideEl.hidden = blocked || !activePreset.foldCrease;
     }
   }
 
   private syncStageHeaderAndIframe(active: MockupEntry): void {
-    const meta = PRESETS.find((p) => p.id === this.preset) ?? PRESETS[2]!;
     if (this.stageTitleEl) {
       this.stageTitleEl.textContent = active.slug || active.title || active.fileName;
     }
     if (this.stagePathLabelEl) {
       this.stagePathLabelEl.textContent = active.relPath || active.fileName;
     }
-    if (this.stageDimLabelEl) {
-      this.stageDimLabelEl.textContent = meta.readout;
-    }
-    if (this.frameShellEl) {
-      this.frameShellEl.style?.setProperty?.("--frame-w", meta.width);
-    }
     const safeUrl = resolveSafeMockupUrl(active);
     this.syncStageSecurityAndActions(safeUrl);
+    this.renderMockupControlsBar(active);
+    this.applyViewportAndScale();
     if (this.iframeEl) {
-      this.iframeEl.style.width = meta.width;
       this.iframeEl.title = active.title || active.fileName;
 
       const assetMtime = active.mtimeMs ?? 0;
@@ -2107,6 +2376,1006 @@ export class MockupsView {
       this.announce("Copied addressable mockup link to clipboard.");
     } else {
       this.announce("Failed to copy link.");
+    }
+  }
+
+  private getViewportProjectKey(): string {
+    const active = this.getActiveMockup();
+    return (
+      this.currentWorkspace.trim() ||
+      this.currentProject.trim() ||
+      active?.projectId?.trim() ||
+      "default"
+    );
+  }
+
+  private applyProjectViewportConfig(
+    serverConfig?: ResolvedProjectMockupViewports,
+    writable?: boolean
+  ): void {
+    const projectKey = this.getViewportProjectKey();
+    if (writable !== undefined) {
+      this.viewportsWritable = writable;
+    }
+
+    let next: ResolvedProjectMockupViewports;
+    if (serverConfig && serverConfig.source === "team-yaml") {
+      next = mergeViewportConfig(serverConfig, "team-yaml");
+    } else {
+      const local = loadLocalViewportConfig(projectKey);
+      if (local) {
+        next = local;
+      } else if (serverConfig) {
+        next = mergeViewportConfig(serverConfig, serverConfig.source ?? "default");
+      } else {
+        next = createDefaultViewportConfig();
+      }
+    }
+
+    this.viewportConfig = next;
+    const switchedProject = projectKey !== this.lastViewportProjectKey;
+    if (switchedProject) {
+      this.lastViewportProjectKey = projectKey;
+      this.preset = canonicalizeViewportPresetId(next.defaultPreset);
+      this.scale = next.defaultScale;
+      this.rotated = false;
+    } else if (!this.findViewportPreset(this.preset)) {
+      this.preset = canonicalizeViewportPresetId(next.defaultPreset);
+      this.rotated = false;
+    }
+
+    if (this.shellMounted) {
+      this.renderPresetBar();
+      this.applyViewportAndScale();
+    }
+  }
+
+  private findViewportPreset(id: string): MockupViewportPreset | undefined {
+    const canonical = canonicalizeViewportPresetId(id);
+    return this.viewportConfig.presets.find((p) => p.id === canonical);
+  }
+
+  private getActiveViewportPreset(): MockupViewportPreset {
+    return (
+      this.findViewportPreset(this.preset) ??
+      this.findViewportPreset(this.viewportConfig.defaultPreset) ??
+      this.viewportConfig.presets[0] ??
+      BUILTIN_MOCKUP_VIEWPORT_PRESETS[0]!
+    );
+  }
+
+  private renderPresetButtonsHtml(): string {
+    const activeId = this.getActiveViewportPreset().id;
+    const selectedPresets = this.viewportConfig.selected
+      .map((id) => this.findViewportPreset(id))
+      .filter((p): p is MockupViewportPreset => Boolean(p));
+    const list =
+      selectedPresets.length > 0
+        ? selectedPresets
+        : [this.getActiveViewportPreset()];
+
+    return list
+      .map((p) => {
+        const isAct = p.id === activeId;
+        const dimBadge =
+          typeof p.width === "number"
+            ? `${p.width}px`
+            : "100%";
+        const short = p.shortLabel || dimBadge;
+        return `
+          <button
+            type="button"
+            class="preset-btn ${isAct ? "active" : ""}"
+            data-preset="${escHtml(p.id)}"
+            aria-pressed="${isAct ? "true" : "false"}"
+            title="${escHtml(p.label)} (${escHtml(
+              typeof p.width === "number"
+                ? typeof p.height === "number"
+                  ? `${p.width}×${p.height}px`
+                  : `${p.width}px`
+                : "100% fluid"
+            )})"
+          >
+            <span class="preset-lbl-full">${escHtml(p.label)}</span>
+            <span class="preset-lbl-short">${escHtml(short)}</span>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  private renderPresetBar(): void {
+    if (!this.presetBarEl) return;
+    this.presetBarEl.innerHTML = this.renderPresetButtonsHtml();
+  }
+
+  private selectViewportPreset(rawId: string): void {
+    const canonical = canonicalizeViewportPresetId(rawId);
+    const next = this.findViewportPreset(canonical);
+    if (!next) return;
+    this.preset = next.id;
+    const dims = getEffectiveDimensions(next, this.rotated);
+    if (!dims.canRotate) {
+      this.rotated = false;
+    }
+    this.applyViewportAndScale();
+  }
+
+  private setScale(nextScale: MockupViewportScale): void {
+    this.scale = nextScale;
+    this.applyViewportAndScale();
+  }
+
+  private getCurrentEffectiveScale(): number {
+    const preset = this.getActiveViewportPreset();
+    const stageW = this.iframeStageEl?.clientWidth || 960;
+    const stageH = this.iframeStageEl?.clientHeight || 720;
+    return computeEffectiveScale({
+      preset,
+      rotated: this.rotated,
+      scale: this.scale,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    }).effectiveScale;
+  }
+
+  private applyViewportAndScale(): void {
+    const preset = this.getActiveViewportPreset();
+    const dims = getEffectiveDimensions(preset, this.rotated);
+    const stageW = this.iframeStageEl?.clientWidth || 960;
+    const stageH = this.iframeStageEl?.clientHeight || 720;
+    const computed = computeEffectiveScale({
+      preset,
+      rotated: this.rotated,
+      scale: this.scale,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    });
+
+    const isScaled = Math.abs(computed.effectiveScale - 1) > 0.001;
+    const widthCss = typeof dims.width === "number" ? `${dims.width}px` : "100%";
+    const heightCss = typeof dims.height === "number" ? `${dims.height}px` : "100%";
+
+    if (this.frameScaleWrapEl) {
+      if (computed.scaledWidthPx !== null) {
+        this.frameScaleWrapEl.style.width = `${computed.scaledWidthPx}px`;
+      } else {
+        this.frameScaleWrapEl.style.width = "100%";
+      }
+      if (computed.scaledHeightPx !== null) {
+        this.frameScaleWrapEl.style.height = `${computed.scaledHeightPx}px`;
+        this.frameScaleWrapEl.style.minHeight = `${computed.scaledHeightPx}px`;
+        this.frameScaleWrapEl.style.flex = "0 0 auto";
+      } else {
+        this.frameScaleWrapEl.style.height = "";
+        this.frameScaleWrapEl.style.minHeight = "";
+        this.frameScaleWrapEl.style.flex = "1 0 auto";
+      }
+    }
+
+    if (this.frameShellEl) {
+      this.frameShellEl.style?.setProperty?.("--frame-w", widthCss);
+      if (isScaled) {
+        this.frameShellEl.style.position = "absolute";
+        this.frameShellEl.style.top = "0";
+        this.frameShellEl.style.left = "0";
+        if (dims.width === "100%") {
+          const invPct = `${(100 / computed.effectiveScale).toFixed(2)}%`;
+          this.frameShellEl.style.width = invPct;
+          this.frameShellEl.style.height = invPct;
+        } else {
+          this.frameShellEl.style.width = widthCss;
+          this.frameShellEl.style.height =
+            typeof dims.height === "number"
+              ? heightCss
+              : `${(100 / computed.effectiveScale).toFixed(2)}%`;
+        }
+        this.frameShellEl.style.transform = `scale(${computed.effectiveScale})`;
+        this.frameShellEl.style.transformOrigin = "top left";
+      } else {
+        this.frameShellEl.style.position = "relative";
+        this.frameShellEl.style.top = "";
+        this.frameShellEl.style.left = "";
+        this.frameShellEl.style.width = widthCss;
+        this.frameShellEl.style.height =
+          typeof dims.height === "number" ? heightCss : "100%";
+        this.frameShellEl.style.transform = "";
+        this.frameShellEl.style.transformOrigin = "";
+      }
+    }
+
+    if (this.iframeEl) {
+      this.iframeEl.style.width = "100%";
+      this.iframeEl.style.height = "100%";
+    }
+
+    if (this.foldGuideEl) {
+      this.foldGuideEl.hidden =
+        !preset.foldCrease || Boolean(this.iframeEl?.hidden);
+    }
+
+    if (this.stageDimLabelEl) {
+      this.stageDimLabelEl.textContent = formatViewportReadout(
+        preset,
+        this.rotated,
+        this.scale,
+        computed.effectiveScale
+      );
+    }
+
+    if (this.rotateBtnEl) {
+      this.rotateBtnEl.disabled = !dims.canRotate;
+      this.rotateBtnEl.setAttribute(
+        "aria-pressed",
+        this.rotated && dims.canRotate ? "true" : "false"
+      );
+      this.rotateBtnEl.classList.toggle("active", this.rotated && dims.canRotate);
+    }
+
+    if (this.scaleTriggerLabelEl) {
+      this.scaleTriggerLabelEl.textContent = formatScaleLabel(
+        this.scale,
+        computed.effectiveScale
+      );
+    }
+
+    const pct = Math.round(computed.effectiveScale * 100);
+    if (this.scaleRangeEl) {
+      this.scaleRangeEl.value = String(pct);
+    }
+    if (this.scaleInputEl) {
+      this.scaleInputEl.value = String(pct);
+    }
+
+    if (this.scalePopoverEl) {
+      const activeKey =
+        this.scale === "fit" || this.scale === "fit-width"
+          ? this.scale
+          : String(pct);
+      this.scalePopoverEl
+        .querySelectorAll<HTMLButtonElement>("[data-mockup-scale-opt]")
+        .forEach((btn) => {
+          const isAct = btn.dataset.mockupScaleOpt === activeKey;
+          btn.classList.toggle("active", isAct);
+          btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+        });
+    }
+
+    this.presetBarEl
+      ?.querySelectorAll<HTMLButtonElement>("[data-preset]")
+      .forEach((b) => {
+        const isAct = b.dataset.preset === preset.id;
+        b.classList.toggle("active", isAct);
+        b.setAttribute("aria-pressed", isAct ? "true" : "false");
+      });
+
+    const chatLabel = formatViewportChatTag(
+      preset,
+      this.rotated,
+      this.scale,
+      computed.effectiveScale
+    );
+    this.sessionChat?.setViewportPreset(preset.id, chatLabel);
+  }
+
+  private openViewportConfigDialog(): void {
+    if (!this.vpDialogEl) return;
+    this.vpDialogCategory = "all";
+    this.vpDialogQuery = "";
+    this.vpDraftSelected = new Set(this.viewportConfig.selected);
+    this.vpDraftDefaultPreset = this.viewportConfig.defaultPreset;
+    this.vpDraftDefaultScale = this.viewportConfig.defaultScale;
+    this.vpDraftCustomPresets = this.viewportConfig.customPresets.map((p) => ({ ...p }));
+    if (this.vpDialogStatusEl) {
+      this.vpDialogStatusEl.textContent = "";
+    }
+    if (this.vpDialogSubtitleEl) {
+      const projLabel =
+        this.currentProject ||
+        this.getActiveMockup()?.projectId ||
+        "Current Project";
+      this.vpDialogSubtitleEl.textContent = this.viewportsWritable
+        ? `Project "${projLabel}" · saves to .agent-team/team.yaml`
+        : `Project "${projLabel}" · saves in browser storage (add .agent-team/team.yaml to share with team)`;
+    }
+    this.renderViewportConfigDialogBody();
+    if (!this.vpDialogEl.open) {
+      if (typeof this.vpDialogEl.showModal === "function") {
+        this.vpDialogEl.showModal();
+      } else {
+        this.vpDialogEl.setAttribute("open", "");
+      }
+    }
+  }
+
+  private closeViewportConfigDialog(): void {
+    if (!this.vpDialogEl) return;
+    if (this.vpDialogEl.open && typeof this.vpDialogEl.close === "function") {
+      this.vpDialogEl.close();
+    } else {
+      this.vpDialogEl.removeAttribute("open");
+    }
+    this.vpConfigBtnEl?.focus();
+  }
+
+  private getDraftAllPresets(): MockupViewportPreset[] {
+    const map = new Map<string, MockupViewportPreset>();
+    for (const p of BUILTIN_MOCKUP_VIEWPORT_PRESETS) {
+      map.set(p.id, p);
+    }
+    for (const p of this.vpDraftCustomPresets) {
+      map.set(p.id, p);
+    }
+    return [...map.values()];
+  }
+
+  private renderViewportDialogGridHtml(): string {
+    const q = this.vpDialogQuery.trim().toLowerCase();
+    const all = this.getDraftAllPresets().filter((p) => {
+      if (this.vpDialogCategory !== "all" && p.category !== this.vpDialogCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.label.toLowerCase().includes(q) ||
+        p.id.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        String(p.width).includes(q)
+      );
+    });
+
+    if (all.length === 0) {
+      return `<p class="mk-vp-empty muted">No form factors match the current filter.</p>`;
+    }
+
+    return all
+      .map((p) => {
+        const checked = this.vpDraftSelected.has(p.id);
+        const isDefault = this.vpDraftDefaultPreset === p.id;
+        const isCustom = !BUILTIN_PRESET_IDS.has(p.id);
+        const dimText =
+          typeof p.width === "number"
+            ? typeof p.height === "number"
+              ? `${p.width} × ${p.height}`
+              : `${p.width}px`
+            : "100% fluid";
+        return `
+          <div class="mk-vp-card ${checked ? "is-selected" : ""}" data-mk-vp-card="${escHtml(p.id)}">
+            <label class="mk-vp-card-check">
+              <input type="checkbox" data-mk-vp-toggle="${escHtml(p.id)}" ${checked ? "checked" : ""} />
+              <span class="mk-vp-card-main">
+                <span class="mk-vp-card-title">${escHtml(p.label)}</span>
+                <span class="mk-vp-card-meta">
+                  <span class="mk-vp-card-dim">${escHtml(dimText)}</span>
+                  ${
+                    p.devicePixelRatio && p.devicePixelRatio !== 1
+                      ? `<span class="tech-tag">@${escHtml(String(p.devicePixelRatio))}x</span>`
+                      : ""
+                  }
+                  <span class="tech-tag">${escHtml(VIEWPORT_CATEGORY_LABELS[p.category])}</span>
+                  ${p.foldCrease ? `<span class="tech-tag is-drafting">Hinge</span>` : ""}
+                </span>
+              </span>
+            </label>
+            <div class="mk-vp-card-actions">
+              <button type="button" class="btn-ghost btn-xs mk-vp-default-btn ${isDefault ? "active" : ""}"
+                data-mk-vp-set-default="${escHtml(p.id)}"
+                aria-pressed="${isDefault ? "true" : "false"}"
+                title="Set as default form factor for this project">
+                ${isDefault ? "Default" : "Set Default"}
+              </button>
+              ${
+                isCustom
+                  ? `<button type="button" class="btn-ghost is-icon btn-xs mk-vp-del-btn"
+                      data-mk-vp-del-custom="${escHtml(p.id)}"
+                      aria-label="Delete custom preset ${escHtml(p.label)}"
+                      title="Remove custom form factor">${mkIcon("trash", 13)}</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  private renderViewportDialogGridOnly(): void {
+    const grid = this.vpDialogBodyEl?.querySelector("[data-mk-vp-grid]");
+    if (grid) {
+      grid.innerHTML = this.renderViewportDialogGridHtml();
+    }
+  }
+
+  private renderViewportConfigDialogBody(): void {
+    if (!this.vpDialogBodyEl) return;
+    const categories: Array<ViewportCategory | "all"> = [
+      "all",
+      "foldable",
+      "mobile",
+      "tablet",
+      "handheld",
+      "desktop",
+      "custom",
+    ];
+    const scaleVal =
+      this.vpDraftDefaultScale === "fit" || this.vpDraftDefaultScale === "fit-width"
+        ? this.vpDraftDefaultScale
+        : String(Math.round(this.vpDraftDefaultScale * 100));
+    const isCustomScale =
+      scaleVal !== "fit" &&
+      scaleVal !== "fit-width" &&
+      !["25", "50", "75", "100", "125", "150", "200"].includes(scaleVal);
+
+    this.vpDialogBodyEl.innerHTML = `
+      <div class="mk-vp-defaults-bar">
+        <div class="mk-vp-default-field">
+          <label class="mk-vp-field-lbl" for="mk-vp-default-scale">Default Scale</label>
+          <div class="mk-vp-scale-select-row">
+            <select id="mk-vp-default-scale" class="mk-vp-select" data-mk-vp-default-scale>
+              <option value="fit" ${scaleVal === "fit" ? "selected" : ""}>Fit screen (contain)</option>
+              <option value="fit-width" ${scaleVal === "fit-width" ? "selected" : ""}>Fit width</option>
+              <option value="25" ${scaleVal === "25" ? "selected" : ""}>25%</option>
+              <option value="50" ${scaleVal === "50" ? "selected" : ""}>50%</option>
+              <option value="75" ${scaleVal === "75" ? "selected" : ""}>75%</option>
+              <option value="100" ${scaleVal === "100" ? "selected" : ""}>100%</option>
+              <option value="125" ${scaleVal === "125" ? "selected" : ""}>125%</option>
+              <option value="150" ${scaleVal === "150" ? "selected" : ""}>150%</option>
+              <option value="200" ${scaleVal === "200" ? "selected" : ""}>200%</option>
+              <option value="custom" ${isCustomScale ? "selected" : ""}>Custom %</option>
+            </select>
+            <input type="number" class="mk-vp-input mk-vp-custom-scale-input"
+              data-mk-vp-default-scale-custom min="10" max="300" step="5"
+              value="${scaleVal === "fit" || scaleVal === "fit-width" ? "100" : escHtml(scaleVal)}"
+              ${isCustomScale ? "" : "hidden"}
+              aria-label="Custom default scale percentage" />
+          </div>
+        </div>
+        <div class="mk-vp-selected-summary">
+          <span class="mk-vp-field-lbl">Selected in Toolbar</span>
+          <span class="tech-tag">${this.vpDraftSelected.size} active</span>
+        </div>
+      </div>
+
+      <div class="mk-vp-filter-row">
+        <div class="mk-vp-cat-tabs" role="tablist" aria-label="Form factor categories">
+          ${categories
+            .map(
+              (cat) => `
+            <button type="button" class="g-chip ${this.vpDialogCategory === cat ? "active" : ""}"
+              data-mk-vp-cat="${cat}"
+              aria-pressed="${this.vpDialogCategory === cat ? "true" : "false"}">
+              ${escHtml(VIEWPORT_CATEGORY_LABELS[cat])}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+        <div class="mk-search-wrap mk-vp-search-wrap">
+          ${mkIcon("search", 13, "mk-search-ico")}
+          <input type="search" class="mk-search-input" data-mk-vp-search
+            placeholder="Filter devices…" value="${escHtml(this.vpDialogQuery)}"
+            aria-label="Filter viewport form factors" />
+        </div>
+      </div>
+
+      <div class="mk-vp-grid" data-mk-vp-grid>
+        ${this.renderViewportDialogGridHtml()}
+      </div>
+
+      <div class="mk-vp-custom-builder">
+        <div class="mk-vp-custom-head">
+          <span class="mk-vp-field-lbl">Add Custom Form Factor</span>
+        </div>
+        <div class="mk-vp-custom-fields">
+          <input type="text" class="mk-vp-input" data-mk-vp-new-label placeholder="Name (e.g. Kiosk 1080p)" maxlength="80" aria-label="Custom form factor name" />
+          <input type="number" class="mk-vp-input mk-vp-num" data-mk-vp-new-w placeholder="Width px" min="200" max="7680" aria-label="Custom width in pixels" />
+          <input type="number" class="mk-vp-input mk-vp-num" data-mk-vp-new-h placeholder="Height px (opt)" min="200" max="4320" aria-label="Custom height in pixels" />
+          <label class="mk-vp-crease-check">
+            <input type="checkbox" data-mk-vp-new-crease />
+            <span>Hinge</span>
+          </label>
+          <button type="button" class="btn-ghost" data-mk-vp-add-custom>
+            ${mkIcon("plus", 13)}
+            <span>Add</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  private handleViewportDialogClick(ev: Event): void {
+    const target = ev.target as HTMLElement | null;
+    const catBtn = target?.closest<HTMLButtonElement>("[data-mk-vp-cat]");
+    if (catBtn) {
+      const cat = catBtn.dataset.mkVpCat as ViewportCategory | "all" | undefined;
+      if (cat) {
+        this.vpDialogCategory = cat;
+        this.renderViewportConfigDialogBody();
+      }
+      return;
+    }
+
+    const defBtn = target?.closest<HTMLButtonElement>("[data-mk-vp-set-default]");
+    if (defBtn) {
+      const id = defBtn.dataset.mkVpSetDefault;
+      if (id) {
+        this.vpDraftDefaultPreset = id;
+        this.vpDraftSelected.add(id);
+        this.renderViewportConfigDialogBody();
+      }
+      return;
+    }
+
+    const delBtn = target?.closest<HTMLButtonElement>("[data-mk-vp-del-custom]");
+    if (delBtn) {
+      const id = delBtn.dataset.mkVpDelCustom;
+      if (id) {
+        this.vpDraftCustomPresets = this.vpDraftCustomPresets.filter((p) => p.id !== id);
+        this.vpDraftSelected.delete(id);
+        if (this.vpDraftDefaultPreset === id) {
+          this.vpDraftDefaultPreset = [...this.vpDraftSelected][0] ?? "desktop-1920";
+        }
+        this.renderViewportConfigDialogBody();
+      }
+      return;
+    }
+
+    const addBtn = target?.closest<HTMLButtonElement>("[data-mk-vp-add-custom]");
+    if (addBtn) {
+      const labelEl = this.vpDialogBodyEl?.querySelector<HTMLInputElement>("[data-mk-vp-new-label]");
+      const wEl = this.vpDialogBodyEl?.querySelector<HTMLInputElement>("[data-mk-vp-new-w]");
+      const hEl = this.vpDialogBodyEl?.querySelector<HTMLInputElement>("[data-mk-vp-new-h]");
+      const creaseEl = this.vpDialogBodyEl?.querySelector<HTMLInputElement>("[data-mk-vp-new-crease]");
+      const label = labelEl?.value.trim() ?? "";
+      const width = Number.parseInt(wEl?.value ?? "", 10);
+      const heightRaw = hEl?.value.trim() ?? "";
+      const height = heightRaw ? Number.parseInt(heightRaw, 10) : undefined;
+      if (!label || !Number.isFinite(width) || width < 200 || width > 7680) {
+        if (this.vpDialogStatusEl) {
+          this.vpDialogStatusEl.textContent = "Enter a name and width between 200 and 7680 px.";
+        }
+        return;
+      }
+      if (height !== undefined && (!Number.isFinite(height) || height < 200 || height > 4320)) {
+        if (this.vpDialogStatusEl) {
+          this.vpDialogStatusEl.textContent = "Height must be between 200 and 4320 px.";
+        }
+        return;
+      }
+      const id = slugifyViewportId(label);
+      const preset: MockupViewportPreset = {
+        id,
+        label,
+        shortLabel: `${width}px`,
+        category: "custom",
+        width,
+        ...(height ? { height, rotatable: width !== height } : {}),
+        ...(creaseEl?.checked ? { foldCrease: true } : {}),
+      };
+      this.vpDraftCustomPresets = [
+        ...this.vpDraftCustomPresets.filter((p) => p.id !== id),
+        preset,
+      ];
+      this.vpDraftSelected.add(id);
+      if (this.vpDialogStatusEl) {
+        this.vpDialogStatusEl.textContent = `Added custom preset "${label}".`;
+      }
+      this.renderViewportConfigDialogBody();
+    }
+  }
+
+  private handleViewportDialogChange(ev: Event): void {
+    const target = ev.target as HTMLElement | null;
+    if (target instanceof HTMLInputElement && target.dataset.mkVpToggle) {
+      const id = target.dataset.mkVpToggle;
+      if (target.checked) {
+        this.vpDraftSelected.add(id);
+      } else if (this.vpDraftSelected.size > 1) {
+        this.vpDraftSelected.delete(id);
+        if (this.vpDraftDefaultPreset === id) {
+          this.vpDraftDefaultPreset = [...this.vpDraftSelected][0] ?? "desktop-1920";
+        }
+      } else {
+        target.checked = true;
+        if (this.vpDialogStatusEl) {
+          this.vpDialogStatusEl.textContent = "Keep at least one form factor selected.";
+        }
+        return;
+      }
+      this.renderViewportConfigDialogBody();
+      return;
+    }
+
+    if (target instanceof HTMLSelectElement && target.matches("[data-mk-vp-default-scale]")) {
+      const customEl = this.vpDialogBodyEl?.querySelector<HTMLInputElement>(
+        "[data-mk-vp-default-scale-custom]"
+      );
+      if (target.value === "custom") {
+        if (customEl) {
+          customEl.hidden = false;
+          customEl.focus();
+          const v = Number.parseFloat(customEl.value);
+          this.vpDraftDefaultScale = clampScaleValue(Number.isFinite(v) ? v / 100 : 1);
+        }
+      } else {
+        if (customEl) customEl.hidden = true;
+        this.vpDraftDefaultScale = normalizeScaleOption(target.value);
+      }
+      return;
+    }
+
+    if (target instanceof HTMLInputElement && target.matches("[data-mk-vp-default-scale-custom]")) {
+      const v = Number.parseFloat(target.value);
+      if (Number.isFinite(v)) {
+        this.vpDraftDefaultScale = clampScaleValue(v / 100);
+      }
+    }
+  }
+
+  private async saveProjectViewports(): Promise<void> {
+    if (this.vpSaving) return;
+    this.vpSaving = true;
+    const selected = [...this.vpDraftSelected];
+    if (selected.length === 0) {
+      selected.push("desktop-1920");
+    }
+    const defaultPreset = selected.includes(this.vpDraftDefaultPreset)
+      ? this.vpDraftDefaultPreset
+      : selected[0]!;
+    const defaultScale = this.vpDraftDefaultScale;
+    const customPresets = this.vpDraftCustomPresets;
+    const projectKey = this.getViewportProjectKey();
+
+    if (this.vpDialogStatusEl) {
+      this.vpDialogStatusEl.textContent = "Saving…";
+    }
+
+    try {
+      if (this.viewportsWritable) {
+        const res = await patchMockupViewports({
+          project: this.currentProject || undefined,
+          workspace: this.currentWorkspace || undefined,
+          embed: this.embedScope.embedMode,
+          selected,
+          defaultPreset,
+          defaultScale,
+          customPresets,
+        });
+        if (!res.ok) {
+          throw new Error(res.error || "Unable to save project viewports.");
+        }
+        this.viewportConfig = mergeViewportConfig(res.viewports, "team-yaml");
+        saveLocalViewportConfig(projectKey, null);
+      } else {
+        const nextLocal = mergeViewportConfig(
+          { selected, defaultPreset, defaultScale, customPresets },
+          "local"
+        );
+        saveLocalViewportConfig(projectKey, nextLocal);
+        this.viewportConfig = nextLocal;
+      }
+
+      if (!this.viewportConfig.selected.includes(this.preset)) {
+        this.preset = this.viewportConfig.defaultPreset;
+        this.rotated = false;
+      }
+      this.scale = this.viewportConfig.defaultScale;
+      this.renderPresetBar();
+      this.applyViewportAndScale();
+      this.closeViewportConfigDialog();
+      this.announce(
+        this.viewportsWritable
+          ? "Saved project viewport configuration to team.yaml."
+          : "Saved project viewport configuration locally."
+      );
+    } catch (err) {
+      if (this.vpDialogStatusEl) {
+        this.vpDialogStatusEl.textContent =
+          err instanceof Error ? err.message : "Failed to save viewports.";
+      }
+    } finally {
+      this.vpSaving = false;
+    }
+  }
+
+  private async resetProjectViewports(): Promise<void> {
+    if (this.vpSaving) return;
+    this.vpSaving = true;
+    const projectKey = this.getViewportProjectKey();
+    if (this.vpDialogStatusEl) {
+      this.vpDialogStatusEl.textContent = "Resetting…";
+    }
+    try {
+      if (this.viewportsWritable) {
+        const res = await patchMockupViewports({
+          project: this.currentProject || undefined,
+          workspace: this.currentWorkspace || undefined,
+          embed: this.embedScope.embedMode,
+          reset: true,
+        });
+        this.viewportConfig = mergeViewportConfig(res.viewports, "default");
+      } else {
+        this.viewportConfig = createDefaultViewportConfig();
+      }
+      saveLocalViewportConfig(projectKey, null);
+      this.preset = this.viewportConfig.defaultPreset;
+      this.scale = this.viewportConfig.defaultScale;
+      this.rotated = false;
+      this.renderPresetBar();
+      this.applyViewportAndScale();
+      this.closeViewportConfigDialog();
+      this.announce("Reset project viewports to defaults.");
+    } catch (err) {
+      if (this.vpDialogStatusEl) {
+        this.vpDialogStatusEl.textContent =
+          err instanceof Error ? err.message : "Failed to reset viewports.";
+      }
+    } finally {
+      this.vpSaving = false;
+    }
+  }
+
+  private getOrInitMockupControlValues(
+    active: MockupEntry
+  ): Record<string, string | boolean | number> {
+    const cfg = active.controls;
+    if (!cfg || !Array.isArray(cfg.controls) || cfg.controls.length === 0) {
+      return {};
+    }
+    const existing = this.controlValuesByMockup.get(active.id) ?? {};
+    const next: Record<string, string | boolean | number> = {};
+    for (const c of cfg.controls) {
+      if (Object.prototype.hasOwnProperty.call(existing, c.id)) {
+        const val = existing[c.id];
+        if (c.type === "toggle" && typeof val === "boolean") {
+          next[c.id] = val;
+          continue;
+        }
+        if (
+          (c.type === "segmented" || c.type === "select") &&
+          typeof val === "string" &&
+          c.options.some((o) => o.value === val)
+        ) {
+          next[c.id] = val;
+          continue;
+        }
+        if (
+          c.type === "range" &&
+          typeof val === "number" &&
+          Number.isFinite(val) &&
+          val >= c.min &&
+          val <= c.max
+        ) {
+          next[c.id] = val;
+          continue;
+        }
+      }
+      next[c.id] = c.default;
+    }
+    this.controlValuesByMockup.set(active.id, next);
+    return next;
+  }
+
+  private renderMockupControlsBar(active: MockupEntry): void {
+    if (!this.controlsBarEl) return;
+    const cfg = active.controls;
+    const hasControls = Boolean(cfg && Array.isArray(cfg.controls) && cfg.controls.length > 0);
+    const hasMeta = Boolean(cfg && (cfg.badge || (cfg.hints && cfg.hints.length > 0)));
+    if (!cfg || (!hasControls && !hasMeta)) {
+      this.controlsBarEl.hidden = true;
+      this.controlsBarEl.innerHTML = "";
+      return;
+    }
+
+    const values = this.getOrInitMockupControlValues(active);
+    const isModified = cfg.controls.some((c) => values[c.id] !== c.default);
+
+    const itemsHtml = cfg.controls
+      .map((c) => {
+        const val = values[c.id];
+        if (c.type === "segmented") {
+          return `
+            <div class="mk-ctrl-group" role="group" aria-label="${escHtml(c.label)}">
+              <span class="mk-ctrl-lbl">${escHtml(c.label)}</span>
+              <div class="mk-ctrl-seg">
+                ${c.options
+                  .map((o) => {
+                    const isAct = val === o.value;
+                    return `<button type="button" class="mk-ctrl-seg-btn ${isAct ? "active" : ""}"
+                      data-mk-ctrl-id="${escHtml(c.id)}"
+                      data-mk-ctrl-val="${escHtml(o.value)}"
+                      aria-pressed="${isAct ? "true" : "false"}">${escHtml(o.label)}</button>`;
+                  })
+                  .join("")}
+              </div>
+            </div>
+          `;
+        }
+        if (c.type === "select") {
+          return `
+            <label class="mk-ctrl-group">
+              <span class="mk-ctrl-lbl">${escHtml(c.label)}</span>
+              <select class="mk-ctrl-select" data-mk-ctrl-select="${escHtml(c.id)}" aria-label="${escHtml(c.label)}">
+                ${c.options
+                  .map(
+                    (o) =>
+                      `<option value="${escHtml(o.value)}" ${val === o.value ? "selected" : ""}>${escHtml(o.label)}</option>`
+                  )
+                  .join("")}
+              </select>
+            </label>
+          `;
+        }
+        if (c.type === "toggle") {
+          const on = Boolean(val);
+          return `
+            <button type="button" class="btn-ghost mk-ctrl-toggle ${on ? "active" : ""}"
+              data-mk-ctrl-toggle="${escHtml(c.id)}"
+              aria-pressed="${on ? "true" : "false"}"
+              title="${escHtml(c.label)}${c.shortcut ? ` (${escHtml(c.shortcut)})` : ""}">
+              <span class="mk-ctrl-dot" aria-hidden="true"></span>
+              <span>${escHtml(c.label)}</span>
+            </button>
+          `;
+        }
+        if (c.type !== "range") return "";
+        const numVal = typeof val === "number" ? val : c.default;
+        const unit = c.unit ?? "";
+        return `
+          <label class="mk-ctrl-group mk-ctrl-range-group">
+            <span class="mk-ctrl-lbl">${escHtml(c.label)}</span>
+            <input type="range" class="mk-ctrl-range"
+              data-mk-ctrl-range="${escHtml(c.id)}"
+              min="${c.min}" max="${c.max}" step="${c.step ?? 1}" value="${numVal}"
+              aria-label="${escHtml(c.label)}" />
+            <span class="mk-ctrl-range-val" data-mk-ctrl-range-val="${escHtml(c.id)}">${escHtml(`${numVal}${unit}`)}</span>
+          </label>
+        `;
+      })
+      .join("");
+
+    const badgeTone = cfg.badge?.tone;
+    const badgeCls =
+      badgeTone === "warn"
+        ? "is-drafting"
+        : badgeTone === "ok"
+          ? "is-approved"
+          : badgeTone === "accent"
+            ? "is-waiting"
+            : "";
+    const badgeHtml = cfg.badge
+      ? `<span class="tech-tag ${badgeCls} mk-ctrl-badge">${escHtml(cfg.badge.label)}</span>`
+      : "";
+    const hintsHtml =
+      cfg.hints && cfg.hints.length > 0
+        ? `<span class="mk-ctrl-hints kbd-hint">${escHtml(cfg.hints.join(" · "))}</span>`
+        : "";
+    const resetHtml = isModified
+      ? `<button type="button" class="btn-ghost btn-xs mk-ctrl-reset" data-mk-ctrl-reset title="Reset mockup controls to defaults">Reset</button>`
+      : "";
+
+    this.controlsBarEl.hidden = false;
+    this.controlsBarEl.innerHTML = `
+      <div class="mk-ctrl-items">
+        ${itemsHtml}
+      </div>
+      <div class="mk-ctrl-tail">
+        ${hintsHtml}
+        ${badgeHtml}
+        ${resetHtml}
+      </div>
+    `;
+    this.pushMockupControlsToIframe(null);
+  }
+
+  private pushMockupControlsToIframe(changedId: string | null): void {
+    const active = this.getActiveMockup();
+    const cfg = active?.controls;
+    if (!active || !cfg || !this.iframeEl?.contentWindow) return;
+    const values = this.getOrInitMockupControlValues(active);
+    const attrs: Record<string, string> = {};
+    const cssVars: Record<string, string> = {};
+    const units: Record<string, string> = {};
+    for (const c of cfg.controls) {
+      if (c.attr) attrs[c.id] = c.attr;
+      if (c.type === "range") {
+        if (c.cssVar) cssVars[c.id] = c.cssVar;
+        if (c.unit) units[c.id] = c.unit;
+      }
+    }
+    try {
+      this.iframeEl.contentWindow.postMessage(
+        {
+          type: "as:mockup:setControls",
+          values,
+          changedId,
+          attrs,
+          cssVars,
+          units,
+        },
+        "*"
+      );
+    } catch {
+      // Ignore detached iframe
+    }
+  }
+
+  private handleMockupControlClick(ev: Event): void {
+    const active = this.getActiveMockup();
+    if (!active?.controls) return;
+    const target = ev.target as HTMLElement | null;
+
+    if (target?.closest("[data-mk-ctrl-reset]")) {
+      const defaults: Record<string, string | boolean | number> = {};
+      for (const c of active.controls.controls) {
+        defaults[c.id] = c.default;
+      }
+      this.controlValuesByMockup.set(active.id, defaults);
+      this.renderMockupControlsBar(active);
+      this.pushMockupControlsToIframe(null);
+      this.announce("Reset mockup controls to defaults.");
+      return;
+    }
+
+    const segBtn = target?.closest<HTMLButtonElement>("[data-mk-ctrl-id]");
+    if (segBtn) {
+      const id = segBtn.dataset.mkCtrlId;
+      const val = segBtn.dataset.mkCtrlVal;
+      if (!id || val === undefined) return;
+      const values = this.getOrInitMockupControlValues(active);
+      values[id] = val;
+      this.controlValuesByMockup.set(active.id, values);
+      this.renderMockupControlsBar(active);
+      this.pushMockupControlsToIframe(id);
+      return;
+    }
+
+    const togBtn = target?.closest<HTMLButtonElement>("[data-mk-ctrl-toggle]");
+    if (togBtn) {
+      const id = togBtn.dataset.mkCtrlToggle;
+      if (!id) return;
+      const values = this.getOrInitMockupControlValues(active);
+      values[id] = !Boolean(values[id]);
+      this.controlValuesByMockup.set(active.id, values);
+      this.renderMockupControlsBar(active);
+      this.pushMockupControlsToIframe(id);
+    }
+  }
+
+  private handleMockupControlChange(ev: Event): void {
+    const active = this.getActiveMockup();
+    if (!active?.controls) return;
+    const target = ev.target;
+    if (target instanceof HTMLSelectElement && target.dataset.mkCtrlSelect) {
+      const id = target.dataset.mkCtrlSelect;
+      const values = this.getOrInitMockupControlValues(active);
+      values[id] = target.value;
+      this.controlValuesByMockup.set(active.id, values);
+      this.renderMockupControlsBar(active);
+      this.pushMockupControlsToIframe(id);
+    }
+  }
+
+  private handleMockupControlInput(ev: Event): void {
+    const active = this.getActiveMockup();
+    if (!active?.controls) return;
+    const target = ev.target;
+    if (target instanceof HTMLInputElement && target.dataset.mkCtrlRange) {
+      const id = target.dataset.mkCtrlRange;
+      const ctrl = active.controls.controls.find((c) => c.id === id);
+      if (!ctrl || ctrl.type !== "range") return;
+      const num = Number.parseFloat(target.value);
+      if (!Number.isFinite(num)) return;
+      const values = this.getOrInitMockupControlValues(active);
+      values[id] = num;
+      this.controlValuesByMockup.set(active.id, values);
+      const readout = this.controlsBarEl?.querySelector(
+        `[data-mk-ctrl-range-val="${id}"]`
+      );
+      if (readout) {
+        readout.textContent = `${num}${ctrl.unit ?? ""}`;
+      }
+      this.pushMockupControlsToIframe(id);
     }
   }
 

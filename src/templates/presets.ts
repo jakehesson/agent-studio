@@ -69,7 +69,7 @@ function renderUiUxProMaxSkillTemplate(manifest?: TeamManifest): string {
   return [
     "---",
     "name: ui-ux-pro-max",
-    "description: Opt-in UI/UX design system, Galaxy Z Fold 7 three-tier responsive ergonomics, WCAG AA accessibility, and CSP-safe self-contained mockup workflow.",
+    "description: Opt-in UI/UX design system, configured project viewport & scale ergonomics, WCAG AA accessibility, and CSP-safe self-contained mockup workflow.",
     "---",
     "",
     "# UI/UX Pro Max Design Pack (`/ui-ux-pro-max`)",
@@ -77,10 +77,10 @@ function renderUiUxProMaxSkillTemplate(manifest?: TeamManifest): string {
     "Opt-in design intelligence pack for frontend and mockup-heavy workspaces.",
     "",
     "## Core Standards",
-    "1. **Three-Tier Responsive Layout (Galaxy Z Fold 7 + Desktop):**",
-    "   - `< 640px` (Cover): single-screen `100dvh` shell, bottom/segmented nav (`<= 5` primary items), horizontal scroll filters.",
-    "   - `640px - 1020px` (Unfolded): preserve `1fr 1fr` side-by-side split inside `100dvh` with `@media (horizontal-viewport-segments: 2)` hinge awareness.",
-    "   - `>= 1021px` (Desktop): full multi-column workspace.",
+    "1. **Configured Project Viewports & Scale Layout:**",
+    "   - Read `project.mockupViewports` in `.agent-team/team.yaml` (`selected` form factors, `customPresets`, `defaultPreset`, `defaultScale`) and design/test against every configured viewport and scale.",
+    "   - **Default Fallback:** When no viewports are configured or selected, target **1080p Desktop (`1920×1080`)**.",
+    "   - Apply display-appropriate ergonomics (`100dvh`, `env(safe-area-inset-*)`, `44px` coarse-pointer tap targets for touch/handheld targets; `@media (horizontal-viewport-segments: 2)` when dual-pane foldable targets are configured; `@container` adaptation).",
     "2. **Typography & Touch Ergonomics:** Enforce `>= 11px` body/label floor, `40-44px` coarse-pointer tap targets, semantic CSS custom properties (`tokens.css`), and `@media (prefers-reduced-motion: reduce)` guards.",
     `3. **CSP-Safe Mockups (\`${mockupDir}/<slug>/mockup.html\`):** Zero external \`<link>\`, \`<script>\`, Google Fonts, CDN URLs, or inline \`on*=\` handlers (\`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'\`).`,
     "4. **Accessibility:** Visible `:focus-visible` outlines, WCAG AA `>= 4.5:1` text contrast, and keyboard/screen-reader parity.",
@@ -148,7 +148,7 @@ const SKILL_PACK_CATALOG: Record<SkillPackId, SkillPackDefinition> = {
     id: "ui-ux-pro-max",
     title: "UI/UX Pro Max",
     description:
-      "Frontend design tokens, Fold 7 three-tier responsive layout, WCAG AA accessibility, and CSP-safe self-contained mockups.",
+      "Frontend design tokens, configured viewport & scale layout, WCAG AA accessibility, and CSP-safe self-contained mockups.",
     skills: [
       {
         id: "ui-ux-pro-max",

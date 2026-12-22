@@ -144,8 +144,8 @@ roster:
       - ask_user
       - mcp_board
     description: Usability engineering, interaction design, layout/overflow audits,
-      WCAG AA accessibility, and Galaxy Z Fold 7 three-tier responsive
-      ergonomics partnering with frontend-engineer.
+      WCAG AA accessibility, and responsive ergonomics across configured project
+      viewports partnering with frontend-engineer.
     modelTier: reasoning
   - id: backend-engineer
     name: Backend Engineer
@@ -173,7 +173,7 @@ roster:
       - shell
       - mcp_board
     description: UI, interactive views, visualizations, and responsive styling
-      across mobile, foldable, and desktop.
+      across configured project viewports and scales.
     modelTier: balanced
   - id: code-reviewer
     name: Code Reviewer
@@ -560,9 +560,9 @@ architecture:
       severity: P0
       rule: Version matches across root, extension, and web package.json; VSIX derives it.
       enforcedBy: qa-gate
-    - id: fold7-responsive-layout
+    - id: configured-viewport-layout
       severity: P1
-      rule: Web UI preserves <640px 100dvh, 640-1020px 1fr 1fr hinge, >=1021px desktop.
+      rule: Web UI renders cleanly across project.mockupViewports (default 1080p Desktop 1920x1080).
       enforcedBy: code-review
     - id: live-execution-checklist
       severity: P1

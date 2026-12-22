@@ -555,10 +555,12 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   overflow-x: auto;
   max-width: 100%;
   scrollbar-width: none;
+  scroll-snap-type: x proximity;
 }
 
 .preset-btn {
   flex: none;
+  scroll-snap-align: start;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
@@ -649,11 +651,25 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   white-space: nowrap;
 }
 
+.mockup-frame-scale-wrap {
+  position: relative;
+  display: block;
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 360px;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.mockup-frame-scale-wrap[hidden] {
+  display: none;
+}
+
 .mockup-frame-shell {
   position: relative;
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   width: var(--frame-w, 100%);
-  max-width: 100%;
   min-height: 360px;
   display: flex;
   justify-content: center;
@@ -1718,7 +1734,7 @@ dialog.msc-target-sheet::backdrop {
 /* ==========================================================================
    9. CONTAINER QUERIES, THREE-TIER RESPONSIVENESS, A11Y & POINTER: COARSE
    ========================================================================== */
-@container mockups-stage (inline-size < 560px) {
+@container mockups-stage (inline-size < 760px) {
   .preset-lbl-full {
     display: none;
   }
@@ -1727,6 +1743,20 @@ dialog.msc-target-sheet::backdrop {
   }
   .stage-action-label {
     display: none;
+  }
+}
+
+@container mockups-stage (inline-size < 460px) {
+  .mockups-stage-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .preset-bar {
+    flex: 1 0 100%;
+  }
+  .mk-viewport-tools {
+    flex: 1 1 auto;
   }
 }
 
@@ -1808,7 +1838,14 @@ dialog.msc-target-sheet::backdrop {
   .mockups-view .btn-ghost,
   .mockups-view .btn-primary,
   dialog.mockups-gallery-dialog,
-  dialog.msc-target-sheet {
+  dialog.msc-target-sheet,
+  dialog.mk-vp-dialog,
+  .mk-scale-popover,
+  .mk-vp-card,
+  .mk-scale-chip,
+  .mk-controls-bar,
+  .mk-ctrl-seg,
+  .mk-ctrl-select {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
@@ -1864,4 +1901,567 @@ dialog.msc-target-sheet::backdrop {
     position: absolute;
     inset: 0 -14px;
   }
+}
+
+/* ==========================================================================
+   8. PER-PROJECT VIEWPORT TOOLS, SCALE POPOVER & CONFIGURATOR DIALOG
+   ========================================================================== */
+.mk-viewport-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mk-scale-btn {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  padding: 4px 8px;
+}
+
+.mk-scale-label {
+  white-space: nowrap;
+}
+
+/* Popover Scale Control — Modern CSS Anchor Positioning with @supports fallback */
+.mk-scale-popover {
+  padding: 10px 12px;
+  width: 248px;
+  max-width: calc(100vw - 24px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated, var(--surface-1));
+  color: var(--text-primary);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+}
+
+.mk-scale-popover:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+@supports (position-area: block-end) {
+  .mk-scale-popover {
+    inset: auto;
+    margin: 6px 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .mk-scale-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+.mk-scale-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mk-scale-pop-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mk-scale-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.mk-scale-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  cursor: pointer;
+  min-block-size: 28px;
+  text-align: center;
+}
+
+.mk-scale-chip:hover {
+  border-color: var(--focus-ring);
+  color: var(--text-primary);
+}
+
+.mk-scale-chip.active,
+.mk-scale-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  border-block-end: 2px solid var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mk-scale-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mk-scale-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.mk-scale-step {
+  min-inline-size: 28px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mk-scale-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mk-scale-input-lbl {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.mk-scale-pct-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mk-scale-pct-input {
+  width: 68px;
+  padding: 4px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mk-scale-pct-suffix {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Project Viewport Configurator Dialog */
+dialog.mk-vp-dialog {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(86dvh, 760px);
+  overflow: hidden;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48);
+}
+
+dialog.mk-vp-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+.mk-vp-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86dvh, 760px);
+  min-height: 0;
+}
+
+.mk-vp-head {
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mk-vp-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mk-vp-subtitle {
+  margin: 0;
+  font-size: 12px;
+}
+
+.mk-vp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mk-vp-defaults-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+}
+
+.mk-vp-default-field,
+.mk-vp-selected-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mk-vp-field-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mk-vp-scale-select-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mk-vp-select,
+.mk-vp-input {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-radius: var(--radius-xs);
+  padding: 5px 8px;
+  font-size: 12px;
+  min-block-size: 30px;
+}
+
+.mk-vp-custom-scale-input {
+  width: 74px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mk-vp-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mk-vp-cat-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+
+.mk-vp-search-wrap {
+  min-width: 170px;
+  flex: 0 1 220px;
+}
+
+.mk-vp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.mk-vp-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.mk-vp-card.is-selected {
+  border-color: var(--accent-border, var(--accent));
+  background: var(--surface-3);
+}
+
+.mk-vp-card-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.mk-vp-card-check input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.mk-vp-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mk-vp-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.mk-vp-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mk-vp-card-dim {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.mk-vp-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mk-vp-default-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mk-vp-custom-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-sunken);
+}
+
+.mk-vp-custom-fields {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mk-vp-custom-fields .mk-vp-input {
+  flex: 1 1 150px;
+}
+
+.mk-vp-custom-fields .mk-vp-num {
+  flex: 0 1 112px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mk-vp-crease-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.mk-vp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+}
+
+.mk-vp-status {
+  font-size: 11.5px;
+}
+
+.mk-vp-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.mk-vp-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 18px 10px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   10. STUDIO-HOSTED MOCKUP CONTROLS BAR (OUTSIDE IFRAME)
+   ========================================================================== */
+.mk-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  flex-shrink: 0;
+}
+
+.mk-controls-bar[hidden] {
+  display: none;
+}
+
+.mk-ctrl-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mk-ctrl-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.mk-ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mk-ctrl-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.mk-ctrl-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+
+.mk-ctrl-seg-btn {
+  flex: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  min-block-size: 26px;
+}
+
+.mk-ctrl-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.mk-ctrl-seg-btn.active,
+.mk-ctrl-seg-btn[aria-pressed="true"] {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  border-block-end: 2px solid var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.mk-ctrl-select {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  border-radius: var(--radius-xs);
+  padding: 3px 7px;
+  font-size: 11.5px;
+  min-block-size: 28px;
+}
+
+.mk-ctrl-toggle {
+  gap: 6px;
+}
+
+.mk-ctrl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill, 9999px);
+  background: var(--border-strong);
+}
+
+.mk-ctrl-toggle[aria-pressed="true"] .mk-ctrl-dot {
+  background: var(--accent);
+}
+
+.mk-ctrl-range {
+  width: 88px;
+  accent-color: var(--accent);
+}
+
+.mk-ctrl-range-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  min-width: 34px;
+}
+
+.mk-ctrl-hints {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }

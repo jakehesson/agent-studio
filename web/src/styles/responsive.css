@@ -1216,6 +1216,27 @@
     width: 100%;
   }
 
+  .mk-viewport-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  dialog.mk-vp-dialog {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    max-height: 88dvh;
+  }
+
+  .mk-vp-shell {
+    max-height: 88dvh;
+  }
+
+  .mk-vp-grid {
+    grid-template-columns: 1fr;
+  }
+
   /* Shared Worker Context Pool (< 640px Cover Screen) */
   .ctxpool-search-wrap {
     flex: 1 0 100%;
@@ -1739,7 +1760,13 @@
   .msc-composer-error button,
   [data-msc-retry-send],
   dialog.mockups-gallery-dialog button,
-  dialog.msc-target-sheet button {
+  dialog.msc-target-sheet button,
+  dialog.mk-vp-dialog button,
+  .mk-viewport-tools button,
+  .mk-scale-chip,
+  .mk-ctrl-seg-btn,
+  .mk-ctrl-toggle,
+  .mk-ctrl-reset {
     min-block-size: 44px;
     min-inline-size: 44px;
   }

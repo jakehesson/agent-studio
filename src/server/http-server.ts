@@ -110,6 +110,16 @@ import {
   type MockupSseReason,
 } from "../schema/mockup-chat.js";
 import {
+  MockupControlsConfigSchema,
+  type MockupControlsConfig,
+} from "../schema/mockup-controls.js";
+import {
+  ProjectMockupViewportsSchema,
+  resolveProjectMockupViewports,
+  type ProjectMockupViewports,
+  type ResolvedProjectMockupViewports,
+} from "../schema/mockup-viewports.js";
+import {
   ModelCapabilityTagSchema,
   ModelIndexOverlaySchema,
   ModelRoutingPolicySchema,
@@ -222,6 +232,7 @@ import {
   scanMockupEntries,
   scanRenderAssetStats,
   verifyMockupCapabilityToken,
+  writeMockupControls,
   type MockupEntry,
 } from "./mockups.js";
 import {
@@ -1506,6 +1517,37 @@ function injectMockupBridgeScript(
       window.scrollTo(Number(d.x) || 0, Number(d.y) || 0);
     } else if (d.type === "as:mockup:pinSetActive") {
       setPinActive(Boolean(d.active));
+    } else if (d.type === "as:mockup:setControls") {
+      var vals = d.values && typeof d.values === "object" ? d.values : {};
+      var attrs = d.attrs && typeof d.attrs === "object" ? d.attrs : {};
+      var cssVars = d.cssVars && typeof d.cssVars === "object" ? d.cssVars : {};
+      var units = d.units && typeof d.units === "object" ? d.units : {};
+      var root = document.documentElement;
+      if (root) {
+        var keys = Object.keys(vals);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          var v = vals[k];
+          var strVal = String(v);
+          var defaultAttr = "data-as-ctrl-" + String(k).toLowerCase().replace(/[^a-z0-9-]/g, "-");
+          try { root.setAttribute(defaultAttr, strVal); } catch (e) {}
+          var customAttr = attrs[k];
+          if (typeof customAttr === "string" && /^data-[a-z][a-z0-9-]{0,48}$/.test(customAttr)) {
+            try { root.setAttribute(customAttr, strVal); } catch (e) {}
+          }
+          var cv = cssVars[k];
+          if (typeof cv === "string" && /^--[a-zA-Z0-9_-]{1,48}$/.test(cv)) {
+            var u = typeof units[k] === "string" ? units[k] : "";
+            try { root.style.setProperty(cv, strVal + u); } catch (e) {}
+          }
+        }
+      }
+      try { window.__AGENT_STUDIO_CONTROLS__ = vals; } catch (e) {}
+      try {
+        window.dispatchEvent(new CustomEvent("agent-studio:controls", {
+          detail: { values: vals, changedId: d.changedId || null }
+        }));
+      } catch (e) {}
     }
   });
   window.addEventListener("scroll", function() {
@@ -7272,7 +7314,38 @@ export function createStudioServer(
         capabilitySecret: mockupCapSecret,
         prefetchedEntries,
       });
-      sendJsonScoped(res, 200, result);
+      let resolvedViewports: ResolvedProjectMockupViewports =
+        resolveProjectMockupViewports(undefined, "default");
+      let viewportsWritable = false;
+      try {
+        const vpCtx = resolveMethodologyProjectContext({
+          rawProject: projectParam,
+          rawWorkspace: workspaceParam,
+          embedFlag: url.searchParams.get("embed") === "1",
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+        const vpTeamYaml = assertContainedPath(
+          vpCtx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+        if (fsSync.existsSync(vpTeamYaml)) {
+          viewportsWritable = true;
+          const manifest = loadTeamManifest(vpCtx.projectRoot);
+          resolvedViewports = resolveProjectMockupViewports(
+            manifest.project.mockupViewports,
+            manifest.project.mockupViewports ? "team-yaml" : "default",
+          );
+        }
+      } catch {
+        // Fallback to default viewport catalog if project is not registered or team.yaml is absent
+      }
+      sendJsonScoped(res, 200, {
+        ...result,
+        viewports: resolvedViewports,
+        viewportsWritable,
+      });
       return;
     }
 
@@ -8233,6 +8306,339 @@ export function createStudioServer(
         },
         originCheck.origin,
       );
+      return;
+    }
+
+    // 7f. GET /api/mockups/viewports — resolved per-project viewport presets & default scale
+    if (method === "GET" && pathname === "/api/mockups/viewports") {
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project")?.trim() || undefined;
+      const queryWorkspace = url.searchParams.get("workspace")?.trim() || undefined;
+      try {
+        const ctx = resolveMethodologyProjectContext({
+          rawProject: queryProject,
+          rawWorkspace: queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+        const teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+        const teamYamlExists = fsSync.existsSync(teamYamlPath);
+        if (!teamYamlExists) {
+          sendJsonScoped(res, 200, {
+            ok: true,
+            projectId: ctx.projectId,
+            workspaceRoot: ctx.projectRoot,
+            writable: false,
+            teamYamlExists: false,
+            viewports: resolveProjectMockupViewports(undefined, "default"),
+          });
+          return;
+        }
+        const manifest = loadTeamManifest(ctx.projectRoot);
+        sendJsonScoped(res, 200, {
+          ok: true,
+          projectId: ctx.projectId ?? manifest.project.id,
+          workspaceRoot: ctx.projectRoot,
+          writable: true,
+          teamYamlExists: true,
+          viewports: resolveProjectMockupViewports(
+            manifest.project.mockupViewports,
+            manifest.project.mockupViewports ? "team-yaml" : "default",
+          ),
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 200, {
+          ok: true,
+          projectId: queryProject ?? null,
+          workspaceRoot: null,
+          writable: false,
+          teamYamlExists: false,
+          viewports: resolveProjectMockupViewports(undefined, "default"),
+        });
+      }
+      return;
+    }
+
+    // 7g. PATCH /api/mockups/viewports — persist per-project viewport configuration to .agent-team/team.yaml
+    if (method === "PATCH" && pathname === "/api/mockups/viewports") {
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendJsonScoped(res, msg === "PAYLOAD_TOO_LARGE" ? 413 : 400, {
+          ok: false,
+          error:
+            msg === "PAYLOAD_TOO_LARGE"
+              ? "Payload exceeds 512 KB limit"
+              : "Invalid JSON payload",
+        });
+        return;
+      }
+
+      const PatchMockupViewportsSchema = z.object({
+        project: z.string().trim().min(1).optional(),
+        workspace: z.string().trim().min(1).optional(),
+        selected: ProjectMockupViewportsSchema.shape.selected,
+        defaultPreset: ProjectMockupViewportsSchema.shape.defaultPreset,
+        defaultScale: ProjectMockupViewportsSchema.shape.defaultScale,
+        customPresets: ProjectMockupViewportsSchema.shape.customPresets,
+        reset: z.boolean().optional(),
+      });
+      const parsedBody = PatchMockupViewportsSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          errorCode: "VALIDATION_ERROR",
+          error: parsedBody.error.issues.map((i) => i.message).join("; "),
+          issues: parsedBody.error.issues,
+        });
+        return;
+      }
+      const input = parsedBody.data;
+      const embedFlag = url.searchParams.get("embed") === "1";
+      const queryProject = url.searchParams.get("project")?.trim() || undefined;
+      const queryWorkspace = url.searchParams.get("workspace")?.trim() || undefined;
+
+      let ctx: { projectId: string | null; projectRoot: string };
+      try {
+        ctx = resolveMethodologyProjectContext({
+          rawProject: input.project ?? queryProject,
+          rawWorkspace: input.workspace ?? queryWorkspace,
+          embedFlag,
+          extraWorkspaces: options.extraWorkspaces,
+          allowTempWorkspaces: options.allowTempWorkspaces,
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceUnauthorizedError) {
+          sendJsonScoped(res, 403, { ok: false, error: err.message });
+          return;
+        }
+        sendJsonScoped(res, 404, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      let teamYamlPath: string;
+      try {
+        teamYamlPath = assertContainedPath(
+          ctx.projectRoot,
+          ".agent-team/team.yaml",
+          "team.yaml",
+        );
+      } catch (err) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!fsSync.existsSync(teamYamlPath)) {
+        const wsStatus = inspectWorkspaceSetup(ctx.projectRoot);
+        sendJsonScoped(res, 404, {
+          ok: false,
+          errorCode: "WORKSPACE_NOT_CONFIGURED",
+          error: wsStatus.friendlyMessage,
+          workspaceStatus: wsStatus,
+        });
+        return;
+      }
+
+      try {
+        const updatedManifest = await withTeamYamlLock(
+          teamYamlPath,
+          (manifest) => {
+            if (input.reset) {
+              const nextProject = { ...manifest.project };
+              delete nextProject.mockupViewports;
+              return {
+                ...manifest,
+                project: nextProject,
+              };
+            }
+            const prev = manifest.project.mockupViewports ?? {};
+            const nextConfig: ProjectMockupViewports = ProjectMockupViewportsSchema.parse({
+              ...(input.selected !== undefined
+                ? { selected: input.selected }
+                : prev.selected !== undefined
+                  ? { selected: prev.selected }
+                  : {}),
+              ...(input.defaultPreset !== undefined
+                ? { defaultPreset: input.defaultPreset }
+                : prev.defaultPreset !== undefined
+                  ? { defaultPreset: prev.defaultPreset }
+                  : {}),
+              ...(input.defaultScale !== undefined
+                ? { defaultScale: input.defaultScale }
+                : prev.defaultScale !== undefined
+                  ? { defaultScale: prev.defaultScale }
+                  : {}),
+              ...(input.customPresets !== undefined
+                ? { customPresets: input.customPresets }
+                : prev.customPresets !== undefined
+                  ? { customPresets: prev.customPresets }
+                  : {}),
+            });
+            return {
+              ...manifest,
+              project: {
+                ...manifest.project,
+                mockupViewports: nextConfig,
+              },
+            };
+          },
+        );
+        sendJsonScoped(res, 200, {
+          ok: true,
+          projectId: ctx.projectId ?? updatedManifest.project.id,
+          workspaceRoot: ctx.projectRoot,
+          writable: true,
+          teamYamlExists: true,
+          viewports: resolveProjectMockupViewports(
+            updatedManifest.project.mockupViewports,
+            updatedManifest.project.mockupViewports ? "team-yaml" : "default",
+          ),
+        });
+      } catch (err) {
+        sendJsonScoped(res, 422, {
+          ok: false,
+          errorCode: "INVALID_TEAM_MANIFEST",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // 7h. PUT /api/mockups/controls — write or clear per-mockup controls.json sidecar
+    if (method === "PUT" && pathname === "/api/mockups/controls") {
+      if (!originCheck.allowed) {
+        sendPromptScoped(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(req, MAX_MODEL_BODY_BYTES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        sendPromptScoped(
+          res,
+          msg === "PAYLOAD_TOO_LARGE" ? 413 : 400,
+          {
+            ok: false,
+            error:
+              msg === "PAYLOAD_TOO_LARGE"
+                ? "Payload exceeds 512 KB limit"
+                : "Invalid JSON payload",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const PutMockupControlsSchema = z.object({
+        mockupId: z.string().trim().min(1).max(260),
+        project: z.string().trim().min(1).optional(),
+        workspace: z.string().trim().min(1).optional(),
+        controls: MockupControlsConfigSchema.nullable().optional(),
+        clear: z.boolean().optional(),
+      });
+      const parsedBody = PutMockupControlsSchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        sendPromptScoped(
+          res,
+          400,
+          {
+            ok: false,
+            errorCode: "VALIDATION_ERROR",
+            error: parsedBody.error.issues.map((i) => i.message).join("; "),
+            issues: parsedBody.error.issues,
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const input = parsedBody.data;
+      if (
+        input.workspace &&
+        !isAuthorizedWorkspaceRoot(input.workspace, wsAuthOpts)
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const entry = await resolveMockupEntryByTarget(input.mockupId, {
+        project: input.project,
+        workspace: input.workspace,
+      });
+      if (!entry) {
+        sendPromptScoped(
+          res,
+          404,
+          { ok: false, error: `Mockup not found: ${input.mockupId}` },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const nextControls: MockupControlsConfig | null = input.clear
+        ? null
+        : (input.controls ?? null);
+      try {
+        const writeRes = await writeMockupControls(entry.abs_dir, nextControls);
+        invalidateScanCache();
+        emitMockupSseEvent(
+          {
+            type: "mockup_update",
+            ts: toIsoUtc(Date.now() / 1000),
+            mockupId: entry.id,
+            slug: entry.slug,
+            projectId: entry.project,
+            reasons: ["list", "asset"],
+          },
+          entry.abs_dir,
+          input.workspace,
+        );
+        sendPromptScoped(
+          res,
+          200,
+          {
+            ok: true,
+            mockupId: entry.id,
+            cleared: writeRes.cleared,
+            controls: nextControls,
+          },
+          originCheck.origin,
+        );
+      } catch (err) {
+        const status = err instanceof MockupStubError ? err.statusCode : 500;
+        sendPromptScoped(
+          res,
+          status,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          originCheck.origin,
+        );
+      }
       return;
     }
 

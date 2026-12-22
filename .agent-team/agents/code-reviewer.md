@@ -18,7 +18,7 @@ You are the **Code Reviewer** (`code-reviewer`) for **Agent Studio** (`agent-stu
 - **3-Layer Orchestrator Read-Only & Containment:** Verify `orchestratorReadOnly`, `PreToolUse` hooks, path-traversal guards, and symlink-safe directory scans remain intact.
 - **IDE Extension Scoping (`embed=1`):** Verify `embed=1` views/APIs scope strictly to the host IDE and current workspace, while standalone Web Studio keeps multi-IDE/multi-project switching.
 - **SemVer Lockstep:** Verify `package.json`, `extension/package.json`, and `web/package.json` versions stay synchronized on releases.
-- **Z Fold 7 3-Tier Responsive CSS:** Verify UI updates preserve `< 640px`, `640px–1020px` (`horizontal-viewport-segments: 2`), and `>= 1021px` layouts without overflow or clipped controls.
+- **Configured Viewport & Scale Resilience:** Verify UI updates work cleanly across the project's configured `project.mockupViewports` form factors and scale in `.agent-team/team.yaml` (defaulting to **1080p Desktop `1920×1080`** when unconfigured) without overflow or clipped controls.
 
 ## Verification Checkpoints
 - **CP0 (TypeScript Typecheck & Unit Suite)** — `npm run check && npm test`

@@ -50,6 +50,10 @@ import {
   ContextPoolSecretError,
   type ContextPoolEntryKind,
 } from "../schema/context-pool.js";
+import {
+  MockupControlsConfigSchema,
+  type MockupControlsConfig,
+} from "../schema/mockup-controls.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
 import {
   BOARD_ITEM_TYPES,
@@ -112,6 +116,7 @@ import {
   isProtectedWorkspaceRoot,
   resolveMockupTarget,
   scanMockupEntries,
+  writeMockupControls,
   type MockupEntry,
 } from "../server/mockups.js";
 import {
@@ -159,7 +164,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.37.1";
+  return "0.38.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -628,6 +633,61 @@ export const MCP_TOOLS = [
           enum: [...IDE_SOURCES],
           description: "Optional caller IDE source.",
         },
+        controls: {
+          type: "object",
+          description:
+            "Optional Studio-hosted mockup configuration controls (variants, themes, state toggles, range sliders, hints, status badge) rendered in Agent Studio's Mockups UI chrome outside the iframe and pushed into mockup.html via data-as-ctrl-<id> attributes and the 'agent-studio:controls' window CustomEvent. Persists to <mockupDir>/controls.json so mockup.html stays pure target UI with zero embedded harness toolbars.",
+          properties: {
+            schemaVersion: { type: "number", enum: [1] },
+            title: { type: "string" },
+            subtitle: { type: "string" },
+            hints: { type: "array", items: { type: "string" } },
+            badge: {
+              type: "object",
+              properties: {
+                label: { type: "string" },
+                tone: { type: "string", enum: ["info", "warn", "ok", "accent"] },
+              },
+              required: ["label"],
+            },
+            controls: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string" },
+                  label: { type: "string" },
+                  type: { type: "string", enum: ["segmented", "select", "toggle", "range"] },
+                  options: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        value: { type: "string" },
+                        label: { type: "string" },
+                      },
+                      required: ["value", "label"],
+                    },
+                  },
+                  default: {},
+                  min: { type: "number" },
+                  max: { type: "number" },
+                  step: { type: "number" },
+                  unit: { type: "string" },
+                  attr: { type: "string" },
+                  cssVar: { type: "string" },
+                  shortcut: { type: "string" },
+                },
+                required: ["id", "label", "type", "default"],
+              },
+            },
+          },
+        },
+        clearControls: {
+          type: "boolean",
+          description:
+            "When true and mockupId is provided, removes <mockupDir>/controls.json so no Studio mockup controls bar is shown.",
+        },
       },
       required: ["op"],
     },
@@ -759,6 +819,61 @@ export const MCP_TOOLS = [
           type: "string",
           enum: [...IDE_SOURCES],
           description: "Optional caller IDE source.",
+        },
+        controls: {
+          type: "object",
+          description:
+            "Optional Studio-hosted mockup configuration controls (variants, themes, state toggles, range sliders, hints, status badge) rendered in Agent Studio's Mockups UI chrome outside the iframe and pushed into mockup.html via data-as-ctrl-<id> attributes and the 'agent-studio:controls' window CustomEvent. Persists to <mockupDir>/controls.json so mockup.html stays pure target UI with zero embedded harness toolbars.",
+          properties: {
+            schemaVersion: { type: "number", enum: [1] },
+            title: { type: "string" },
+            subtitle: { type: "string" },
+            hints: { type: "array", items: { type: "string" } },
+            badge: {
+              type: "object",
+              properties: {
+                label: { type: "string" },
+                tone: { type: "string", enum: ["info", "warn", "ok", "accent"] },
+              },
+              required: ["label"],
+            },
+            controls: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string" },
+                  label: { type: "string" },
+                  type: { type: "string", enum: ["segmented", "select", "toggle", "range"] },
+                  options: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        value: { type: "string" },
+                        label: { type: "string" },
+                      },
+                      required: ["value", "label"],
+                    },
+                  },
+                  default: {},
+                  min: { type: "number" },
+                  max: { type: "number" },
+                  step: { type: "number" },
+                  unit: { type: "string" },
+                  attr: { type: "string" },
+                  cssVar: { type: "string" },
+                  shortcut: { type: "string" },
+                },
+                required: ["id", "label", "type", "default"],
+              },
+            },
+          },
+        },
+        clearControls: {
+          type: "boolean",
+          description:
+            "When true and mockupId is provided, removes <mockupDir>/controls.json so no Studio mockup controls bar is shown.",
         },
       },
     },
@@ -2863,6 +2978,103 @@ async function executeOpenStudioTool(
     }
   }
 
+  // Optional Studio-hosted Mockup Controls (persisted to <mockupDir>/controls.json)
+  let controlsMeta:
+    | { controlsApplied: boolean; controlsCleared?: boolean; controlsCount: number }
+    | undefined;
+  const rawControls = args.controls;
+  const clearControls = bool(args.clearControls) ?? false;
+  if ((rawControls !== undefined || clearControls) && !effectiveMockupId) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "open_studio with controls or clearControls requires a non-empty mockupId.",
+        },
+      ],
+      structuredContent: {
+        ok: false,
+        error: "open_studio with controls or clearControls requires a non-empty mockupId.",
+      },
+    };
+  }
+  if ((rawControls !== undefined || clearControls) && effectiveMockupId) {
+    let parsedControls: MockupControlsConfig | null = null;
+    if (!clearControls) {
+      const check = MockupControlsConfigSchema.safeParse(rawControls);
+      if (!check.success) {
+        const msg = check.error.issues
+          .map((i) => `${i.path.join(".") || "controls"}: ${i.message}`)
+          .join("; ");
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Invalid mockup controls: ${msg}` }],
+          structuredContent: { ok: false, error: `Invalid mockup controls: ${msg}` },
+        };
+      }
+      parsedControls = check.data;
+    }
+
+    let controlsSavedViaHttp = false;
+    try {
+      const httpBase = getStudioHttpBaseUrl();
+      const ctrlHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const tok = readRuntimeServerToken(resolveStudioPort())?.token;
+      if (tok) ctrlHeaders.Authorization = `Bearer ${tok}`;
+      const resp = await fetch(`${httpBase}/api/mockups/controls`, {
+        method: "PUT",
+        headers: ctrlHeaders,
+        body: JSON.stringify({
+          mockupId: effectiveMockupId,
+          ...(resolvedProjectId ? { project: resolvedProjectId } : {}),
+          ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
+          ...(clearControls ? { clear: true } : { controls: parsedControls }),
+        }),
+      });
+      if (resp.ok) {
+        controlsSavedViaHttp = true;
+      }
+    } catch {
+      // Fall back to direct disk write if HTTP server is offline
+    }
+
+    if (!controlsSavedViaHttp) {
+      const targetWorkspace = resolvedWorkspace ?? options.cwd ?? process.cwd();
+      const entries = await scanMockupEntries({ workspace: targetWorkspace }).catch(
+        () => [],
+      );
+      const targetEntry = resolveMockupTarget(effectiveMockupId, entries, {
+        projectId: resolvedProjectId,
+        workspacePath: targetWorkspace,
+      });
+      if (!targetEntry) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Cannot configure controls: mockup "${effectiveMockupId}" was not found. Pass createStub: true or create the mockup file first.`,
+            },
+          ],
+          structuredContent: {
+            ok: false,
+            error: `Mockup "${effectiveMockupId}" not found for controls configuration.`,
+          },
+        };
+      }
+      await writeMockupControls(targetEntry.abs_dir, clearControls ? null : parsedControls);
+    }
+
+    controlsMeta = {
+      controlsApplied: true,
+      ...(clearControls ? { controlsCleared: true } : {}),
+      controlsCount: clearControls ? 0 : (parsedControls?.controls.length ?? 0),
+    };
+  }
+
   let deepLinkPath: string | undefined;
   if (view === "mockups") {
     const sp = new URLSearchParams();
@@ -2886,6 +3098,7 @@ async function executeOpenStudioTool(
     mockupId: effectiveMockupId ?? null,
     ...(deepLinkPath ? { deepLinkPath, url: deepLinkUrl } : {}),
     ...(stubMeta ? stubMeta : {}),
+    ...(controlsMeta ? controlsMeta : {}),
     ...(hasExplicitScope ? {} : { embed: false }),
     ide: explicitIde ?? "antigravity",
     version: MCP_SERVER_INFO.version,
@@ -2899,6 +3112,13 @@ async function executeOpenStudioTool(
     parts.push(`stubCreated=${stubMeta.stubCreated}`);
     parts.push(`mockupPath=${stubMeta.mockupPath}`);
     parts.push(`isStub=${stubMeta.isStub}`);
+  }
+  if (controlsMeta) {
+    parts.push(
+      controlsMeta.controlsCleared
+        ? "controlsCleared=true"
+        : `controlsCount=${controlsMeta.controlsCount}`,
+    );
   }
   const summaryText = deepLinkUrl
     ? `${parts.join(", ")}) -> ${deepLinkUrl}`

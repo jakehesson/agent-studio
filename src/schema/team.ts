@@ -14,6 +14,10 @@ import {
   SafeSlugSchema,
   isSafeRelativePosixPath,
 } from "./primitives.js";
+import {
+  ProjectMockupViewportsSchema,
+  type ProjectMockupViewports,
+} from "./mockup-viewports.js";
 
 export * from "./primitives.js";
 export * from "./methodology.js";
@@ -193,9 +197,11 @@ export const TeamProjectSchema = z
     title: z.string().min(1),
     description: z.string().optional(),
     mockupsDirs: z.array(SafeRelativePosixPathSchema).default([]),
+    mockupViewports: ProjectMockupViewportsSchema.optional(),
   })
   .passthrough();
 export type TeamProject = z.infer<typeof TeamProjectSchema>;
+export type { ProjectMockupViewports };
 
 export const TeamManifestSchema = z
   .object({

@@ -105,12 +105,16 @@ const webMockupChat = loadTranspiledTsModule<Record<string, unknown>>(
     throw new Error(`Unexpected import ${specifier} in web/src/components/MockupSessionChat.ts`);
   }
 );
+const webMockupViewports = loadTranspiledTsModule<Record<string, unknown>>(
+  "web/src/utils/mockupViewports.ts"
+);
 const webMockupsView = loadTranspiledTsModule<WebMockupsViewExports>(
   "web/src/views/Mockups.ts",
   (specifier) => {
     if (specifier === "../api.js") return webApi;
     if (specifier === "../components/MockupSessionChat.js") return webMockupChat;
     if (specifier === "../utils.js") return webUtils;
+    if (specifier === "../utils/mockupViewports.js") return webMockupViewports;
     if (specifier === "../utils/mockupInspector.js") {
       return {
         createMockupInspector: () => ({

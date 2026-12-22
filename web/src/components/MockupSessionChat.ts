@@ -22,7 +22,7 @@ import type {
 import { escHtml } from "../utils.js";
 import { QuestionCard } from "./QuestionCard.js";
 
-export type ViewportPreset = "cover" | "open" | "desktop";
+export type ViewportPreset = string;
 
 type MscIconName =
   | "copy"
@@ -60,10 +60,14 @@ function mscIcon(name: MscIconName, size = 14, className = ""): string {
   return `<svg${cls} viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MSC_ICON_PATHS[name]}</svg>`;
 }
 
-const PRESET_CHIP_LABELS: Record<ViewportPreset, string> = {
+const PRESET_CHIP_LABELS: Record<string, string> = {
   cover: "390px Cover",
   open: "780px Unfolded",
   desktop: "100% Desktop",
+  "z-fold-7-cover": "390px Cover",
+  "z-fold-7-open": "780px Open",
+  "desktop-fluid": "100% Desktop",
+  "desktop-1920": "1920px 1080p",
 };
 
 interface PinnedChip {
@@ -688,7 +692,8 @@ export class MockupSessionChat {
   private activeMockup: MockupEntry | null = null;
   private currentProject = "";
   private currentWorkspace = "";
-  private preset: ViewportPreset = "desktop";
+  private preset: ViewportPreset = "desktop-1920";
+  private presetLabel: string | null = null;
   private attachViewport = true;
   private pinMode = false;
 
@@ -1442,8 +1447,9 @@ export class MockupSessionChat {
     this.refreshAllUi();
   }
 
-  public setViewportPreset(preset: ViewportPreset): void {
+  public setViewportPreset(preset: ViewportPreset, label?: string): void {
     this.preset = preset;
+    this.presetLabel = label?.trim() || null;
     this.refreshToolbarState();
   }
 
@@ -2290,7 +2296,8 @@ export class MockupSessionChat {
   }
 
   private refreshToolbarState(): void {
-    const presetLabel = PRESET_CHIP_LABELS[this.preset];
+    const presetLabel =
+      this.presetLabel || PRESET_CHIP_LABELS[this.preset] || this.preset;
     this.viewportBtnEl.textContent = `[${presetLabel}]`;
     this.viewportBtnEl.setAttribute("aria-pressed", this.attachViewport ? "true" : "false");
     this.viewportBtnEl.classList.toggle("active", this.attachViewport);
@@ -2986,7 +2993,9 @@ export class MockupSessionChat {
       ) {
         const ctxPrefix: string[] = [];
         if (this.attachViewport) {
-          ctxPrefix.push(`[Viewport: ${PRESET_CHIP_LABELS[this.preset]}]`);
+          const vpLabel =
+            this.presetLabel || PRESET_CHIP_LABELS[this.preset] || this.preset;
+          ctxPrefix.push(`[Viewport: ${vpLabel}]`);
         }
         for (const c of this.pinnedChips) {
           ctxPrefix.push(`[Element: ${formatElementLabel(c.context)}]`);

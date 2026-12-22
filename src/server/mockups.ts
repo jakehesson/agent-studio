@@ -10,6 +10,11 @@ import {
   type MockupAgentActivity,
   type MockupChatMessage,
 } from "../schema/mockup-chat.js";
+import {
+  MAX_MOCKUP_CONTROLS_BYTES,
+  MockupControlsConfigSchema,
+  type MockupControlsConfig,
+} from "../schema/mockup-controls.js";
 import { parseTeamYaml } from "../schema/team.js";
 import type { PendingHumanPrompt } from "../schema/telemetry.js";
 import {
@@ -500,6 +505,7 @@ export interface HydratedMockup {
   feedback_mtime: number;
   has_theme_json: boolean;
   theme_meta: Record<string, unknown> | null;
+  controls?: MockupControlsConfig | null;
   feedback?: string;
   has_chat: boolean;
   chat_mtime: number;
@@ -598,6 +604,64 @@ export async function readMockupThemeMeta(absDir: string): Promise<{
     // no theme.json
   }
   return { hasThemeJson, themeMeta };
+}
+
+export async function readMockupControls(
+  absDir: string,
+): Promise<MockupControlsConfig | null> {
+  try {
+    const ctrlPath = path.join(absDir, "controls.json");
+    const st = await fs.lstat(ctrlPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_MOCKUP_CONTROLS_BYTES) {
+      return null;
+    }
+    const raw = await fs.readFile(ctrlPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    const validated = MockupControlsConfigSchema.safeParse(parsed);
+    return validated.success ? validated.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeMockupControls(
+  absDir: string,
+  controls: MockupControlsConfig | null,
+): Promise<{ controlsPath: string; cleared: boolean }> {
+  const dirCheck = await assertContainedRegularEntry(
+    null,
+    path.resolve(absDir),
+    "dir",
+  );
+  if (dirCheck.status !== "ok") {
+    throw new MockupStubError("Mockup directory does not exist or is invalid.", 400);
+  }
+  const ctrlPath = path.join(dirCheck.realPath, "controls.json");
+  try {
+    const existing = await fs.lstat(ctrlPath);
+    if (existing.isSymbolicLink()) {
+      throw new MockupStubError("Refusing to write controls.json through symlink.", 403);
+    }
+  } catch (err) {
+    if (!isEnoent(err)) throw err;
+  }
+  if (controls === null) {
+    try {
+      await fs.unlink(ctrlPath);
+    } catch (err) {
+      if (!isEnoent(err)) throw err;
+    }
+    return { controlsPath: ctrlPath, cleared: true };
+  }
+  const validated = MockupControlsConfigSchema.parse(controls);
+  const payload = `${JSON.stringify(validated, null, 2)}\n`;
+  if (Buffer.byteLength(payload, "utf8") > MAX_MOCKUP_CONTROLS_BYTES) {
+    throw new MockupStubError("controls.json exceeds 64 KB limit.", 400);
+  }
+  const tmpPath = `${ctrlPath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, payload, "utf8");
+  await fs.rename(tmpPath, ctrlPath);
+  return { controlsPath: ctrlPath, cleared: false };
 }
 
 export async function readMockupDisplayName(
@@ -1180,6 +1244,7 @@ export async function hydrateMockup(
   }
 
   const { hasThemeJson, themeMeta } = await readMockupThemeMeta(entry.abs_dir);
+  const controls = await readMockupControls(entry.abs_dir);
 
   const slug = entry.slug || deriveMockupSlug(entry.rel_path);
   const includeChatMessages = options?.includeChat ?? includeFeedback;
@@ -1224,6 +1289,7 @@ export async function hydrateMockup(
     feedback_mtime: feedbackMtime,
     has_theme_json: hasThemeJson,
     theme_meta: themeMeta,
+    ...(controls ? { controls } : {}),
     has_chat: chatSummary.hasChat,
     chat_mtime: chatSummary.chatMtimeSec,
     chat_count: chatSummary.totalCount,

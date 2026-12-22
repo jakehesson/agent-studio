@@ -15,7 +15,7 @@ function readExtensionVersion(): string {
   } catch {
     // Fall back to current release version if package.json is unavailable
   }
-  return "0.37.1";
+  return "0.38.0";
 }
 
 interface McpProviderLike {

@@ -230,7 +230,7 @@ export function buildDefaultTeamManifest(
         promptFile: "agents/ux-designer.md",
         modelTier: "reasoning",
         description:
-          "Usability engineering, interaction design, layout/overflow audits, WCAG AA accessibility, and Galaxy Z Fold 7 three-tier responsive ergonomics partnering with frontend-engineer.",
+          "Usability engineering, interaction design, layout/overflow audits, WCAG AA accessibility, and responsive ergonomics across configured project viewports partnering with frontend-engineer.",
         capabilities: ["read", "search", "write_docs", "ask_user", "mcp_board"],
       },
       {
@@ -252,7 +252,7 @@ export function buildDefaultTeamManifest(
         promptFile: "agents/frontend-engineer.md",
         modelTier: "balanced",
         description:
-          "UI, interactive views, visualizations, and responsive styling across mobile, foldable, and desktop.",
+          "UI, interactive views, visualizations, and responsive styling across configured project viewports and scales.",
         capabilities: ["read", "search", "edit", "shell", "mcp_board"],
       },
       {

@@ -5,6 +5,27 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2026-12-22
+
+### Added
+- **Per-Project Mockup Viewport Configuration & Form Factor Catalog:**
+  - Added `project.mockupViewports` schema (`selected`, `defaultPreset`, `defaultScale`, `customPresets`) in `src/schema/mockup-viewports.ts` and `src/schema/team.ts`, persisted atomically to `.agent-team/team.yaml` via `GET /api/mockups/viewports` and `PATCH /api/mockups/viewports` (with `localStorage` fallback when a project has no `team.yaml`), plus `viewports` enrichment on `GET /api/mockups`.
+  - Shipped a 25-device built-in form factor catalog across **Mobile**, **Foldable**, **Tablet**, **Handheld** (Steam Deck / OLED, ROG Ally / X 150% OS & 1080p, Legion Go 200% & 150% OS, Nintendo Switch, Switch 2, PlayStation Portal), and **Desktop**, with OS-scaled logical CSS viewports and `@DPR` density tags.
+- **Mockups Stage Viewport Switcher, Rotation & Custom Scaling Controls:**
+  - Added dynamic per-project preset toolbar, portrait/landscape rotation toggle, `Fit` (contain) & `Fit W` (fit width) modes, quick scale chips (`25%`–`200%`), `-`/`+` step controls, range slider, custom `10%–300%` percentage input, exact-footprint scaled iframe wrapper, and a native `<dialog closedby="any">` **Project Viewports** configurator in `web/src/views/Mockups.ts`, `web/src/utils/mockupViewports.ts`, `web/src/styles/mockups.css`, and `web/src/styles/responsive.css`.
+  - Added unit tests in `tests/unit/mockup-viewports.test.ts` covering schema validation, `team.yaml` round-tripping, `1080p` desktop default fallback, `Fit` vs `Fit W` scaling, and rotation.
+- **Studio-Hosted Mockup Controls via MCP (`open_studio({ controls })`):**
+  - Added `src/schema/mockup-controls.ts`, symlink-safe atomic `<mockupDir>/controls.json` persistence in `src/server/mockups.ts`, `PUT /api/mockups/controls` with live SSE broadcast in `src/server/http-server.ts`, and `controls` / `clearControls` parameters on the `open_studio` MCP tool (`src/mcp/server.ts`).
+  - Extended `injectMockupBridgeScript` to push `as:mockup:setControls` updates into mockup iframes (`data-as-ctrl-<id>`, custom `attr`/`cssVar`, `window.__AGENT_STUDIO_CONTROLS__`, and `agent-studio:controls` CustomEvent) and rendered a Studio-hosted `.mk-controls-bar` outside the iframe in `web/src/views/Mockups.ts` so `mockup.html` stays pure target UI.
+  - Updated `ux-designer` and `ux-review` agent definitions/templates and added unit tests in `tests/unit/mockup-controls.test.ts`.
+
+### Changed
+- **Display-Agnostic Agent Definitions & 1080p Desktop Default:**
+  - Removed hardcoded display assumptions from `.agent-team/` agent definitions, skills, and `src/templates/` scaffold generators (`ux-designer`, `frontend-engineer`, `code-reviewer`, `orchestrator`, `ux-review`, `architecture-review`, `ui-ux-pro-max`); agents now design and verify against each project's configured `project.mockupViewports` form factors and scale, defaulting to **1080p Desktop (`1920×1080`)** when nothing is configured/selected.
+  - Re-synced compiled IDE artifacts (`101` files in sync across Antigravity, Claude Code, and VS Code Copilot).
+- **SemVer Lockstep:**
+  - Bumped `0.38.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.38.x`).
+
 ## [0.37.1] - 2026-12-21
 
 ### Fixed
