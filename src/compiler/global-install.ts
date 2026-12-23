@@ -435,6 +435,18 @@ export function installGlobalSetupAgent(
     },
     "# Plan & Design Interrogation (`/grill-me`)\n",
   );
+  const wayfinderParts = extractSkillParts(
+    defaultSkills,
+    "wayfinder",
+    {
+      name: "wayfinder",
+      description:
+        "Opt-in multi-session discovery map for large, ambiguous initiatives (fog of war) — tracks decisions, research, prototypes, and grilling frontiers locally via docs/discovery/ and context_pool until ready for architecture-spec.",
+      "argument-hint": "[loose idea or docs/discovery/<slug>-map.md]",
+      "disable-model-invocation": true,
+    },
+    "# Wayfinder — Multi-Session Discovery Map (`/wayfinder`)\n",
+  );
   const retroParts = extractSkillParts(
     defaultSkills,
     "session-retrospective",
@@ -568,6 +580,14 @@ export function installGlobalSetupAgent(
 
     installedFiles.push(
       writeTracked(
+        path.join(pluginRoot, "skills", "wayfinder", "SKILL.md"),
+        wrapGeneratedMarkdown(wayfinderParts.body, wayfinderParts.frontmatter),
+        "antigravity",
+      ),
+    );
+
+    installedFiles.push(
+      writeTracked(
         path.join(pluginRoot, "skills", "session-retrospective", "SKILL.md"),
         wrapGeneratedMarkdown(retroParts.body, retroParts.frontmatter),
         "antigravity",
@@ -632,6 +652,13 @@ export function installGlobalSetupAgent(
       writeTracked(
         path.join(claudeDir, "skills", "grill-me", "SKILL.md"),
         wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+        "claude-code",
+      ),
+    );
+    installedFiles.push(
+      writeTracked(
+        path.join(claudeDir, "skills", "wayfinder", "SKILL.md"),
+        wrapGeneratedMarkdown(wayfinderParts.body, wayfinderParts.frontmatter),
         "claude-code",
       ),
     );
@@ -814,6 +841,14 @@ export function installGlobalSetupAgent(
         writeTracked(
           path.join(copilotHomeDir, "skills", "grill-me", "SKILL.md"),
           wrapGeneratedMarkdown(grillMeParts.body, grillMeParts.frontmatter),
+          "copilot-vscode",
+          copilotHomeDir,
+        ),
+      );
+      installedFiles.push(
+        writeTracked(
+          path.join(copilotHomeDir, "skills", "wayfinder", "SKILL.md"),
+          wrapGeneratedMarkdown(wayfinderParts.body, wayfinderParts.frontmatter),
           "copilot-vscode",
           copilotHomeDir,
         ),

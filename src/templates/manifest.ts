@@ -116,6 +116,7 @@ export function buildDefaultTeamManifest(
     "skills/handoff",
     "skills/learn",
     "skills/grill-me",
+    "skills/wayfinder",
     "skills/session-retrospective",
   ];
   const adrEnabled = processProfile?.adr?.enabled !== false;

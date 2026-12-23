@@ -304,6 +304,7 @@ skills:
   - skills/handoff
   - skills/learn
   - skills/grill-me
+  - skills/wayfinder
   - skills/session-retrospective
   - skills/adr
   - skills/volatility-audit

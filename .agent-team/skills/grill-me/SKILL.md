@@ -40,6 +40,7 @@ Walk down the decision tree systematically, resolving upstream architectural cho
      - `allowCustomInput`: `true` — always enable custom text input so the user can enter nuances or overrides in the Studio Messages UI.
      - `defaultValue`: Optional default text when `type` is `"text"`.
 4. **Probe Edge Cases & Failure Modes:** After core design choices settle, explicitly interrogate failure modes, concurrency/locking, backwards compatibility, security boundaries, error handling, and verification criteria until every open branch is closed.
+5. **Multi-Session Fog Pivot (`/wayfinder`):** If breadth-first interrogation reveals an initiative too large or ambiguous to resolve in one session (many dependent unknowns still in fog of war), pause deep drilling and offer to chart a local discovery map via `/wayfinder` (`skills/wayfinder`).
 
 ## 4. Decision Summary & Next Step
 Once every branch of the decision tree is resolved:
@@ -47,5 +48,5 @@ Once every branch of the decision tree is resolved:
    - **Resolved Decisions & Rationale**
    - **Explicit Non-Goals & Constraints**
    - **Edge Cases, Failure Modes & Mitigations**
-   - **Verification Criteria**
-2. Offer to persist the outcome by writing/updating a technical spec (`skills/architecture-spec`) or recording notes/items via `agent-studio` MCP `board`.
+   - **Verification Criteria & Proposed Test Seams**
+2. Offer (via `ask_human`) to persist the outcome by synthesizing directly into a technical spec (`skills/architecture-spec` zero-interview synthesis mode—no redundant re-interviewing), sharpening `docs/GLOSSARY.md` inline if enabled, or recording items via `agent-studio` MCP `board`.

@@ -28,6 +28,7 @@ import {
   renderArchitectureSpecSkillTemplate,
   renderCodeReviewSkillTemplate,
   renderTeamSetupSkillTemplate,
+  renderVolatilityAuditSkillTemplate,
 } from "../../src/templates/skills.js";
 
 describe("S1-164: Optional Domain Glossary Templates, Compiler Pointer & Prompts", () => {
@@ -99,6 +100,10 @@ describe("S1-164: Optional Domain Glossary Templates, Compiler Pointer & Prompts
       renderArchitectureSpecSkillTemplate(omitted),
     );
     assert.equal(
+      renderVolatilityAuditSkillTemplate(disabled),
+      renderVolatilityAuditSkillTemplate(omitted),
+    );
+    assert.equal(
       renderCodeReviewSkillTemplate(disabled),
       renderCodeReviewSkillTemplate(omitted),
     );
@@ -157,6 +162,7 @@ describe("S1-164: Optional Domain Glossary Templates, Compiler Pointer & Prompts
     const revPrompt = renderCodeReviewerPrompt(manifest, detected);
     const setupPrompt = renderTeamSetupPrompt(manifest);
     const archSpecSkill = renderArchitectureSpecSkillTemplate(manifest);
+    const volAuditSkill = renderVolatilityAuditSkillTemplate(manifest);
     const codeReviewSkill = renderCodeReviewSkillTemplate(manifest);
     const setupSkill = renderTeamSetupSkillTemplate({
       includeMethodology: true,
@@ -167,6 +173,8 @@ describe("S1-164: Optional Domain Glossary Templates, Compiler Pointer & Prompts
     assert.match(revPrompt, /Domain Glossary Check \(`docs\/GLOSSARY\.md`\)/);
     assert.match(setupPrompt, /Optional Domain Glossary \(`docs\/GLOSSARY\.md`\)/);
     assert.match(archSpecSkill, /Domain Glossary \(`docs\/GLOSSARY\.md`\)/);
+    assert.match(volAuditSkill, /`docs\/GLOSSARY\.md`/);
+    assert.match(volAuditSkill, /Inline Glossary Upkeep/);
     assert.match(codeReviewSkill, /Domain Glossary Parity \(`docs\/GLOSSARY\.md`\)/);
     assert.match(setupSkill, /Optional Domain Glossary \(`docs\/GLOSSARY\.md`\)/);
 

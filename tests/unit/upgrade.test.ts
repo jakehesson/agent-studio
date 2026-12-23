@@ -624,8 +624,8 @@ describe("S1-68-T2: Safe Upgrade, Provenance State, Doctor Migrations & $COPILOT
 
     const cleanDoc = buildDoctorReport(repo);
     assert.equal(cleanDoc.ok, true);
-    // Default repo has 9 agents + 14 skills + copilot-instructions.md + hooks + shared .mcp.json = 26
-    assert.equal(cleanDoc.adapters["copilot-vscode"].fileCount, 26);
+    // Default repo has 9 agents + 15 skills + copilot-instructions.md + hooks + shared .mcp.json = 27
+    assert.equal(cleanDoc.adapters["copilot-vscode"].fileCount, 27);
 
     // Corrupt coalesced .mcp.json so computeDrift marks it "modified" for both claude-code and copilot-vscode
     fs.writeFileSync(path.join(repo, ".mcp.json"), "{ invalid json", "utf8");

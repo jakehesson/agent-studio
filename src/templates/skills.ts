@@ -331,12 +331,27 @@ export function renderVolatilityAuditSkillTemplate(
     manifest?.project.mockupsDirs?.[0] ?? "docs/mockups",
     { inlineCode: true },
   );
+  const adrDir = sanitizeManagedMarkdownField(
+    manifest?.process?.adr?.directory ?? "docs/adr",
+    { inlineCode: true },
+  );
   const reportMode =
     manifest?.process?.volatilityAudit?.reportMode ?? "ephemeral-html";
   const outputTarget =
     reportMode === "markdown"
       ? "`.agent-studio/reports/volatility-audit-<YYYY-MM-DD>.md`"
       : `\`${primaryMockupDir}/volatility-audit-<YYYY-MM-DD>/mockup.html\``;
+  const glossaryMeta = formatGlossarySummaryMeta(
+    manifest?.architecture?.glossary,
+  );
+  const glossaryReadStep = glossaryMeta
+    ? `, plus \`${glossaryMeta.safePath}\` (staying \`<= ${glossaryMeta.maxBytes} B\`)`
+    : "";
+  const glossaryGrillBullet = glossaryMeta
+    ? [
+        `- **Inline Glossary Upkeep:** When naming a deepened module or sharpening a fuzzy domain term, update \`${glossaryMeta.safePath}\` inline while staying \`<= ${glossaryMeta.maxBytes} B\`.`,
+      ]
+    : [];
 
   return [
     ...formatSkillFrontmatter({
@@ -354,17 +369,23 @@ export function renderVolatilityAuditSkillTemplate(
     "- **Never skip or remove unit/integration tests:** Reject anti-unit-test guidance across all layers (`idesign-tests-mandatory`). Refactoring candidates must retain or strengthen test coverage and pass the QA gate.",
     "",
     "## Audit Procedure",
-    "1. **Bounded Git-Churn Hotspots:** Run `git log --format=format: --name-only -n 100` (never unbounded repo walks) to rank top churned files and co-changing modules.",
-    "2. **Deep-Module & Volatility Inspection:** Inspect only the top hotspots + `skills/architecture-review/SKILL.md`:",
-    "   - Flag **shallow pass-through modules** (thin wrappers adding indirection without hiding complexity or encapsulating change).",
-    "   - Detect **synchronous Manager-to-Manager coupling** or **closed-layer skips** (e.g., `clients -> resources`, `engines -> clients`).",
-    "   - Identify **unencapsulated change drivers** where a single volatility leaks across multiple layers or files.",
-    "3. **Write Ephemeral CSP-Safe Report (Zero Prompt Bloat):**",
+    `1. **Bounded Git-Churn Hotspots & Prior Context:** Scope first (YAGNI): if the user named a subsystem/pain point, focus there; otherwise run \`git log --format=format: --name-only -n 100\` (never unbounded repo walks) to rank top churned files and co-changing modules. Read \`skills/architecture-review/SKILL.md\` and relevant \`Accepted\` ADRs in \`${adrDir}/\`${glossaryReadStep} before scanning.`,
+    "2. **Deep-Module & Volatility Inspection (Fresh Context Preferred):** Spawn a fresh read-only subagent (or inspect hotspots cleanly without anchoring) to surface genuine architectural friction:",
+    "   - **Deletion Test & Shallow Pass-Throughs:** Apply the deletion test (*would deleting this module concentrate complexity or merely relocate it?*) to flag thin wrappers whose interface is nearly as complex as their implementation.",
+    "   - **Locality & Test-Surface Smells:** Flag pure functions extracted solely for unit testing where real bugs hide in callers (poor locality), interfaces that force tests past the seam, and premature single-adapter indirection (*one adapter = hypothetical seam, two = real*).",
+    "   - **Volatility & Layer Violations:** Detect synchronous Manager-to-Manager coupling, closed-layer skips (e.g., `clients -> resources`, `engines -> clients`), and unencapsulated change drivers leaking across layers.",
+    "   - **ADR Conflict Filter:** Do not re-litigate `Accepted` ADRs unless concrete friction justifies reopening; when surfacing a conflicting candidate, add an explicit callout (*\"Contradicts ADR-NNNN — worth reopening because…\"*).",
+    "3. **Write Ephemeral CSP-Safe Visual Report (Zero Prompt Bloat):**",
     "   - Optional AST graph check: if `graph.json` or `.graphify/graph.json` exists, run `agent-studio graphify --json` (hub/coupling summary) and `agent-studio graphify --svg` to embed a CSP-safe inline `<svg>` call graph directly inside the HTML report (degrades silently with zero warnings when absent).",
     `   - Write a self-contained report to ${outputTarget}.`,
-    "   - For HTML reports, obey strict iframe CSP (`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'`): use inline CSS and inline SVG churn/call-chain diagrams ONLY (zero external `<link>`, `<script>`, or network calls).",
+    "   - For HTML reports, obey strict iframe CSP (`default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'`): use inline CSS and inline `<svg>` ONLY (zero external `<link>`, `<script>`, Tailwind/Mermaid CDN URLs, or network calls).",
+    "   - Render one compact card per candidate (**Files**, 1-sentence **Problem**, 1-sentence **Solution**, short **Wins** `<= 6` words each, **Strength** badge `Strong | Worth exploring | Speculative`, optional **ADR conflict** callout) plus a **Top Recommendation** summary and side-by-side **Before / After inline `<svg>`** diagrams (choose the sharpest visual per candidate: *mass diagram* for interface vs. implementation depth, *layered cross-section* for thin pass-through stacks, or *call-graph collapse*).",
     "   - Keep persistent docs clean—do not dump raw multi-page analysis into `AGENTS.md` or system prompts.",
-    "4. **Immediate `/grill-me` Handoff:** Launch `/grill-me` (`ask_human`) with 1–3 high-leverage refactoring questions grounded in the report, and promote approved structural decisions into an ADR (`skills/adr`) and board items.",
+    "4. **Immediate `/grill-me` Handoff (`ask_human` with `mockupId`):**",
+    "   - Present candidate selection and grilling via `ask_human` (pass `mockupId: \"volatility-audit-<YYYY-MM-DD>\"` and `timeoutSeconds: 600` with chunked re-attach when rendering HTML in the Mockups tab), asking 1–3 high-leverage questions grounded in the report.",
+    `   - **Approved Refactors:** Promote approved structural decisions into an ADR (\`skills/adr\`) when \`architectural\` and file concrete work via \`board { op: "add" }\`. For high-impact \`architectural\` deepenings, optionally run 2 parallel read-only design-it-twice interface proposals before locking contracts.`,
+    `   - **Rejection-Triggered ADRs:** When the user rejects a candidate for a durable, load-bearing constraint (not an ephemeral \"not right now\"), offer to record a short \`Accepted\` ADR in \`${adrDir}/\` so future audits do not re-suggest it.`,
+    ...glossaryGrillBullet,
     "",
   ].join("\n");
 }
@@ -384,7 +405,7 @@ export function renderArchitectureSpecSkillTemplate(
   const glossaryLines: string[] = [];
   if (glossaryMeta) {
     glossaryLines.push(
-      `7. **Domain Glossary (\`${glossaryMeta.safePath}\`):** Consult canonical domain terms on-demand during \`design\` and keep \`${glossaryMeta.safePath}\` concise (\`<= ${glossaryMeta.maxBytes} B\`).`,
+      `8. **Domain Glossary (\`${glossaryMeta.safePath}\`):** Consult canonical domain terms on-demand during \`design\` and keep \`${glossaryMeta.safePath}\` concise (\`<= ${glossaryMeta.maxBytes} B\`).`,
     );
   }
 
@@ -392,7 +413,7 @@ export function renderArchitectureSpecSkillTemplate(
     ...formatSkillFrontmatter({
       name: "architecture-spec",
       description:
-        "Author concise, implementation-ready technical specifications, data contracts, and verification criteria before engineering work.",
+        "Author concise, implementation-ready technical specifications, data contracts, test seams, and verification criteria before engineering work.",
     }),
     "",
     "# Architecture Specification Skill",
@@ -403,19 +424,77 @@ export function renderArchitectureSpecSkillTemplate(
     "- **`standard`:** Author a concise intent-level spec before `dev`; code review + QA gate required.",
     `- **\`architectural\`:** Full spec PLUS an ADR in \`${adrDir}/NNNN-<slug>.md\` (\`skills/adr\`) required before \`dev\`.`,
     `- **Spec-Exists Bypass (\`skipInterviewWhenSpecExists: ${skipInterview}\`):** When an approved spec or \`Accepted\` ADR already covers the item, skip redundant discovery interviews and validate only deltas/edge cases.`,
-    `- **Intent-Level Plans Only (\`intentLevelPlansOnly: ${intentOnly}\`):** Specify contracts, schemas, layer boundaries, file ownership, and acceptance criteria—avoid speculative verbatim code dumps.`,
+    "- **Zero-Interview Post-Discussion Synthesis:** When invoked immediately after `/grill-me`, `/wayfinder`, or a resolved design discussion, **do not re-interview the user**—synthesize directly from conversation context and verified repo code, confirming only the proposed **Test Seams** via one quick `ask_human` check if not yet agreed.",
+    `- **Intent-Level Plans Only (\`intentLevelPlansOnly: ${intentOnly}\`):** Specify contracts, schemas, layer boundaries, exclusive file ownership, and acceptance criteria—avoid speculative verbatim implementation dumps. Exception: inline trimmed, decision-dense snippets (state machines, Zod schemas, reducers, wire type shapes) when prose would be less precise.`,
     "",
     "## When to Use",
-    "Use before implementing cross-cutting features, schema changes, protocol updates, or multi-module refactors (`design` stage).",
+    "Use before implementing cross-cutting features, schema changes, protocol updates, or multi-module refactors (`design` stage), or immediately after `/grill-me` / `/wayfinder` to lock decisions into `docs/specs/<slug>.md`.",
     "",
     "## Spec Structure",
-    "1. **Goal, Non-Goals & Rigor Tier:** Define concrete problem scope, boundaries, and linked ADR (if `architectural`).",
+    "1. **Goal, Non-Goals & Rigor Tier:** Define concrete problem scope, explicit non-goals, and linked ADR (if `architectural`). Avoid bloated repetitive user-story lists; prefer crisp outcomes and acceptance criteria.",
     "2. **Layer & Call-Chain Alignment:** Verify affected modules and call edges against `skills/architecture-review/SKILL.md`.",
     "3. **Contracts & Schemas:** Document exact types, file formats, endpoints, or CLI flags.",
-    "4. **Edge Cases & Failure Modes:** Call out concurrency, backwards compatibility, error handling, and security/containment rules.",
-    "5. **Exclusive File Ownership:** Identify clean module boundaries when multiple engineers will execute in parallel.",
-    "6. **Verification Checklist:** List concrete automated tests and checkpoints (`CP0`, `CP1`, ...) that QA must verify.",
+    "4. **Edge Cases & Failure Modes:** Call out concurrency, atomic locking, backwards compatibility, error handling, and security/containment rules.",
+    "5. **Exclusive File Ownership:** Identify clean, non-overlapping file/module scopes so parallel engineers never collide.",
+    "6. **Test Seams & Prior Art:** Identify the fewest, highest-level existing test seams (ideal = 1; test external behavior through the interface rather than brittle internal mocks) and cite concrete prior-art test files/patterns in the repo.",
+    "7. **Verification Checklist:** List concrete automated tests and checkpoints (`CP0`, `CP1`, ...) that QA must verify.",
     ...glossaryLines,
+    "",
+  ].join("\n");
+}
+
+export function renderWayfinderSkillTemplate(): string {
+  return [
+    ...formatSkillFrontmatter({
+      name: "wayfinder",
+      description:
+        "Opt-in multi-session discovery map for large, ambiguous initiatives (fog of war) — tracks decisions, research, prototypes, and grilling frontiers locally via docs/discovery/ and context_pool until ready for architecture-spec.",
+      argumentHint: "[loose idea or docs/discovery/<slug>-map.md]",
+      disableModelInvocation: true,
+    }),
+    "",
+    "# Wayfinder — Multi-Session Discovery Map (`/wayfinder`)",
+    "",
+    "Use `/wayfinder [loose idea or map path]` **only** when an initiative is too large or ambiguous for a single `/grill-me` session and downstream questions are still hidden in **fog of war**.",
+    "",
+    "## Core Principles",
+    "1. **Plan Decisions, Don't Implement:** Wayfinder resolves open architectural/product decisions until the route to the destination is clear; it does **not** ship production code. Once the frontier and fog are clear, hand off cleanly to `skills/architecture-spec` (zero-interview synthesis) and `board { op: \"add\" }`.",
+    "2. **Bailout When There Is No Fog:** If initial breadth-first `/grill-me` shows the work fits comfortably in one session with clear scope, **do not create a map**—proceed directly to `/grill-me` or `skills/architecture-spec`.",
+    "3. **Local-First, Zero-Bloat Storage (No External Tracker or Throwaway Git Branches):**",
+    "   - Store the canonical map at `docs/discovery/<slug>-map.md` (and detailed decision notes at `docs/discovery/<slug>/<id>-<topic>.md` when needed), optionally mirroring a compact index via `context_pool { op: \"put\", kind: \"architecture_note\", ... }`.",
+    "   - **Never** push unmerged `research/*` git branches and **never** force pure discovery questions through QA-gated `board.json` `test -> done` transitions.",
+    "   - **Never** auto-inject `docs/discovery/` files into `AGENTS.md` or routine agent system prompts—load only the low-res map on demand and zoom into linked decision notes only when relevant.",
+    "4. **Refer by Name:** Always reference maps and decision tickets by human-readable title + ID (e.g., `Auth Session Model (D-02)`) in narration and `ask_human` prompts—never opaque walls of bare IDs.",
+    "5. **Mandatory `ask_human` Contract:** Route all HITL questions and confirmations through Agent Studio's `ask_human` MCP override (never native ask tools or plain-text yes/no prompts).",
+    "",
+    "## Map Layout (`docs/discovery/<slug>-map.md`)",
+    "Keep the map compact so every fresh session orients cheaply:",
+    "- **`## Destination`:** 1–2 lines defining what reaching the end of discovery produces (e.g., locked spec + ADR + sprint breakdown). Fixes scope.",
+    "- **`## Notes`:** Domain constraints, standing skills/invariants to consult, and key workspace references.",
+    "- **`## Decisions So Far`:** One-line gist + clickable link per resolved decision (`- [Title (D-01)](./<slug>/D-01-topic.md): <one-line answer>`). Single source of truth—never duplicate full detail in the map.",
+    "- **`## Active Decision Frontier`:** Open decision tickets with ID, Title, Type (`research | prototype | grilling | task`), `Blocked by`, and status (`open | claimed`). A ticket is on the **frontier** when all blockers are resolved.",
+    "- **`## Not Yet Specified` (Fog of War):** Coarse in-scope areas that cannot yet be phrased as sharp questions because they depend on open decisions. Do not pre-slice fog prematurely; graduate patches into sharp tickets only once upstream answers clear them.",
+    "- **`## Out of Scope`:** Work explicitly ruled beyond the destination (plus any mis-scoped ticket closed with a 1-line rationale). Never graduates and never appears in `Decisions So Far`.",
+    "",
+    "## Decision Ticket Types",
+    "- **`research` (AFK):** Spawn a read-only `research` subagent (`fast`/`balanced` tier) to inspect repo code, configs, or docs and publish findings to `context_pool` / `docs/discovery/<slug>/D-NN-*.md`. Usually blocks a downstream `grilling` ticket.",
+    "- **`prototype` (HITL):** Delegate to `ux-designer` to publish a CSP-safe `docs/mockups/<slug>/mockup.html` and iterate via `ask_human({ mockupId })` (`timeoutSeconds: 600` with chunked re-attach). Link the mockup path on resolution.",
+    "- **`grilling` (HITL):** Run `/grill-me` via `ask_human` (1–3 opinionated questions per turn). The agent never answers HITL decisions on the user's behalf.",
+    "- **`task` (HITL or AFK):** Non-deliverable prerequisite required strictly to unblock a decision (e.g., inspect a sample payload or verify an external API capability).",
+    "",
+    "## Two Modes",
+    "### Mode A — Chart the Map (Loose Idea)",
+    "1. Run breadth-first `/grill-me` via `ask_human` to lock **Destination** first, then fan out across open unknowns without going deep on any one branch.",
+    "2. If no fog remains, stop and pivot directly to `skills/architecture-spec`.",
+    "3. Write `docs/discovery/<slug>-map.md` with sharp initial tickets + `Blocked by` edges and coarse fog in `Not Yet Specified`.",
+    "4. Optionally fire parallel read-only AFK `research` subagents for unblocked `research` tickets; then stop (charting is one session's work).",
+    "",
+    "### Mode B — Work the Frontier (Existing Map)",
+    "1. Load only the low-res map (`docs/discovery/<slug>-map.md`) and identify the next unblocked frontier ticket (or the ticket named by the user).",
+    "2. Zoom on demand into linked `Decisions So Far` notes or `context_pool` entries needed for that ticket.",
+    "3. Resolve the ticket according to its type (`research`, `prototype`, `grilling`, `task`).",
+    "4. Record full findings/rationale in `docs/discovery/<slug>/D-NN-<topic>.md` (and `context_pool` if reusable), add a 1-line gist to `Decisions So Far`, remove it from `Active Decision Frontier`, graduate newly sharpened fog into fresh tickets, and move any out-of-scope discoveries to `Out of Scope`.",
+    "5. Pause after resolving a HITL decision (or whenever approaching the **45% warn / 55% handoff** context threshold) so the next session starts clean at 0% context. When `Active Decision Frontier` and `Not Yet Specified` are both empty, offer zero-interview synthesis into `skills/architecture-spec` via `ask_human`.",
     "",
   ].join("\n");
 }
@@ -1057,6 +1136,7 @@ export function getDefaultSkills(
         "     - `allowCustomInput`: `true` — always enable custom text input so the user can enter nuances or overrides in the Studio Messages UI.",
         '     - `defaultValue`: Optional default text when `type` is `"text"`.',
         "4. **Probe Edge Cases & Failure Modes:** After core design choices settle, explicitly interrogate failure modes, concurrency/locking, backwards compatibility, security boundaries, error handling, and verification criteria until every open branch is closed.",
+        "5. **Multi-Session Fog Pivot (`/wayfinder`):** If breadth-first interrogation reveals an initiative too large or ambiguous to resolve in one session (many dependent unknowns still in fog of war), pause deep drilling and offer to chart a local discovery map via `/wayfinder` (`skills/wayfinder`).",
         "",
         "## 4. Decision Summary & Next Step",
         "Once every branch of the decision tree is resolved:",
@@ -1064,10 +1144,15 @@ export function getDefaultSkills(
         "   - **Resolved Decisions & Rationale**",
         "   - **Explicit Non-Goals & Constraints**",
         "   - **Edge Cases, Failure Modes & Mitigations**",
-        "   - **Verification Criteria**",
-        "2. Offer to persist the outcome by writing/updating a technical spec (`skills/architecture-spec`) or recording notes/items via `agent-studio` MCP `board`.",
+        "   - **Verification Criteria & Proposed Test Seams**",
+        "2. Offer (via `ask_human`) to persist the outcome by synthesizing directly into a technical spec (`skills/architecture-spec` zero-interview synthesis mode—no redundant re-interviewing), sharpening `docs/GLOSSARY.md` inline if enabled, or recording items via `agent-studio` MCP `board`.",
         "",
       ].join("\n"),
+    },
+    {
+      id: "wayfinder",
+      relDir: "skills/wayfinder",
+      content: renderWayfinderSkillTemplate(),
     },
     {
       id: "session-retrospective",
@@ -1156,7 +1241,9 @@ export function getDefaultSkills(
         "## 2. Pack & Dispatch via `handoff-dispatcher`",
         "1. **Queue Check:** Run `board { op: \"handoff_pack\" }` (no `itemId`) to list all pending handoffs and splits sorted by priority.",
         "2. **Single-Call Dispatch Pack:** Run `board { op: \"handoff_pack\", itemId, ide }` to fetch the prefix-first `context_pool` pack, validated handoff brief, target role/tier, fallback `compactFocus`, and IDE-specific dispatch guidance.",
-        "3. **Split Execution:** For `PENDING_SPLIT` items, run `board { op: \"split\", itemId }` to atomically materialize child tasks with non-overlapping scopes before dispatching fresh workers.",
+        "3. **Split Execution (`board { op: \"split\" }`):** For `PENDING_SPLIT` items, atomically materialize child tasks with non-overlapping scopes before dispatching fresh workers:",
+        "   - **Vertical Tracer-Bullet Slices:** Prefer narrow, end-to-end verifiable slices sized for `<= 40%` smart zone rather than horizontal layer-only slices; schedule preparatory **prefactoring** tasks upstream in `deps` (*\"make the change easy, then make the easy change\"*).",
+        "   - **Expand–Contract for Wide Refactors:** When a mechanical cross-cutting refactor (rename/retype across many call sites) cannot land green as a vertical slice, split it as `expand` (add new form alongside old) -> batched `migrate` tasks (blocked by `expand`) -> `contract` (remove old form once all callers migrate).",
         "4. **Strict Boundaries:** `handoff-dispatcher` stays read-only (no edits/shell/direct `board.json` writes), runs on `fast`/`balanced` tier (never `reasoning`), and never transitions items `test -> done`.",
         "",
         "## 3. IDE-Specific Execution Rules",

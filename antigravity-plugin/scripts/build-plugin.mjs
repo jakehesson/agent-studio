@@ -264,6 +264,7 @@ async function main() {
     "architecture-review",
     "learn",
     "grill-me",
+    "wayfinder",
   ]) {
     const canonicalSkill = path.join(
       repoRoot,

@@ -5,6 +5,31 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2026-12-22
+
+### Added
+- **Opt-In `/wayfinder` Multi-Session Discovery Map Skill (`S1-185`):**
+  - Added `renderWayfinderSkillTemplate()` in `src/templates/skills.ts`, registered `skills/wayfinder` (`disable-model-invocation: true`) in `src/templates/manifest.ts`, `.agent-team/skills/wayfinder/SKILL.md`, `.agent-team/team.yaml`, `src/compiler/global-install.ts` (Antigravity, Claude Code, and Copilot), and `antigravity-plugin/scripts/build-plugin.mjs`.
+  - Provides a local-first, zero-bloat discovery map (`docs/discovery/<slug>-map.md`) separating **Decisions So Far** (1-line gists + pointers), **Active Decision Frontier** (`research`, `prototype`, `grilling`, `task`), **Not Yet Specified** (fog of war), and **Out of Scope**, integrated with `context_pool`, `ask_human`, and Mockups tab prototypes without external issue trackers or unmerged remote branches.
+  - Added unit tests in `tests/unit/compiler.test.ts`, `tests/unit/glossary-templates.test.ts`, and `tests/unit/antigravity-plugin.test.ts` verifying `disable-model-invocation: true` preservation across all 3 IDE adapters, `< 8 KB` skill budgets, global install, Antigravity plugin bundling, and zero-bytes-when-disabled glossary parity.
+
+### Changed
+- **Deep-Module Heuristics & CSP-Safe Visual Cards in `volatility-audit`:**
+  - Upgraded `renderVolatilityAuditSkillTemplate()` (`src/templates/skills.ts`) and `.agent-team/skills/volatility-audit/SKILL.md` with fresh-context scanning, the **Deletion Test**, locality/test-surface & single-adapter seam heuristics, explicit **ADR conflict callouts**, structured CSP-safe inline-`<svg>` before/after candidate cards (*mass diagram*, *layered cross-section*, *call-graph collapse*), `ask_human({ mockupId })` grilling handoff, **rejection-triggered ADRs**, optional design-it-twice for `architectural` refactors, and conditional `docs/GLOSSARY.md` upkeep (preserving zero-bytes-when-disabled).
+- **Zero-Interview Synthesis & Test Seams in `architecture-spec` and `grill-me`:**
+  - Synced `.agent-team/skills/architecture-spec/SKILL.md` with `renderArchitectureSpecSkillTemplate()` and added **Zero-Interview Post-Discussion Synthesis**, **Test Seams & Prior Art**, and a trimmed decision-dense snippet exception under `intentLevelPlansOnly` while preserving **Exclusive File Ownership**.
+  - Updated `grill-me` (`src/templates/skills.ts` and `.agent-team/skills/grill-me/SKILL.md`) with a `/wayfinder` fog-of-war pivot and direct zero-interview `architecture-spec` / inline glossary handoff via `ask_human`.
+- **Vertical Tracer-Bullet Slicing, Expand–Contract Refactors & Worktree Guidance in `orchestrator` and `handoff`:**
+  - Updated `renderOrchestratorPrompt()` (`src/templates/prompts.ts`), `.agent-team/agents/orchestrator.md`, and `handoff` (`src/templates/skills.ts`, `.agent-team/skills/handoff/SKILL.md`) with vertical slice + upstream prefactoring rules, **expand–contract** decomposition for wide refactors, human-readable `"Title (<ID>)"` naming, opt-in git worktree isolation for overlapping parallel sprints only, and single fresh `balanced` post-review fixer dispatch.
+  - Re-synced compiled IDE artifacts (`104` files in sync across Antigravity, Claude Code, and VS Code Copilot).
+- **Model Index Audit, Media Check & SemVer Lockstep:**
+  - Model index audited (`2026-12-22`) — Layer 0/Layer 2 catalogs and `inferContextWindow` parity are up to date; no UI/UX changes so `docs/media/` screenshots remain unchanged.
+  - Bumped `0.39.0` across `package.json`, `web/package.json`, `extension/package.json`, `extension/src/mcpProvider.ts`, `src/mcp/server.ts`, `web/src/mcp-app-entry.ts`, lockfiles, `README.md`, and `SECURITY.md` (`0.39.x`).
+
+### Fixed
+- **Test Harness & Adapter Count Parity:**
+  - Updated `tests/unit/security-web.test.ts` (`MockupsView` harness) to supply `../utils/mockupViewports.js` and updated `tests/unit/upgrade.test.ts` expected default `copilot-vscode` adapter file count (`27`) for the new `skills/wayfinder` stock skill.
+
 ## [0.38.0] - 2026-12-22
 
 ### Added

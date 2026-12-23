@@ -15,7 +15,9 @@ Use `/handoff [itemId]` whenever an agent reaches the **55% Drift/Handoff thresh
 ## 2. Pack & Dispatch via `handoff-dispatcher`
 1. **Queue Check:** Run `board { op: "handoff_pack" }` (no `itemId`) to list all pending handoffs and splits sorted by priority.
 2. **Single-Call Dispatch Pack:** Run `board { op: "handoff_pack", itemId, ide }` to fetch the prefix-first `context_pool` pack, validated handoff brief, target role/tier, fallback `compactFocus`, and IDE-specific dispatch guidance.
-3. **Split Execution:** For `PENDING_SPLIT` items, run `board { op: "split", itemId }` to atomically materialize child tasks with non-overlapping scopes before dispatching fresh workers.
+3. **Split Execution (`board { op: "split" }`):** For `PENDING_SPLIT` items, atomically materialize child tasks with non-overlapping scopes before dispatching fresh workers:
+   - **Vertical Tracer-Bullet Slices:** Prefer narrow, end-to-end verifiable slices sized for `<= 40%` smart zone rather than horizontal layer-only slices; schedule preparatory **prefactoring** tasks upstream in `deps` (*"make the change easy, then make the easy change"*).
+   - **Expand–Contract for Wide Refactors:** When a mechanical cross-cutting refactor (rename/retype across many call sites) cannot land green as a vertical slice, split it as `expand` (add new form alongside old) -> batched `migrate` tasks (blocked by `expand`) -> `contract` (remove old form once all callers migrate).
 4. **Strict Boundaries:** `handoff-dispatcher` stays read-only (no edits/shell/direct `board.json` writes), runs on `fast`/`balanced` tier (never `reasoning`), and never transitions items `test -> done`.
 
 ## 3. IDE-Specific Execution Rules

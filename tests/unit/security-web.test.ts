@@ -554,12 +554,16 @@ describe("S1-128 Web Studio Security Hardening", () => {
   describe("4. Isolated Mockup Preview & postMessage Pin/Scroll Bridge", () => {
     it("validates mockup preview URLs strictly and rejects dangerous schemes", () => {
       const { webUtils, webApi } = loadApiWithDeps();
+      const webMockupViewports = loadTranspiledTsModule<Record<string, unknown>>(
+        "web/src/utils/mockupViewports.ts"
+      );
       const mockupsMod = loadTranspiledTsModule<MockupsViewExports>(
         "web/src/views/Mockups.ts",
         (s) => {
           if (s === "../api.js") return webApi;
           if (s === "../components/MockupSessionChat.js") return { MockupSessionChat: class {}, isIdeAllowedInEmbed: () => true };
           if (s === "../utils.js") return webUtils;
+          if (s === "../utils/mockupViewports.js") return webMockupViewports;
           if (s === "../utils/mockupInspector.js") return { createMockupInspector: () => ({ setActive() {}, reattach() {}, destroy() {} }) };
           if (s === "../utils/panelResizer.js") return { attachMockupThreePaneResizers: () => ({ sync() {}, destroy() {} }) };
           throw new Error(`Unexpected import ${s}`);
@@ -1012,6 +1016,11 @@ describe("S1-128 Web Studio Security Hardening", () => {
           };
         }
         if (s === "../utils.js") return webUtils;
+        if (s === "../utils/mockupViewports.js") {
+          return loadTranspiledTsModule<Record<string, unknown>>(
+            "web/src/utils/mockupViewports.ts"
+          );
+        }
         if (s === "../utils/mockupInspector.js") {
           return {
             createMockupInspector: () => ({

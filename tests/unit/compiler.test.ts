@@ -61,6 +61,9 @@ import {
   detectProjectArchitecture,
   detectRepoStack,
   getDefaultSkills,
+  renderArchitectureSpecSkillTemplate,
+  renderVolatilityAuditSkillTemplate,
+  renderWayfinderSkillTemplate,
   scaffoldAgentTeam,
 } from "../../src/templates/index.js";
 
@@ -2023,7 +2026,12 @@ describe("S1-176: Tier 1 Skills, Compiler Frontmatter & Prompt Guardrails", () =
     assert.equal(checkTeamDrift(repo).ok, true);
 
     const agyPluginDir = path.join(repo, ".agents", "plugins", "fm-app-team");
-    const restrictedSkills = ["learn", "team-setup", "session-retrospective"];
+    const restrictedSkills = [
+      "learn",
+      "team-setup",
+      "session-retrospective",
+      "wayfinder",
+    ];
     const autoSkills = [
       "ux-review",
       "code-review",
@@ -2161,5 +2169,145 @@ describe("S1-176: Tier 1 Skills, Compiler Frontmatter & Prompt Guardrails", () =
     );
     assert.match(repoUxDesigner, /--domain ux\|color/);
     assert.match(repoUxDesigner, /NEVER inject Google Fonts `<link>` tags/);
+  });
+});
+
+describe("S1-185: Wayfinder, Deep-Module Volatility Audit, Spec Test Seams & Orchestrator Slicing", () => {
+  it("ships opt-in wayfinder skill (disable-model-invocation: true) across manifest, templates, repo, and global install", () => {
+    const repo = makeTempDir("av-s1-185-wayfinder-");
+    const { manifest } = buildDefaultTeamManifest(repo, {
+      projectId: "wf-app",
+      projectTitle: "WF App",
+    });
+    assert.ok(manifest.skills.includes("skills/wayfinder"));
+
+    const stockWayfinder = getDefaultSkills().find((s) => s.id === "wayfinder");
+    assert.ok(stockWayfinder);
+    assert.equal(stockWayfinder.content, renderWayfinderSkillTemplate());
+    assert.ok(Buffer.byteLength(stockWayfinder.content, "utf8") < 8192);
+    assert.match(stockWayfinder.content, /disable-model-invocation:\s*true/);
+    assert.match(stockWayfinder.content, /docs\/discovery\/<slug>-map\.md/);
+    assert.match(stockWayfinder.content, /Not Yet Specified/);
+    assert.match(stockWayfinder.content, /Out of Scope/);
+    assert.match(stockWayfinder.content, /ask_human/);
+    assert.match(stockWayfinder.content, /context_pool/);
+
+    const repoWayfinder = fs
+      .readFileSync(
+        path.join(process.cwd(), ".agent-team", "skills", "wayfinder", "SKILL.md"),
+        "utf8",
+      )
+      .replace(/\r\n/g, "\n");
+    assert.equal(repoWayfinder, stockWayfinder.content);
+
+    const homeDir = makeTempDir("av-s1-185-global-");
+    installGlobalSetupAgent({ homeDir });
+    const globalPaths = [
+      path.join(
+        homeDir,
+        ".gemini",
+        "config",
+        "plugins",
+        "agent-studio",
+        "skills",
+        "wayfinder",
+        "SKILL.md",
+      ),
+      path.join(homeDir, ".claude", "skills", "wayfinder", "SKILL.md"),
+      path.join(homeDir, ".copilot", "skills", "wayfinder", "SKILL.md"),
+    ];
+    for (const p of globalPaths) {
+      assert.ok(fs.existsSync(p), `Missing globally installed ${p}`);
+      const raw = fs.readFileSync(p, "utf8");
+      const fm = parseYaml(splitFrontmatter(raw).frontmatter ?? "") as Record<
+        string,
+        unknown
+      >;
+      assert.equal(fm["disable-model-invocation"], true);
+    }
+  });
+
+  it("keeps upgraded volatility-audit, architecture-spec, grill-me, handoff, and orchestrator aligned with templates", () => {
+    const repo = makeTempDir("av-s1-185-parity-");
+    const { manifest } = buildDefaultTeamManifest(repo, {
+      projectId: "parity-app",
+      projectTitle: "Parity App",
+    });
+
+    const volAudit = renderVolatilityAuditSkillTemplate();
+    assert.ok(Buffer.byteLength(volAudit, "utf8") < 8192);
+    assert.match(volAudit, /Deletion Test/);
+    assert.match(volAudit, /one adapter = hypothetical seam, two = real/);
+    assert.match(volAudit, /Rejection-Triggered ADRs/);
+    assert.match(volAudit, /mass diagram/);
+    assert.match(volAudit, /call-graph collapse/);
+    assert.equal(
+      fs
+        .readFileSync(
+          path.join(
+            process.cwd(),
+            ".agent-team",
+            "skills",
+            "volatility-audit",
+            "SKILL.md",
+          ),
+          "utf8",
+        )
+        .replace(/\r\n/g, "\n"),
+      volAudit,
+    );
+
+    const archSpec = renderArchitectureSpecSkillTemplate();
+    assert.ok(Buffer.byteLength(archSpec, "utf8") < 8192);
+    assert.match(archSpec, /Zero-Interview Post-Discussion Synthesis/);
+    assert.match(archSpec, /Test Seams & Prior Art/);
+    assert.match(archSpec, /Exclusive File Ownership/);
+    assert.equal(
+      fs
+        .readFileSync(
+          path.join(
+            process.cwd(),
+            ".agent-team",
+            "skills",
+            "architecture-spec",
+            "SKILL.md",
+          ),
+          "utf8",
+        )
+        .replace(/\r\n/g, "\n"),
+      archSpec,
+    );
+
+    const stockGrillMe = getDefaultSkills().find((s) => s.id === "grill-me");
+    const stockHandoff = getDefaultSkills().find((s) => s.id === "handoff");
+    assert.ok(stockGrillMe && stockHandoff);
+    assert.match(stockGrillMe.content, /Multi-Session Fog Pivot \(`\/wayfinder`\)/);
+    assert.match(stockGrillMe.content, /zero-interview synthesis mode/);
+    assert.match(stockHandoff.content, /Vertical Tracer-Bullet Slices/);
+    assert.match(stockHandoff.content, /Expand–Contract for Wide Refactors/);
+    assert.equal(
+      fs
+        .readFileSync(
+          path.join(process.cwd(), ".agent-team", "skills", "handoff", "SKILL.md"),
+          "utf8",
+        )
+        .replace(/\r\n/g, "\n"),
+      stockHandoff.content,
+    );
+
+    const orchPrompt = renderOrchestratorPrompt(manifest);
+    assert.match(orchPrompt, /vertical slices/);
+    assert.match(orchPrompt, /expand–contract/);
+    assert.match(orchPrompt, /isolated git worktrees/);
+    assert.match(orchPrompt, /single fresh `balanced` implementer/);
+
+    const repoOrch = fs.readFileSync(
+      path.join(process.cwd(), ".agent-team", "agents", "orchestrator.md"),
+      "utf8",
+    );
+    assert.match(repoOrch, /vertical slices/);
+    assert.match(repoOrch, /expand–contract/);
+    assert.match(repoOrch, /isolated git worktrees/);
+    assert.match(repoOrch, /single fresh `balanced` implementer/);
   });
 });
