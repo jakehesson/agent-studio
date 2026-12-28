@@ -1,9 +1,13 @@
 import path from "node:path";
-import type {
-  MockupActivityPhase,
-  MockupActivityStep,
-  MockupActivityTrigger,
-  MockupAgentActivity,
+import {
+  deriveMockupSlug,
+  type MockupActivityPhase,
+  type MockupActivityStep,
+  type MockupActivityTrigger,
+  type MockupAgentActivity,
+  type MockupDispatcherState,
+  type MockupStepProgress,
+  type MockupStepProgressItem,
 } from "../schema/mockup-chat.js";
 import type {
   IdeSource,
@@ -14,8 +18,10 @@ import {
   pathMatchesRoot,
 } from "../telemetry/adapters/project-match.js";
 import {
+  cleanHumanSummary,
   normalizeWsPath,
   prettifyAgentLabel,
+  sanitizeExecutionSteps,
   toIsoUtc,
   type EnrichedEvent,
   type RichAgentNode,
@@ -27,6 +33,8 @@ export const STALE_WORK_MS = 120_000;
 export const THINKING_SLOW_MS = 45_000;
 export const MAX_RECENT_STEPS = 8;
 export const MAX_TRACKED_MOCKUPS = 200;
+export const MAX_DISPATCHER_ENTRIES = 100;
+export const DISPATCHER_STALE_TTL_MS = 15 * 60_000;
 
 function isConcreteHostIde(ide: IdeSource | undefined): boolean {
   return (
@@ -130,6 +138,17 @@ function cloneActivity(act: MockupAgentActivity): MockupAgentActivity {
     ...(act.recentSteps
       ? { recentSteps: act.recentSteps.map((s) => ({ ...s })) }
       : {}),
+    ...(act.stepProgress
+      ? {
+          stepProgress: {
+            ...act.stepProgress,
+            ...(act.stepProgress.items
+              ? { items: act.stepProgress.items.map((item) => ({ ...item })) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(act.dispatcher ? { dispatcher: { ...act.dispatcher } } : {}),
   };
 }
 
@@ -167,6 +186,28 @@ function computeActivityFingerprint(act: MockupAgentActivity): string {
     unreadCount: act.unreadCount ?? 0,
     assetUpdatedAtMs: act.assetUpdatedAtMs ?? 0,
     isStale: Boolean(act.isStale),
+    activeTool: act.activeTool ?? "",
+    thinkingPreview: act.thinkingPreview ?? "",
+    currentStep: act.currentStep ?? "",
+    stepProgress: act.stepProgress
+      ? {
+          done: act.stepProgress.done,
+          total: act.stepProgress.total,
+          activeLabel: act.stepProgress.activeLabel ?? "",
+          items: (act.stepProgress.items ?? []).map((i) => `${i.status}:${i.label}`),
+        }
+      : null,
+    dispatcher: act.dispatcher
+      ? {
+          state: act.dispatcher.state,
+          agentId: act.dispatcher.agentId,
+          agentLabel: act.dispatcher.agentLabel,
+          watchId: act.dispatcher.watchId ?? "",
+          sessionId: act.dispatcher.sessionId ?? "",
+          ide: act.dispatcher.ide ?? "",
+          headline: act.dispatcher.headline,
+        }
+      : null,
     steps: (act.recentSteps ?? []).map((s) => ({
       id: s.id,
       kind: s.kind,
@@ -537,13 +578,105 @@ function appendCappedStep(
   return copy;
 }
 
+function normalizeStepItemStatus(
+  rawStatus: string,
+): MockupStepProgressItem["status"] {
+  const low = rawStatus.trim().toLowerCase();
+  if (low === "done" || low === "completed" || low === "complete") {
+    return "done";
+  }
+  if (low === "in_progress" || low === "running" || low === "active") {
+    return "in_progress";
+  }
+  if (low === "failed" || low === "error" || low === "blocked") {
+    return "failed";
+  }
+  return "pending";
+}
+
+function extractStepProgressFromEvent(
+  ev: EnrichedEvent,
+): { stepProgress: MockupStepProgress; currentStep?: string } | null {
+  const tLow = (ev.toolName ?? "").trim().toLowerCase();
+  const isChecklistTool =
+    tLow === "update_steps" ||
+    tLow === "todowrite" ||
+    tLow === "manage_todo_list";
+  const payload = ev.payload;
+  if (!payload || typeof payload !== "object") return null;
+
+  let rawSteps: unknown;
+  if (isChecklistTool) {
+    for (const key of [
+      "toolInput",
+      "args",
+      "input",
+      "toolArgs",
+      "toolSpecificData",
+    ] as const) {
+      const sub = payload[key];
+      if (sub && typeof sub === "object" && !Array.isArray(sub)) {
+        const rec = sub as Record<string, unknown>;
+        rawSteps = rec.steps ?? rec.todoList ?? rec.todos;
+        if (rawSteps !== undefined) break;
+      }
+    }
+    if (rawSteps === undefined) {
+      rawSteps = payload.steps ?? payload.todoList ?? payload.todos;
+    }
+  }
+  if (rawSteps === undefined && payload.executionSteps !== undefined) {
+    rawSteps = payload.executionSteps;
+  }
+  if (rawSteps === undefined) return null;
+
+  const sanitized = sanitizeExecutionSteps(rawSteps);
+  if (sanitized.length === 0) return null;
+
+  const mapped: MockupStepProgressItem[] = sanitized.map((s) => ({
+    label: (cleanHumanSummary(s.title, 200) || s.title).slice(0, 200),
+    status: normalizeStepItemStatus(s.status),
+  }));
+  const done = mapped.filter((s) => s.status === "done").length;
+  const total = mapped.length;
+  const activeItem =
+    mapped.find((s) => s.status === "in_progress") ??
+    mapped.find((s) => s.status === "pending");
+  const activeLabel = activeItem?.label.slice(0, 200);
+  const currentStep =
+    activeLabel ??
+    (done === total && total > 0
+      ? mapped[mapped.length - 1]?.label.slice(0, 200)
+      : undefined);
+
+  return {
+    stepProgress: {
+      done,
+      total,
+      ...(activeLabel ? { activeLabel } : {}),
+      items: mapped.slice(0, 12),
+    },
+    ...(currentStep ? { currentStep } : {}),
+  };
+}
+
+function extractThinkingPreviewFromEvent(ev: EnrichedEvent): string | undefined {
+  if (ev.kind !== "thinking_start") return undefined;
+  const raw = ev.summary?.trim();
+  if (!raw) return undefined;
+  const cleaned = cleanHumanSummary(raw, 200);
+  return cleaned || undefined;
+}
+
 export class MockupActivityTracker {
   private readonly records = new Map<string, MockupActivityInternal>();
   private readonly activeSubagentsBySession = new Map<string, Set<string>>();
+  private readonly dispatcherByMockup = new Map<string, MockupDispatcherState>();
 
   clear(): void {
     this.records.clear();
     this.activeSubagentsBySession.clear();
+    this.dispatcherByMockup.clear();
   }
 
   private pruneStaleAndIdle(nowMs = Date.now()): void {
@@ -566,6 +699,35 @@ export class MockupActivityTracker {
       const oldest = this.activeSubagentsBySession.keys().next().value;
       if (oldest === undefined) break;
       this.activeSubagentsBySession.delete(oldest);
+    }
+    this.pruneDispatcherMap(nowMs);
+  }
+
+  private pruneDispatcherMap(nowMs = Date.now()): void {
+    for (const [id, disp] of this.dispatcherByMockup.entries()) {
+      if (nowMs - disp.updatedAtMs > DISPATCHER_STALE_TTL_MS) {
+        this.dispatcherByMockup.delete(id);
+        const rec = this.records.get(id);
+        if (rec) {
+          delete rec.activity.dispatcher;
+        }
+      }
+    }
+    while (this.dispatcherByMockup.size > MAX_DISPATCHER_ENTRIES) {
+      let oldestId: string | undefined;
+      let oldestMs = Infinity;
+      for (const [id, disp] of this.dispatcherByMockup.entries()) {
+        if (disp.updatedAtMs < oldestMs) {
+          oldestMs = disp.updatedAtMs;
+          oldestId = id;
+        }
+      }
+      if (!oldestId) break;
+      this.dispatcherByMockup.delete(oldestId);
+      const rec = this.records.get(oldestId);
+      if (rec) {
+        delete rec.activity.dispatcher;
+      }
     }
   }
 
@@ -599,9 +761,14 @@ export class MockupActivityTracker {
     const existing = this.records.get(entry.id);
     if (existing) {
       existing.activity.slug = entry.slug;
+      const disp = this.dispatcherByMockup.get(entry.id);
+      if (disp) {
+        existing.activity.dispatcher = { ...disp };
+      }
       return existing;
     }
     this.evictIfNeeded();
+    const disp = this.dispatcherByMockup.get(entry.id);
     const activity: MockupAgentActivity = {
       mockupId: entry.id,
       slug: entry.slug,
@@ -613,6 +780,7 @@ export class MockupActivityTracker {
       startedAtMs: nowMs,
       updatedAtMs: nowMs,
       recentSteps: [],
+      ...(disp ? { dispatcher: { ...disp } } : {}),
     };
     const rec: MockupActivityInternal = {
       activity,
@@ -695,7 +863,27 @@ export class MockupActivityTracker {
     ideFilter?: string,
   ): MockupAgentActivity | null {
     const rec = this.records.get(mockupId);
-    if (!rec) return null;
+    if (!rec) {
+      const disp = this.dispatcherByMockup.get(mockupId);
+      if (!disp) return null;
+      const norm = ideFilter?.trim().toLowerCase();
+      const dispIde = disp.ide?.trim().toLowerCase();
+      if (norm && norm !== "all" && dispIde && dispIde !== "mcp" && dispIde !== norm) {
+        return null;
+      }
+      return {
+        mockupId,
+        slug: deriveMockupSlug(mockupId) || mockupId,
+        phase: "idle",
+        active: false,
+        agentId: "agent",
+        agentLabel: "Agent",
+        headline: "Idle",
+        startedAtMs: disp.updatedAtMs,
+        updatedAtMs: disp.updatedAtMs,
+        dispatcher: { ...disp },
+      };
+    }
     if (
       !this.isActivityVisibleForIde(
         rec.activity,
@@ -705,7 +893,70 @@ export class MockupActivityTracker {
     ) {
       return null;
     }
-    return cloneActivity(rec.activity);
+    const cloned = cloneActivity(rec.activity);
+    const disp = this.dispatcherByMockup.get(mockupId);
+    let dispatcherFilteredOut = false;
+    if (disp) {
+      const norm = ideFilter?.trim().toLowerCase();
+      const dispIde = disp.ide?.trim().toLowerCase();
+      if (norm && norm !== "all" && dispIde && dispIde !== "mcp" && dispIde !== norm) {
+        delete cloned.dispatcher;
+        dispatcherFilteredOut = true;
+      } else {
+        cloned.dispatcher = { ...disp };
+      }
+    }
+    if (
+      dispatcherFilteredOut &&
+      cloned.phase === "idle" &&
+      !rec.binding.ide &&
+      (cloned.recentSteps?.length ?? 0) === 0
+    ) {
+      return null;
+    }
+    return cloned;
+  }
+
+  private clearDispatchingOnResume(rec: MockupActivityInternal): void {
+    const disp =
+      this.dispatcherByMockup.get(rec.activity.mockupId) ?? rec.activity.dispatcher;
+    if (disp?.state === "dispatching") {
+      this.dispatcherByMockup.delete(rec.activity.mockupId);
+      delete rec.activity.dispatcher;
+    }
+  }
+
+  recordDispatcherState(
+    entries: ReadonlyArray<MockupEntry>,
+    state: MockupDispatcherState | null,
+  ): string[] {
+    const changedIds: string[] = [];
+    for (const entry of entries) {
+      const nowMs = state?.updatedAtMs ?? Date.now();
+      if (state === null || state.state === "idle") {
+        const hadDisp = this.dispatcherByMockup.has(entry.id);
+        this.dispatcherByMockup.delete(entry.id);
+        const rec = this.records.get(entry.id);
+        if (rec) {
+          delete rec.activity.dispatcher;
+          if (this.commitFingerprint(rec)) {
+            changedIds.push(entry.id);
+          }
+        } else if (hadDisp) {
+          changedIds.push(entry.id);
+        }
+        continue;
+      }
+      const rec = this.getOrCreateInternal(entry, nowMs);
+      const nextDisp: MockupDispatcherState = { ...state };
+      this.dispatcherByMockup.set(entry.id, nextDisp);
+      rec.activity.dispatcher = { ...nextDisp };
+      if (this.commitFingerprint(rec)) {
+        changedIds.push(entry.id);
+      }
+    }
+    this.pruneDispatcherMap(state?.updatedAtMs ?? Date.now());
+    return changedIds;
   }
 
   recordPromptCreated(
@@ -726,6 +977,7 @@ export class MockupActivityTracker {
     const act = rec.activity;
     act.phase = "waiting";
     act.active = false;
+    delete act.activeTool;
     act.headline = "Waiting for your feedback";
     act.detail = prompt.title;
     act.startedAtMs = nowMs;
@@ -789,8 +1041,10 @@ export class MockupActivityTracker {
     });
 
     const act = rec.activity;
+    this.clearDispatchingOnResume(rec);
     act.phase = "resumed";
     act.active = true;
+    delete act.activeTool;
     act.headline = "Resumed after your reply";
     delete act.detail;
     delete act.pendingReplyAtMs;
@@ -828,6 +1082,9 @@ export class MockupActivityTracker {
     }
     act.phase = "idle";
     act.active = false;
+    delete act.activeTool;
+    delete act.thinkingPreview;
+    delete act.currentStep;
     act.headline = kind === "expired" ? "Prompt expired" : "Prompt canceled";
     delete act.detail;
     act.updatedAtMs = nowMs;
@@ -870,11 +1127,13 @@ export class MockupActivityTracker {
     });
 
     const act = rec.activity;
+    this.clearDispatchingOnResume(rec);
     const count = Math.max(1, info.count);
     const stepSummary =
       count > 1 ? `Picked up ${count} queued notes` : "Picked up queued note";
     act.phase = "resumed";
     act.active = true;
+    delete act.activeTool;
     act.headline = "Picked up your feedback";
     act.detail = stepSummary;
     act.startedAtMs = nowMs;
@@ -983,8 +1242,10 @@ export class MockupActivityTracker {
     });
 
     const act = rec.activity;
+    this.clearDispatchingOnResume(rec);
     act.phase = "working";
     act.active = true;
+    delete act.activeTool;
     act.headline = "Drafting initial mockup…";
     act.detail = opts?.title?.trim() || entry.slug;
     act.startedAtMs = nowMs;
@@ -1019,8 +1280,10 @@ export class MockupActivityTracker {
     const rec = this.getOrCreateInternal(entry, nowMs);
     rec.wasStub = true;
     const act = rec.activity;
+    this.clearDispatchingOnResume(rec);
     act.phase = "working";
     act.active = true;
+    delete act.activeTool;
     act.headline = "Drafting initial mockup…";
     act.detail = entry.slug;
     act.startedAtMs = nowMs;
@@ -1251,8 +1514,22 @@ export class MockupActivityTracker {
 
         if (ev.kind === "tool_start") {
           const wasActive = act.active;
+          this.clearDispatchingOnResume(rec);
           act.phase = "working";
           act.active = true;
+          const toolLabel = ev.toolName?.trim().slice(0, 120);
+          if (toolLabel) {
+            act.activeTool = toolLabel;
+          } else {
+            delete act.activeTool;
+          }
+          const extractedSteps = extractStepProgressFromEvent(ev);
+          if (extractedSteps) {
+            act.stepProgress = extractedSteps.stepProgress;
+            if (extractedSteps.currentStep) {
+              act.currentStep = extractedSteps.currentStep;
+            }
+          }
           act.headline = summarizeWorkingHeadline(ev);
           if (!wasActive) {
             act.startedAtMs = nowMs;
@@ -1270,6 +1547,16 @@ export class MockupActivityTracker {
             status: "running",
           });
         } else if (ev.kind === "tool_end") {
+          if (!ev.toolName || ev.toolName.trim().slice(0, 120) === act.activeTool) {
+            delete act.activeTool;
+          }
+          const extractedSteps = extractStepProgressFromEvent(ev);
+          if (extractedSteps) {
+            act.stepProgress = extractedSteps.stepProgress;
+            if (extractedSteps.currentStep) {
+              act.currentStep = extractedSteps.currentStep;
+            }
+          }
           const steps = [...(act.recentSteps ?? [])];
           const isErr =
             Boolean(ev.isError) ||
@@ -1314,8 +1601,14 @@ export class MockupActivityTracker {
         } else if (ev.kind === "thinking_start") {
           if (act.phase !== "waiting") {
             const wasActive = act.active;
+            this.clearDispatchingOnResume(rec);
             act.phase = "thinking";
             act.active = true;
+            delete act.activeTool;
+            const preview = extractThinkingPreviewFromEvent(ev);
+            if (preview) {
+              act.thinkingPreview = preview;
+            }
             act.headline = "Thinking…";
             if (!wasActive) act.startedAtMs = nowMs;
             act.updatedAtMs = nowMs;
@@ -1329,6 +1622,11 @@ export class MockupActivityTracker {
               summary: ev.summary?.trim() || "Thinking…",
               status: "ok",
             });
+          } else {
+            const preview = extractThinkingPreviewFromEvent(ev);
+            if (preview) {
+              act.thinkingPreview = preview;
+            }
           }
         } else if (ev.kind === "subagent_done") {
           // ONLY complete for bound subagent (not root)
@@ -1372,6 +1670,8 @@ export class MockupActivityTracker {
   private markCompleted(act: MockupAgentActivity, nowMs: number): void {
     act.phase = "completed";
     act.active = false;
+    delete act.activeTool;
+    delete act.thinkingPreview;
     act.headline =
       act.assetUpdatedAtMs !== undefined && act.assetUpdatedAtMs >= act.startedAtMs
         ? "Updated mockup · Ready for review"
@@ -1677,6 +1977,9 @@ export class MockupActivityTracker {
       if (!act.active && isActivePhase) {
         act.startedAtMs = nowMs;
       }
+      if (isActivePhase) {
+        this.clearDispatchingOnResume(rec);
+      }
 
       act.phase = nextPhase;
       act.active = isActivePhase;
@@ -1686,12 +1989,73 @@ export class MockupActivityTracker {
       const effectiveActivityMs =
         nodeLastMs > 0 ? nodeLastMs : prevPhase !== nextPhase ? nowMs : prevUpdated;
 
+      // Sync thinkingPreview and stepProgress from newer snapshot events without wiping fresher pushBus fields on cached polls
+      const hasNewerSnapEvents = nodeLastMs > prevUpdated || !act.thinkingPreview || !act.stepProgress;
+      if (hasNewerSnapEvents) {
+        let latestThinking: string | undefined;
+        let latestSteps: { stepProgress: MockupStepProgress; currentStep?: string } | null = null;
+        for (let i = matchedSnap.events.length - 1; i >= 0; i--) {
+          const ev = matchedSnap.events[i]!;
+          const evAgent = (ev.agentId || "root").trim();
+          const belongsToNode =
+            evAgent.toLowerCase() === matchedNode.id.toLowerCase() ||
+            agentNodesMatchBinding(
+              { agentId: evAgent, agentLabel: ev.agentLabel },
+              { id: matchedNode.id, label: matchedNode.label, role: matchedNode.role },
+            );
+          if (!belongsToNode) continue;
+          if (!latestThinking && ev.kind === "thinking_start") {
+            latestThinking = extractThinkingPreviewFromEvent(ev);
+          }
+          if (!latestSteps) {
+            latestSteps = extractStepProgressFromEvent(ev);
+          }
+          if (latestThinking && latestSteps) break;
+        }
+        if (latestThinking && (nodeLastMs > prevUpdated || !act.thinkingPreview)) {
+          act.thinkingPreview = latestThinking;
+        }
+        if (latestSteps && (nodeLastMs > prevUpdated || !act.stepProgress)) {
+          act.stepProgress = latestSteps.stepProgress;
+          if (latestSteps.currentStep) {
+            act.currentStep = latestSteps.currentStep;
+          }
+        }
+      }
+
       if (nextPhase === "working") {
+        let resolvedTool = matchedNode.activeTool?.trim();
+        if (!resolvedTool) {
+          for (let i = matchedSnap.events.length - 1; i >= 0; i--) {
+            const ev = matchedSnap.events[i]!;
+            const evAgent = (ev.agentId || "root").trim();
+            if (
+              evAgent.toLowerCase() === matchedNode.id.toLowerCase() &&
+              ev.kind === "tool_start" &&
+              ev.toolName?.trim()
+            ) {
+              resolvedTool = ev.toolName.trim();
+              break;
+            }
+            if (
+              evAgent.toLowerCase() === matchedNode.id.toLowerCase() &&
+              ev.kind === "tool_end"
+            ) {
+              break;
+            }
+          }
+        }
+        if (resolvedTool) {
+          act.activeTool = resolvedTool.slice(0, 120);
+        } else {
+          delete act.activeTool;
+        }
         act.headline = matchedNode.activeTool
           ? `Running ${matchedNode.activeTool}`
           : matchedNode.action?.trim() || "Working on mockup";
         act.updatedAtMs = Math.max(prevUpdated, effectiveActivityMs);
       } else if (nextPhase === "thinking") {
+        delete act.activeTool;
         const thinkingSince =
           parseEpochMs(matchedNode.thinkingSince) ??
           (nodeLastMs > 0 ? nodeLastMs : act.startedAtMs);
@@ -1701,6 +2065,7 @@ export class MockupActivityTracker {
             : "Thinking…";
         act.updatedAtMs = Math.max(prevUpdated, effectiveActivityMs);
       } else if (nextPhase === "blocked") {
+        delete act.activeTool;
         act.headline =
           isToolApprovalWaiting(matchedNode, matchedSnap) ||
           matchedNode.pendingPrompt?.kind === "approval"
@@ -1708,6 +2073,7 @@ export class MockupActivityTracker {
             : matchedNode.action?.trim() || "Blocked";
         act.updatedAtMs = Math.max(prevUpdated, effectiveActivityMs);
       } else if (nextPhase === "waiting") {
+        delete act.activeTool;
         act.headline = "Waiting for your feedback";
         if (matchedNode.pendingPrompt?.title) {
           act.detail = matchedNode.pendingPrompt.title;
@@ -1820,6 +2186,8 @@ export class MockupActivityTracker {
       if (nowMs - lastActivityMs >= STALE_WORK_MS) {
         act.phase = "stale";
         act.active = false;
+        delete act.activeTool;
+        delete act.thinkingPreview;
         act.isStale = true;
         act.headline = "No recent agent activity";
         act.updatedAtMs = nowMs;

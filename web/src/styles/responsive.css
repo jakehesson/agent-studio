@@ -300,21 +300,22 @@
     display: none;
   }
 
-  /* Agile Board 1fr 1fr: Kanban left / Segmented Inspector|Bugs|QA right */
+  /* Agile Board 1fr 1fr: Swimlanes/Kanban left / Segmented Inspector|Bugs|QA right */
   .board-split {
-    grid-template-columns: minmax(220px, var(--board-left, 1fr)) 12px minmax(200px, 1fr);
+    grid-template-columns: minmax(0, 1.18fr) 14px minmax(0, 0.82fr);
     gap: 12px 0;
   }
 
   .board-main-col {
     min-height: 0;
+    overflow: hidden;
   }
 
   .board-side-col {
     position: static;
     max-height: none;
     min-height: 0;
-    overflow-y: auto;
+    overflow: hidden;
   }
 
   .side-sub-tabs {
@@ -325,23 +326,6 @@
   .board-side-col[data-active-side-tab="bugs"] .side-pane-section:not([data-side-panel="bugs"]),
   .board-side-col[data-active-side-tab="qa"] .side-pane-section:not([data-side-panel="qa"]) {
     display: none;
-  }
-
-  .lane-mode-toggle {
-    display: inline-flex;
-  }
-
-  .board-main-col[data-lane-mode="focus"] .kanban-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .board-main-col[data-lane-mode="focus"] .kanban-col:not(.is-focused-col) {
-    display: none;
-  }
-
-  .kanban-col-body {
-    max-height: 420px;
-    overflow-y: auto;
   }
 
   /* Mockups Tier 2 (640-1020px): 1fr 1fr Canvas Left + Session Chat Right */
@@ -1029,7 +1013,7 @@
 
   .board-split {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
 
   /* On Cover screen, Item Inspector opens in the native Bottom Sheet dialog */
@@ -1054,19 +1038,8 @@
   .board-side-col {
     position: static;
     max-height: none;
-    overflow: visible;
-  }
-
-  .kanban-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .kanban-col:not(.is-focused-col) {
-    display: none;
-  }
-
-  .kanban-col-body {
-    max-height: none;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .panel-resizer {
@@ -1199,6 +1172,27 @@
   [data-resizer="mockups-sidebar"],
   [data-resizer="mockups-chat"] {
     display: none !important;
+  }
+
+  .mk-live-hud {
+    flex-wrap: wrap;
+    min-height: 30px;
+    max-height: none;
+    padding: 4px 10px;
+    gap: 4px 6px;
+  }
+  .mk-hud-primary,
+  .mk-hud-meta {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+    margin-left: 0;
+  }
+  .mk-hud-tool,
+  .mk-hud-thinking,
+  .mk-hud-progress-label,
+  .mk-hud-progress-track {
+    display: none;
   }
 
   .iframe-stage {
@@ -1661,6 +1655,15 @@
   .sheet-close,
   .sheet-close-btn,
   .k-card,
+  .k-card-trigger,
+  .story-children-toggle,
+  .nested-child-row,
+  .story-sublane-toggle,
+  .sublane-select-btn,
+  .tb-card,
+  .parent-jump-chip,
+  .hier-row,
+  .grouping-switch .seg-switch-btn,
   .bug-row,
   .stage-jump-btn,
   .board-filter-chip,
@@ -1673,6 +1676,10 @@
   .side-sub-btn,
   .cover-subtab-btn,
   .lane-mode-btn,
+  .lane-toggle-btn,
+  .session-pill,
+  .sprint-span-pill,
+  .lineage-row,
   .board-search-clear,
   .dep-link-btn,
   .handoff-details summary,
@@ -1765,6 +1772,8 @@
   .mk-viewport-tools button,
   .mk-scale-chip,
   .mk-ctrl-seg-btn,
+  .mk-ctrl-select,
+  .mk-ctrl-range,
   .mk-ctrl-toggle,
   .mk-ctrl-reset {
     min-block-size: 44px;
@@ -2029,6 +2038,14 @@
   .uninstall-dialog button:focus-visible,
   .btn-danger-outline:focus-visible,
   .k-card:focus-visible,
+  .k-card:has(.k-card-trigger:focus-visible),
+  .story-children-toggle:focus-visible,
+  .nested-child-row:focus-visible,
+  .story-sublane-toggle:focus-visible,
+  .sublane-select-btn:focus-visible,
+  .tb-card:focus-visible,
+  .parent-jump-chip:focus-visible,
+  .hier-row:focus-visible,
   .bug-row:focus-visible,
   .kpi-card:focus-visible,
   .stage-jump-btn:focus-visible,
@@ -2047,10 +2064,22 @@
   }
 
   .kanban-col,
+  .col-group-head,
+  .backdrop-parent-col,
+  .list-scroll,
+  .acc-lane,
   .board-header,
   .board-toolbar,
   .kpi-card,
   .k-card,
+  .nested-child-row,
+  .tb-card,
+  .story-sublane-hdr,
+  .story-children-toggle,
+  .parent-jump-chip,
+  .hier-box,
+  .hier-row,
+  .acc-story-group,
   .bug-row,
   .stage-jump-btn,
   .board-filter-chip,
@@ -2064,6 +2093,10 @@
   .side-sub-tabs,
   .cover-board-subtabs,
   .lane-mode-toggle,
+  .session-pill,
+  .sprint-span-pill,
+  .k-feat-chip,
+  .lineage-row,
   .handoff-details,
   dialog.board-sheet-dialog,
   .konami-hud,
@@ -2074,6 +2107,9 @@
   }
 
   .k-card[aria-pressed="true"],
+  .nested-child-row.is-selected,
+  .tb-card.is-selected,
+  .sublane-select-btn.is-selected,
   .bug-row[aria-pressed="true"],
   .kpi-card[aria-pressed="true"],
   .board-filter-chip[aria-pressed="true"],
@@ -2136,6 +2172,15 @@
   .msc-working-phase-badge,
   .msc-working-dismiss,
   .msc-working-step-tool,
+  .msc-dispatcher-pill,
+  .msc-working-active-tool,
+  .msc-working-progress-track,
+  .mk-live-hud,
+  .mk-hud-phase,
+  .mk-hud-tool,
+  .mk-hud-dispatcher,
+  .mk-hud-reload-badge,
+  .mk-hud-progress-track,
   dialog.mockups-gallery-dialog,
   dialog.msc-target-sheet {
     border: 1px solid CanvasText;
@@ -2148,9 +2193,28 @@
   .mk-dot.is-unread,
   .msc-tab-working-dot,
   .msc-working-pulse,
-  .msc-status-dot {
+  .msc-status-dot,
+  .msc-dispatcher-dot,
+  .mk-hud-dot,
+  .mk-hud-dispatcher-dot {
     background: Highlight;
     border: 1px solid CanvasText;
+  }
+
+  .mk-hud-progress-fill,
+  .msc-working-progress-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+    border: none;
+  }
+
+  .mk-live-hud.is-reloading {
+    border-bottom: 2px solid Highlight;
+  }
+
+  .msc-rev-pill.is-reloading {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 
   .msc-working-check,

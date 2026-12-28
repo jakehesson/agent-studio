@@ -79,6 +79,7 @@ roster:
       - mcp_board
     handoffs:
       - handoff-dispatcher
+      - mockup-dispatcher
       - architect
       - ux-designer
       - backend-engineer
@@ -117,6 +118,27 @@ roster:
     description: Dedicated read-only context handoff and task-split dispatcher that
       packs prefix-first continuation briefs via board handoff_pack and
       context_pool while respecting per-IDE nesting limits.
+    userInvocable: true
+    modelTier: balanced
+  - id: mockup-dispatcher
+    name: Mockup Feedback Dispatcher
+    roleType: specialist
+    boardRole: mockup-dispatch
+    promptFile: agents/mockup-dispatcher.md
+    capabilities:
+      - read
+      - search
+      - delegate
+      - ask_user
+      - mcp_board
+      - mcp_context_pool
+    handoffs:
+      - ux-designer
+      - frontend-engineer
+      - orchestrator
+    description: Dedicated read-only mockup feedback watcher & dispatcher that blocks on
+      watch_mockup_feedback (CHAT.jsonl / FEEDBACK.md / answered prompts),
+      triages revision notes, and dispatches ux-designer cleanly.
     userInvocable: true
     modelTier: balanced
   - id: architect

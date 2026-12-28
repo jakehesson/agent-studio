@@ -1915,6 +1915,8 @@ export function normalizePendingHumanPrompt(raw: unknown): PendingHumanPrompt | 
     ...(Array.isArray(r.unreadFeedback)
       ? { unreadFeedback: r.unreadFeedback as PendingHumanPrompt["unreadFeedback"] }
       : {}),
+    ...(typeof r.cancelReason === "string" ? { cancelReason: r.cancelReason } : {}),
+    ...(typeof r.supersededBy === "string" ? { supersededBy: r.supersededBy } : {}),
   };
 }
 

@@ -901,6 +901,81 @@ describe("Antigravity Capability Mapping", () => {
     assert.ok(rawReadOnly.tools.includes("read_file"));
     assert.ok(rawReadOnly.tools.includes("invoke_subagent"));
   });
+
+  it("enforces strict read-only boundary for mockup-dispatch role across capabilities and Antigravity", () => {
+    const effective = resolveEffectiveCapabilities(
+      {
+        id: "mockup-dispatcher",
+        name: "Mockup Feedback Dispatcher",
+        roleType: "specialist",
+        boardRole: "mockup-dispatch",
+        promptFile: "agents/mockup-dispatcher.md",
+        capabilities: [
+          "read",
+          "search",
+          "delegate",
+          "ask_user",
+          "mcp_board",
+          "edit",
+          "write_docs",
+          "edit_tests",
+          "shell",
+        ],
+      },
+      {
+        orchestratorReadOnly: true,
+        qaGateRequired: true,
+        blockDirectBoardEdits: true,
+      },
+    );
+    assert.ok(!effective.includes("edit"));
+    assert.ok(!effective.includes("write_docs"));
+    assert.ok(!effective.includes("edit_tests"));
+    assert.ok(!effective.includes("shell"));
+
+    const mapped = mapCapabilitiesToAntigravity(effective, { readOnly: true });
+    assert.ok(!mapped.tools.includes("run_command"));
+    assert.ok(!mapped.tools.includes("write_file"));
+    assert.ok(!mapped.tools.includes("edit_file"));
+    assert.ok(mapped.tools.includes("read_file"));
+
+    // Verify compiled Antigravity agent for mockup-dispatcher omits run_command
+    const repo = makeTempDir("av-mockup-disp-");
+    scaffoldAgentTeam(repo, { projectId: "md-app", projectTitle: "MD App" });
+    const teamYamlPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(teamYamlPath, "utf8"));
+    manifest.roster.push({
+      id: "mockup-dispatcher",
+      name: "Mockup Feedback Dispatcher",
+      roleType: "specialist",
+      boardRole: "mockup-dispatch",
+      promptFile: "agents/mockup-dispatcher.md",
+      capabilities: ["read", "search", "delegate", "ask_user", "mcp_board", "shell", "edit"],
+      modelTier: "balanced",
+    });
+    fs.writeFileSync(teamYamlPath, serializeTeamYaml(manifest), "utf8");
+    fs.writeFileSync(
+      path.join(repo, ".agent-team", "agents", "mockup-dispatcher.md"),
+      "# Mockup Dispatcher\n",
+      "utf8",
+    );
+    compileTeam(repo);
+    const agyMdPath = path.join(
+      repo,
+      ".agents",
+      "plugins",
+      "md-app-team",
+      "agents",
+      "mockup-dispatcher.md",
+    );
+    const agyContent = fs.readFileSync(agyMdPath, "utf8");
+    const fm = parseYaml(splitFrontmatter(agyContent).frontmatter ?? "") as {
+      tools?: string[];
+    };
+    assert.ok(!(fm.tools ?? []).includes("run_command"));
+    assert.ok(!(fm.tools ?? []).includes("write_file"));
+    assert.ok(!(fm.tools ?? []).includes("edit_file"));
+  });
 });
 
 describe("Non-Destructive Merges", () => {
@@ -2309,5 +2384,35 @@ describe("S1-185: Wayfinder, Deep-Module Volatility Audit, Spec Test Seams & Orc
     assert.match(repoOrch, /expand–contract/);
     assert.match(repoOrch, /isolated git worktrees/);
     assert.match(repoOrch, /single fresh `balanced` implementer/);
+  });
+
+  it("S1-188: compiles mockup-dispatcher across Antigravity, Claude Code, and Copilot with watch_mockup_feedback mapping", () => {
+    const ccTools = mapCapabilitiesToClaudeCode(["read", "search", "ask_user"]);
+    assert.ok(ccTools.includes("mcp__agent-studio__ask_human"));
+    assert.ok(ccTools.includes("mcp__agent-studio__watch_mockup_feedback"));
+
+    const repoRoot = process.cwd();
+    const manifest = parseTeamYaml(
+      fs.readFileSync(path.join(repoRoot, ".agent-team", "team.yaml"), "utf8"),
+    );
+    const dispatcherRole = manifest.roster.find((r) => r.id === "mockup-dispatcher");
+    assert.ok(dispatcherRole, "mockup-dispatcher missing from .agent-team/team.yaml");
+    assert.equal(dispatcherRole.modelTier, "balanced");
+
+    const rules = renderSharedTeamRules(manifest);
+    assert.match(rules, /mockup-dispatcher/);
+    assert.match(rules, /watch_mockup_feedback/);
+
+    const claudeAgent = fs.readFileSync(
+      path.join(repoRoot, ".claude", "agents", "mockup-dispatcher.md"),
+      "utf8",
+    );
+    assert.match(claudeAgent, /mcp__agent-studio__watch_mockup_feedback/);
+
+    const copilotAgent = fs.readFileSync(
+      path.join(repoRoot, ".github", "agents", "mockup-dispatcher.agent.md"),
+      "utf8",
+    );
+    assert.match(copilotAgent, /agent-studio\/\*/);
   });
 });

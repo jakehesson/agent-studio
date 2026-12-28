@@ -62,3 +62,5 @@ description: Core playbook for minimizing token and context usage across all age
 - **Publish verified artifacts (`put`):** Publish file digests, symbol maps, arch notes, and check results via `context_pool { op: "put", kind, key, summary, files[] }` (auto SHA-256 freshness). **Never store secrets** or **hand-edit `pipeline/context-pool.json`**.
 - **Warm-then-fanout (`1–2s`):** When a lead/priming call crosses the ~4,096-token implicit KV cache floor, wait `1–2s` before dispatching parallel specialist waves and place verbatim `packMarkdown` at the top of each brief ahead of item-unique instructions.
 - **Digest Shared Specs Before Fan-Out:** Before parallel worker fan-out over shared reference specs/CSS (e.g., `MASTER.md`, `views.css`), publish one reusable token/selector digest via `context_pool { op: "put" }` so N workers do not redundantly re-read large files.
+- **Call Hygiene (`op` + `files[]` + pack reuse):** Always pass explicit `op` (`pack`/`get`/`put`) and `files[]` on `put` (preventing schema validation churn),
+  and reuse orchestrator-prefixed `AGENT-STUDIO-CONTEXT-PACK` blocks verbatim instead of issuing redundant `context_pool` lookups.

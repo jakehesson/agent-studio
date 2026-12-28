@@ -18,6 +18,7 @@ import {
   ProjectMockupViewportsSchema,
   type ProjectMockupViewports,
 } from "./mockup-viewports.js";
+import { BoardStateSchema, type BoardState } from "./board.js";
 
 export * from "./primitives.js";
 export * from "./methodology.js";
@@ -54,6 +55,26 @@ export function isHandoffRole(role: {
   const br = role.boardRole?.trim().toLowerCase();
   const id = role.id?.trim().toLowerCase();
   return rt === "handoff" || br === "handoff" || id === "handoff-dispatcher";
+}
+
+/**
+ * Recognizes dedicated mockup-dispatcher roles (`boardRole: "mockup-dispatch"` or
+ * `id: "mockup-dispatcher"`) so read-only tool stripping applies uniformly
+ * across all compiled IDE adapters.
+ */
+export function isMockupDispatchRole(role: {
+  id?: string;
+  roleType?: string;
+  boardRole?: string;
+}): boolean {
+  const rt = role.roleType?.trim().toLowerCase();
+  const br = role.boardRole?.trim().toLowerCase();
+  const id = role.id?.trim().toLowerCase();
+  return (
+    rt === "mockup-dispatch" ||
+    br === "mockup-dispatch" ||
+    id === "mockup-dispatcher"
+  );
 }
 
 export const CopilotHarnessSchema = z.enum(["copilot", "legacy-local"]);
@@ -140,6 +161,124 @@ export type WorkflowModelRouting = z.infer<typeof WorkflowModelRoutingSchema>;
 export const HumanQuestionsModeSchema = z.enum(["studio-mcp", "native-ide"]);
 export type HumanQuestionsMode = z.infer<typeof HumanQuestionsModeSchema>;
 
+export interface BoardLeafColumn {
+  id: string;
+  label: string;
+  dot?: string;
+  states: BoardState[];
+  [key: string]: unknown;
+}
+
+export const BoardLeafColumnSchema: z.ZodType<
+  BoardLeafColumn,
+  unknown
+> = z
+  .object({
+    id: SafeSlugSchema,
+    label: z.string().min(1),
+    dot: z.string().min(1).optional(),
+    states: z.array(BoardStateSchema).min(1),
+  })
+  .passthrough()
+  .refine(
+    (col) => !Object.hasOwn(col, "children") || col.children === undefined,
+    {
+      message: "Leaf column cannot define 'children'.",
+      path: ["children"],
+    },
+  );
+
+export interface BoardColumnGroup {
+  id: string;
+  label: string;
+  children: BoardLeafColumn[];
+  [key: string]: unknown;
+}
+
+export const BoardColumnGroupSchema: z.ZodType<
+  BoardColumnGroup,
+  unknown
+> = z
+  .object({
+    id: SafeSlugSchema,
+    label: z.string().min(1),
+    children: z.array(BoardLeafColumnSchema).min(1),
+  })
+  .passthrough()
+  .refine(
+    (grp) => !Object.hasOwn(grp, "states") || grp.states === undefined,
+    {
+      message: "Column group cannot define 'states'.",
+      path: ["states"],
+    },
+  );
+
+export type BoardColumnEntry = BoardColumnGroup | BoardLeafColumn;
+
+export const BoardColumnEntrySchema: z.ZodType<
+  BoardColumnEntry,
+  unknown
+> = z.union([BoardColumnGroupSchema, BoardLeafColumnSchema]);
+
+export function isBoardColumnGroup(
+  entry: BoardColumnEntry,
+): entry is BoardColumnGroup {
+  return Array.isArray((entry as Partial<BoardColumnGroup>).children);
+}
+
+export interface BoardColumnPreset {
+  id: string;
+  label: string;
+  description?: string;
+  showBacklogByDefault: boolean;
+  columns: BoardColumnEntry[];
+  [key: string]: unknown;
+}
+
+export const BoardColumnPresetSchema: z.ZodType<
+  BoardColumnPreset,
+  unknown
+> = z
+  .object({
+    id: SafeSlugSchema,
+    label: z.string().min(1),
+    description: z.string().optional(),
+    showBacklogByDefault: z.boolean().default(true),
+    columns: z.array(BoardColumnEntrySchema).min(1),
+  })
+  .passthrough()
+  .superRefine((preset, ctx) => {
+    const seen = new Set<string>();
+    for (const entry of preset.columns) {
+      const leaves = isBoardColumnGroup(entry) ? entry.children : [entry];
+      for (const leaf of leaves) {
+        if (seen.has(leaf.id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Duplicate leaf column id "${leaf.id}" in preset "${preset.id}"`,
+          });
+        }
+        seen.add(leaf.id);
+      }
+    }
+  });
+
+export interface WorkflowBoardColumns {
+  defaultPreset?: string;
+  presets: BoardColumnPreset[];
+  [key: string]: unknown;
+}
+
+export const WorkflowBoardColumnsSchema: z.ZodType<
+  WorkflowBoardColumns,
+  unknown
+> = z
+  .object({
+    defaultPreset: SafeSlugSchema.optional(),
+    presets: z.array(BoardColumnPresetSchema).default([]),
+  })
+  .passthrough();
+
 export const WorkflowConfigSchema = z
   .object({
     boardPath: SafeRelativePosixPathSchema.default("pipeline/board.json"),
@@ -161,6 +300,7 @@ export const WorkflowConfigSchema = z
     modelRouting: WorkflowModelRoutingSchema.optional(),
     contextThresholds: ContextThresholdsSchema.optional(),
     humanQuestions: HumanQuestionsModeSchema.default("studio-mcp"),
+    boardColumns: WorkflowBoardColumnsSchema.optional(),
   })
   .passthrough();
 export type WorkflowConfig = z.infer<typeof WorkflowConfigSchema>;
@@ -224,6 +364,7 @@ export const TeamManifestSchema = z
         full: ["CP0", "CP1", "CP2"],
       },
       checkpoints: {},
+      humanQuestions: "studio-mcp",
     }),
     roster: z.array(RosterEntrySchema).min(1),
     skills: z.array(SafeRelativePosixPathSchema).default([]),

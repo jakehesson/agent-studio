@@ -390,6 +390,8 @@ export const PendingHumanPromptSchema = z.object({
   status: PromptStatusSchema.optional(),
   answerText: z.string().optional(),
   answers: z.record(z.string(), z.unknown()).optional(),
+  cancelReason: z.string().optional(),
+  supersededBy: z.string().optional(),
   expiresAt: z.string().optional(),
   sessionId: z.string().optional(),
   workspacePath: z.string().optional(),

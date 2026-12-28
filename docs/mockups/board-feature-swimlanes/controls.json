@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "title": "Feature Swimlanes & Column Presets",
+  "subtitle": "Interactive Agile Board UX Prototype",
+  "hints": [
+    "Click any swimlane header to collapse/expand",
+    "Click a Live session pill to preview Live Studio jump",
+    "Test Fold 7 Open & Cover via Studio Project Viewports"
+  ],
+  "badge": {
+    "label": "v4 · Sticky Column Headers",
+    "tone": "ok"
+  },
+  "controls": [
+    {
+      "id": "theme",
+      "label": "Theme",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "dark",
+          "label": "Obsidian Dark"
+        },
+        {
+          "value": "light",
+          "label": "Light Paper"
+        }
+      ],
+      "default": "dark",
+      "attr": "data-theme"
+    },
+    {
+      "id": "preset",
+      "label": "Column Preset",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "grouped",
+          "label": "Grouped"
+        },
+        {
+          "value": "classic",
+          "label": "Classic 7-Col"
+        },
+        {
+          "value": "custom",
+          "label": "Custom (team.yaml)"
+        }
+      ],
+      "default": "grouped"
+    },
+    {
+      "id": "scenario",
+      "label": "Data Scenario",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "active",
+          "label": "Active Sprint"
+        },
+        {
+          "value": "large",
+          "label": "240+ Done History"
+        },
+        {
+          "value": "empty",
+          "label": "No Features Yet"
+        }
+      ],
+      "default": "active"
+    },
+    {
+      "id": "density",
+      "label": "Card Density",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "comfortable",
+          "label": "Comfortable"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "default": "comfortable"
+    }
+  ]
+}

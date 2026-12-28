@@ -6,15 +6,26 @@ import {
   BOARD_STATES,
   BUG_RESOLUTIONS,
   BUG_SEVERITIES,
+  FeatureColorSchema,
+  FeatureStatusSchema,
   HandoffRecommendedTierSchema,
+  MAX_FEATURE_SESSIONS,
   SplitProposalSchema,
+  deriveFeatureTitle,
+  isReservedFeatureSlug,
+  normalizeFeatureSlug,
+  pickDeterministicFeatureColor,
   type Board,
+  type BoardFeature,
   type BoardItem,
   type BoardItemType,
   type BoardState,
   type BugResolution,
   type BugSeverity,
   type ContextHandoff,
+  type FeatureColor,
+  type FeatureSessionRef,
+  type FeatureStatus,
   type HandoffRecommendedTier,
   type SplitProposal,
   type TestrunRecord,
@@ -352,6 +363,8 @@ export async function boardShow(
   const out: string[] = [formatItemLine(board, item)];
 
   const scalarKeys = [
+    "feature",
+    "parent_id",
     "points",
     "deps",
     "split_from",
@@ -463,6 +476,128 @@ export async function boardShow(
   return { text: out.join("\n"), data: item };
 }
 
+function upsertFeature(
+  board: Board,
+  rawSlug: string,
+  defaults?: {
+    title?: string;
+    color?: FeatureColor;
+    summary?: string;
+    status?: FeatureStatus;
+    now?: string;
+  },
+): BoardFeature {
+  const slug = normalizeFeatureSlug(rawSlug);
+  const now = defaults?.now ?? nowIso();
+  if (!board.features) {
+    board.features = Object.create(null) as Record<string, BoardFeature>;
+  }
+  const existing = Object.hasOwn(board.features, slug)
+    ? board.features[slug]
+    : undefined;
+  if (existing) {
+    existing.updated_at = now;
+    if (!existing.summary && defaults?.summary?.trim()) {
+      existing.summary = defaults.summary.trim();
+    }
+    return existing;
+  }
+
+  const color = defaults?.color
+    ? FeatureColorSchema.parse(defaults.color)
+    : pickDeterministicFeatureColor(slug, board.features);
+  const status = defaults?.status
+    ? FeatureStatusSchema.parse(defaults.status)
+    : "active";
+  const title = defaults?.title?.trim() || deriveFeatureTitle(slug);
+  const summary = defaults?.summary?.trim() || undefined;
+
+  const created: BoardFeature = {
+    slug,
+    title,
+    color,
+    status,
+    ...(summary ? { summary } : {}),
+    created_at: now,
+    updated_at: now,
+    last_session_id: null,
+    last_active_at: null,
+    sessions: [],
+  };
+  Object.defineProperty(board.features, slug, {
+    value: created,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  return created;
+}
+
+function recordFeatureSessionActivity(
+  board: Board,
+  slug: string | null | undefined,
+  meta: {
+    sessionId?: string;
+    ide?: IdeSource | string;
+    actor?: string;
+    now?: string;
+  },
+): void {
+  if (!slug || isReservedFeatureSlug(slug)) return;
+  const feature =
+    board.features && Object.hasOwn(board.features, slug)
+      ? board.features[slug]
+      : undefined;
+  if (!feature) return;
+
+  const now = meta.now ?? nowIso();
+  feature.updated_at = now;
+
+  const sid = meta.sessionId?.trim();
+  if (!sid) return;
+
+  feature.last_session_id = sid;
+  feature.last_active_at = now;
+
+  const ide =
+    meta.ide?.trim() && meta.ide.trim() !== "unknown"
+      ? meta.ide.trim()
+      : undefined;
+  const actor = meta.actor?.trim() || undefined;
+
+  const sessions: FeatureSessionRef[] = [...(feature.sessions ?? [])];
+  const idx = sessions.findIndex((s) => s.session_id === sid);
+  if (idx >= 0) {
+    const prev = sessions[idx]!;
+    sessions[idx] = {
+      ...prev,
+      last_seen_at: now,
+      ...(ide ? { ide } : {}),
+      ...(actor ? { actor } : {}),
+    };
+  } else {
+    sessions.push({
+      session_id: sid,
+      ...(ide ? { ide } : {}),
+      ...(actor ? { actor } : {}),
+      first_seen_at: now,
+      last_seen_at: now,
+    });
+  }
+
+  sessions.sort((a, b) => {
+    const diff = Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at);
+    if (!Number.isNaN(diff) && diff !== 0) return diff;
+    const lex = b.last_seen_at.localeCompare(a.last_seen_at);
+    if (lex !== 0) return lex;
+    if (a.session_id === sid) return -1;
+    if (b.session_id === sid) return 1;
+    return 0;
+  });
+
+  feature.sessions = sessions.slice(0, MAX_FEATURE_SESSIONS);
+}
+
 export interface AddItemInput {
   type: BoardItemType;
   title: string;
@@ -477,6 +612,13 @@ export interface AddItemInput {
   repro?: string;
   suite?: string;
   requiredCheckpoints?: string[];
+  feature?: string;
+  featureTitle?: string;
+  featureColor?: FeatureColor;
+  featureSummary?: string;
+  parentId?: string;
+  sessionId?: string;
+  ide?: IdeSource;
 }
 
 export async function boardAdd(
@@ -513,6 +655,11 @@ export async function boardAdd(
       const nextNum = maxNum + 1;
       const id = `${prefix}-${String(nextNum).padStart(2, "0")}`;
       const createdAt = nowIso();
+      const rawParentId = opts.parentId?.trim();
+      const parent = rawParentId ? findItem(board, rawParentId) : undefined;
+      if (parent && parent.id.toLowerCase() === id.toLowerCase()) {
+        throw new Error(`Item ${id} cannot be its own parent`);
+      }
 
       const item: BoardItem = {
         id,
@@ -554,8 +701,35 @@ export async function boardAdd(
         }
       }
 
+      if (parent) {
+        item.parent_id = parent.id;
+      }
+
       const actor = opts.actor?.trim() || "orchestrator";
       appendNote(item, actor, opts.repro ? `repro: ${opts.repro}` : "created");
+      if (opts.feature?.trim()) {
+        const feature = upsertFeature(board, opts.feature, {
+          title: opts.featureTitle,
+          color: opts.featureColor,
+          summary: opts.featureSummary,
+          now: createdAt,
+        });
+        item.feature = feature.slug;
+        recordFeatureSessionActivity(board, feature.slug, {
+          sessionId: opts.sessionId,
+          ide: opts.ide,
+          actor: opts.actor?.trim() || "orchestrator",
+          now: createdAt,
+        });
+      } else if (parent?.feature) {
+        item.feature = parent.feature;
+        recordFeatureSessionActivity(board, parent.feature, {
+          sessionId: opts.sessionId,
+          ide: opts.ide,
+          actor,
+          now: createdAt,
+        });
+      }
       board.items.push(item);
 
       return {
@@ -576,6 +750,8 @@ export interface MoveItemInput {
   build?: string;
   resolution?: BugResolution;
   overrideReason?: string;
+  sessionId?: string;
+  ide?: IdeSource;
 }
 
 export async function boardMove(
@@ -706,6 +882,11 @@ export async function boardMove(
       }
       const transitionNote = `${cur}->${target}${opts.note?.trim() ? ` | ${opts.note.trim()}` : ""}${coveringTestrunId ? ` (${coveringTestrunId})` : ""}`;
       appendNote(item, actor, transitionNote);
+      recordFeatureSessionActivity(board, item.feature, {
+        sessionId: opts.sessionId,
+        ide: opts.ide,
+        actor,
+      });
 
       return {
         text: formatItemLine(board, item),
@@ -722,17 +903,30 @@ export async function boardMove(
 
 export async function boardNote(
   ctx: BoardEngineContext,
-  opts: { itemId: string; actor: string; text: string; evidence?: string },
+  opts: {
+    itemId: string;
+    actor: string;
+    text: string;
+    evidence?: string;
+    sessionId?: string;
+    ide?: IdeSource;
+  },
 ): Promise<EngineResult<BoardItem>> {
   return withBoardLock(
     ctx.project.boardPath,
     (board) => {
       const item = findItem(board, opts.itemId);
-      appendNote(item, opts.actor || "orchestrator", opts.text);
+      const actor = opts.actor || "orchestrator";
+      appendNote(item, actor, opts.text);
       if (opts.evidence?.trim()) {
         if (!item.evidence) item.evidence = [];
         item.evidence.push(opts.evidence.trim());
       }
+      recordFeatureSessionActivity(board, item.feature, {
+        sessionId: opts.sessionId,
+        ide: opts.ide,
+        actor,
+      });
       return {
         text: `noted ${item.id}`,
         data: item,
@@ -744,7 +938,13 @@ export async function boardNote(
 
 export async function boardOwner(
   ctx: BoardEngineContext,
-  opts: { itemId: string; owner: string },
+  opts: {
+    itemId: string;
+    owner: string;
+    actor?: string;
+    sessionId?: string;
+    ide?: IdeSource;
+  },
 ): Promise<EngineResult<BoardItem>> {
   return withBoardLock(
     ctx.project.boardPath,
@@ -754,8 +954,87 @@ export async function boardOwner(
       if (item.handoff?.status === "pending_handoff") {
         item.handoff.status = "resumed";
       }
+      recordFeatureSessionActivity(board, item.feature, {
+        sessionId: opts.sessionId,
+        ide: opts.ide,
+        actor: opts.actor?.trim() || item.owner,
+      });
       return {
         text: `owner ${item.id}=${item.owner}`,
+        data: item,
+      };
+    },
+    ctx.lockOptions,
+  );
+}
+
+export interface LinkItemInput {
+  itemId: string;
+  parentId?: string | null;
+  actor?: string;
+  sessionId?: string;
+  ide?: IdeSource;
+}
+
+export async function boardLink(
+  ctx: BoardEngineContext,
+  opts: LinkItemInput,
+): Promise<EngineResult<BoardItem>> {
+  const actor = opts.actor?.trim() || "orchestrator";
+  const cleanParentId = opts.parentId?.trim() || null;
+
+  return withBoardLock(
+    ctx.project.boardPath,
+    (board) => {
+      const item = findItem(board, opts.itemId);
+      if (!cleanParentId) {
+        item.parent_id = null;
+        appendNote(item, actor, "cleared parent_id");
+        recordFeatureSessionActivity(board, item.feature, {
+          sessionId: opts.sessionId,
+          ide: opts.ide,
+          actor,
+        });
+        return {
+          text: `unlinked ${item.id}`,
+          data: item,
+        };
+      }
+
+      const parent = findItem(board, cleanParentId);
+      const itemLow = item.id.toLowerCase();
+      if (parent.id.toLowerCase() === itemLow) {
+        throw new Error(`Item ${item.id} cannot be its own parent`);
+      }
+
+      const byId = new Map(board.items.map((it) => [it.id.toLowerCase(), it]));
+      const visited = new Set<string>();
+      let cursor: BoardItem | undefined = parent;
+      while (cursor) {
+        const curLow = cursor.id.toLowerCase();
+        if (curLow === itemLow) {
+          throw new Error(
+            `Cycle detected: linking ${item.id} under ${parent.id} would create a parent cycle`,
+          );
+        }
+        if (visited.has(curLow)) {
+          break;
+        }
+        visited.add(curLow);
+        const nextParentId: string | null | undefined =
+          cursor.parent_id ?? cursor.split_from;
+        cursor = nextParentId ? byId.get(nextParentId.trim().toLowerCase()) : undefined;
+      }
+
+      item.parent_id = parent.id;
+      appendNote(item, actor, `linked parent_id=${parent.id}`);
+      recordFeatureSessionActivity(board, item.feature, {
+        sessionId: opts.sessionId,
+        ide: opts.ide,
+        actor,
+      });
+      return {
+        text: `linked ${item.id} -> ${parent.id}`,
         data: item,
       };
     },
@@ -786,6 +1065,7 @@ export interface HandoffItemInput {
   contextTokens?: number;
   contextWindow?: number;
   sessionId?: string;
+  ide?: IdeSource;
   agentId?: string;
   keepOwner?: boolean;
 }
@@ -923,6 +1203,11 @@ export async function boardHandoff(
         item.owner = null;
       }
       appendNote(item, actor, `[HANDOFF:${opts.kind}] ${summary}`);
+      recordFeatureSessionActivity(board, item.feature, {
+        sessionId: opts.sessionId ?? item.handoff.session_id,
+        ide: opts.ide,
+        actor,
+      });
 
       const baseLine = `${item.id} ${status.toUpperCase()} (${opts.kind}): ${summary}`;
       const text =
@@ -945,6 +1230,8 @@ export interface SplitItemInput {
   actor: string;
   subtasks?: SplitProposal[];
   blockParent?: boolean;
+  sessionId?: string;
+  ide?: IdeSource;
 }
 
 export async function boardSplit(
@@ -1024,6 +1311,7 @@ export async function boardSplit(
           notes: [],
           created_at: createdAt,
           split_from: parent.id,
+          ...(parent.feature ? { feature: parent.feature } : {}),
         };
         appendNote(
           child,
@@ -1051,6 +1339,12 @@ export async function boardSplit(
         parent.handoff.status = "resumed";
       }
       appendNote(parent, actor, `[SPLIT] created ${childIds.join(", ")}`);
+      recordFeatureSessionActivity(board, parent.feature, {
+        sessionId: opts.sessionId,
+        ide: opts.ide,
+        actor,
+        now: createdAt,
+      });
 
       return {
         text: `split ${parent.id} -> ${childIds.join(", ")}`,
@@ -1866,4 +2160,303 @@ export async function boardCriticalPath(
     text: lines.join("\n"),
     data: report,
   };
+}
+
+export type BoardFeatureAction =
+  | "list"
+  | "create"
+  | "update"
+  | "assign"
+  | "unassign"
+  | "archive";
+
+export interface FeatureOpInput {
+  action: BoardFeatureAction;
+  feature?: string;
+  title?: string;
+  color?: FeatureColor;
+  summary?: string;
+  status?: FeatureStatus;
+  itemId?: string;
+  itemIds?: string[];
+  actor?: string;
+  sessionId?: string;
+  ide?: IdeSource;
+}
+
+export interface BoardFeatureListEntry extends BoardFeature {
+  counts: Record<BoardState, number>;
+  total: number;
+  sprints: string[];
+}
+
+export interface BoardFeatureListData {
+  features: BoardFeatureListEntry[];
+  unassignedCount: number;
+}
+
+function emptyStateCounts(): Record<BoardState, number> {
+  const counts = {} as Record<BoardState, number>;
+  for (const state of BOARD_STATES) {
+    counts[state] = 0;
+  }
+  return counts;
+}
+
+function collectUniqueItemIds(opts: FeatureOpInput): string[] {
+  const raw = [...(opts.itemIds ?? []), ...(opts.itemId ? [opts.itemId] : [])];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const low = trimmed.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+export async function boardFeature(
+  ctx: BoardEngineContext,
+  opts: FeatureOpInput,
+): Promise<EngineResult<unknown>> {
+  const actor = opts.actor?.trim() || "orchestrator";
+
+  if (opts.action === "list") {
+    const board = await readBoard(ctx.project.boardPath);
+    const featureMap = board.features ?? {};
+    const statsBySlug = new Map<
+      string,
+      { counts: Record<BoardState, number>; total: number; sprints: Set<string> }
+    >();
+    for (const [slug, feature] of Object.entries(featureMap)) {
+      if (!feature || isReservedFeatureSlug(slug)) continue;
+      statsBySlug.set(slug, {
+        counts: emptyStateCounts(),
+        total: 0,
+        sprints: new Set<string>(),
+      });
+    }
+
+    let unassignedCount = 0;
+    for (const item of board.items) {
+      const slug = item.feature?.trim();
+      const bucket = slug ? statsBySlug.get(slug) : undefined;
+      if (!bucket) {
+        unassignedCount += 1;
+        continue;
+      }
+      bucket.counts[item.state] += 1;
+      bucket.total += 1;
+      if (item.sprint?.trim()) {
+        bucket.sprints.add(item.sprint.trim());
+      }
+    }
+
+    const features: BoardFeatureListEntry[] = Object.entries(featureMap)
+      .filter(([slug, f]) => Boolean(f) && !isReservedFeatureSlug(slug))
+      .map(([slug, f]) => {
+        const stats = statsBySlug.get(slug) ?? {
+          counts: emptyStateCounts(),
+          total: 0,
+          sprints: new Set<string>(),
+        };
+        return {
+          ...f,
+          counts: stats.counts,
+          total: stats.total,
+          sprints: [...stats.sprints].sort(),
+        };
+      });
+
+    const lines: string[] = [
+      `Features (${features.length}), unassigned items: ${unassignedCount}`,
+    ];
+    for (const f of features) {
+      lines.push(
+        `  ${f.slug} [${f.status}] (${f.color}) "${f.title}" — ${f.total} item(s) [done=${f.counts.done}, dev=${f.counts.dev}, test=${f.counts.test}, blocked=${f.counts.blocked}]`,
+      );
+    }
+
+    const data: BoardFeatureListData = { features, unassignedCount };
+    return { text: lines.join("\n"), data };
+  }
+
+  return withBoardLock(
+    ctx.project.boardPath,
+    (board) => {
+      switch (opts.action) {
+        case "create": {
+          if (!opts.feature?.trim()) {
+            throw new Error("board feature create requires feature slug");
+          }
+          const slug = normalizeFeatureSlug(opts.feature);
+          if (board.features && Object.hasOwn(board.features, slug)) {
+            throw new Error(`Feature "${slug}" already exists`);
+          }
+          const created = upsertFeature(board, slug, {
+            title: opts.title,
+            color: opts.color,
+            summary: opts.summary,
+            status: opts.status ?? "active",
+          });
+          recordFeatureSessionActivity(board, slug, {
+            sessionId: opts.sessionId,
+            ide: opts.ide,
+            actor,
+          });
+          return {
+            text: `created feature ${created.slug} (${created.color}): ${created.title}`,
+            data: { feature: created },
+          };
+        }
+        case "update": {
+          if (!opts.feature?.trim()) {
+            throw new Error("board feature update requires feature slug");
+          }
+          const slug = normalizeFeatureSlug(opts.feature);
+          const feature =
+            board.features && Object.hasOwn(board.features, slug)
+              ? board.features[slug]
+              : undefined;
+          if (!feature) {
+            throw new Error(`Feature "${slug}" does not exist`);
+          }
+          if (opts.title !== undefined) {
+            const trimmedTitle = opts.title.trim();
+            if (!trimmedTitle) {
+              throw new Error("Feature title must not be empty");
+            }
+            feature.title = trimmedTitle;
+          }
+          if (opts.color !== undefined) {
+            feature.color = FeatureColorSchema.parse(opts.color);
+          }
+          if (opts.status !== undefined) {
+            feature.status = FeatureStatusSchema.parse(opts.status);
+          }
+          if (opts.summary !== undefined) {
+            const trimmedSummary = opts.summary.trim();
+            if (trimmedSummary) {
+              feature.summary = trimmedSummary;
+            } else {
+              delete feature.summary;
+            }
+          }
+          recordFeatureSessionActivity(board, slug, {
+            sessionId: opts.sessionId,
+            ide: opts.ide,
+            actor,
+          });
+          return {
+            text: `updated feature ${feature.slug} [${feature.status}] (${feature.color}): ${feature.title}`,
+            data: { feature },
+          };
+        }
+        case "assign": {
+          if (!opts.feature?.trim()) {
+            throw new Error("board feature assign requires feature slug");
+          }
+          const targetIds = collectUniqueItemIds(opts);
+          if (targetIds.length === 0) {
+            throw new Error(
+              "board feature assign requires itemId or itemIds",
+            );
+          }
+          // Resolve all items before mutating so missing IDs fail atomically.
+          const resolvedItems = targetIds.map((id) => findItem(board, id));
+          const slug = normalizeFeatureSlug(opts.feature);
+          const feature = upsertFeature(board, slug, {
+            title: opts.title,
+            color: opts.color,
+            summary: opts.summary,
+            status: opts.status,
+          });
+          for (const item of resolvedItems) {
+            item.feature = slug;
+          }
+          recordFeatureSessionActivity(board, slug, {
+            sessionId: opts.sessionId,
+            ide: opts.ide,
+            actor,
+          });
+          const assignedIds = resolvedItems.map((i) => i.id);
+          return {
+            text: `assigned ${assignedIds.join(", ")} -> feature ${slug}`,
+            data: { feature, itemIds: assignedIds },
+          };
+        }
+        case "unassign": {
+          const targetIds = collectUniqueItemIds(opts);
+          if (targetIds.length === 0) {
+            throw new Error(
+              "board feature unassign requires itemId or itemIds",
+            );
+          }
+          // Resolve all items before mutating so missing IDs fail atomically.
+          const resolvedItems = targetIds.map((id) => findItem(board, id));
+          const touchedSlugs = new Set<string>();
+          for (const item of resolvedItems) {
+            if (item.feature) {
+              touchedSlugs.add(item.feature);
+            }
+            delete item.feature;
+          }
+          for (const slug of touchedSlugs) {
+            recordFeatureSessionActivity(board, slug, {
+              sessionId: opts.sessionId,
+              ide: opts.ide,
+              actor,
+            });
+          }
+          const unassignedIds = resolvedItems.map((i) => i.id);
+          return {
+            text: `unassigned ${unassignedIds.join(", ")}`,
+            data: { itemIds: unassignedIds },
+          };
+        }
+        case "archive": {
+          if (!opts.feature?.trim()) {
+            throw new Error("board feature archive requires feature slug");
+          }
+          const slug = normalizeFeatureSlug(opts.feature);
+          const feature =
+            board.features && Object.hasOwn(board.features, slug)
+              ? board.features[slug]
+              : undefined;
+          if (!feature) {
+            throw new Error(`Feature "${slug}" does not exist`);
+          }
+          feature.status = "archived";
+          recordFeatureSessionActivity(board, slug, {
+            sessionId: opts.sessionId,
+            ide: opts.ide,
+            actor,
+          });
+          const unfinishedCount = board.items.filter(
+            (it) => it.feature === slug && it.state !== "done",
+          ).length;
+          const warnings =
+            unfinishedCount > 0
+              ? [
+                  `Feature "${slug}" archived with ${unfinishedCount} unfinished item(s) preserved.`,
+                ]
+              : [];
+          const baseText = `archived feature ${slug} (unfinished items: ${unfinishedCount})`;
+          return {
+            text:
+              warnings.length > 0 ? `${baseText}\n[WARNING] ${warnings[0]}` : baseText,
+            data: { feature, unfinishedCount },
+            ...(warnings.length > 0 ? { warnings } : {}),
+          };
+        }
+        default:
+          throw new Error(`Unknown board feature action: ${String(opts.action)}`);
+      }
+    },
+    ctx.lockOptions,
+  );
 }

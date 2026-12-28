@@ -355,4 +355,294 @@ describe("BUG-62: MCP ask_human questionsJson & open_studio createStub hardening
       await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     }
   });
+
+  it("7. BUG-68: slow POST /api/prompts (>1.5s, <8s) succeeds without false fallbackRequired", async () => {
+    const mockDir = path.join(projDir, "docs", "mockups", "slow-card");
+    await fs.mkdir(mockDir, { recursive: true });
+    await fs.writeFile(
+      path.join(mockDir, "mockup.html"),
+      "<!doctype html><html><body>Slow</body></html>",
+      "utf8",
+    );
+
+    const mockServer = http.createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname === "/api/mockups/chat" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, mockup: { id: "bug62-proj/slow-card/mockup.html", slug: "slow-card" }, messages: [] }));
+        return;
+      }
+      if (url.pathname === "/api/prompts" && req.method === "POST") {
+        setTimeout(() => {
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              prompt: {
+                id: "pb_slow_ok",
+                agentId: "ux-designer",
+                agentLabel: "UX Designer",
+                kind: "approval",
+                title: "Slow create",
+                questions: [{ question: "Approve?", type: "single_select", options: [{ label: "Yes" }] }],
+                blockingToolCall: false,
+                status: "pending",
+                mockupId: "bug62-proj/slow-card/mockup.html",
+                mockupSlug: "slow-card",
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              },
+            }),
+          );
+        }, 1_800);
+        return;
+      }
+      if (url.pathname === "/api/prompts/pb_slow_ok" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            prompt: {
+              id: "pb_slow_ok",
+              agentId: "ux-designer",
+              agentLabel: "UX Designer",
+              kind: "approval",
+              title: "Slow create",
+              questions: [{ question: "Approve?", type: "single_select", options: [{ label: "Yes" }] }],
+              blockingToolCall: false,
+              status: "answered",
+              answerText: "Approved",
+              mockupId: "bug62-proj/slow-card/mockup.html",
+              mockupSlug: "slow-card",
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", () => resolve()));
+    const addr = mockServer.address();
+    assert.ok(addr && typeof addr === "object");
+
+    process.env.AGENT_STUDIO_MCP_NO_HTTP = "0";
+    process.env.AGENT_STUDIO_PORT = String(addr.port);
+
+    try {
+      const res = await dispatchToolCall(
+        "ask_human",
+        {
+          title: "Slow create",
+          kind: "approval",
+          mockupId: "slow-card",
+          workspace: projDir,
+          questionsJson: JSON.stringify([
+            { question: "Approve?", type: "single_select", options: [{ label: "Yes" }] },
+          ]),
+        },
+        { cwd: projDir },
+      );
+      assert.notEqual(res.isError, true);
+      const sc = res.structuredContent as { status?: string; fallbackRequired?: boolean };
+      assert.equal(sc.status, "answered");
+      assert.equal(sc.fallbackRequired, undefined);
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  it("8. BUG-68: superseded prompt returns structured superseded error instead of duplicating", async () => {
+    const aggregator = new TelemetryAggregator({
+      brainDir: path.join(tmpDir, "empty-brain-sup"),
+      claudeDir: path.join(tmpDir, "empty-claude-sup"),
+      vscodeDir: path.join(tmpDir, "empty-vscode-sup"),
+      includeGlobalTelemetryFile: false,
+    });
+    const sessionState = createMcpSessionState();
+    sessionState.uiResourceServed = true;
+    aggregator.touchMcpAppClient();
+    const mcpOpts = { cwd: projDir, aggregator, sessionState };
+
+    try {
+      const firstPromise = dispatchToolCall(
+        "ask_human",
+        {
+          title: "Prompt 1",
+          kind: "approval",
+          mockupId: "card-sup",
+          workspace: projDir,
+          questionsJson: JSON.stringify([{ question: "Approve 1?" }]),
+          timeoutSeconds: 30,
+        },
+        mcpOpts,
+      );
+
+      let firstId = "";
+      for (let i = 0; i < 40; i++) {
+        const pending = aggregator.promptBridge.listPending({ workspace: projDir });
+        if (pending.length > 0) {
+          firstId = pending[0]!.id;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.ok(firstId);
+
+      const secondPromise = dispatchToolCall(
+        "ask_human",
+        {
+          title: "Prompt 2",
+          kind: "approval",
+          mockupId: "card-sup",
+          workspace: projDir,
+          questionsJson: JSON.stringify([{ question: "Approve 2?" }]),
+          timeoutSeconds: 30,
+        },
+        mcpOpts,
+      );
+
+      const firstRes = await firstPromise;
+      assert.equal(firstRes.isError, true);
+      const firstSc = firstRes.structuredContent as {
+        status?: string;
+        superseded?: boolean;
+        supersededBy?: string;
+      };
+      assert.equal(firstSc.status, "canceled");
+      assert.equal(firstSc.superseded, true);
+      assert.ok(firstSc.supersededBy);
+
+      const secondId = firstSc.supersededBy!;
+      await dispatchToolCall(
+        "app_answer_prompt",
+        {
+          promptId: secondId,
+          answerText: "Approved 2",
+          _appToken: sessionState.appToken,
+        },
+        mcpOpts,
+      );
+      const secondRes = await secondPromise;
+      assert.notEqual(secondRes.isError, true);
+      assert.match(secondRes.content[0]?.text ?? "", /Approved 2/);
+    } finally {
+      aggregator.dispose();
+    }
+  });
+
+  it("9. BUG-68: TimeoutError on POST /api/prompts triggers GET recovery and never returns fallbackRequired: true", async () => {
+    process.env.AGENT_STUDIO_MCP_NO_HTTP = "0";
+    process.env.AGENT_STUDIO_PORT = "58767";
+    const origFetch = globalThis.fetch;
+
+    try {
+      // 9a. Timeout on POST + recovery GET returns no pending prompt -> retryable timeout, fallbackRequired: false
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("/api/mockups/chat")) {
+          return new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 });
+        }
+        if (url.endsWith("/api/prompts")) {
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
+        if (url.includes("/api/prompts?mockupId=")) {
+          return new Response(JSON.stringify({ ok: true, prompts: [] }), { status: 200 });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      }) as typeof globalThis.fetch;
+
+      const timeoutRes = await dispatchToolCall(
+        "ask_human",
+        {
+          title: "Timeout test",
+          kind: "approval",
+          mockupId: "timeout-card",
+          workspace: projDir,
+          questionsJson: JSON.stringify([{ question: "Approve?" }]),
+        },
+        { cwd: projDir },
+      );
+      assert.equal(timeoutRes.isError, true);
+      const tSc = timeoutRes.structuredContent as {
+        status?: string;
+        retryable?: boolean;
+        fallbackRequired?: boolean;
+      };
+      assert.equal(tSc.status, "timeout");
+      assert.equal(tSc.retryable, true);
+      assert.equal(tSc.fallbackRequired, false);
+
+      // 9b. Timeout on POST + recovery GET finds created prompt -> attaches to wait loop cleanly
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("/api/mockups/chat")) {
+          return new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 });
+        }
+        if (url.endsWith("/api/prompts")) {
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
+        if (url.includes("/api/prompts?mockupId=")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              prompts: [
+                {
+                  id: "pb_rec_1",
+                  agentId: "ux-designer",
+                  agentLabel: "UX Designer",
+                  kind: "approval",
+                  title: "Recovered",
+                  questions: [{ question: "Approve?", type: "single_select", options: [{ label: "Yes" }] }],
+                  blockingToolCall: false,
+                  status: "pending",
+                  mockupId: "timeout-card",
+                  mockupSlug: "timeout-card",
+                  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/prompts/pb_rec_1")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              prompt: {
+                id: "pb_rec_1",
+                agentId: "ux-designer",
+                agentLabel: "UX Designer",
+                kind: "approval",
+                title: "Recovered",
+                questions: [{ question: "Approve?", type: "single_select", options: [{ label: "Yes" }] }],
+                blockingToolCall: false,
+                status: "answered",
+                answerText: "Recovered Yes",
+                mockupId: "timeout-card",
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      }) as typeof globalThis.fetch;
+
+      const recRes = await dispatchToolCall(
+        "ask_human",
+        {
+          title: "Recovered test",
+          kind: "approval",
+          mockupId: "timeout-card",
+          workspace: projDir,
+          questionsJson: JSON.stringify([{ question: "Approve?" }]),
+        },
+        { cwd: projDir },
+      );
+      assert.notEqual(recRes.isError, true);
+      assert.match(recRes.content[0]?.text ?? "", /Recovered Yes/);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

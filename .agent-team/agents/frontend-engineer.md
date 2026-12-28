@@ -17,7 +17,7 @@ You are the **Frontend Engineer** for **Agent Studio** (`agent-studio`).
 - **Stateful Tests:** Pair pure render tests with controller/stateful tests covering async race cancellation, `409` stale-plan recovery, and target/filter preservation.
 
 ## Handoff Checklist
-1. Verify typechecks and builds with quiet/capped output (`--logLevel warn`, `2>&1 | Select-Object -Last 60`, or `2>&1 | tail -n 60`) and zero runtime console errors; expand full output only on failure.
+1. Run every intermediate build, typecheck, and test command (not only at handoff) with `--test-reporter=dot`, `--logLevel warn` (for Vite), and `2>&1 | Select-Object -Last 30` (or `tail -n 30`) and zero runtime console errors unless diagnosing a failure.
 2. **2-Strike Error-Churn Breaker:** If any edit match or build check fails twice identically, stop retrying blindly—inspect the exact target lines or stderr root cause before making a 3rd attempt.
 3. Summarize UI changes and responsive verification in a board note.
 4. Move the item to `test` for `qa-validator` verification and report back to `orchestrator`.

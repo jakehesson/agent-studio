@@ -7,6 +7,7 @@ import type {
   MockupActivityPhase,
   MockupActivityStep,
   MockupAgentActivity,
+  MockupDispatcherState,
   MockupChatMessage,
   MockupChatPostResponse,
   MockupChatTarget,
@@ -217,6 +218,20 @@ export function isPromptAllowedInEmbed(
     return false;
   }
   return true;
+}
+
+export function doesPromptMatchMockup(
+  prompt: { mockupId?: string; mockupSlug?: string },
+  mockup: { id: string; slug?: string }
+): boolean {
+  const pMockId = (prompt.mockupId ?? "").trim().toLowerCase();
+  const mId = (mockup.id ?? "").trim().toLowerCase();
+  if (pMockId && mId) {
+    return pMockId === mId;
+  }
+  const pSlug = (prompt.mockupSlug ?? "").trim().toLowerCase();
+  const mSlug = (mockup.slug ?? "").trim().toLowerCase();
+  return Boolean(mSlug && pSlug && pSlug === mSlug);
 }
 
 export function getCompletedWorkingCardCopy(effective: MockupAgentActivity): {
@@ -467,8 +482,46 @@ export function resolveEffectiveActivity(
     ide?: IdeSource;
   }
 ): MockupAgentActivity | null {
-  if (activePrompt && (!activePrompt.status || activePrompt.status === "pending")) {
+  if (
+    activePrompt &&
+    (!activePrompt.status || activePrompt.status === "pending") &&
+    !activePrompt.supersededBy
+  ) {
     const promptTsMs = activePrompt.ts ? Date.parse(activePrompt.ts) || 0 : 0;
+    const isServerActivelyWorking = Boolean(
+      serverActivity &&
+        serverActivity.active &&
+        (serverActivity.phase === "thinking" ||
+          serverActivity.phase === "working" ||
+          serverActivity.phase === "resumed")
+    );
+    const isDifferentAgent = Boolean(
+      isServerActivelyWorking &&
+        serverActivity?.agentId &&
+        activePrompt.agentId &&
+        serverActivity.agentId.toLowerCase() !== activePrompt.agentId.toLowerCase()
+    );
+    const hasRichConcurrentSignal = Boolean(
+      serverActivity?.phase === "thinking" ||
+        serverActivity?.activeTool ||
+        serverActivity?.thinkingPreview ||
+        serverActivity?.stepProgress ||
+        serverActivity?.dispatcher?.state === "dispatching" ||
+        serverActivity?.lastTrigger === "human_message" ||
+        serverActivity?.lastTrigger === "queued_consumed" ||
+        serverActivity?.lastTrigger === "prompt_answered" ||
+        activePrompt.blockingToolCall === false
+    );
+    const isNewerThanPrompt = Boolean(
+      isServerActivelyWorking &&
+        (promptTsMs > 0
+          ? (serverActivity?.updatedAtMs ?? 0) >= promptTsMs
+          : hasRichConcurrentSignal)
+    );
+    if (isServerActivelyWorking && (isDifferentAgent || isNewerThanPrompt)) {
+      return serverActivity;
+    }
+
     const fallbackAgentId =
       activePrompt.agentId ||
       serverActivity?.agentId ||
@@ -499,6 +552,11 @@ export function resolveEffectiveActivity(
       ...(typeof serverActivity?.assetUpdatedAtMs === "number"
         ? { assetUpdatedAtMs: serverActivity.assetUpdatedAtMs }
         : {}),
+      ...(serverActivity?.activeTool ? { activeTool: serverActivity.activeTool } : {}),
+      ...(serverActivity?.thinkingPreview ? { thinkingPreview: serverActivity.thinkingPreview } : {}),
+      ...(serverActivity?.currentStep ? { currentStep: serverActivity.currentStep } : {}),
+      ...(serverActivity?.stepProgress ? { stepProgress: serverActivity.stepProgress } : {}),
+      ...(serverActivity?.dispatcher ? { dispatcher: serverActivity.dispatcher } : {}),
     };
   }
 
@@ -550,6 +608,7 @@ export function resolveEffectiveActivity(
         agentLabel: liveAgent.label || liveAgent.id,
         ...(snapshot?.sessionId ? { sessionId: snapshot.sessionId } : {}),
         ...(liveAgent.ide ? { ide: liveAgent.ide } : {}),
+        ...(liveAgent.activeTool ? { activeTool: liveAgent.activeTool } : {}),
         headline: liveHeadline,
         startedAtMs: liveStartedMs,
         updatedAtMs: liveUpdatedMs,
@@ -572,6 +631,11 @@ export function resolveEffectiveActivity(
         agentLabel: liveAgent.label || serverActivity.agentLabel || liveAgent.id,
         ...(snapshot?.sessionId ? { sessionId: snapshot.sessionId } : {}),
         ...(liveAgent.ide ? { ide: liveAgent.ide } : {}),
+        ...(liveAgent.activeTool
+          ? { activeTool: liveAgent.activeTool }
+          : serverActivity.activeTool
+            ? { activeTool: serverActivity.activeTool }
+            : {}),
         headline: liveHeadline,
         startedAtMs:
           serverActivity.phase === "idle" || serverActivity.phase === "queued"
@@ -589,6 +653,11 @@ export function resolveEffectiveActivity(
           serverActivity.phase === "resumed" || liveAgent.activeTool
             ? livePhase
             : serverActivity.phase,
+        ...(liveAgent.activeTool
+          ? { activeTool: liveAgent.activeTool }
+          : serverActivity.activeTool
+            ? { activeTool: serverActivity.activeTool }
+            : {}),
         headline: liveAgent.activeTool ? liveHeadline : serverActivity.headline,
         updatedAtMs: liveUpdatedMs,
       };
@@ -1396,12 +1465,33 @@ export class MockupSessionChat {
     } else if (this.workingSlotEl) {
       this.workingSlotEl.hidden = true;
     }
+    this.syncStreamWrapState();
+    this.syncPromptDockLayout();
+  }
+
+  private syncStreamWrapState(): void {
+    if (!this.streamWrapEl) return;
+    const hasWorking = Boolean(this.workingSlotEl && !this.workingSlotEl.hidden);
+    const hasPromptDock = Boolean(this.promptDockEl && !this.promptDockEl.hidden);
+    this.streamWrapEl.setAttribute?.("data-has-working", hasWorking ? "true" : "false");
+    this.streamWrapEl.setAttribute?.("data-has-prompt-dock", hasPromptDock ? "true" : "false");
   }
 
   private getPromptDockBounds(): { minH: number; maxH: number } {
     const wrapRect = this.streamWrapEl?.getBoundingClientRect?.();
     const wrapH = wrapRect && wrapRect.height > 0 ? wrapRect.height : 420;
-    return { minH: 132, maxH: Math.max(220, Math.round(wrapH * 0.84)) };
+    const workingVisible = Boolean(this.workingSlotEl && !this.workingSlotEl.hidden);
+    const streamMinH = workingVisible && wrapH <= 420 ? 36 : 76;
+    const measuredWorkingH = workingVisible
+      ? Math.round(this.workingSlotEl?.getBoundingClientRect?.().height || 0)
+      : 0;
+    const workingSlotReserve = workingVisible
+      ? Math.min(Math.round(wrapH * 0.36), Math.max(88, measuredWorkingH || 112))
+      : 0;
+    const minH = Math.min(132, Math.max(88, Math.round(wrapH * 0.32)));
+    const available = Math.max(minH, wrapH - streamMinH - workingSlotReserve);
+    const maxH = Math.max(minH, Math.min(Math.round(wrapH * 0.84), available));
+    return { minH, maxH };
   }
 
   private syncPromptDockLayout(): void {
@@ -1443,6 +1533,10 @@ export class MockupSessionChat {
     this.connection = ctx.connection;
     this.snapshot = ctx.snapshot;
     this.sessions = ctx.sessions;
+    this.serverActivity = this.scopeActivity(this.serverActivity);
+    if (this.activeMockup && this.activeMockup.activity !== undefined) {
+      this.activeMockup.activity = this.serverActivity;
+    }
     this.resolveAutoTarget();
     this.refreshAllUi();
   }
@@ -1523,6 +1617,7 @@ export class MockupSessionChat {
 
   public onAfterShow(): void {
     this.isPaneVisible = true;
+    this.syncPromptDockLayout();
     const saved = this.savedScrollState;
     this.savedScrollState = null;
     if (!saved) return;
@@ -1559,21 +1654,34 @@ export class MockupSessionChat {
     return this.getMatchingPrompts().length > 0;
   }
 
+  private scopeActivity(
+    activity: MockupAgentActivity | null | undefined
+  ): MockupAgentActivity | null {
+    if (!activity) return null;
+    if (
+      this.embedScope.embedMode &&
+      !isIdeAllowedInEmbed(activity.ide, this.embedScope.lockedIde)
+    ) {
+      return null;
+    }
+    if (
+      this.embedScope.embedMode &&
+      activity.dispatcher &&
+      !isIdeAllowedInEmbed(activity.dispatcher.ide, this.embedScope.lockedIde)
+    ) {
+      return { ...activity, dispatcher: undefined };
+    }
+    return activity;
+  }
+
   public setLiveActivity(activity: MockupAgentActivity | null): void {
-    this.serverActivity = activity;
+    const scoped = this.scopeActivity(activity);
+    this.serverActivity = scoped;
     if (this.activeMockup) {
-      this.activeMockup.activity = activity;
+      this.activeMockup.activity = scoped;
     }
-    if (activity?.active) {
+    if (scoped?.active) {
       this.dismissedCompletionKey = null;
-    }
-    if (activity && activity.phase !== "waiting" && this.serverActivePrompt) {
-      this.serverActivePrompt = null;
-      if (this.activeMockup) {
-        this.activeMockup.active_prompt = null;
-      }
-      this.reconcilePrompts();
-      this.opts.onUnreadCountChange(this.getUnreadOrPendingCount());
     }
     this.refreshLiveActivityUi(true);
   }
@@ -1624,7 +1732,7 @@ export class MockupSessionChat {
       this.selectedSessionId = this.preferredSessionId;
       this.messages = mockup?.chat_messages ?? [];
       this.serverActivePrompt = mockup?.active_prompt ?? null;
-      this.serverActivity = mockup?.activity ?? null;
+      this.serverActivity = this.scopeActivity(mockup?.activity);
       this.isStub = opts?.isStub !== undefined ? Boolean(opts.isStub) : Boolean(mockup?.is_stub);
       this.stubStartedAtMs = this.isStub ? Date.now() : 0;
       this.dismissedCompletionKey = null;
@@ -1647,7 +1755,7 @@ export class MockupSessionChat {
       }
       if (mockup.chat_messages) this.messages = mockup.chat_messages;
       if (mockup.active_prompt !== undefined) this.serverActivePrompt = mockup.active_prompt;
-      if (mockup.activity !== undefined) this.serverActivity = mockup.activity;
+      if (mockup.activity !== undefined) this.serverActivity = this.scopeActivity(mockup.activity);
       if (opts?.isStub !== undefined || mockup.is_stub !== undefined) {
         const nextStub = opts?.isStub !== undefined ? Boolean(opts.isStub) : Boolean(mockup.is_stub);
         if (nextStub && !this.isStub) this.stubStartedAtMs = Date.now();
@@ -1689,14 +1797,15 @@ export class MockupSessionChat {
       this.serverActivePrompt = res.activePrompt;
       this.unreadCount = res.unreadCount;
       if (res.activity !== undefined) {
-        if (!shouldKeepOptimisticResumed(this.serverActivity, res.activity)) {
-          this.serverActivity = res.activity;
+        const nextAct = this.scopeActivity(res.activity);
+        if (!shouldKeepOptimisticResumed(this.serverActivity, nextAct)) {
+          this.serverActivity = nextAct;
         }
       }
       if (res.mockup) {
         this.activeMockup = { ...active, ...res.mockup };
         if (res.activity === undefined && res.mockup.activity !== undefined) {
-          this.serverActivity = res.mockup.activity;
+          this.serverActivity = this.scopeActivity(res.mockup.activity);
         }
         if (res.mockup.is_stub !== undefined) {
           const nextStub = Boolean(res.mockup.is_stub);
@@ -1734,37 +1843,80 @@ export class MockupSessionChat {
 
     const slug = (active.slug || "").toLowerCase();
     const rel = (active.relPath || "").toLowerCase();
-    const out = new Map<string, PendingHumanPrompt>();
+    const activeIdLow = active.id.toLowerCase();
+    const candidates = new Map<
+      string,
+      { prompt: PendingHumanPrompt; explicit: boolean; tsMs: number; fromServer: boolean }
+    >();
 
+    const srv = this.serverActivePrompt;
     if (
-      this.serverActivePrompt &&
-      (!this.serverActivePrompt.status || this.serverActivePrompt.status === "pending") &&
-      !this.recentlyResolvedPrompts.has(this.serverActivePrompt.id) &&
-      isPromptAllowedInEmbed(this.serverActivePrompt, this.embedScope)
+      srv &&
+      (!srv.status || srv.status === "pending") &&
+      !srv.supersededBy &&
+      !this.recentlyResolvedPrompts.has(srv.id) &&
+      isPromptAllowedInEmbed(srv, this.embedScope)
     ) {
-      out.set(this.serverActivePrompt.id, this.serverActivePrompt);
+      const sMockId = (srv.mockupId ?? "").trim().toLowerCase();
+      const sSlug = (srv.mockupSlug ?? "").trim().toLowerCase();
+      const matchesCanonical = !sMockId || !activeIdLow || sMockId === activeIdLow;
+      const matchesSlug = !sMockId && Boolean(slug && sSlug && sSlug === slug);
+      if (
+        matchesCanonical &&
+        (Boolean(sMockId && activeIdLow) || matchesSlug || (!sMockId && !sSlug))
+      ) {
+        const explicit =
+          (!sMockId && !sSlug) ||
+          (Boolean(sMockId) && sMockId === activeIdLow) ||
+          matchesSlug;
+        candidates.set(srv.id, {
+          prompt: srv,
+          explicit,
+          tsMs: srv.ts ? Date.parse(srv.ts) || 0 : 0,
+          fromServer: true,
+        });
+      }
     }
 
     const snapPrompts = this.snapshot?.pendingPrompts ?? [];
     for (const p of snapPrompts) {
       if (p.status && p.status !== "pending") continue;
+      if (p.supersededBy) continue;
       if (this.recentlyResolvedPrompts.has(p.id)) continue;
       if (!isPromptAllowedInEmbed(p, this.embedScope)) continue;
-      const pMockId = (p.mockupId ?? "").toLowerCase();
-      const pSlug = (p.mockupSlug ?? "").toLowerCase();
+      const pMockId = (p.mockupId ?? "").trim().toLowerCase();
+      const pSlug = (p.mockupSlug ?? "").trim().toLowerCase();
       const hay = `${p.title} ${p.summary ?? ""}`.toLowerCase();
       const matchesExplicit =
-        (pMockId && pMockId === active.id.toLowerCase()) ||
-        (slug && pSlug && pSlug === slug);
+        pMockId && activeIdLow
+          ? pMockId === activeIdLow
+          : Boolean(slug) && Boolean(pSlug) && pSlug === slug;
       const matchesHeuristic =
         !pMockId &&
+        (!pSlug || pSlug === slug) &&
         Boolean(slug && (hay.includes(slug) || (rel && hay.includes(rel))));
       if (matchesExplicit || matchesHeuristic) {
-        out.set(p.id, p);
+        const prev = candidates.get(p.id);
+        const tsMs = p.ts ? Date.parse(p.ts) || 0 : 0;
+        if (!prev || (!prev.explicit && matchesExplicit)) {
+          candidates.set(p.id, {
+            prompt: p,
+            explicit: matchesExplicit,
+            tsMs: Math.max(tsMs, prev?.tsMs ?? 0),
+            fromServer: Boolean(prev?.fromServer),
+          });
+        }
       }
     }
 
-    return Array.from(out.values());
+    const ordered = Array.from(candidates.values()).sort((a, b) => {
+      if (a.explicit !== b.explicit) return a.explicit ? -1 : 1;
+      if (b.tsMs !== a.tsMs) return b.tsMs - a.tsMs;
+      if (a.fromServer !== b.fromServer) return a.fromServer ? -1 : 1;
+      return 0;
+    });
+
+    return ordered.length > 0 ? [ordered[0]!.prompt] : [];
   }
 
   private resolveAutoTarget(): void {
@@ -1867,9 +2019,21 @@ export class MockupSessionChat {
 
   private getEffectiveActivity(): MockupAgentActivity | null {
     const prompts = this.getMatchingPrompts();
-    return resolveEffectiveActivity(
-      this.serverActivity,
-      this.snapshot,
+    const scopedServer = this.scopeActivity(this.serverActivity);
+    const scopedSnapshot =
+      this.embedScope.embedMode && this.snapshot
+        ? isIdeAllowedInEmbed(this.snapshot.ide, this.embedScope.lockedIde)
+          ? {
+              ...this.snapshot,
+              agents: (this.snapshot.agents ?? []).filter((a) =>
+                isIdeAllowedInEmbed(a.ide, this.embedScope.lockedIde)
+              ),
+            }
+          : null
+        : this.snapshot;
+    const resolved = resolveEffectiveActivity(
+      scopedServer,
+      scopedSnapshot,
       prompts[0] ?? null,
       this.selectedTargetAgentId,
       Date.now(),
@@ -1887,6 +2051,7 @@ export class MockupSessionChat {
           }
         : undefined
     );
+    return this.scopeActivity(resolved);
   }
 
   private getAnnouncementBucket(effective: MockupAgentActivity | null): string {
@@ -1936,24 +2101,45 @@ export class MockupSessionChat {
     }
   }
 
-  private hasVisibleWorkingCard(): boolean {
-    const effective = this.getEffectiveActivity();
-    if (!effective) return false;
+  private getScopedDispatcher(effective: MockupAgentActivity | null): MockupDispatcherState | null {
+    const disp = effective?.dispatcher;
+    if (!disp || disp.state === "idle") return null;
     if (
+      this.embedScope.embedMode &&
+      !isIdeAllowedInEmbed(disp.ide, this.embedScope.lockedIde)
+    ) {
+      return null;
+    }
+    return disp;
+  }
+
+  private getWorkingSlotVisibility(
+    effective: MockupAgentActivity | null
+  ): { showSlot: boolean; showCard: boolean; dispatcher: MockupDispatcherState | null } {
+    if (!effective) {
+      return { showSlot: false, showCard: false, dispatcher: null };
+    }
+    const hasPrompt = this.getMatchingPrompts().length > 0;
+    const dispatcher = this.getScopedDispatcher(effective);
+    const hasActiveDispatcher = Boolean(dispatcher);
+    const isDismissedCompleted =
+      (effective.phase === "completed" || effective.phase === "updated") &&
+      this.dismissedCompletionKey === getCompletionKey(effective);
+    const suppressCard =
       effective.phase === "idle" ||
       effective.phase === "queued" ||
-      effective.phase === "waiting" ||
-      this.getMatchingPrompts().length > 0
-    ) {
-      return false;
-    }
-    if (
-      (effective.phase === "completed" || effective.phase === "updated") &&
-      this.dismissedCompletionKey === getCompletionKey(effective)
-    ) {
-      return false;
-    }
-    return true;
+      (effective.phase === "waiting" && hasPrompt) ||
+      isDismissedCompleted;
+    const showCard = !suppressCard;
+    return {
+      showSlot: showCard || hasActiveDispatcher,
+      showCard,
+      dispatcher,
+    };
+  }
+
+  private hasVisibleWorkingCard(): boolean {
+    return this.getWorkingSlotVisibility(this.getEffectiveActivity()).showSlot;
   }
 
   private refreshLiveActivityUi(announce = true): void {
@@ -2100,21 +2286,18 @@ export class MockupSessionChat {
 
   private renderWorkingCard(prefetched?: MockupAgentActivity | null): void {
     const effective = prefetched !== undefined ? prefetched : this.getEffectiveActivity();
-    const prompts = this.getMatchingPrompts();
-    const shouldHide =
-      !effective ||
-      effective.phase === "idle" ||
-      effective.phase === "queued" ||
-      effective.phase === "waiting" ||
-      prompts.length > 0 ||
-      ((effective.phase === "completed" || effective.phase === "updated") &&
-        this.dismissedCompletionKey === getCompletionKey(effective));
+    const { showSlot, showCard, dispatcher } = this.getWorkingSlotVisibility(effective);
 
-    if (shouldHide) {
+    if (!effective || !showSlot) {
+      const wasHidden = this.workingSlotEl.hidden;
+      this.workingSlotEl.hidden = true;
       if (this.lastWorkingRenderKey !== "") {
         this.lastWorkingRenderKey = "";
         this.workingSlotEl.innerHTML = "";
-        this.workingSlotEl.hidden = true;
+      }
+      this.syncStreamWrapState();
+      if (!wasHidden) {
+        this.syncPromptDockLayout();
       }
       this.syncElapsedTimer(null);
       return;
@@ -2123,6 +2306,7 @@ export class MockupSessionChat {
     const steps = (effective.recentSteps ?? []).slice(-5);
     const defaultOpen = this.workingStepsOpen ?? !isNarrowCoverViewport();
     const renderKey = JSON.stringify({
+      showCard,
       phase: effective.phase,
       active: effective.active,
       connection: this.connection,
@@ -2130,6 +2314,19 @@ export class MockupSessionChat {
       agentLabel: effective.agentLabel,
       headline: effective.headline,
       detail: effective.detail ?? "",
+      activeTool: effective.activeTool ?? "",
+      thinkingPreview: effective.thinkingPreview ?? "",
+      currentStep: effective.currentStep ?? "",
+      stepProgress: effective.stepProgress ?? null,
+      dispatcher: dispatcher
+        ? {
+            state: dispatcher.state,
+            agentId: dispatcher.agentId,
+            targetAgentId: dispatcher.targetAgentId ?? "",
+            headline: dispatcher.headline,
+            ide: dispatcher.ide ?? "",
+          }
+        : null,
       startedAtMs: effective.startedAtMs,
       steps: steps.map((s) => `${s.id}:${s.status ?? ""}:${s.summary}`),
       stepsOpen: defaultOpen,
@@ -2143,103 +2340,160 @@ export class MockupSessionChat {
 
     const wasNearBottom = this.isStreamNearBottom(72);
 
-    const agentTag = `@${effective.agentId}`;
-    const showAgentLabel =
-      effective.agentLabel &&
-      effective.agentLabel.toLowerCase() !== effective.agentId.toLowerCase();
-    const stepsHtml =
-      steps.length > 0
-        ? `
-          <details class="msc-working-steps" ${defaultOpen ? "open" : ""}>
-            <summary>Recent steps (${steps.length})</summary>
-            <ul class="msc-working-steps-list">
-              ${steps.map((s) => this.renderWorkingStepHtml(s)).join("")}
-            </ul>
-          </details>
-        `
-        : "";
+    const dispatchTarget = dispatcher?.targetAgentId?.trim()
+      ? `@${dispatcher.targetAgentId.trim().replace(/^@+/, "")}`
+      : "@ux-designer";
+    const dispatcherText = dispatcher
+      ? dispatcher.state === "dispatching"
+        ? `Dispatching ${dispatchTarget}`
+        : "Watching for feedback"
+      : "";
+    const dispatcherHtml = dispatcher
+      ? `
+        <div class="msc-dispatcher-pill is-${escHtml(dispatcher.state)}" data-msc-dispatcher-pill title="${escHtml(dispatcher.headline || dispatcherText)}">
+          <span class="msc-dispatcher-dot" aria-hidden="true"></span>
+          <span class="msc-dispatcher-agent">${escHtml(`@${dispatcher.agentId}`)}</span>
+          <span class="msc-dispatcher-label">${escHtml(dispatcherText)}</span>
+        </div>
+      `
+      : "";
 
     let cardHtml = "";
-    if (effective.phase === "completed" || effective.phase === "updated") {
-      const { title: cleanTitle, headline: subHeadline } = getCompletedWorkingCardCopy(effective);
-      const subline = subHeadline
-        ? `<p class="msc-working-headline">${escHtml(subHeadline)}</p>`
+    if (showCard) {
+      const agentTag = `@${effective.agentId}`;
+      const showAgentLabel =
+        effective.agentLabel &&
+        effective.agentLabel.toLowerCase() !== effective.agentId.toLowerCase();
+      const activeToolHtml = effective.activeTool
+        ? `<code class="msc-working-active-tool" data-msc-active-tool title="${escHtml(effective.activeTool)}">${escHtml(effective.activeTool)}</code>`
         : "";
-      const detailHtml = effective.detail
-        ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
+      const thinkingHtml = effective.thinkingPreview
+        ? `<p class="msc-working-thinking" data-msc-thinking-preview title="${escHtml(effective.thinkingPreview)}">${escHtml(effective.thinkingPreview)}</p>`
         : "";
-      cardHtml = `
-        <article class="msc-working-card is-completed" data-phase="${escHtml(effective.phase)}">
-          <div class="msc-working-head">
-            <div class="msc-working-agent">
-              <span class="msc-working-check" aria-hidden="true">${mscIcon("check", 12)}</span>
-              <strong>${escHtml(cleanTitle)}</strong>
-              <span class="msc-working-agent-id">${escHtml(agentTag)}</span>
+      const stepLabel = effective.stepProgress?.activeLabel || effective.currentStep || "";
+      const progressHtml =
+        effective.stepProgress && effective.stepProgress.total > 0
+          ? (() => {
+              const total = effective.stepProgress!.total;
+              const done = Math.min(effective.stepProgress!.done, total);
+              const pct = Math.round((done / total) * 100);
+              const valueText = stepLabel
+                ? `${done} of ${total}: ${stepLabel}`
+                : `${done} of ${total} steps`;
+              return `
+                <div class="msc-working-progress" data-msc-step-progress>
+                  <div class="msc-working-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-valuetext="${escHtml(valueText)}" aria-label="${escHtml(stepLabel || "Designer step progress")}">
+                    <div class="msc-working-progress-fill" style="width:${pct}%"></div>
+                  </div>
+                  <span class="msc-working-progress-count">${done}/${total}</span>
+                  ${stepLabel ? `<span class="msc-working-progress-label" title="${escHtml(stepLabel)}">${escHtml(stepLabel)}</span>` : ""}
+                </div>
+              `;
+            })()
+          : effective.currentStep
+            ? `<p class="msc-working-detail" data-msc-current-step>${escHtml(effective.currentStep)}</p>`
+            : "";
+
+      const stepsHtml =
+        steps.length > 0
+          ? `
+            <details class="msc-working-steps" ${defaultOpen ? "open" : ""}>
+              <summary>Recent steps (${steps.length})</summary>
+              <ul class="msc-working-steps-list">
+                ${steps.map((s) => this.renderWorkingStepHtml(s)).join("")}
+              </ul>
+            </details>
+          `
+          : "";
+
+      if (effective.phase === "completed" || effective.phase === "updated") {
+        const { title: cleanTitle, headline: subHeadline } = getCompletedWorkingCardCopy(effective);
+        const subline = subHeadline
+          ? `<p class="msc-working-headline">${escHtml(subHeadline)}</p>`
+          : "";
+        const detailHtml = effective.detail
+          ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
+          : "";
+        cardHtml = `
+          <article class="msc-working-card is-completed" data-phase="${escHtml(effective.phase)}">
+            <div class="msc-working-head">
+              <div class="msc-working-agent">
+                <span class="msc-working-check" aria-hidden="true">${mscIcon("check", 12)}</span>
+                <strong>${escHtml(cleanTitle)}</strong>
+                <span class="msc-working-agent-id">${escHtml(agentTag)}</span>
+              </div>
+              <button type="button" class="btn-ghost msc-working-dismiss"
+                data-msc-dismiss-completion>
+                Dismiss
+              </button>
             </div>
-            <button type="button" class="btn-ghost msc-working-dismiss"
-              data-msc-dismiss-completion>
-              Dismiss
-            </button>
-          </div>
-          ${subline}
-          ${detailHtml}
-          ${stepsHtml}
-        </article>
-      `;
-    } else if (effective.phase === "stale" || effective.phase === "blocked") {
-      const hint =
-        effective.phase === "stale"
-          ? "No recent activity detected. Send a follow-up note or check the agent session."
-          : effective.detail || "Check the agent session or reply below to unblock.";
-      cardHtml = `
-        <article class="msc-working-card is-warning" data-phase="${escHtml(effective.phase)}">
-          <div class="msc-working-head">
-            <div class="msc-working-agent">
-              <span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>
-              <strong>${escHtml(agentTag)}</strong>
-              ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
-              <span class="msc-working-phase-badge tech-tag ${effective.phase === "blocked" ? "is-warning" : "is-waiting"}">${escHtml(this.formatWorkingPhaseBadge(effective.phase))}</span>
+            ${subline}
+            ${detailHtml}
+            ${progressHtml}
+            ${stepsHtml}
+          </article>
+        `;
+      } else if (effective.phase === "stale" || effective.phase === "blocked") {
+        const hint =
+          effective.phase === "stale"
+            ? "No recent activity detected. Send a follow-up note or check the agent session."
+            : effective.detail || "Check the agent session or reply below to unblock.";
+        cardHtml = `
+          <article class="msc-working-card is-warning" data-phase="${escHtml(effective.phase)}">
+            <div class="msc-working-head">
+              <div class="msc-working-agent">
+                <span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>
+                <strong>${escHtml(agentTag)}</strong>
+                ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
+                <span class="msc-working-phase-badge tech-tag ${effective.phase === "blocked" ? "is-warning" : "is-waiting"}">${escHtml(this.formatWorkingPhaseBadge(effective.phase))}</span>
+                ${activeToolHtml}
+              </div>
             </div>
-          </div>
-          <p class="msc-working-headline">${escHtml(effective.headline || (effective.phase === "blocked" ? "Agent needs attention" : "No recent activity"))}</p>
-          <p class="msc-working-detail">${escHtml(hint)}</p>
-          ${stepsHtml}
-        </article>
-      `;
-    } else {
-      const isOffline = this.connection === "offline";
-      const elapsed = formatElapsedDuration(Math.max(0, Date.now() - effective.startedAtMs));
-      const detailHtml = effective.detail
-        ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
-        : "";
-      const cardCls = isOffline
-        ? "msc-working-card is-warning is-offline"
-        : "msc-working-card is-active";
-      const dotHtml = isOffline
-        ? `<span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>`
-        : `<span class="msc-working-pulse" aria-hidden="true"></span>`;
-      const badgeCls = isOffline
-        ? "msc-working-phase-badge tech-tag is-warning"
-        : "msc-working-phase-badge tech-tag is-drafting";
-      const badgeLabel = isOffline
-        ? "Paused (offline)"
-        : this.formatWorkingPhaseBadge(effective.phase);
-      cardHtml = `
-        <article class="${cardCls}" data-phase="${escHtml(effective.phase)}">
-          <div class="msc-working-head">
-            <div class="msc-working-agent">
-              ${dotHtml}
-              <strong>${escHtml(agentTag)}</strong>
-              ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
-              <span class="${badgeCls}">${escHtml(badgeLabel)}</span>
+            <p class="msc-working-headline">${escHtml(effective.headline || (effective.phase === "blocked" ? "Agent needs attention" : "No recent activity"))}</p>
+            ${thinkingHtml}
+            ${progressHtml}
+            <p class="msc-working-detail">${escHtml(hint)}</p>
+            ${stepsHtml}
+          </article>
+        `;
+      } else {
+        const isOffline = this.connection === "offline";
+        const elapsed = formatElapsedDuration(Math.max(0, Date.now() - effective.startedAtMs));
+        const detailHtml = effective.detail
+          ? `<p class="msc-working-detail">${escHtml(effective.detail)}</p>`
+          : "";
+        const cardCls = isOffline
+          ? "msc-working-card is-warning is-offline"
+          : "msc-working-card is-active";
+        const dotHtml = isOffline
+          ? `<span class="msc-working-warn-dot" aria-hidden="true">${mscIcon("warning", 12)}</span>`
+          : `<span class="msc-working-pulse" aria-hidden="true"></span>`;
+        const badgeCls = isOffline
+          ? "msc-working-phase-badge tech-tag is-warning"
+          : "msc-working-phase-badge tech-tag is-drafting";
+        const badgeLabel = isOffline
+          ? "Paused (offline)"
+          : this.formatWorkingPhaseBadge(effective.phase);
+        cardHtml = `
+          <article class="${cardCls}" data-phase="${escHtml(effective.phase)}">
+            <div class="msc-working-head">
+              <div class="msc-working-agent">
+                ${dotHtml}
+                <strong>${escHtml(agentTag)}</strong>
+                ${showAgentLabel ? `<span class="muted">${escHtml(effective.agentLabel)}</span>` : ""}
+                <span class="${badgeCls}">${escHtml(badgeLabel)}</span>
+                ${activeToolHtml}
+              </div>
+              ${isOffline ? "" : `<span class="msc-working-elapsed" data-msc-working-elapsed>${escHtml(elapsed)}</span>`}
             </div>
-            ${isOffline ? "" : `<span class="msc-working-elapsed" data-msc-working-elapsed>${escHtml(elapsed)}</span>`}
-          </div>
-          <p class="msc-working-headline">${escHtml(effective.headline || (isOffline ? "Paused (offline)" : "Working on mockup…"))}</p>
-          ${detailHtml}
-          ${stepsHtml}
-        </article>
-      `;
+            <p class="msc-working-headline">${escHtml(effective.headline || (isOffline ? "Paused (offline)" : "Working on mockup…"))}</p>
+            ${thinkingHtml}
+            ${progressHtml}
+            ${detailHtml}
+            ${stepsHtml}
+          </article>
+        `;
+      }
     }
 
     const activeEl =
@@ -2259,8 +2513,13 @@ export class MockupSessionChat {
       }
     }
 
+    const wasHidden = this.workingSlotEl.hidden;
     this.workingSlotEl.hidden = this.chatView !== "stream";
-    this.workingSlotEl.innerHTML = cardHtml;
+    this.workingSlotEl.innerHTML = `${dispatcherHtml}${cardHtml}`;
+    this.syncStreamWrapState();
+    if (wasHidden !== this.workingSlotEl.hidden) {
+      this.syncPromptDockLayout();
+    }
 
     const detailsEl = this.workingSlotEl.querySelector<HTMLDetailsElement>(".msc-working-steps");
     detailsEl?.addEventListener("toggle", () => {
@@ -2488,8 +2747,10 @@ export class MockupSessionChat {
     if (this.promptDockEl) {
       if (prompts.length === 0) {
         this.promptDockEl.hidden = true;
+        this.syncStreamWrapState();
       } else {
         this.promptDockEl.hidden = false;
+        this.syncStreamWrapState();
         const lead = prompts[0]!;
         const qCount =
           lead.questions && lead.questions.length > 0

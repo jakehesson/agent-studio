@@ -1288,6 +1288,14 @@ describe("Web Studio IDesign Additions (S1-166)", () => {
       },
     };
 
+    const webBoardSwimlanes = loadTranspiledTsModule<Record<string, unknown>>(
+      "web/src/views/boardSwimlanes.ts",
+      (spec) => {
+        if (spec === "../utils.js") return webUtils;
+        throw new Error(`Unexpected import ${spec}`);
+      }
+    );
+
     const boardMod = loadTranspiledTsModule<{
       AgileBoardView: new (
         root: unknown,
@@ -1313,6 +1321,7 @@ describe("Web Studio IDesign Additions (S1-166)", () => {
       if (spec === "../utils/panelResizer.js") {
         return { attachPanelResizer: () => ({ destroy: () => {} }) };
       }
+      if (spec === "./boardSwimlanes.js") return webBoardSwimlanes;
       throw new Error(`Unexpected import ${spec}`);
     });
 
@@ -1480,6 +1489,14 @@ describe("Web Studio IDesign Additions (S1-166)", () => {
       },
     };
 
+    const webBoardSwimlanes = loadTranspiledTsModule<Record<string, unknown>>(
+      "web/src/views/boardSwimlanes.ts",
+      (spec) => {
+        if (spec === "../utils.js") return webUtils;
+        throw new Error(`Unexpected import ${spec}`);
+      }
+    );
+
     const boardMod = loadTranspiledTsModule<{
       AgileBoardView: new (
         root: unknown,
@@ -1505,6 +1522,7 @@ describe("Web Studio IDesign Additions (S1-166)", () => {
       if (spec === "../utils/panelResizer.js") {
         return { attachPanelResizer: () => ({ destroy: () => {} }) };
       }
+      if (spec === "./boardSwimlanes.js") return webBoardSwimlanes;
       throw new Error(`Unexpected import ${spec}`);
     });
 

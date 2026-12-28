@@ -69,6 +69,7 @@ export interface PromptBridgeRecord {
   answers?: Record<string, string | string[]>;
   responder?: string;
   cancelReason?: string;
+  supersededBy?: string;
   blockingToolCall: false;
   mockupId?: string;
   mockupSlug?: string;
@@ -95,7 +96,12 @@ export interface PromptBridgeResolveOptions {
 }
 
 export type CreatePromptResult =
-  | { ok: true; prompt: PendingHumanPrompt; record: PromptBridgeRecord }
+  | {
+      ok: true;
+      prompt: PendingHumanPrompt;
+      record: PromptBridgeRecord;
+      supersededIds?: string[];
+    }
   | { ok: false; statusCode: 429 | 503; error: string };
 
 export type ResolvePromptResult =
@@ -143,6 +149,12 @@ function toPendingHumanPrompt(record: PromptBridgeRecord): PendingHumanPrompt {
     status: record.status,
     ...(record.answerText !== undefined ? { answerText: record.answerText } : {}),
     ...(record.answers !== undefined ? { answers: record.answers } : {}),
+    ...(record.cancelReason !== undefined
+      ? { cancelReason: record.cancelReason }
+      : {}),
+    ...(record.supersededBy !== undefined
+      ? { supersededBy: record.supersededBy }
+      : {}),
     expiresAt: record.expiresAt,
     sessionId: record.sessionId,
     ...(record.workspacePath ? { workspacePath: record.workspacePath } : {}),
@@ -246,6 +258,51 @@ export function promptMatchesProjectFilter(
   return false;
 }
 
+function isCanonicalMockupId(val: string | undefined): boolean {
+  const s = val?.trim();
+  if (!s) return false;
+  return (
+    s.includes("/") ||
+    s.includes("\\") ||
+    s.toLowerCase().endsWith(".html")
+  );
+}
+
+function matchesCanonicalMockup(
+  rec: PromptBridgeRecord,
+  targetMockupId: string | undefined,
+  targetSlug: string | undefined,
+  workspacePath: string | undefined,
+  projectId: string | undefined,
+): boolean {
+  if (rec.status !== "pending") return false;
+  const bothCanonical =
+    isCanonicalMockupId(rec.mockupId) && isCanonicalMockupId(targetMockupId);
+  if (bothCanonical) {
+    if (rec.mockupId!.toLowerCase() !== targetMockupId!.toLowerCase()) {
+      return false;
+    }
+  } else {
+    const idMatch =
+      Boolean(rec.mockupId && targetMockupId) &&
+      rec.mockupId!.toLowerCase() === targetMockupId!.toLowerCase();
+    const slugMatch =
+      Boolean(rec.mockupSlug && targetSlug) &&
+      rec.mockupSlug!.toLowerCase() === targetSlug!.toLowerCase();
+    if (!idMatch && !slugMatch) return false;
+  }
+  if (rec.workspacePath && workspacePath) {
+    return (
+      pathMatchesRoot(rec.workspacePath, workspacePath) ||
+      pathMatchesRoot(workspacePath, rec.workspacePath)
+    );
+  }
+  if (rec.projectId && projectId) {
+    return normProjKey(rec.projectId) === normProjKey(projectId);
+  }
+  return !rec.workspacePath && !workspacePath && !rec.projectId && !projectId;
+}
+
 export class PromptBridge extends EventEmitter {
   private readonly records = new Map<string, PromptBridgeRecord>();
   private readonly waiters = new Map<string, Set<() => void>>();
@@ -294,6 +351,7 @@ export class PromptBridge extends EventEmitter {
     record: PromptBridgeRecord,
     targetStatus: "canceled" | "expired",
     reason?: string,
+    extraPayload?: Record<string, unknown>,
   ): void {
     const nowMs = record.resolvedAtMs ?? Date.now();
     const epoch = nowMs / 1000;
@@ -324,6 +382,7 @@ export class PromptBridge extends EventEmitter {
           promptSource: record.promptSource,
           promptStatus: targetStatus,
           ...(reason?.trim() ? { reason: reason.trim() } : {}),
+          ...(extraPayload ?? {}),
           isError: true,
         },
       },
@@ -451,13 +510,38 @@ export class PromptBridge extends EventEmitter {
       return { ok: false, statusCode: 503, error: "Prompt bridge disposed" };
     }
     this.sweep();
+    const targetWorkspace = input.workspacePath?.trim()
+      ? normalizeWsPath(input.workspacePath.trim())
+      : undefined;
+    const targetProject = inferProjectId(input.projectId, targetWorkspace);
+    const targetMockupId =
+      createOpts?.resolvedMockupId?.trim() || input.mockupId?.trim() || undefined;
+    const targetSlug =
+      createOpts?.mockupSlug?.trim() ||
+      (targetMockupId ? deriveMockupSlug(targetMockupId) : undefined);
+
     let activeCount = 0;
+    let willSupersedeCount = 0;
     for (const r of this.records.values()) {
-      if (r.status === "pending") activeCount++;
+      if (r.status === "pending") {
+        activeCount++;
+        if (
+          targetMockupId &&
+          matchesCanonicalMockup(
+            r,
+            targetMockupId,
+            targetSlug,
+            targetWorkspace,
+            targetProject,
+          )
+        ) {
+          willSupersedeCount++;
+        }
+      }
     }
     // Reserve a slot synchronously (before any await) so concurrent bursts
     // can never exceed MAX_ACTIVE_PROMPTS.
-    if (activeCount + this.pendingCreates >= MAX_ACTIVE_PROMPTS) {
+    if (activeCount - willSupersedeCount + this.pendingCreates >= MAX_ACTIVE_PROMPTS) {
       return {
         ok: false,
         statusCode: 429,
@@ -615,7 +699,40 @@ export class PromptBridge extends EventEmitter {
     if (this.disposed) {
       return { ok: false, statusCode: 503, error: "Prompt bridge disposed" };
     }
+
+    const supersededRecords: PromptBridgeRecord[] = [];
+    if (mockupId) {
+      for (const prev of this.records.values()) {
+        if (
+          matchesCanonicalMockup(
+            prev,
+            mockupId,
+            mockupSlug,
+            workspacePath,
+            projectId,
+          )
+        ) {
+          prev.status = "canceled";
+          prev.supersededBy = id;
+          prev.cancelReason = "Superseded by newer prompt";
+          prev.resolvedAtMs = createdAtMs;
+          prev.resolvedAt = ts;
+          supersededRecords.push(prev);
+        }
+      }
+    }
+
     this.records.set(id, record);
+
+    for (const prev of supersededRecords) {
+      this.ingestTerminalToolEnd(
+        prev,
+        "canceled",
+        `Superseded by newer prompt ${id}`,
+        { supersededBy: id },
+      );
+      this.notifyWaiters(prev.id);
+    }
 
     const epoch = createdAtMs / 1000;
     this.pushBus.ingest([
@@ -658,13 +775,29 @@ export class PromptBridge extends EventEmitter {
       },
     ]);
 
+    const mirrorToMockupChat = createOpts?.mirrorToMockupChat ?? true;
+    for (const prev of supersededRecords) {
+      this.emit("change", {
+        type: "canceled",
+        prompt: toPendingHumanPrompt(prev),
+        mirrorToMockupChat,
+        supersededBy: id,
+      });
+    }
+
     const prompt = toPendingHumanPrompt(record);
     this.emit("change", {
       type: "created",
       prompt,
-      mirrorToMockupChat: createOpts?.mirrorToMockupChat ?? true,
+      mirrorToMockupChat,
     });
-    return { ok: true, prompt, record };
+    const supersededIds = supersededRecords.map((r) => r.id);
+    return {
+      ok: true,
+      prompt,
+      record,
+      ...(supersededIds.length > 0 ? { supersededIds } : {}),
+    };
   }
 
   private findActivePushSessionFallback(criteria: {

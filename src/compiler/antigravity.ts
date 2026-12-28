@@ -4,7 +4,11 @@ import {
   DEFAULT_MODEL_INDEX,
   type ModelIndex,
 } from "../schema/model-index.js";
-import { isHandoffRole, type TeamManifest } from "../schema/team.js";
+import {
+  isHandoffRole,
+  isMockupDispatchRole,
+  type TeamManifest,
+} from "../schema/team.js";
 import {
   mapCapabilitiesToAntigravity,
   resolveEffectiveCapabilities,
@@ -98,6 +102,7 @@ export function compileAntigravity(
     );
     const readOnly =
       isHandoffRole(role) ||
+      isMockupDispatchRole(role) ||
       (manifest.workflow.enforcement.orchestratorReadOnly &&
         role.roleType === "orchestrator");
     const mapped = mapCapabilitiesToAntigravity(effectiveCaps, { readOnly });

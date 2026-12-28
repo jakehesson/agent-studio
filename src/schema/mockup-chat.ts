@@ -172,6 +172,32 @@ export const MockupActivityTriggerSchema = z.enum([
 ]);
 export type MockupActivityTrigger = z.infer<typeof MockupActivityTriggerSchema>;
 
+export const MockupStepProgressItemSchema = z.object({
+  label: z.string().min(1).max(200),
+  status: z.enum(["pending", "in_progress", "done", "failed"]),
+});
+export type MockupStepProgressItem = z.infer<typeof MockupStepProgressItemSchema>;
+
+export const MockupStepProgressSchema = z.object({
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  activeLabel: z.string().max(200).optional(),
+  items: z.array(MockupStepProgressItemSchema).max(12).optional(),
+});
+export type MockupStepProgress = z.infer<typeof MockupStepProgressSchema>;
+
+export const MockupDispatcherStateSchema = z.object({
+  state: z.enum(["idle", "watching", "dispatching"]),
+  agentId: z.string().min(1),
+  agentLabel: z.string().min(1),
+  watchId: z.string().optional(),
+  sessionId: z.string().optional(),
+  ide: IdeSourceSchema.optional(),
+  updatedAtMs: z.number().nonnegative(),
+  headline: z.string(),
+});
+export type MockupDispatcherState = z.infer<typeof MockupDispatcherStateSchema>;
+
 export const MockupAgentActivitySchema = z.object({
   mockupId: z.string().min(1),
   slug: z.string().min(1),
@@ -191,11 +217,17 @@ export const MockupAgentActivitySchema = z.object({
   recentSteps: z.array(MockupActivityStepSchema).optional(),
   assetUpdatedAtMs: z.number().nonnegative().optional(),
   isStale: z.boolean().optional(),
+  activeTool: z.string().min(1).max(120).optional(),
+  thinkingPreview: z.string().max(200).optional(),
+  currentStep: z.string().max(200).optional(),
+  stepProgress: MockupStepProgressSchema.optional(),
+  dispatcher: MockupDispatcherStateSchema.optional(),
 });
 export type MockupAgentActivity = z.infer<typeof MockupAgentActivitySchema>;
 
 export const MockupSseReasonSchema = z.enum([
   "asset",
+  "controls",
   "chat",
   "feedback",
   "prompt",
@@ -213,9 +245,72 @@ export const MockupSseEventSchema = z.object({
   reasons: z.array(MockupSseReasonSchema),
   is_stub: z.boolean().optional(),
   assetMtimeMs: z.number().optional(),
+  controlsMtimeMs: z.number().optional(),
   chatMtimeMs: z.number().optional(),
   feedbackMtimeMs: z.number().optional(),
   unreadCount: z.number().int().nonnegative().optional(),
   activity: MockupAgentActivitySchema.optional(),
 });
 export type MockupSseEvent = z.infer<typeof MockupSseEventSchema>;
+
+export const MockupFeedbackTriggerSchema = z.enum([
+  "chat_message",
+  "feedback_file",
+  "prompt_answered",
+]);
+export type MockupFeedbackTrigger = z.infer<typeof MockupFeedbackTriggerSchema>;
+
+export const MockupFeedbackEventSchema = z.object({
+  id: z.string().min(1),
+  trigger: MockupFeedbackTriggerSchema,
+  ts: z.string().min(1),
+  epochMs: z.number().int().nonnegative(),
+  mockupId: z.string().min(1),
+  slug: z.string().min(1),
+  projectId: z.string().optional(),
+  summary: z.string().max(240),
+  unreadCount: z.number().int().nonnegative().optional(),
+  messages: z.array(MockupChatMessageSchema).max(20).optional(),
+  feedbackDelta: z
+    .object({
+      path: z.string(),
+      mtimeMs: z.number().nonnegative(),
+      tailPreview: z.string().max(2000),
+    })
+    .optional(),
+  answeredPrompt: z
+    .object({
+      promptId: z.string(),
+      title: z.string(),
+      answerText: z.string().max(8000),
+      answers: z
+        .record(z.string(), z.union([z.string(), z.array(z.string())]))
+        .optional(),
+      agentId: z.string().optional(),
+    })
+    .optional(),
+  requiresDesignRevision: z.boolean(),
+});
+export type MockupFeedbackEvent = z.infer<typeof MockupFeedbackEventSchema>;
+
+export const MockupFeedbackWatchRequestSchema = z.object({
+  watchId: z.string().trim().min(1).max(120).optional(),
+  mockupId: z.string().trim().min(1).max(260).optional(),
+  project: z.string().trim().min(1).max(120).optional(),
+  workspace: z.string().trim().min(1).max(1024).optional(),
+  ide: IdeSourceSchema.optional(),
+  sinceEpochMs: z.number().int().nonnegative().optional(),
+  cursor: z.string().trim().min(1).max(4096).optional(),
+  timeoutSeconds: z.number().min(5).max(1800).default(600),
+  waitSeconds: z.number().min(1).max(1800).default(150),
+  autoMarkRead: z.boolean().default(true),
+  agentId: z.string().trim().min(1).max(120).default("mockup-dispatcher"),
+  agentLabel: z.string().trim().min(1).max(120).default("Mockup Dispatcher"),
+  sessionId: z.string().trim().min(1).max(256).optional(),
+});
+export type MockupFeedbackWatchRequest = z.input<
+  typeof MockupFeedbackWatchRequestSchema
+>;
+export type MockupFeedbackWatchRequestParsed = z.infer<
+  typeof MockupFeedbackWatchRequestSchema
+>;

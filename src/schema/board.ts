@@ -110,6 +110,140 @@ export const SprintInfoSchema = z
   .passthrough();
 export type SprintInfo = z.infer<typeof SprintInfoSchema>;
 
+export const FEATURE_PALETTE_COLORS = [
+  "emerald",
+  "cobalt",
+  "coral",
+  "violet",
+  "amber",
+  "teal",
+  "indigo",
+  "rose",
+] as const;
+export const FeatureColorSchema = z.enum(FEATURE_PALETTE_COLORS);
+export type FeatureColor = z.infer<typeof FeatureColorSchema>;
+
+export const FEATURE_STATUSES = [
+  "active",
+  "planned",
+  "completed",
+  "archived",
+] as const;
+export const FeatureStatusSchema = z.enum(FEATURE_STATUSES);
+export type FeatureStatus = z.infer<typeof FeatureStatusSchema>;
+
+export const MAX_FEATURE_SESSIONS = 20;
+
+export const RESERVED_FEATURE_SLUGS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "tostring",
+  "valueof",
+  "hasownproperty",
+]);
+
+export function isReservedFeatureSlug(slug: string): boolean {
+  return RESERVED_FEATURE_SLUGS.has(slug.trim().toLowerCase());
+}
+
+export const FeatureSlugSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
+    message: "Feature slug must be lowercase kebab-case (a-z, 0-9, '-').",
+  })
+  .refine((v) => !isReservedFeatureSlug(v), {
+    message: "Feature slug cannot be a reserved prototype key.",
+  });
+
+export const FeatureSessionRefSchema = z
+  .object({
+    session_id: z.string().min(1),
+    ide: z.string().min(1).optional(),
+    actor: z.string().min(1).optional(),
+    first_seen_at: z.string().min(1),
+    last_seen_at: z.string().min(1),
+  })
+  .passthrough();
+export type FeatureSessionRef = z.infer<typeof FeatureSessionRefSchema>;
+
+export const BoardFeatureSchema = z
+  .object({
+    slug: FeatureSlugSchema,
+    title: z.string().min(1),
+    color: FeatureColorSchema,
+    status: FeatureStatusSchema.default("active"),
+    summary: z.string().optional(),
+    created_at: z.string().optional(),
+    updated_at: z.string().optional(),
+    last_session_id: z.string().nullable().optional(),
+    last_active_at: z.string().nullable().optional(),
+    sessions: z.array(FeatureSessionRefSchema).default([]),
+  })
+  .passthrough();
+export type BoardFeature = z.infer<typeof BoardFeatureSchema>;
+
+/** Normalize raw user input into a lowercase kebab-case feature slug (<=64 chars). */
+export function normalizeFeatureSlug(raw: string): string {
+  if (isReservedFeatureSlug(raw)) {
+    throw new Error(
+      `Invalid feature slug "${raw}": reserved prototype key is not allowed.`,
+    );
+  }
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "");
+  if (!normalized || isReservedFeatureSlug(normalized)) {
+    throw new Error(
+      `Invalid feature slug "${raw}": ${normalized ? "reserved prototype key is not allowed" : "must contain at least one alphanumeric character"}.`,
+    );
+  }
+  return FeatureSlugSchema.parse(normalized);
+}
+
+/** Derive a human-readable title from a kebab-case feature slug. */
+export function deriveFeatureTitle(slug: string): string {
+  const parts = slug
+    .split("-")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return slug;
+  return parts
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(" ");
+}
+
+/** Deterministically pick a palette color for a feature slug, preferring unused sibling colors. */
+export function pickDeterministicFeatureColor(
+  slug: string,
+  existing?: Record<string, BoardFeature>,
+): FeatureColor {
+  // FNV-1a 32-bit hash for stable slug -> palette distribution
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < slug.length; i++) {
+    hash ^= slug.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  const len = FEATURE_PALETTE_COLORS.length;
+  const startIdx = hash % len;
+  if (existing) {
+    const used = new Set(Object.values(existing).map((f) => f.color));
+    for (let i = 0; i < len; i++) {
+      const candidate = FEATURE_PALETTE_COLORS[(startIdx + i) % len]!;
+      if (!used.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return FEATURE_PALETTE_COLORS[startIdx]!;
+}
+
 export const BoardItemSchema = z
   .object({
     id: z.string().min(1),
@@ -137,6 +271,8 @@ export const BoardItemSchema = z
     reopened_at: z.string().optional(),
     handoff: ContextHandoffSchema.nullable().optional(),
     split_from: z.string().min(1).nullable().optional(),
+    parent_id: z.string().min(1).nullable().optional(),
+    feature: FeatureSlugSchema.nullable().optional(),
   })
   .passthrough();
 export type BoardItem = z.infer<typeof BoardItemSchema>;
@@ -185,6 +321,14 @@ export const BoardSchema = z
     testruns: z.array(TestrunRecordSchema).default([]),
     bugs: z.array(z.unknown()).optional(),
     kv: z.record(z.string(), z.unknown()).optional(),
+    features: z
+      .record(
+        z.string().refine((k) => !isReservedFeatureSlug(k), {
+          message: "Feature key cannot be a reserved prototype key.",
+        }),
+        BoardFeatureSchema,
+      )
+      .optional(),
   })
   .passthrough();
 export type Board = z.infer<typeof BoardSchema>;

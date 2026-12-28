@@ -380,11 +380,34 @@ export class AgentStudioApp {
     });
 
     this.boardView = new AgileBoardView(this.panels.board, {
-      onJumpToLiveStudio: (projectId) => {
+      onJumpToLiveStudio: (projectId, sessionId) => {
         if (!this.embedMode && projectId && projectId !== this.selectedProject) {
           this.applyProjectSwitch(projectId, false);
         }
+        const cleanSid = typeof sessionId === "string" ? sessionId.trim() : "";
+        let jumpedSession = false;
+        if (cleanSid) {
+          const known = this.sessions.find((s) => s.sessionId === cleanSid);
+          const ideAllowed =
+            !this.embedMode ||
+            (Boolean(this.lockedIde) &&
+              known != null &&
+              known.ide === this.lockedIde);
+          if (ideAllowed) {
+            this.selectedSessionId = cleanSid;
+            jumpedSession = true;
+          }
+        }
         this.setView("studio");
+        if (jumpedSession) {
+          this.stream.updateParams({
+            session: this.selectedSessionId,
+            ide: this.ideFilter,
+            project: this.selectedProject,
+            workspace: this.lockedWorkspace || undefined,
+          });
+          void this.loadCurrentSnapshot();
+        }
       },
       onProjectsDiscovered: (projs) => this.mergeProjects(projs),
       onWorkspaceConfigured: (nextStatus) =>

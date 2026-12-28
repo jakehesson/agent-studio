@@ -1156,6 +1156,7 @@ dialog.board-sheet-dialog .sheet-body {
   min-height: 0;
   overflow-y: auto;
   padding: 12px 14px max(18px, env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: max(18px, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1526,6 +1527,11 @@ dialog.board-sheet-dialog .sheet-body {
   color: #fde68a;
   border-color: rgba(245, 158, 11, 0.55);
   background: rgba(245, 158, 11, 0.18);
+}
+
+.msc-rev-pill.is-reloading {
+  border-color: rgba(16, 185, 129, 0.72);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
 }
 
 .msc-rev-dot {
@@ -2405,6 +2411,361 @@ dialog.board-sheet-dialog .sheet-body {
   overflow-wrap: anywhere;
 }
 
+/* Concurrent Dispatcher Pill & Live Designer Thinking / Progress inside Working Card */
+.msc-dispatcher-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.msc-dispatcher-pill.is-watching {
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+}
+
+.msc-dispatcher-pill.is-dispatching {
+  border-color: var(--thinking-border);
+  background: var(--thinking-bg);
+  color: var(--thinking-text);
+}
+
+.msc-dispatcher-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.msc-dispatcher-pill.is-dispatching .msc-dispatcher-dot {
+  animation: mscWorkingPulse 1.5s ease-in-out infinite;
+}
+
+.msc-dispatcher-agent {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.9;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.msc-dispatcher-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msc-working-active-tool {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-sunken);
+  color: var(--sky);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.msc-working-thinking {
+  margin: 0;
+  font-size: 11.5px;
+  font-style: italic;
+  line-height: 1.35;
+  color: var(--thinking-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msc-working-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.msc-working-progress-track {
+  flex: 0 0 88px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--step-track-bg);
+  overflow: hidden;
+}
+
+.msc-working-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--step-active-dot);
+  transition: width 180ms ease;
+}
+
+.msc-working-progress-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  flex-shrink: 0;
+}
+
+.msc-working-progress-label {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stage Live Designer Thinking & Progress HUD */
+.mk-live-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-strong);
+  font-size: 11.5px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.mk-live-hud[hidden] {
+  display: none;
+}
+
+.mk-live-hud.is-reloading {
+  border-bottom-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.mk-hud-primary,
+.mk-hud-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mk-hud-primary {
+  flex: 1 1 auto;
+}
+
+.mk-hud-meta {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+.mk-hud-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mk-hud-phase.is-thinking {
+  border-color: var(--thinking-border);
+  background: var(--thinking-bg);
+  color: var(--thinking-text);
+}
+
+.mk-hud-phase.is-working,
+.mk-hud-phase.is-resumed {
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+}
+
+.mk-hud-phase.is-updated {
+  border-color: var(--status-live-border);
+  background: var(--status-live-bg);
+  color: var(--status-live-fg);
+}
+
+.mk-hud-phase.is-blocked {
+  border-color: var(--status-err-border);
+  background: var(--status-err-bg);
+  color: var(--status-err-fg);
+}
+
+.mk-hud-phase.is-stale {
+  border-color: var(--status-work-border);
+  background: var(--status-work-bg);
+  color: var(--status-work-fg);
+}
+
+.mk-hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.mk-hud-phase.is-thinking .mk-hud-dot,
+.mk-hud-phase.is-working .mk-hud-dot,
+.mk-hud-phase.is-resumed .mk-hud-dot {
+  animation: mscWorkingPulse 1.5s ease-in-out infinite;
+}
+
+.mk-hud-tool {
+  display: inline-block;
+  vertical-align: middle;
+  min-width: 0;
+  max-width: min(18ch, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--sky);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  flex: 0 1 auto;
+}
+
+.mk-hud-thinking {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.mk-hud-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mk-hud-progress-track {
+  flex: 0 0 110px;
+  width: 110px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--step-track-bg);
+  overflow: hidden;
+}
+
+.mk-hud-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--step-active-dot);
+  transition: width 180ms ease;
+}
+
+.mk-hud-progress-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  flex-shrink: 0;
+}
+
+.mk-hud-progress-label {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.mk-hud-dispatcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--status-wait-border);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.mk-hud-dispatcher > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-hud-dispatcher.is-dispatching {
+  border-color: var(--thinking-border);
+  background: var(--thinking-bg);
+  color: var(--thinking-text);
+}
+
+.mk-hud-dispatcher-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.mk-hud-reload-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--status-live-border);
+  background: var(--status-live-bg);
+  color: var(--status-live-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .msc-raw-feedback summary {
   cursor: pointer;
   padding: 4px 0;
@@ -2657,6 +3018,27 @@ dialog.msc-target-sheet::backdrop {
   font-weight: 700;
 }
 
+@container mockups-stage (inline-size < 720px) {
+  .mk-live-hud {
+    flex-wrap: wrap;
+    max-height: none;
+    padding: 5px 10px;
+    gap: 4px 8px;
+  }
+  .mk-hud-primary,
+  .mk-hud-meta {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .mk-hud-progress-track {
+    flex: 0 0 72px;
+    width: 72px;
+  }
+  .mk-hud-progress-label {
+    max-width: 16ch;
+  }
+}
+
 @container mockups-stage (inline-size < 560px) {
   .preset-lbl-full {
     display: none;
@@ -2690,14 +3072,19 @@ dialog.msc-target-sheet::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mockup-frame {
+  .mockup-frame,
+  .msc-working-progress-fill,
+  .mk-hud-progress-fill {
     transition: none;
   }
   .msc-working-pulse,
   .mk-dot.is-working,
   .msc-status.is-working .msc-status-dot,
   .msc-tab-working-dot,
-  .msc-rev-pill.is-drafting .msc-rev-dot {
+  .msc-rev-pill.is-drafting .msc-rev-dot,
+  .msc-dispatcher-pill.is-dispatching .msc-dispatcher-dot,
+  .mk-hud-dot,
+  .mk-hud-dispatcher-dot {
     animation: none;
   }
 }

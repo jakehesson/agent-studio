@@ -223,6 +223,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           "open_studio",
           "ask_human",
           "context_pool",
+          "watch_mockup_feedback",
           "app_get_state",
           "app_get_event_body",
           "app_get_board",
@@ -1666,6 +1667,121 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
         process.env.AGENT_STUDIO_ASK_HUMAN_WAIT_SLICE_MS = prevSlice;
       }
       agg.dispose();
+    }
+  });
+
+  it("S1-188 P1-2: watch_mockup_feedback dispatches off-queue over stdio without blocking ping/board and honors notifications/cancelled", async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), "as-watch-stdio-"));
+    const projDir = path.join(tmpBase, "proj");
+    const mockupDir = path.join(projDir, "docs", "mockups", "hero-card");
+    await fs.mkdir(mockupDir, { recursive: true });
+    await fs.writeFile(
+      path.join(mockupDir, "mockup.html"),
+      "<html><body>Hero</body></html>",
+      "utf8",
+    );
+    await fs.mkdir(path.join(projDir, "pipeline"), { recursive: true });
+    await initBoardFile(path.join(projDir, "pipeline", "board.json"), {
+      projectId: "watch-proj",
+    });
+    const runtimeHome = path.join(tmpBase, "home");
+
+    const srv = createStudioServer({
+      extraWorkspaces: [projDir],
+      runtimeTokenHomeDir: runtimeHome,
+      includeGlobalTelemetryFile: false,
+      brainDir: path.join(tmpBase, "empty-brain"),
+      claudeDir: path.join(tmpBase, "empty-claude"),
+      vscodeDir: path.join(tmpBase, "empty-vscode"),
+      copilotHomeDir: path.join(tmpBase, "empty-cop"),
+    });
+    const { port } = await srv.listen(0, "127.0.0.1");
+    const client = new StdioMcpClient(["mcp", "--project", projDir], {
+      ...process.env,
+      AGENT_STUDIO_HOME: path.join(runtimeHome, ".agent-studio"),
+      AGENT_STUDIO_MCP_NO_HTTP: "0",
+      AGENT_STUDIO_PORT: String(port),
+    });
+
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2024-11-05",
+        capabilities: {},
+        clientInfo: { name: "claude-code", version: "1.0.0" },
+      });
+      client.notify("notifications/initialized");
+
+      // 1. Start blocking watch_mockup_feedback off-queue
+      const watchCall = client.requestWithId("tools/call", {
+        name: "watch_mockup_feedback",
+        arguments: {
+          workspace: projDir,
+          project: "watch-proj",
+          mockupId: "hero-card",
+          timeoutSeconds: 30,
+          waitSeconds: 5,
+        },
+      });
+
+      await new Promise((r) => setTimeout(r, 120));
+
+      // 2. While watch_mockup_feedback is blocking, ping & board execute immediately
+      const pingResp = await client.request("ping");
+      assert.deepEqual(pingResp.result, {});
+      const boardResp = await client.request("tools/call", {
+        name: "board",
+        arguments: { op: "status", project: projDir },
+      });
+      assert.notEqual((boardResp.result as { isError?: boolean }).isError, true);
+
+      // 3. Post chat feedback -> wakes watch_mockup_feedback cleanly
+      await fetch(`http://127.0.0.1:${port}/api/mockups/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${srv.authToken}`,
+        },
+        body: JSON.stringify({
+          id: "hero-card",
+          workspace: projDir,
+          text: "Tighten card padding",
+        }),
+      });
+      const watchResp = await watchCall.promise;
+      const watchSc = watchResp.result as {
+        isError?: boolean;
+        structuredContent?: { status?: string; events?: Array<{ summary?: string }> };
+      };
+      assert.notEqual(watchSc.isError, true);
+      assert.equal(watchSc.structuredContent?.status, "feedback_ready");
+      assert.match(
+        watchSc.structuredContent?.events?.[0]?.summary ?? "",
+        /Tighten card padding/,
+      );
+
+      // 4. notifications/cancelled cancels in-flight watch_mockup_feedback without blocking queue
+      const cancelCall = client.requestWithId("tools/call", {
+        name: "watch_mockup_feedback",
+        arguments: {
+          workspace: projDir,
+          project: "watch-proj",
+          mockupId: "hero-card",
+          timeoutSeconds: 30,
+          waitSeconds: 10,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      client.notify("notifications/cancelled", {
+        requestId: cancelCall.id,
+        reason: "Client aborted watch",
+      });
+      const pingAfterCancel = await client.request("ping");
+      assert.deepEqual(pingAfterCancel.result, {});
+      client.forget(cancelCall.id);
+    } finally {
+      await client.close();
+      await srv.close();
+      await fs.rm(tmpBase, { recursive: true, force: true });
     }
   });
 });

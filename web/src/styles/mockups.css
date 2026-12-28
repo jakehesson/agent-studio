@@ -544,6 +544,11 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   background: var(--status-work-bg);
 }
 
+.msc-rev-pill.is-reloading {
+  border-color: var(--status-live-border);
+  box-shadow: 0 0 0 2px var(--status-live-bg);
+}
+
 .preset-bar {
   display: inline-flex;
   align-items: center;
@@ -971,6 +976,11 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   gap: 8px;
 }
 
+.msc-stream-wrap[data-has-working="true"][data-has-prompt-dock="true"] .msc-stream,
+.msc-stream-wrap:has(.msc-working-slot:not([hidden])):has(.sms-prompt-dock:not([hidden])) .msc-stream {
+  min-height: 36px;
+}
+
 .msc-empty {
   border-radius: var(--radius-md);
   border: 1px dashed var(--border-strong);
@@ -1105,11 +1115,17 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
 .msc-working-slot {
   order: 2;
   flex: 0 1 auto;
+  min-height: 0;
   max-height: 45%;
   overflow-y: auto;
   padding: 8px 11px;
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-1);
+}
+
+.msc-stream-wrap[data-has-prompt-dock="true"] .msc-working-slot,
+.msc-stream-wrap:has(.sms-prompt-dock:not([hidden])) .msc-working-slot {
+  max-height: 36%;
 }
 
 .msc-working-card {
@@ -1243,13 +1259,93 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   border-radius: var(--radius-xs);
 }
 
+.msc-dispatcher-pill {
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.msc-dispatcher-pill.is-watching {
+  border-color: var(--status-wait-border);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+}
+
+.msc-dispatcher-pill.is-dispatching {
+  border-color: var(--thinking-border);
+  background: var(--thinking-bg);
+  color: var(--thinking-text);
+}
+
+.msc-working-active-tool {
+  background: var(--surface-sunken);
+  border-color: var(--border-strong);
+  color: var(--focus-ring);
+}
+
+.msc-working-thinking {
+  color: var(--thinking-text);
+}
+
+.msc-working-progress-track {
+  background: var(--step-track-bg);
+}
+
+.msc-working-progress-fill {
+  background: var(--step-active-dot);
+}
+
+.msc-working-progress-count {
+  color: var(--text-primary);
+}
+
+.msc-working-progress-label {
+  color: var(--text-secondary);
+}
+
+/* Live Designer Thinking & Progress Stage HUD */
+.mk-live-hud {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.mk-live-hud.is-reloading {
+  border-bottom-color: var(--status-live-border);
+  background: var(--status-live-bg);
+}
+
+.mk-hud-tool {
+  background: var(--surface-sunken);
+  border-color: var(--border-strong);
+  color: var(--focus-ring);
+}
+
+.mk-hud-thinking,
+.mk-hud-progress-label {
+  color: var(--text-secondary);
+}
+
+.mk-hud-progress-track {
+  background: var(--step-track-bg);
+}
+
+.mk-hud-progress-fill {
+  background: var(--step-active-dot);
+}
+
+.mk-hud-progress-count {
+  color: var(--text-primary);
+}
+
 /* ==========================================================================
    6. DOCKED RESIZABLE & TABBED QUESTIONCARD (.msc-shell .sms-prompt-dock)
    Scoped strictly under .msc-shell so zero styles leak into Live Studio!
    ========================================================================== */
 .msc-shell .sms-prompt-dock {
   order: 3;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1258,6 +1354,11 @@ dialog.mockups-gallery-dialog .tech-tag.is-proj {
   background: var(--surface-1);
   border-top: 1px solid var(--status-wait-border);
   container: question-card / inline-size;
+}
+
+.msc-stream-wrap[data-has-working="true"] .sms-prompt-dock,
+.msc-stream-wrap:has(.msc-working-slot:not([hidden])) .sms-prompt-dock {
+  max-height: calc(100% - 124px);
 }
 
 .msc-shell .sms-prompt-dock.is-collapsed {
@@ -1746,6 +1847,30 @@ dialog.msc-target-sheet::backdrop {
   }
 }
 
+@container mockups-stage (inline-size < 720px) {
+  .mk-live-hud {
+    flex-wrap: wrap;
+    max-height: none;
+    padding: 5px 10px;
+    gap: 4px 8px;
+  }
+  .mk-hud-primary,
+  .mk-hud-meta {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .mk-hud-progress-track {
+    flex: 0 0 72px;
+    width: 72px;
+  }
+}
+
+@container mockups-stage (inline-size < 560px) {
+  .mk-hud-progress-label {
+    max-width: 16ch;
+  }
+}
+
 @container mockups-stage (inline-size < 460px) {
   .mockups-stage-controls {
     width: 100%;
@@ -1772,6 +1897,26 @@ dialog.msc-target-sheet::backdrop {
 }
 
 @media (max-width: 639px) {
+  .mk-live-hud {
+    flex-wrap: wrap;
+    min-height: 30px;
+    max-height: none;
+    padding: 4px 10px;
+    gap: 4px 6px;
+  }
+  .mk-hud-primary,
+  .mk-hud-meta {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+    margin-left: 0;
+  }
+  .mk-hud-tool,
+  .mk-hud-thinking,
+  .mk-hud-progress-label,
+  .mk-hud-progress-track {
+    display: none;
+  }
   .mockups-cover-tabs {
     background: var(--surface-1);
     border: 1px solid var(--border);
@@ -1797,14 +1942,19 @@ dialog.msc-target-sheet::backdrop {
   .mockups-view .panel-resizer-pill,
   .msc-shell .prompt-resizer-pill,
   .mockup-frame,
-  .msc-working-steps summary::before {
+  .msc-working-steps summary::before,
+  .msc-working-progress-fill,
+  .mk-hud-progress-fill {
     transition: none;
   }
   .mk-dot.is-working,
   .msc-status.is-working .msc-status-dot,
   .msc-tab-working-dot,
   .msc-rev-pill.is-drafting .msc-rev-dot,
-  .msc-working-pulse {
+  .msc-working-pulse,
+  .msc-dispatcher-pill.is-dispatching .msc-dispatcher-dot,
+  .mk-hud-dot,
+  .mk-hud-dispatcher-dot {
     animation: none;
   }
 }
@@ -1845,10 +1995,35 @@ dialog.msc-target-sheet::backdrop {
   .mk-scale-chip,
   .mk-controls-bar,
   .mk-ctrl-seg,
-  .mk-ctrl-select {
+  .mk-ctrl-select,
+  .mk-live-hud,
+  .mk-hud-phase,
+  .mk-hud-tool,
+  .mk-hud-dispatcher,
+  .mk-hud-reload-badge,
+  .msc-dispatcher-pill,
+  .msc-working-active-tool,
+  .mk-hud-progress-track,
+  .msc-working-progress-track {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
+  }
+
+  .mk-hud-progress-fill,
+  .msc-working-progress-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+    border: none;
+  }
+
+  .mk-live-hud.is-reloading {
+    border-bottom: 2px solid Highlight;
+  }
+
+  .msc-rev-pill.is-reloading {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 
   .msc-shell .prompt-resizer-pill,
@@ -2464,4 +2639,11 @@ dialog.mk-vp-dialog::backdrop {
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .mk-ctrl-select,
+  .mk-ctrl-range {
+    min-block-size: var(--target-touch);
+  }
 }

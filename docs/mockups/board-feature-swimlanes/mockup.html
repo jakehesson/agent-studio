@@ -1,0 +1,3685 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-as-ctrl-preset="grouped" data-as-ctrl-scenario="active" data-as-ctrl-density="comfortable">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Agile Board — Feature Swimlanes &amp; Grouped Columns</title>
+  <style>
+    /* =========================================================================
+       Agent Studio Design Tokens — Precision Obsidian (Dark) & Light Paper
+       CSP-safe: zero external fonts, scripts, or network assets
+       ========================================================================= */
+    :root {
+      color-scheme: dark light;
+
+      --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --radius-sheet: 14px;
+      --radius-pill: 9999px;
+
+      --target-size: 30px;
+      --target-touch: 44px;
+
+      /* Dark Precision Surface Ramp */
+      --bg: #090B0E;
+      --surface-sunken: #060709;
+      --surface-1: #101318;
+      --surface-2: #171B22;
+      --surface-3: #1E242E;
+      --surface-elevated: #14181F;
+      --surface-active: #1D2530;
+
+      --border-subtle: #1E242D;
+      --border: #28303D;
+      --border-strong: #626E82;
+
+      --text-primary: #EDF1F7;
+      --text-secondary: #C3CCD9;
+      --text-muted: #8C96A6;
+      --text-inverse: #031A11;
+
+      --accent: #10B981;
+      --accent-hover: #059669;
+      --accent-ink: #031A11;
+      --accent-text: #34D399;
+      --accent-subtle: rgba(16, 185, 129, 0.14);
+      --accent-border: rgba(16, 185, 129, 0.42);
+      --focus-ring: #38BDF8;
+
+      --status-live-fg: #6EE7B7;   --status-live-bg: rgba(16, 185, 129, 0.14);  --status-live-border: rgba(16, 185, 129, 0.42);  --status-live-dot: #10B981;
+      --status-work-fg: #FDE68A;   --status-work-bg: rgba(245, 158, 11, 0.14);  --status-work-border: rgba(245, 158, 11, 0.42);  --status-work-dot: #F59E0B;
+      --status-think-fg: #E9D5FF;  --status-think-bg: rgba(168, 85, 247, 0.16); --status-think-border: rgba(192, 132, 252, 0.42); --status-think-dot: #C084FC;
+      --status-wait-fg: #67E8F9;   --status-wait-bg: rgba(6, 182, 212, 0.14);   --status-wait-border: rgba(34, 211, 238, 0.42);   --status-wait-dot: #22D3EE;
+      --status-err-fg: #FDA4AF;    --status-err-bg: rgba(244, 63, 94, 0.16);    --status-err-border: rgba(251, 113, 133, 0.48);   --status-err-dot: #F43F5E;
+      --status-idle-fg: #9BA5B4;   --status-idle-bg: rgba(148, 163, 184, 0.12); --status-idle-border: rgba(148, 163, 184, 0.28);  --status-idle-dot: #64748B;
+
+      --board-dev-fg: #7DD3FC;
+      --board-dev-bg: rgba(56, 189, 248, 0.14);
+      --board-dev-border: rgba(56, 189, 248, 0.38);
+      --board-dev-dot: #38BDF8;
+
+      --ide-agy-fg: #D8B4FE;    --ide-agy-bg: rgba(168, 85, 247, 0.14);    --ide-agy-border: rgba(192, 132, 252, 0.36);
+      --ide-claude-fg: #FDBA74; --ide-claude-bg: rgba(249, 115, 22, 0.14); --ide-claude-border: rgba(251, 146, 60, 0.38);
+      --ide-vsc-fg: #7DD3FC;    --ide-vsc-bg: rgba(56, 189, 248, 0.14);    --ide-vsc-border: rgba(56, 189, 248, 0.36);
+
+      /* Accessible Feature Palette — Dark Mode */
+      --feat-emerald: #10B981; --feat-emerald-fg: #6EE7B7; --feat-emerald-tint: rgba(16, 185, 129, 0.065);  --feat-emerald-card: rgba(16, 185, 129, 0.05);
+      --feat-cobalt: #3B82F6;  --feat-cobalt-fg: #93C5FD;  --feat-cobalt-tint: rgba(59, 130, 246, 0.065);   --feat-cobalt-card: rgba(59, 130, 246, 0.05);
+      --feat-coral: #F43F5E;   --feat-coral-fg: #FDA4AF;   --feat-coral-tint: rgba(244, 63, 94, 0.065);     --feat-coral-card: rgba(244, 63, 94, 0.05);
+      --feat-violet: #A855F7;  --feat-violet-fg: #D8B4FE;  --feat-violet-tint: rgba(168, 85, 247, 0.065);   --feat-violet-card: rgba(168, 85, 247, 0.05);
+      --feat-amber: #F59E0B;   --feat-amber-fg: #FDE68A;   --feat-amber-tint: rgba(245, 158, 11, 0.06);     --feat-amber-card: rgba(245, 158, 11, 0.045);
+      --feat-slate: #64748B;   --feat-slate-fg: #9BA5B4;   --feat-slate-tint: rgba(100, 116, 139, 0.055);   --feat-slate-card: rgba(100, 116, 139, 0.03);
+
+      --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+      --scrollbar-thumb: #353F4F;
+      --scrollbar-track: #090B0E;
+      --parent-gap: 20px;
+      --classic-gap: 10px;
+      --group-divider: #384354;
+      --sub-divider: rgba(98, 110, 130, 0.24);
+      --super-ip-bg: rgba(56, 189, 248, 0.075);
+      --super-ip-border: rgba(56, 189, 248, 0.30);
+      --super-disc-bg: rgba(168, 85, 247, 0.075);
+      --super-disc-border: rgba(192, 132, 252, 0.30);
+      --super-deliv-bg: rgba(245, 158, 11, 0.075);
+      --super-deliv-border: rgba(245, 158, 11, 0.30);
+
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      accent-color: var(--accent);
+    }
+
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #F6F7F9;
+      --surface-sunken: #ECEFF4;
+      --surface-1: #FFFFFF;
+      --surface-2: #F2F5F9;
+      --surface-3: #E6EBF3;
+      --surface-elevated: #FFFFFF;
+      --surface-active: #E8F0FA;
+
+      --border-subtle: #E2E6EE;
+      --border: #CBD2DE;
+      --border-strong: #7A8599;
+
+      --text-primary: #0F141C;
+      --text-secondary: #3B4454;
+      --text-muted: #5A6475;
+      --text-inverse: #FFFFFF;
+
+      --accent: #047857;
+      --accent-hover: #065F46;
+      --accent-ink: #FFFFFF;
+      --accent-text: #047857;
+      --accent-subtle: #ECFDF5;
+      --accent-border: #6EE7B7;
+      --focus-ring: #0369A1;
+
+      --status-live-fg: #065F46;  --status-live-bg: #ECFDF5;  --status-live-border: #6EE7B7;  --status-live-dot: #059669;
+      --status-work-fg: #92400E;  --status-work-bg: #FFFBEB;  --status-work-border: #FCD34D;  --status-work-dot: #D97706;
+      --status-think-fg: #5B21B6; --status-think-bg: #F5F3FF; --status-think-border: #C4B5FD; --status-think-dot: #7C3AED;
+      --status-wait-fg: #155E75;  --status-wait-bg: #ECFEFF;  --status-wait-border: #67E8F9;  --status-wait-dot: #0891B2;
+      --status-err-fg: #9F1239;   --status-err-bg: #FFF1F2;   --status-err-border: #FDA4AF;   --status-err-dot: #E11D48;
+      --status-idle-fg: #475569;  --status-idle-bg: #F1F5F9;  --status-idle-border: #CBD5E1;  --status-idle-dot: #64748B;
+
+      --board-dev-fg: #0369A1;
+      --board-dev-bg: #F0F9FF;
+      --board-dev-border: #7DD3FC;
+      --board-dev-dot: #0284C7;
+
+      --ide-agy-fg: #6D28D9;    --ide-agy-bg: #F5F3FF;    --ide-agy-border: #C4B5FD;
+      --ide-claude-fg: #9A3412; --ide-claude-bg: #FFF7ED; --ide-claude-border: #FDBA74;
+      --ide-vsc-fg: #0369A1;    --ide-vsc-bg: #F0F9FF;    --ide-vsc-border: #7DD3FC;
+
+      /* Accessible Feature Palette — Light Mode */
+      --feat-emerald: #059669; --feat-emerald-fg: #065F46; --feat-emerald-tint: rgba(5, 150, 105, 0.06);   --feat-emerald-card: rgba(5, 150, 105, 0.035);
+      --feat-cobalt: #2563EB;  --feat-cobalt-fg: #1E40AF;  --feat-cobalt-tint: rgba(37, 99, 235, 0.055);   --feat-cobalt-card: rgba(37, 99, 235, 0.035);
+      --feat-coral: #E11D48;   --feat-coral-fg: #9F1239;   --feat-coral-tint: rgba(225, 29, 72, 0.05);     --feat-coral-card: rgba(225, 29, 72, 0.035);
+      --feat-violet: #7C3AED;  --feat-violet-fg: #5B21B6;  --feat-violet-tint: rgba(124, 58, 237, 0.05);   --feat-violet-card: rgba(124, 58, 237, 0.035);
+      --feat-amber: #D97706;   --feat-amber-fg: #92400E;   --feat-amber-tint: rgba(217, 119, 6, 0.055);    --feat-amber-card: rgba(217, 119, 6, 0.035);
+      --feat-slate: #64748B;   --feat-slate-fg: #475569;   --feat-slate-tint: rgba(100, 116, 139, 0.055);  --feat-slate-card: rgba(100, 116, 139, 0.025);
+
+      --shadow-popover: 0 12px 32px rgba(15, 20, 28, 0.14);
+      --scrollbar-thumb: #B0B8C7;
+      --scrollbar-track: #ECEFF4;
+      --group-divider: #A7B2C4;
+      --sub-divider: rgba(122, 133, 153, 0.28);
+      --super-ip-bg: #EFF6FF;
+      --super-ip-border: #93C5FD;
+      --super-disc-bg: #F5F3FF;
+      --super-disc-border: #C4B5FD;
+      --super-deliv-bg: #FFFBEB;
+      --super-deliv-border: #FCD34D;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg);
+      color: var(--text-primary);
+      height: 100dvh;
+      overflow: hidden;
+      scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body {
+      margin: 0;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    :where(button, select, a, summary) {
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .num  { font-variant-numeric: tabular-nums; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px; height: 1px;
+      padding: 0; margin: -1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @keyframes livePulse {
+      0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+      70%  { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* =========================================================================
+       BOARD VIEW SHELL (Strict 100dvh viewport lock so column headers stay pinned)
+       ========================================================================= */
+    .board-view {
+      height: 100dvh;
+      overflow: hidden;
+      padding: 10px max(16px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 1920px;
+      margin: 0 auto;
+    }
+    .board-view > * {
+      flex-shrink: 0;
+    }
+    .board-view > .board-split {
+      flex: 1;
+      min-height: 0;
+      flex-shrink: 1;
+    }
+
+    .card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      min-block-size: var(--target-size);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .btn:hover { background: var(--surface-3); border-color: var(--text-muted); }
+    .btn[aria-pressed="true"] {
+      background: var(--surface-active);
+      border-color: var(--focus-ring);
+      color: var(--text-primary);
+    }
+    .btn-ghost {
+      border-color: var(--border);
+      background: var(--surface-1);
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover { color: var(--text-primary); background: var(--surface-2); }
+
+    .btn-sm {
+      padding: 2px 8px;
+      font-size: 11px;
+      min-block-size: 24px;
+      border-radius: var(--radius-xs);
+    }
+
+    /* =========================================================================
+       SPRINT HEADER, VELOCITY TRACK & KPI STRIP
+       ========================================================================= */
+    .board-header {
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .board-header.is-compact {
+      padding: 7px 12px;
+      gap: 0;
+    }
+    .board-header-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .board-header-meta[hidden] { display: none; }
+    .compact-vel-pill {
+      display: none;
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--status-live-border);
+      background: var(--status-live-bg);
+      color: var(--status-live-fg);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .board-header.is-compact .compact-vel-pill { display: inline-flex; }
+    .board-header #headerCompactBtn svg { transition: transform 150ms ease; }
+    .board-header.is-compact #headerCompactBtn svg { transform: rotate(180deg); }
+
+    .board-head-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .board-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1 1 280px;
+    }
+
+    .board-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .board-title-row h1 {
+      margin: 0;
+      font-size: clamp(1rem, 0.94rem + 0.35vw, 1.15rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.25;
+    }
+
+    .qa-gate-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: var(--radius-xs);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      cursor: pointer;
+      min-block-size: 26px;
+      border: 1px solid var(--status-work-border);
+      background: var(--status-work-bg);
+      color: var(--status-work-fg);
+      white-space: nowrap;
+    }
+    .qa-gate-btn.is-clear {
+      border-color: var(--status-live-border);
+      background: var(--status-live-bg);
+      color: var(--status-live-fg);
+    }
+
+    .board-readonly-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--surface-sunken);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      min-block-size: 24px;
+    }
+    .board-readonly-pill:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+    .board-goal {
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+
+    .board-select {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      min-block-size: var(--target-size);
+      cursor: pointer;
+    }
+    .board-select:hover { border-color: var(--focus-ring); }
+
+    .board-build-tag {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .board-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Sprint velocity track */
+    .sprint-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .sprint-progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .sprint-progress-meta strong { color: var(--text-primary); font-weight: 600; }
+    .sprint-seg-legend {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .sprint-seg-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .dot-swatch {
+      width: 7px; height: 7px;
+      border-radius: var(--radius-pill);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .sprint-progress-track {
+      height: 7px;
+      border-radius: var(--radius-xs);
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      display: flex;
+      overflow: hidden;
+      gap: 1px;
+    }
+    .sp-seg { height: 100%; transition: width 180ms ease; }
+    .sp-seg-done    { background: var(--status-live-dot); }
+    .sp-seg-test    { background: var(--status-work-dot); }
+    .sp-seg-dev     { background: var(--board-dev-dot); }
+    .sp-seg-design  { background: var(--status-think-dot); }
+    .sp-seg-ready   { background: var(--status-idle-dot); }
+    .sp-seg-blocked { background: var(--status-err-dot); }
+
+    /* Adaptive KPI Strip (@container 5 -> 3 -> 2x2) */
+    .kpi-container { container: kpis / inline-size; }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @container kpis (inline-size < 740px) {
+      .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @container kpis (inline-size < 460px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-strip .kpi-card-last { grid-column: 1 / -1; }
+    }
+
+    .kpi-card {
+      position: relative;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 2px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text-primary);
+      min-block-size: var(--target-size);
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .kpi-card:hover { border-color: var(--border-strong); background: var(--surface-3); }
+    .kpi-card[aria-pressed="true"] {
+      border-color: var(--accent-border);
+      background: var(--surface-active);
+    }
+    .kpi-card[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 2px solid var(--accent);
+    }
+    .kpi-lbl {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+    .kpi-val-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .kpi-val-row b {
+      font-size: 16px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .kpi-pts {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+    .kpi-ok   { color: var(--status-live-fg); }
+    .kpi-warn { color: var(--status-work-fg); }
+    .kpi-err  { color: var(--status-err-fg); }
+    .kpi-dev  { color: var(--board-dev-fg); }
+
+    /* =========================================================================
+       SEARCH & FILTER TOOLBAR
+       ========================================================================= */
+    .board-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      background: var(--surface-sunken);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      min-width: 0;
+    }
+
+    .board-search-wrap {
+      position: relative;
+      flex: 1 1 190px;
+      min-width: 150px;
+      display: flex;
+      align-items: center;
+    }
+    .board-search-ico {
+      position: absolute;
+      left: 9px;
+      color: var(--text-muted);
+      pointer-events: none;
+      display: inline-flex;
+    }
+    .board-search-input {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 28px 4px 28px;
+      min-block-size: var(--target-size);
+      font-size: 12px;
+    }
+    .board-search-input::placeholder { color: var(--text-muted); }
+    .board-search-clear {
+      position: absolute;
+      right: 4px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      min-width: 24px; min-height: 24px;
+      border-radius: var(--radius-xs);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .board-search-clear:hover { color: var(--text-primary); background: var(--surface-3); }
+
+    .board-filter-chips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .board-filter-chips::-webkit-scrollbar { display: none; }
+
+    .board-filter-chip {
+      position: relative;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+    .board-filter-chip:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--surface-2); }
+    .board-filter-chip[aria-pressed="true"] {
+      background: var(--surface-active);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+    .board-filter-chip[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 2px solid var(--accent);
+    }
+
+    .board-selects-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .board-toolbar-meta {
+      margin-left: auto;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Active feature focus banner */
+    .focus-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent-border);
+      background: var(--accent-subtle);
+      color: var(--text-primary);
+      font-size: 12px;
+    }
+    .focus-banner-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Empty-features migration hint banner */
+    .migration-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px dashed var(--border-strong);
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .migration-banner strong { color: var(--text-primary); }
+    .migration-banner code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: var(--radius-xs);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--accent-text);
+    }
+
+    /* Critical path banner */
+    .cp-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--status-work-border);
+      background: var(--status-work-bg);
+      color: var(--status-work-fg);
+      font-size: 12px;
+    }
+
+    /* Cover subtabs (< 640px) */
+    .cover-board-subtabs {
+      display: none;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      gap: 4px;
+    }
+    .cover-subtab-btn {
+      position: relative;
+      flex: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: var(--radius-xs);
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      min-block-size: var(--target-touch);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .cover-subtab-btn[aria-selected="true"] {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+    .cover-subtab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 0;
+      border-block-end: 2px solid var(--accent);
+    }
+
+    /* =========================================================================
+       SPLIT WORKSPACE (Resizable Desktop, 1fr Hinge Fold 7 Open, Stack Cover)
+       ========================================================================= */
+    .board-split {
+      display: grid;
+      grid-template-columns: minmax(420px, var(--board-left, 2.35fr)) 10px minmax(300px, 1fr);
+      gap: 0;
+      align-items: stretch;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .board-main-col,
+    .board-side-col {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .board-main-col { container: board-main / inline-size; }
+    .board-main-col > .board-lane-bar,
+    .board-main-col > .cover-stage-bar {
+      flex-shrink: 0;
+    }
+    #boardCanvas {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-resizer {
+      align-self: stretch;
+      cursor: col-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      position: relative;
+      user-select: none;
+      border-radius: var(--radius-xs);
+    }
+    .panel-resizer::before {
+      content: "";
+      width: 2px;
+      height: 56px;
+      min-height: 36px;
+      border-radius: var(--radius-pill);
+      background: var(--border);
+      transition: background 120ms ease, height 120ms ease;
+    }
+    .panel-resizer:hover::before,
+    .panel-resizer:focus-visible::before,
+    .panel-resizer.is-dragging::before {
+      background: var(--focus-ring);
+      height: 88px;
+    }
+
+    .hinge-gutter {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      align-self: stretch;
+    }
+    .hinge-gutter::before {
+      content: "";
+      width: 1px;
+      height: 100%;
+      background: repeating-linear-gradient(to bottom, var(--border-strong) 0 4px, transparent 4px 8px);
+      opacity: 0.55;
+    }
+
+    /* =========================================================================
+       LANE CONTROL BAR (View Switcher | Column Preset | Expand/Collapse All)
+       ========================================================================= */
+    .board-lane-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .lane-bar-left,
+    .lane-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .seg-switch {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-switch-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 3px 9px;
+      border-radius: var(--radius-xs);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 26px;
+      white-space: nowrap;
+    }
+    .seg-switch-btn:hover { color: var(--text-primary); }
+    .seg-switch-btn[aria-pressed="true"] {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .preset-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .preset-label {
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-size: 11px;
+    }
+
+    .cover-stage-bar {
+      display: none;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .cover-stage-bar::-webkit-scrollbar { display: none; }
+
+    /* =========================================================================
+       FEATURE SWIMLANES MATRIX (Grouped / Classic 7-Col / Custom Presets)
+       Scrollability affordance hints via background-attachment shadows
+       ========================================================================= */
+    /* =========================================================================
+       UNIFIED SINGLE BOARD WITH CONTINUOUS VERTICAL COLUMNS & SWIMLANE LINES
+       One board, full-height vertical parent column blocks separated by 20px
+       whitespace, with horizontal color-coded swimlanes slicing straight across
+       ========================================================================= */
+    .swimlane-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      position: relative;
+      padding-bottom: 10px;
+      scroll-padding-top: 72px;
+      scroll-padding-bottom: 24px;
+      /* Progressive horizontal scrollability hint over canvas background */
+      background-image:
+        linear-gradient(to right, var(--bg), transparent),
+        linear-gradient(to left, var(--bg), transparent),
+        radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.34), transparent),
+        radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.34), transparent);
+      background-position: left center, right center, left center, right center;
+      background-repeat: no-repeat;
+      background-size: 20px 100%, 20px 100%, 10px 100%, 10px 100%;
+      background-attachment: local, local, scroll, scroll;
+    }
+    :root[data-theme="light"] .swimlane-scroll {
+      background-image:
+        linear-gradient(to right, var(--bg), transparent),
+        linear-gradient(to left, var(--bg), transparent),
+        radial-gradient(farthest-side at 0 50%, rgba(15,20,28,0.16), transparent),
+        radial-gradient(farthest-side at 100% 50%, rgba(15,20,28,0.16), transparent);
+    }
+
+    .unified-board {
+      min-width: var(--matrix-min-w, 880px);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* Layer 1: Sticky Header Caps pinned directly inside .swimlane-scroll / .kanban-scroll */
+    .matrix-head {
+      display: grid;
+      grid-template-columns: var(--group-grid-tpl);
+      column-gap: var(--col-gap, var(--parent-gap));
+      padding: 0;
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      transition: box-shadow 140ms ease;
+    }
+    .swimlane-scroll[data-scrolled="true"] .matrix-head,
+    .kanban-scroll[data-scrolled="true"] .matrix-head {
+      box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.58);
+    }
+    :root[data-theme="light"] .swimlane-scroll[data-scrolled="true"] .matrix-head,
+    :root[data-theme="light"] .kanban-scroll[data-scrolled="true"] .matrix-head {
+      box-shadow: 0 8px 16px -6px rgba(15, 20, 28, 0.22);
+    }
+
+    .col-group-head {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-bottom: 1px solid var(--border-strong);
+      border-radius: var(--radius-md) var(--radius-md) 0 0;
+      background: var(--surface-sunken);
+      overflow: hidden;
+      min-width: 0;
+    }
+    .col-group-head.is-in-progress { border-color: var(--super-ip-border); border-bottom-color: var(--super-ip-border); }
+    .col-group-head.is-discovery   { border-color: var(--super-disc-border); border-bottom-color: var(--super-disc-border); }
+    .col-group-head.is-delivery    { border-color: var(--super-deliv-border); border-bottom-color: var(--super-deliv-border); }
+    .col-group-head.is-blocked-col { border-color: var(--status-err-border); border-bottom-color: var(--status-err-border); }
+
+    .col-head-top-standalone {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 11px 12px;
+      min-width: 0;
+    }
+
+    .col-head-super {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--sub-divider);
+      color: var(--text-primary);
+    }
+    .col-head-super.is-in-progress {
+      background: var(--super-ip-bg);
+      border-bottom-color: var(--super-ip-border);
+      color: var(--board-dev-fg);
+    }
+    .col-head-super.is-discovery {
+      background: var(--super-disc-bg);
+      border-bottom-color: var(--super-disc-border);
+      color: var(--status-think-fg);
+    }
+    .col-head-super.is-delivery {
+      background: var(--super-deliv-bg);
+      border-bottom-color: var(--super-deliv-border);
+      color: var(--status-work-fg);
+    }
+
+    .col-group-sub-row {
+      display: grid;
+      grid-template-columns: repeat(var(--sub-cols, 1), minmax(0, 1fr));
+      flex: 1;
+    }
+
+    .col-head-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 6px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border-right: 1px solid var(--sub-divider);
+      min-width: 0;
+    }
+    .col-head-sub:last-child { border-right: none; }
+    .col-head-sub.is-in-progress { background: color-mix(in srgb, var(--super-ip-bg) 52%, var(--surface-sunken)); }
+    .col-head-sub.is-discovery   { background: color-mix(in srgb, var(--super-disc-bg) 52%, var(--surface-sunken)); }
+    .col-head-sub.is-delivery    { background: color-mix(in srgb, var(--super-deliv-bg) 52%, var(--surface-sunken)); }
+
+    .col-head-flat {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      padding: 9px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      min-width: 0;
+    }
+    .col-head-flat.is-blocked-col {
+      background: var(--status-err-bg);
+      color: var(--status-err-fg);
+    }
+
+    .col-title-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .col-head-sub .col-title-text { font-size: 11.5px; color: var(--text-secondary); }
+
+    .col-counts {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .cnt-pill {
+      padding: 1px 5px;
+      border-radius: var(--radius-xs);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      line-height: 1.25;
+    }
+    .cnt-pill.pts { color: var(--board-dev-fg); }
+
+    /* Unified Board Body + Layer 0 Continuous Vertical Column Backdrop */
+    .unified-board-body {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-height: 360px;
+    }
+
+    .board-column-backdrop {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      display: grid;
+      grid-template-columns: var(--group-grid-tpl);
+      column-gap: var(--col-gap, var(--parent-gap));
+    }
+
+    .backdrop-parent-col {
+      display: grid;
+      grid-template-columns: repeat(var(--sub-cols, 1), minmax(0, 1fr));
+      height: 100%;
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 var(--radius-md) var(--radius-md);
+      background: var(--surface-1);
+      overflow: hidden;
+      min-width: 0;
+    }
+    .backdrop-parent-col.is-in-progress {
+      border-color: var(--super-ip-border);
+      background: color-mix(in srgb, var(--super-ip-bg) 28%, var(--surface-1));
+    }
+    .backdrop-parent-col.is-discovery {
+      border-color: var(--super-disc-border);
+      background: color-mix(in srgb, var(--super-disc-bg) 28%, var(--surface-1));
+    }
+    .backdrop-parent-col.is-delivery {
+      border-color: var(--super-deliv-border);
+      background: color-mix(in srgb, var(--super-deliv-bg) 28%, var(--surface-1));
+    }
+    .backdrop-parent-col.is-blocked-col {
+      border-color: var(--status-err-border);
+      background: color-mix(in srgb, var(--status-err-bg) 22%, var(--surface-1));
+    }
+
+    .backdrop-sub-col {
+      height: 100%;
+      border-right: 1px solid var(--sub-divider);
+      min-width: 0;
+    }
+    .backdrop-sub-col:last-child { border-right: none; }
+
+    /* Layer 2: Horizontal Swimlanes cutting straight across the continuous board */
+    .swimlane-rows {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 12px;
+    }
+
+    .swimlane-band {
+      border-top: 2.5px solid var(--lane-color, var(--feat-slate));
+      background: transparent;
+      position: relative;
+    }
+    .swimlane-band:first-child {
+      border-top-width: 3px;
+    }
+    .swimlane-band.is-collapsed .swimlane-cells { display: none; }
+
+    /* Lightweight translucent lane ribbon — vertical column borders remain visible behind it! */
+    .swimlane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 5px 8px;
+      background: color-mix(in srgb, var(--lane-color, var(--feat-slate)) 7.5%, transparent);
+      border-bottom: 1px dashed color-mix(in srgb, var(--lane-color, var(--feat-slate)) 28%, transparent);
+    }
+    .swimlane-band.is-collapsed .swimlane-header {
+      padding: 6px 8px;
+      border-bottom: none;
+    }
+
+    .lane-head-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 240px;
+      flex-wrap: wrap;
+      /* Crisp frosted backing directly behind title/pills so column rails never obscure text */
+      background: color-mix(in srgb, var(--surface-1) 86%, var(--lane-tint));
+      border-radius: var(--radius-xs);
+      padding: 2px 6px 2px 3px;
+      width: fit-content;
+      max-width: 100%;
+    }
+
+    .lane-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--radius-xs);
+      padding: 2px 5px 2px 2px;
+      cursor: pointer;
+      color: var(--text-primary);
+      text-align: left;
+      min-block-size: 26px;
+      max-width: 100%;
+    }
+    .lane-toggle-btn:hover {
+      background: color-mix(in srgb, var(--surface-3) 65%, transparent);
+      border-color: var(--border);
+    }
+    .lane-chevron {
+      display: inline-flex;
+      color: var(--text-muted);
+      transition: transform 160ms ease;
+      flex-shrink: 0;
+    }
+    .swimlane-band.is-collapsed .lane-chevron {
+      transform: rotate(-90deg);
+    }
+    .lane-swatch {
+      width: 10px; height: 10px;
+      border-radius: 3px;
+      background: var(--lane-color, var(--feat-slate));
+      flex-shrink: 0;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.2);
+    }
+    .lane-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .lane-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .lane-status-pill.is-active    { color: var(--lane-fg); border-color: color-mix(in srgb, var(--lane-color) 48%, transparent); background: color-mix(in srgb, var(--lane-color) 13%, transparent); }
+    .lane-status-pill.is-completed { color: var(--status-live-fg); border-color: var(--status-live-border); background: var(--status-live-bg); }
+    .lane-status-pill.is-blocked   { color: var(--status-err-fg); border-color: var(--status-err-border); background: var(--status-err-bg); }
+    .lane-status-pill.is-planned   { color: var(--status-idle-fg); border-color: var(--status-idle-border); background: var(--status-idle-bg); }
+
+    .lane-head-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      background: color-mix(in srgb, var(--surface-1) 86%, var(--lane-tint));
+      border-radius: var(--radius-xs);
+      padding: 2px 5px;
+    }
+
+    /* Feature Progress Bar */
+    .lane-progress {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .lane-prog-track {
+      width: 56px;
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .lane-prog-fill {
+      height: 100%;
+      background: var(--lane-color, var(--accent));
+      border-radius: var(--radius-pill);
+    }
+    .swimlane-band.is-completed .lane-prog-fill { background: var(--status-live-dot); }
+
+    /* Collapsed inline summary counts */
+    .lane-collapsed-summary {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+    .swimlane-band.is-collapsed .lane-collapsed-summary { display: inline-flex; }
+
+    /* Cross-session ledger pill */
+    .session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 24px;
+      white-space: nowrap;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .session-pill:hover { border-color: var(--focus-ring); background: var(--surface-3); color: var(--text-primary); }
+    .session-pill.is-live {
+      border-color: var(--status-live-border);
+      background: var(--status-live-bg);
+      color: var(--status-live-fg);
+    }
+    .live-dot {
+      width: 6px; height: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--status-live-dot);
+      animation: livePulse 2s ease-out infinite;
+      flex-shrink: 0;
+    }
+
+    /* Cross-sprint hint pill */
+    .sprint-span-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px dashed var(--border-strong);
+      background: var(--surface-sunken);
+      color: var(--board-dev-fg);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 24px;
+      white-space: nowrap;
+    }
+    .sprint-span-pill:hover { border-color: var(--focus-ring); background: var(--surface-2); }
+
+    /* Swimlane Cell Row — transparent tracks aligned 0.0px directly over .board-column-backdrop */
+    .swimlane-cells {
+      display: grid;
+      grid-template-columns: var(--group-grid-tpl);
+      column-gap: var(--col-gap, var(--parent-gap));
+      padding: 8px 0 12px;
+      min-height: 76px;
+      background: transparent;
+    }
+
+    /* Transparent slot mirroring .backdrop-parent-col's 1px side border for 0.0px inner alignment */
+    .lane-group-slot {
+      display: grid;
+      grid-template-columns: repeat(var(--sub-cols, 1), minmax(0, 1fr));
+      border-inline: 1px solid transparent;
+      background: transparent;
+      min-width: 0;
+    }
+
+    .lane-cell {
+      padding: 4px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      border-right: 1px solid transparent; /* Matches backdrop hairline width */
+      background: transparent;
+    }
+    .lane-cell:last-child { border-right: none; }
+
+    .cell-empty-mark {
+      color: var(--text-muted);
+      opacity: 0.3;
+      font-size: 11px;
+      text-align: center;
+      margin: auto 0;
+      user-select: none;
+    }
+
+    .done-expand-btn {
+      border: 1px dashed var(--border-strong);
+      background: var(--surface-sunken);
+      color: var(--accent-text);
+      border-radius: var(--radius-sm);
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: 28px;
+      text-align: center;
+    }
+    .done-expand-btn:hover { border-color: var(--accent); background: var(--surface-2); }
+
+    /* =========================================================================
+       FEATURE-ACCENTED CARDS (Shared across Swimlanes, Kanban & Accordion)
+       ========================================================================= */
+    .k-card {
+      width: 100%;
+      text-align: left;
+      background: linear-gradient(0deg, var(--lane-card-tint, transparent), var(--lane-card-tint, transparent)), var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--lane-color, var(--status-idle-dot));
+      border-radius: var(--radius-sm);
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .k-card:hover {
+      border-color: var(--border-strong);
+      border-left-color: var(--lane-color, var(--status-idle-dot));
+      background: var(--surface-3);
+    }
+    .k-card[aria-pressed="true"],
+    .k-card.is-selected {
+      border-color: var(--focus-ring);
+      background: var(--surface-active);
+      box-shadow: inset 0 0 0 1px var(--focus-ring);
+    }
+    .k-card.is-blocked-card {
+      border-top-color: var(--status-err-border);
+      border-right-color: var(--status-err-border);
+      border-bottom-color: var(--status-err-border);
+    }
+    .k-card.is-cp-card {
+      box-shadow: inset 0 0 0 1px var(--status-work-border);
+    }
+    .k-card.is-cp-card.is-selected {
+      box-shadow: inset 0 0 0 2px var(--focus-ring);
+    }
+
+    /* Compact Density via Studio Control */
+    html[data-as-ctrl-density="compact"] .k-card {
+      padding: 5px 7px;
+      gap: 3px;
+    }
+    html[data-as-ctrl-density="compact"] .k-card .k-title {
+      font-size: 12px;
+      line-height: 1.3;
+    }
+    html[data-as-ctrl-density="compact"] .k-card .k-ac-chip,
+    html[data-as-ctrl-density="compact"] .k-card .k-role-label {
+      display: none;
+    }
+
+    .k-card-top {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .k-id {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .k-pts {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 0 5px;
+      border-radius: var(--radius-xs);
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .k-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      line-height: 1.38;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .k-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+    .k-role-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .k-ac-chip {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      padding: 0 4px;
+      border-radius: var(--radius-xs);
+    }
+    .k-feat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      border: 1px solid color-mix(in srgb, var(--lane-color, var(--feat-slate)) 45%, transparent);
+      background: color-mix(in srgb, var(--lane-color, var(--feat-slate)) 12%, transparent);
+      color: var(--lane-fg, var(--text-secondary));
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .k-feat-chip .feat-dot {
+      width: 6px; height: 6px;
+      border-radius: 2px;
+      background: var(--lane-color, var(--feat-slate));
+      flex-shrink: 0;
+    }
+
+    /* Status / Severity / Type Badges (min 11px floor) */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      text-transform: uppercase;
+      padding: 1px 5px;
+      border-radius: var(--radius-xs);
+      border: 1px solid transparent;
+      white-space: nowrap;
+      line-height: 1.25;
+    }
+    .b-type {
+      background: var(--surface-sunken);
+      border-color: var(--border);
+      color: var(--text-muted);
+    }
+    .b-ready   { background: var(--status-wait-bg);  border-color: var(--status-wait-border);  color: var(--status-wait-fg); }
+    .b-blocked { background: var(--status-err-bg);   border-color: var(--status-err-border);   color: var(--status-err-fg); }
+    .b-qa      { background: var(--status-work-bg);  border-color: var(--status-work-border);  color: var(--status-work-fg); }
+    .b-handoff { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+    .b-done    { background: var(--status-live-bg);  border-color: var(--status-live-border);  color: var(--status-live-fg); }
+    .b-dev     { background: var(--board-dev-bg);    border-color: var(--board-dev-border);    color: var(--board-dev-fg); }
+    .b-design  { background: var(--status-think-bg); border-color: var(--status-think-border); color: var(--status-think-fg); }
+    .b-idle    { background: var(--status-idle-bg);  border-color: var(--status-idle-border);  color: var(--status-idle-fg); }
+    .b-sev-s1  { background: var(--status-err-bg);   border-color: var(--status-err-border);   color: var(--status-err-fg); }
+    .b-sev-s2  { background: var(--status-work-bg);  border-color: var(--status-work-border);  color: var(--status-work-fg); }
+    .b-sev-s3  { background: var(--board-dev-bg);    border-color: var(--board-dev-border);    color: var(--board-dev-fg); }
+    .b-cp      { background: var(--status-work-bg);  border-color: var(--status-work-border);  color: var(--status-work-fg); }
+
+    /* =========================================================================
+       KANBAN VIEW (Reuses the exact same Unified Single Board Column Backdrop!)
+       ========================================================================= */
+    .kanban-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      padding-bottom: 10px;
+      scroll-padding-top: 72px;
+      scroll-padding-bottom: 24px;
+    }
+    .kanban-body-grid {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: var(--group-grid-tpl);
+      column-gap: var(--col-gap, var(--parent-gap));
+      padding: 10px 0 14px;
+      min-height: 360px;
+    }
+    .kanban-col-body {
+      padding: 0 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      border-right: 1px solid transparent;
+      min-width: 0;
+    }
+    .kanban-col-body:last-child { border-right: none; }
+
+    /* =========================================================================
+       LIST VIEW TABLE
+       ========================================================================= */
+    .list-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    .issue-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 680px;
+      font-size: 12.5px;
+    }
+    .issue-table th,
+    .issue-table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: middle;
+    }
+    .issue-table thead th {
+      background: var(--surface-sunken);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom-color: var(--border);
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 6;
+    }
+    .issue-table tbody tr:hover { background: var(--surface-2); }
+    .issue-table tbody tr[data-selected="true"] { background: var(--surface-active); }
+    .issue-table tbody tr[data-selected="true"] > td:first-child {
+      box-shadow: inset 3px 0 0 var(--focus-ring);
+    }
+    .issue-row-btn {
+      background: transparent;
+      border: none;
+      padding: 2px 0;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text-primary);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+    }
+    .issue-row-btn:hover { color: var(--accent-text); }
+
+    /* =========================================================================
+       COVER ACCORDION VIEW (< 640px Fold 7 Cover — no crammed horizontal matrix)
+       ========================================================================= */
+    .accordion-stack {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .acc-lane {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--lane-color, var(--feat-slate));
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+    .acc-lane-head {
+      padding: 8px 10px;
+      background: var(--lane-tint, var(--feat-slate-tint));
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .acc-lane-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .acc-lane-body {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .acc-lane.is-collapsed .acc-lane-body { display: none; }
+
+    /* =========================================================================
+       RIGHT SIDE RAIL (Inspector | Bugs | QA)
+       ========================================================================= */
+    .side-sub-tabs {
+      flex-shrink: 0;
+      display: flex;
+      gap: 4px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+    }
+    .side-sub-btn {
+      position: relative;
+      flex: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 5px 8px;
+      border-radius: var(--radius-xs);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-block-size: var(--target-size);
+      white-space: nowrap;
+    }
+    .side-sub-btn:hover { color: var(--text-primary); }
+    .side-sub-btn[aria-selected="true"] {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+    .side-sub-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 0;
+      border-block-end: 2px solid var(--accent);
+    }
+
+    .board-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-head {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--surface-sunken);
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .panel-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .insp-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.35;
+    }
+    .insp-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .insp-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 10px;
+      padding: 8px 10px;
+      background: var(--surface-sunken);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+    .insp-meta-cell span {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .insp-meta-cell b {
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .insp-section-hdr {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 5px;
+    }
+
+    .session-lineage-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .lineage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      cursor: pointer;
+      text-align: left;
+      color: var(--text-primary);
+      font-size: 11.5px;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .lineage-row:hover { border-color: var(--focus-ring); background: var(--surface-3); }
+    .lineage-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+    .ide-chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: var(--radius-xs);
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .ide-antigravity    { color: var(--ide-agy-fg);    background: var(--ide-agy-bg);    border-color: var(--ide-agy-border); }
+    .ide-claude-code    { color: var(--ide-claude-fg); background: var(--ide-claude-bg); border-color: var(--ide-claude-border); }
+    .ide-copilot-vscode { color: var(--ide-vsc-fg);    background: var(--ide-vsc-bg);    border-color: var(--ide-vsc-border); }
+
+    .ac-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ac-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+    .ac-check {
+      width: 14px; height: 14px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      margin-top: 2px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-strong);
+      color: var(--status-live-fg);
+    }
+    .ac-check.is-done {
+      background: var(--status-live-bg);
+      border-color: var(--status-live-border);
+    }
+
+    .dep-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .dep-link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--board-dev-border);
+      background: var(--board-dev-bg);
+      color: var(--board-dev-fg);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dep-link-btn:hover { border-color: var(--focus-ring); }
+
+    .cp-matrix {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .cp-cell {
+      padding: 6px 8px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--surface-sunken);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .handoff-details {
+      border: 1px solid var(--status-think-border);
+      background: var(--surface-sunken);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .handoff-details summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 7px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--status-think-fg);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .handoff-details summary::-webkit-details-marker { display: none; }
+    .handoff-body {
+      padding: 0 10px 9px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 8px;
+    }
+
+    /* Bugs & QA rows */
+    .bug-row, .tr-row {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--text-primary);
+    }
+    .bug-row:hover, .tr-row:hover { border-color: var(--border-strong); background: var(--surface-3); }
+    .bug-row-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* =========================================================================
+       NATIVE BOTTOM SHEET DIALOG (<dialog closedby="any">) — Cover / Mobile
+       ========================================================================= */
+    dialog.board-sheet-dialog {
+      position: fixed;
+      inset: auto 0 0 0;
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+      padding: 0;
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      border: none;
+      border-top: 1px solid var(--border-strong);
+      border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+      max-height: 86dvh;
+      box-shadow: var(--shadow-popover);
+      overflow: hidden;
+    }
+    dialog.board-sheet-dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+    dialog.board-sheet-dialog::backdrop {
+      background: rgba(6, 7, 9, 0.72);
+      backdrop-filter: blur(2px);
+    }
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-sunken);
+    }
+    .sheet-head h2 {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .sheet-scroll {
+      overflow-y: auto;
+      padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .sheet-nav-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border-subtle);
+      background: var(--surface-sunken);
+    }
+
+    /* Non-blocking Toast */
+    .toast-region {
+      position: fixed;
+      right: max(16px, env(safe-area-inset-right, 0px));
+      bottom: max(16px, env(safe-area-inset-bottom, 0px));
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: min(400px, calc(100vw - 32px));
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--accent-border);
+      box-shadow: var(--shadow-popover);
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 1.4;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .toast strong { color: var(--accent-text); display: block; margin-bottom: 1px; }
+
+    /* Empty search state */
+    .empty-state {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .empty-state h3 { margin: 0; color: var(--text-primary); font-size: 14px; }
+
+    /* =========================================================================
+       THREE-TIER RESPONSIVE ARCHITECTURE (Desktop + Galaxy Z Fold 7 Open & Cover)
+       ========================================================================= */
+
+    /* Tier 2: Galaxy Z Fold 7 Open / Unfolded (640px – 1020px) */
+    @media (min-width: 640px) and (max-width: 1020px) {
+      :root { --parent-gap: 16px; }
+      .board-view {
+        padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+      }
+      .board-split {
+        grid-template-columns: minmax(0, 1.18fr) 14px minmax(0, 0.82fr);
+        align-items: stretch;
+      }
+      .panel-resizer { display: none; }
+      .hinge-gutter  { display: flex; }
+      .board-side-col {
+        min-height: 0;
+        overflow: hidden;
+      }
+      .preset-label { display: none; }
+    }
+
+    /* Hardware Dual-Screen Viewport Segments */
+    @media (horizontal-viewport-segments: 2) {
+      .board-view { padding-inline: 0; }
+      .board-header, .cover-board-subtabs { margin-inline: 12px; }
+      .panel-resizer, .hinge-gutter { display: none !important; }
+      .board-split {
+        grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+        gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+      }
+    }
+
+    /* Tier 1: Galaxy Z Fold 7 Closed / Cover Screen (< 640px) */
+    @media (max-width: 639px) {
+      .board-view {
+        padding: 8px max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+      }
+      .board-header { padding: 8px 10px; }
+      .sprint-seg-legend, .preset-label, .desktop-hint { display: none; }
+      .board-toolbar { flex-direction: column; align-items: stretch; }
+      .board-search-wrap, .board-selects-wrap { width: 100%; }
+      .board-selects-wrap .board-select { flex: 1; }
+      .board-toolbar-meta { margin-left: 0; justify-content: space-between; }
+      .cover-board-subtabs { display: flex; }
+      .cover-stage-bar { display: flex; }
+      .board-split {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      .panel-resizer, .hinge-gutter { display: none !important; }
+      .board-side-col { min-height: 0; overflow: hidden; }
+      .board-split[data-cover-tab="board"] .board-side-col { display: none; }
+      .board-split[data-cover-tab="side"]  .board-main-col { display: none; }
+      .desktop-only-matrix { display: none; }
+      .mobile-accordion-only { display: flex; }
+      .lane-bar-right { width: 100%; justify-content: space-between; }
+      .preset-wrap { flex: 1; }
+      .preset-wrap .board-select { flex: 1; min-width: 0; }
+      .toast-region {
+        left: max(10px, env(safe-area-inset-left, 0px));
+        right: max(10px, env(safe-area-inset-right, 0px));
+        bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        max-width: none;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .mobile-accordion-only { display: none; }
+    }
+
+    /* =========================================================================
+       ACCESSIBILITY: REDUCED MOTION & FORCED COLORS
+       ========================================================================= */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+
+    @media (forced-colors: active) {
+      .card, .kpi-card, .k-card, .col-group-head, .backdrop-parent-col,
+      .list-scroll, .acc-lane, .board-filter-chip, .seg-switch, .badge, .session-pill,
+      .sprint-span-pill, .btn, .board-select, .board-search-input,
+      .lineage-row, .bug-row, .tr-row, .cp-cell, dialog.board-sheet-dialog, .toast {
+        border: 1px solid CanvasText !important;
+        background: Canvas !important;
+        color: CanvasText !important;
+      }
+      .matrix-head { background: Canvas !important; box-shadow: none !important; }
+      .backdrop-parent-col { border-top: none !important; }
+      .backdrop-sub-col { border-right: 1px solid CanvasText !important; }
+      .backdrop-sub-col:last-child { border-right: none !important; }
+      .swimlane-band { border-top: 2px solid CanvasText !important; background: transparent !important; }
+      .swimlane-header { background: transparent !important; }
+      .lane-head-left, .lane-head-right { background: Canvas !important; border: 1px solid CanvasText !important; }
+      .acc-lane { border-top: 3px solid CanvasText !important; }
+      .k-card { border-left: 3px solid CanvasText !important; }
+      .k-card.is-selected, .seg-switch-btn[aria-pressed="true"],
+      .kpi-card[aria-pressed="true"], .board-filter-chip[aria-pressed="true"] {
+        outline: 2px solid Highlight !important;
+        outline-offset: -2px;
+      }
+      :focus-visible {
+        outline: 2px solid Highlight !important;
+        outline-offset: 2px;
+      }
+    }
+
+    /* =========================================================================
+       CASCADE INVARIANT: @media (pointer: coarse) ALWAYS LAST
+       ========================================================================= */
+    @media (pointer: coarse) {
+      .btn, .kpi-card, .board-select, .board-search-input,
+      .board-filter-chip, .seg-switch-btn, .side-sub-btn,
+      .cover-subtab-btn, .qa-gate-btn, .board-readonly-pill,
+      .lane-toggle-btn, .session-pill, .sprint-span-pill,
+      .done-expand-btn, .dep-link-btn, .lineage-row, .bug-row, .tr-row {
+        min-block-size: var(--target-touch);
+      }
+      .board-search-input, .board-select { font-size: max(1rem, 1em); }
+      .desktop-hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board-view" aria-label="Agent Studio Agile Board">
+
+    <!-- Sprint Header + Velocity Track + KPI Strip -->
+    <header class="card board-header" id="boardHeader">
+      <div class="board-head-top">
+        <div class="board-title-wrap">
+          <div class="board-title-row">
+            <h1>Agile Board</h1>
+            <button type="button" class="qa-gate-btn" id="qaGateBtn" title="Inspect open QA gate blockers">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5l5.5 2v4.3c0 3.3-2.3 5.9-5.5 6.7-3.2-.8-5.5-3.4-5.5-6.7V3.5L8 1.5z" stroke="currentColor" stroke-width="1.5"/></svg>
+              <span id="qaGateLabel">QA Gate · 2 Pending</span>
+            </button>
+            <button type="button" class="board-readonly-pill" id="readonlyInfoBtn" title="State transitions are enforced via MCP QA Gate">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5 7V5a3 3 0 016 0v2" stroke="currentColor" stroke-width="1.5"/></svg>
+              <span>Read-only moves · MCP QA-gated</span>
+            </button>
+          </div>
+          <p class="board-goal">
+            <label for="sprintSelect" class="sr-only">Sprint selector</label>
+            <select id="sprintSelect" class="board-select" aria-label="Select sprint">
+              <option value="S1" selected>Sprint S1 (Active)</option>
+              <option value="S2">Sprint S2 (Planned)</option>
+              <option value="ALL">All Sprints</option>
+            </select>
+            <span class="board-build-tag">v0.19.0 · dev</span>
+            <span class="compact-vel-pill mono" id="compactVelPill">31/58p (53%)</span>
+            <span id="sprintGoalText">Ship Feature Swimlanes, multi-session feature lineage &amp; configurable column presets.</span>
+          </p>
+        </div>
+        <div class="board-head-actions">
+          <button type="button" class="btn btn-ghost" id="cpToggleBtn" aria-pressed="false">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="3" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="4" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="12" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M5 7.4l6-2.7M5 8.6l6 2.7" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Critical Path</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="headerCompactBtn" aria-expanded="true" aria-controls="boardHeaderMeta" title="Collapse KPI strip and velocity bar for maximum swimlane height">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10l4-4 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="headerCompactLabel">Compact Header</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="boardHeaderMeta" class="board-header-meta">
+        <!-- Sprint velocity progress -->
+        <div class="sprint-progress-wrap">
+          <div class="sprint-progress-meta">
+            <span id="velocitySummary"><strong>31 / 58 pts</strong> completed (53%)</span>
+            <div class="sprint-seg-legend" aria-hidden="true">
+              <span><i class="dot-swatch" style="background:var(--status-live-dot)"></i>Done</span>
+              <span><i class="dot-swatch" style="background:var(--status-work-dot)"></i>Test</span>
+              <span><i class="dot-swatch" style="background:var(--board-dev-dot)"></i>Dev</span>
+              <span><i class="dot-swatch" style="background:var(--status-think-dot)"></i>Design</span>
+              <span><i class="dot-swatch" style="background:var(--status-err-dot)"></i>Blocked</span>
+              <span><i class="dot-swatch" style="background:var(--status-idle-dot)"></i>Backlog</span>
+            </div>
+          </div>
+          <div class="sprint-progress-track" id="velocityTrack" role="progressbar" aria-label="Sprint completion by points" aria-valuemin="0" aria-valuemax="100" aria-valuenow="53"></div>
+        </div>
+
+        <!-- KPI Strip (@container adaptive) -->
+        <div class="kpi-container">
+          <div class="kpi-strip" id="kpiStrip"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Search & Filter Toolbar -->
+    <section class="board-toolbar" aria-label="Board filters">
+      <div class="board-search-wrap">
+        <span class="board-search-ico" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <input id="searchInput" type="search" class="board-search-input" placeholder="Search ID, title, feature, role…" aria-label="Search board items" />
+        <button type="button" class="board-search-clear" id="searchClearBtn" aria-label="Clear search" hidden>&times;</button>
+      </div>
+
+      <div class="board-filter-chips" id="quickChips" role="group" aria-label="Quick status filters"></div>
+
+      <div class="board-selects-wrap">
+        <label for="featureFilter" class="sr-only">Filter by feature</label>
+        <select id="featureFilter" class="board-select" aria-label="Filter by feature"></select>
+
+        <label for="roleFilter" class="sr-only">Filter by role</label>
+        <select id="roleFilter" class="board-select" aria-label="Filter by role"></select>
+      </div>
+
+      <div class="board-toolbar-meta">
+        <span id="matchCountText" class="mono">0 items</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="resetFiltersBtn" hidden>Reset</button>
+      </div>
+    </section>
+
+    <!-- Dynamic Contextual Banners (Focus Feature / Critical Path / Empty-Features Migration) -->
+    <div id="dynamicBanners" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+    <!-- Cover Sub-tabs (< 640px Fold 7 Cover) -->
+    <nav class="cover-board-subtabs" aria-label="Mobile board view tabs">
+      <button type="button" class="cover-subtab-btn" data-cover-tab="board" aria-selected="true">Board &amp; Lanes</button>
+      <button type="button" class="cover-subtab-btn" data-cover-tab="side" aria-selected="false">Inspector &amp; QA</button>
+    </nav>
+
+    <!-- Main Split Workspace -->
+    <div class="board-split" id="boardSplit" data-cover-tab="board">
+      <section class="board-main-col" aria-label="Agile board items">
+        <!-- Lane Control Bar: View Switcher | Column Preset | Expand/Collapse All -->
+        <div class="board-lane-bar">
+          <div class="lane-bar-left">
+            <div class="seg-switch" role="group" aria-label="Board layout view">
+              <button type="button" class="seg-switch-btn" data-view="swimlanes" aria-pressed="true">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="2" width="13" height="3.2" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="1.5" y="6.4" width="13" height="3.2" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="1.5" y="10.8" width="13" height="3.2" rx="1" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span>Swimlanes</span>
+              </button>
+              <button type="button" class="seg-switch-btn" data-view="kanban" aria-pressed="false">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="2" width="3.4" height="12" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="6.3" y="2" width="3.4" height="8" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="11.1" y="2" width="3.4" height="10" rx="1" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span>Kanban</span>
+              </button>
+              <button type="button" class="seg-switch-btn" data-view="list" aria-pressed="false">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <span>List</span>
+              </button>
+            </div>
+
+            <div class="lane-bar-right" id="swimlaneCollapseActions">
+              <button type="button" class="btn btn-ghost btn-sm" id="expandAllBtn">Expand All</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="collapseAllBtn">Collapse All</button>
+            </div>
+          </div>
+
+          <div class="preset-wrap">
+            <label for="presetSelect" class="preset-label">Columns</label>
+            <select id="presetSelect" class="board-select" aria-label="Column tracking preset">
+              <option value="grouped" selected>Grouped (Backlog · In Progress · Done)</option>
+              <option value="classic">Classic (7 Columns)</option>
+              <option value="custom">Custom: Discovery &amp; Delivery (team.yaml)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Cover-only horizontally scrollable stage filter pills -->
+        <div class="cover-stage-bar" id="coverStageBar" role="group" aria-label="Filter mobile stage"></div>
+
+        <!-- Dynamic Board Container (Swimlanes | Kanban | List) -->
+        <div id="boardCanvas"></div>
+      </section>
+
+      <!-- Desktop Resizer Handle -->
+      <div class="panel-resizer" id="panelResizer" role="separator" aria-orientation="vertical" aria-label="Resize board and inspector split" tabindex="0" aria-valuemin="45" aria-valuemax="80" aria-valuenow="70"></div>
+
+      <!-- Fold 7 Open Hinge Gutter -->
+      <div class="hinge-gutter" aria-hidden="true"></div>
+
+      <!-- Right Side Rail: Inspector | Bugs | QA -->
+      <aside class="board-side-col" aria-label="Item inspector, open bugs, and QA testruns">
+        <div class="side-sub-tabs" role="tablist" aria-label="Side panel sections">
+          <button type="button" class="side-sub-btn" role="tab" data-side-tab="inspector" aria-selected="true">Inspector</button>
+          <button type="button" class="side-sub-btn" role="tab" data-side-tab="bugs" aria-selected="false">Bugs <span class="mono" id="bugsTabCount">(3)</span></button>
+          <button type="button" class="side-sub-btn" role="tab" data-side-tab="qa" aria-selected="false">QA <span class="mono" id="qaTabCount">(2)</span></button>
+        </div>
+        <div class="card board-panel" id="sidePanel"></div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Native Light-Dismiss Bottom Sheet (<dialog closedby="any">) for Cover / Narrow Viewports -->
+  <dialog id="itemSheet" class="board-sheet-dialog" closedby="any" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">Item Details</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="sheetCloseBtn" aria-label="Close details sheet">Close</button>
+    </div>
+    <div class="sheet-scroll" id="sheetBody"></div>
+    <div class="sheet-nav-row">
+      <button type="button" class="btn btn-ghost btn-sm" id="sheetPrevBtn">&larr; Previous</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="sheetNextBtn">Next &rarr;</button>
+    </div>
+  </dialog>
+
+  <!-- Non-blocking Live Toast Feedback -->
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =====================================================================
+         1. COLUMN PRESETS (Built-in Grouped, Classic 7-Col, Custom team.yaml)
+         ===================================================================== */
+      const PRESETS = {
+        grouped: {
+          id: "grouped",
+          label: "Grouped",
+          minWidth: 880,
+          colGap: "var(--parent-gap)",
+          groupGridTemplate: "minmax(146px, 0.96fr) minmax(436px, 3.25fr) minmax(150px, 1.05fr)",
+          groups: [
+            { id: "backlog_grp", label: "Backlog", cols: ["backlog"] },
+            { id: "in_progress", label: "In Progress", theme: "is-in-progress", cols: ["plan", "dev", "test"] },
+            { id: "done_grp", label: "Done", cols: ["done"] }
+          ],
+          columns: [
+            { id: "backlog", label: "Backlog", states: ["backlog", "ready"], dot: "var(--status-idle-dot)" },
+            { id: "plan",    label: "Plan",    states: ["design"],           dot: "var(--status-think-dot)", theme: "is-in-progress" },
+            { id: "dev",     label: "Dev",     states: ["dev"],              dot: "var(--board-dev-dot)",    theme: "is-in-progress" },
+            { id: "test",    label: "Test",    states: ["test"],             dot: "var(--status-work-dot)",  theme: "is-in-progress" },
+            { id: "done",    label: "Done",    states: ["done"],             dot: "var(--status-live-dot)" }
+          ],
+          inlineBlocked: true
+        },
+        classic: {
+          id: "classic",
+          label: "Classic 7-Col",
+          minWidth: 1090,
+          colGap: "var(--classic-gap)",
+          groupGridTemplate: "repeat(7, minmax(142px, 1fr))",
+          groups: null,
+          columns: [
+            { id: "backlog", label: "Backlog", states: ["backlog"], dot: "var(--status-idle-dot)" },
+            { id: "ready",   label: "Ready",   states: ["ready"],   dot: "var(--status-wait-dot)" },
+            { id: "design",  label: "Design",  states: ["design"],  dot: "var(--status-think-dot)" },
+            { id: "dev",     label: "Dev",     states: ["dev"],     dot: "var(--board-dev-dot)" },
+            { id: "test",    label: "Test",    states: ["test"],    dot: "var(--status-work-dot)" },
+            { id: "blocked", label: "Blocked", states: ["blocked"], dot: "var(--status-err-dot)", isBlockedCol: true },
+            { id: "done",    label: "Done",    states: ["done"],    dot: "var(--status-live-dot)" }
+          ],
+          inlineBlocked: false
+        },
+        custom: {
+          id: "custom",
+          label: "Discovery & Delivery (team.yaml)",
+          minWidth: 880,
+          colGap: "var(--parent-gap)",
+          groupGridTemplate: "minmax(286px, 2.0fr) minmax(296px, 2.15fr) minmax(146px, 0.95fr)",
+          groups: [
+            { id: "discovery", label: "Discovery", theme: "is-discovery", cols: ["intake", "shaping"] },
+            { id: "delivery",  label: "Delivery",  theme: "is-delivery",  cols: ["build", "verify"] },
+            { id: "shipped_g", label: "Shipped",   cols: ["shipped"] }
+          ],
+          columns: [
+            { id: "intake",  label: "Intake",  states: ["backlog"],          dot: "var(--status-idle-dot)",  theme: "is-discovery" },
+            { id: "shaping", label: "Shaping", states: ["ready", "design"],  dot: "var(--status-think-dot)", theme: "is-discovery" },
+            { id: "build",   label: "Build",   states: ["dev"],              dot: "var(--board-dev-dot)",    theme: "is-delivery" },
+            { id: "verify",  label: "Verify",  states: ["test"],             dot: "var(--status-work-dot)",  theme: "is-delivery" },
+            { id: "shipped", label: "Shipped", states: ["done"],             dot: "var(--status-live-dot)" }
+          ],
+          inlineBlocked: true
+        }
+      };
+
+      const FEATURE_COLORS = {
+        emerald: { c: "var(--feat-emerald)", fg: "var(--feat-emerald-fg)", tint: "var(--feat-emerald-tint)", card: "var(--feat-emerald-card)" },
+        cobalt:  { c: "var(--feat-cobalt)",  fg: "var(--feat-cobalt-fg)",  tint: "var(--feat-cobalt-tint)",  card: "var(--feat-cobalt-card)" },
+        coral:   { c: "var(--feat-coral)",   fg: "var(--feat-coral-fg)",   tint: "var(--feat-coral-tint)",   card: "var(--feat-coral-card)" },
+        violet:  { c: "var(--feat-violet)",  fg: "var(--feat-violet-fg)",  tint: "var(--feat-violet-tint)",  card: "var(--feat-violet-card)" },
+        amber:   { c: "var(--feat-amber)",   fg: "var(--feat-amber-fg)",   tint: "var(--feat-amber-tint)",   card: "var(--feat-amber-card)" },
+        slate:   { c: "var(--feat-slate)",   fg: "var(--feat-slate-fg)",   tint: "var(--feat-slate-tint)",   card: "var(--feat-slate-card)" }
+      };
+
+      /* =====================================================================
+         2. REALISTIC SAMPLE DATA (Active Sprint, S2 Cross-Sprint, 240+ History)
+         ===================================================================== */
+      const BASE_FEATURES = {
+        "feature-swimlanes": {
+          slug: "feature-swimlanes",
+          title: "Feature Swimlanes & Column Presets",
+          color: "emerald",
+          summary: "Color-coded collapsible feature lanes, grouped super-columns, and team.yaml custom presets.",
+          sessions: [
+            { id: "980240a9", ide: "antigravity",    label: "ux-designer",       live: true,  ago: "Live now", note: "Interactive HTML mockup review" },
+            { id: "6ebcd39e", ide: "antigravity",    label: "orchestrator",      live: true,  ago: "1m ago",   note: "Dispatched UX & Architecture triage" },
+            { id: "a41c7f02", ide: "claude-code",    label: "architect",         live: false, ago: "38m ago",  note: "BoardFeatureSchema & preset spec" }
+          ]
+        },
+        "live-telemetry": {
+          slug: "live-telemetry",
+          title: "Live Telemetry & Session Lineage",
+          color: "cobalt",
+          summary: "Auto-capture sessionId, IDE source, and actor onto board features for click-to-jump tracing.",
+          sessions: [
+            { id: "39b8e110", ide: "copilot-vscode", label: "backend-engineer",  live: false, ago: "14m ago", note: "MCP board mutation hook" },
+            { id: "7c2f09aa", ide: "antigravity",    label: "orchestrator",      live: false, ago: "2h ago",  note: "Scoped SSE embed=1 audit" }
+          ]
+        },
+        "qa-gate-hardening": {
+          slug: "qa-gate-hardening",
+          title: "QA Gate & Regression Hardening",
+          color: "coral",
+          summary: "Lock down testrun checkpoint coverage, S1 bug blockers, and Fold 7 visual parity checks.",
+          sessions: [
+            { id: "c1840d33", ide: "claude-code",    label: "qa-validator",      live: false, ago: "22m ago", note: "TR-043 smoke & Fold 7 check" }
+          ]
+        },
+        "context-pool-v2": {
+          slug: "context-pool-v2",
+          title: "Shared Worker Context Pool v2",
+          color: "violet",
+          summary: "SHA-256 freshness validation, secret scanning, and KV-aligned context pack compaction.",
+          sessions: [
+            { id: "e5f1a920", ide: "antigravity",    label: "backend-engineer",  live: false, ago: "Yesterday", note: "Closed TR-042 passing" },
+            { id: "1b7d42cc", ide: "claude-code",    label: "code-reviewer",     live: false, ago: "Yesterday", note: "5-pillar review sign-off" }
+          ]
+        },
+        "team-yaml-schema": {
+          slug: "team-yaml-schema",
+          title: "Declarative Workflow Columns (team.yaml)",
+          color: "amber",
+          summary: "Optional workflow.boardColumns mapping compiled by sync and honored across Swimlanes & Kanban.",
+          sessions: [
+            { id: "88f02b44", ide: "antigravity",    label: "architect",         live: false, ago: "3h ago", note: "Drafted YAML schema options" }
+          ]
+        }
+      };
+
+      const BASE_ITEMS = [
+        // Feature 1: Emerald (spans Backlog, Design, Dev, Test, Done + S2!)
+        { id: "S1-185", sprint: "S1", feature: "feature-swimlanes", type: "spike", title: "Define BoardFeatureSchema & column preset contracts", state: "done", pts: 3, role: "architect", ac: ["3/3"], acItems: [{t:"Optional feature slug on BoardItem",done:true},{t:"features catalog with sessions[] lineage",done:true},{t:"Backwards-compatible migration for existing boards",done:true}], deps: [], sessions: ["a41c7f02"], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-186", sprint: "S1", feature: "feature-swimlanes", type: "story", title: "Interactive UX mockup: Feature Swimlanes & Grouped Columns", state: "design", pts: 3, role: "ux-designer", ac: ["4/5"], acItems: [{t:"2-tier In Progress [Plan / Dev / Test] header",done:true},{t:"Collapsible color-coded lanes with top rule",done:true},{t:"Grouped / Classic 7-Col / Custom presets",done:true},{t:"Fold 7 Open hinge split + Cover accordions",done:true},{t:"Human approval via ask_human",done:false}], deps: ["S1-185"], sessions: ["980240a9","6ebcd39e"], cp: {CP0:"skip",CP1:"skip"}, critical: true, blocks: ["S1-187"] },
+        { id: "S1-187", sprint: "S1", feature: "feature-swimlanes", type: "story", title: "Implement Swimlanes view & smart collapse in AgileBoard.ts", state: "dev", pts: 5, role: "frontend-engineer", ac: ["2/4"], acItems: [{t:"Swimlanes | Kanban | List switcher + localStorage",done:true},{t:"Per-cell Done capping + Expand N earlier",done:true},{t:"Sticky column headers inside scroll region",done:false},{t:"Forced-colors & reduced-motion audit",done:false}], deps: ["S1-186"], handoff: "pending", handoffBrief: "Wait for S1-186 mockup approval, then reuse .k-card tokens and render matrix inside role=region tabindex=0.", sessions: ["6ebcd39e"], cp: {CP0:"skip",CP1:"run"}, critical: true, blocks: ["S1-188"] },
+        { id: "S1-188", sprint: "S1", feature: "feature-swimlanes", type: "task", title: "MCP board { op: 'feature' } CRUD & auto-upsert on add", state: "test", pts: 3, role: "backend-engineer", qaBlocked: true, ac: ["3/3"], acItems: [{t:"create/update/assign/archive/list operations",done:true},{t:"Deterministic accessible palette assignment",done:true},{t:"Atomic board lock preserved",done:true}], deps: ["S1-185"], sessions: ["39b8e110"], cp: {CP0:"pass",CP1:"run"} },
+        { id: "S1-189", sprint: "S1", feature: "feature-swimlanes", type: "task", title: "Update orchestrator & agile-board-workflow feature docs", state: "ready", pts: 2, role: "team-setup", ac: ["0/2"], acItems: [{t:"Add feature tagging rules to orchestrator prompt",done:false},{t:"Verify agent-studio sync --check",done:false}], deps: ["S1-188"], sessions: ["6ebcd39e"], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S2-004", sprint: "S2", feature: "feature-swimlanes", type: "story", title: "Inline feature swimlane drag-free reordering preference", state: "backlog", pts: 2, role: "frontend-engineer", ac: ["0/2"], acItems: [{t:"Pin favorite feature to top of sprint",done:false},{t:"Persist order per project ID",done:false}], deps: ["S1-187"], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S2-005", sprint: "S2", feature: "feature-swimlanes", type: "story", title: "Export sprint swimlane snapshot as Markdown table", state: "backlog", pts: 3, role: "backend-engineer", ac: ["0/2"], acItems: [{t:"Group items by feature + status",done:false},{t:"Append to sprint review report",done:false}], deps: ["S1-188"], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+
+        // Feature 2: Cobalt (has BLOCKED inline in Dev + Ready + Dev + Done!)
+        { id: "S1-190", sprint: "S1", feature: "live-telemetry", type: "task", title: "Auto-record sessionId, IDE & actor onto board.features", state: "done", pts: 3, role: "backend-engineer", ac: ["3/3"], acItems: [{t:"Deduplicate sessions by sessionId",done:true},{t:"Update last_active_at on every mutation",done:true},{t:"Unit tests for concurrent writes",done:true}], deps: [], sessions: ["39b8e110"], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-191", sprint: "S1", feature: "live-telemetry", type: "story", title: "Click-to-jump from feature session pill to Live Studio", state: "blocked", blockedFrom: "dev", blockedReason: "Blocked on embed=1 workspace scoping regression (BUG-12).", pts: 5, role: "frontend-engineer", ac: ["1/3"], acItems: [{t:"Route directly to session UUID in Live Studio",done:true},{t:"Preserve host IDE & workspace filter in embed=1",done:false},{t:"Graceful toast fallback if session archived",done:false}], deps: ["S1-190", "BUG-12"], sessions: ["7c2f09aa","39b8e110"], cp: {CP0:"pass",CP1:"fail"}, critical: true },
+        { id: "S1-192", sprint: "S1", feature: "live-telemetry", type: "task", title: "Live pulsing indicator fed by SSE session heartbeat", state: "design", pts: 2, role: "ux-designer", ac: ["1/2"], acItems: [{t:"Honor prefers-reduced-motion",done:true},{t:"Include non-color 'Live' text label",done:false}], deps: [], sessions: ["980240a9"], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S1-193", sprint: "S1", feature: "live-telemetry", type: "task", title: "Prune stale feature session entries older than 30 days", state: "backlog", pts: 2, role: "backend-engineer", ac: ["0/2"], acItems: [{t:"Retain latest 20 sessions per feature",done:false},{t:"Never drop active Live sessions",done:false}], deps: ["S1-190"], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S2-008", sprint: "S2", feature: "live-telemetry", type: "story", title: "Per-feature token & cost attribution sparkline", state: "backlog", pts: 5, role: "backend-engineer", ac: ["0/3"], acItems: [{t:"Join session telemetry totals to feature",done:false},{t:"Respect embed=1 IDE scope",done:false},{t:"Display in Inspector summary",done:false}], deps: ["S1-190"], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+
+        // Feature 3: Coral (Test + Done + S1 Bug!)
+        { id: "BUG-12", sprint: "S1", feature: "qa-gate-hardening", type: "bug", sev: "S1", title: "embed=1 session jump drops workspace param on reload", state: "test", qaBlocked: true, pts: 3, role: "antigravity-specialist", ac: ["2/2"], acItems: [{t:"Preserve ?workspace= across tab switches",done:true},{t:"Add regression test for VS Code & Antigravity embed",done:true}], deps: [], sessions: ["c1840d33","7c2f09aa"], cp: {CP0:"pass",CP1:"run"}, critical: true, blocks: ["S1-191"] },
+        { id: "S1-194", sprint: "S1", feature: "qa-gate-hardening", type: "task", title: "Verify Fold 7 horizontal-viewport-segments CSS fallback", state: "done", pts: 2, role: "qa-validator", ac: ["2/2"], acItems: [{t:"Check 720px & 840px dual-pane gutter",done:true},{t:"Check 360px cover bottom sheet dismissal",done:true}], deps: [], sessions: ["c1840d33"], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "BUG-14", sprint: "S1", feature: "qa-gate-hardening", type: "bug", sev: "S2", title: "Sticky header z-index overlaps tooltip inside matrix scroll", state: "dev", pts: 2, role: "frontend-engineer", ac: ["0/2"], acItems: [{t:"Elevate popover layer above z-index 4",done:false},{t:"Check forced-colors border visibility",done:false}], deps: [], sessions: ["c1840d33"], cp: {CP0:"skip",CP1:"skip"} },
+
+        // Feature 4: Violet (COMPLETED — Auto-collapsed by default!)
+        { id: "S1-170", sprint: "S1", feature: "context-pool-v2", type: "story", title: "Implement SHA-256 mtime freshness invalidation", state: "done", pts: 5, role: "backend-engineer", ac: ["3/3"], acItems: [{t:"Invalidate on file mtime/size/hash change",done:true},{t:"Secret pattern scanner rejects tokens",done:true},{t:"100% unit tests passing",done:true}], deps: [], sessions: ["e5f1a920"], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-171", sprint: "S1", feature: "context-pool-v2", type: "task", title: "Prefix-first deterministic KV Context Pack builder", state: "done", pts: 3, role: "backend-engineer", ac: ["2/2"], acItems: [{t:"Sort entries deterministically",done:true},{t:"Enforce maxTokens budget ceiling",done:true}], deps: ["S1-170"], sessions: ["e5f1a920","1b7d42cc"], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-172", sprint: "S1", feature: "context-pool-v2", type: "task", title: "Code review & 5-pillar security audit for context pool", state: "done", pts: 2, role: "code-reviewer", ac: ["2/2"], acItems: [{t:"No secret leakage vectors",done:true},{t:"Atomic lock verified",done:true}], deps: ["S1-171"], sessions: ["1b7d42cc"], cp: {CP0:"pass",CP1:"pass"} },
+
+        // Feature 5: Amber (PLANNED — Backlog/Ready only!)
+        { id: "S1-195", sprint: "S1", feature: "team-yaml-schema", type: "spike", title: "Design workflow.boardColumns schema & sync compiler validation", state: "ready", pts: 2, role: "architect", ac: ["0/2"], acItems: [{t:"Validate every canonical state maps to exactly one column",done:false},{t:"Fallback gracefully to Grouped preset on invalid YAML",done:false}], deps: [], sessions: ["88f02b44"], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S1-196", sprint: "S1", feature: "team-yaml-schema", type: "story", title: "Expose compiled boardColumns via /api/board endpoint", state: "backlog", pts: 3, role: "backend-engineer", ac: ["0/2"], acItems: [{t:"Read compiled preset from team config",done:false},{t:"Preserve backwards compatibility",done:false}], deps: ["S1-195"], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+
+        // Unassigned / General (Legacy items without feature tag — capped Done history!)
+        { id: "BUG-15", sprint: "S1", feature: null, type: "bug", sev: "S3", title: "Normalize trailing slash on Windows workspace paths", state: "ready", pts: 1, role: "backend-engineer", ac: ["0/1"], acItems: [{t:"Match C:\\foo and c:/foo consistently",done:false}], deps: [], sessions: [], cp: {CP0:"skip",CP1:"skip"} },
+        { id: "S1-140", sprint: "S1", feature: null, type: "task", title: "Tighten sidebar scrollbar contrast in Light Paper theme", state: "done", pts: 1, role: "frontend-engineer", ac: ["1/1"], acItems: [{t:"Verify 3:1 thumb contrast",done:true}], deps: [], sessions: [], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-139", sprint: "S1", feature: null, type: "task", title: "Add unit test for doctor missing-hook detection", state: "done", pts: 2, role: "qa-validator", ac: ["2/2"], acItems: [{t:"Cover Claude & Copilot hooks",done:true},{t:"Assert exit code 0",done:true}], deps: [], sessions: [], cp: {CP0:"pass",CP1:"pass"} },
+        { id: "S1-138", sprint: "S1", feature: null, type: "task", title: "Refresh model index pricing metadata for Q4 release", state: "done", pts: 2, role: "model-specialist", ac: ["1/1"], acItems: [{t:"Layer 0 + Layer 2 deterministic merge",done:true}], deps: [], sessions: [], cp: {CP0:"pass",CP1:"pass"} }
+      ];
+
+      // Add extra historical Done items for Unassigned / General capping demonstration
+      const HISTORY_TITLES = [
+        "Lock atomic write retry jitter for board.json",
+        "Add keyboard shortcut '/' to focus board search",
+        "Render empty-state CTA in Doctor panel",
+        "Scope usage insights KPI strip to embed=1 IDE",
+        "Migrate modal inspector to native <dialog closedby='any'>",
+        "Add CSV-safe escaping in telemetry exporter",
+        "Guard against missing mockupsDir during project scan",
+        "Preserve scroll position across SSE live refreshes",
+        "Enforce 44px touch targets on coarse pointers",
+        "Sync extension VSIX filename dynamically from package.json",
+        "Display compact handoff badge on pending task splits",
+        "Validate SemVer lockstep across root, web & extension",
+        "Strip edit/write tools from orchestrator compiled profile",
+        "Add forced-colors high-contrast outline tokens",
+        "Deduplicate Claude Code subagent spawn timestamps",
+        "Cache model lookup table across sync passes",
+        "Format token counts with tabular-nums alignment",
+        "Cap SSE reconnect backoff at 15 seconds"
+      ];
+
+      const EXTRA_HISTORY = HISTORY_TITLES.map((title, idx) => ({
+        id: "S1-" + (120 + idx),
+        sprint: "S1",
+        feature: null,
+        type: idx % 5 === 0 ? "bug" : "task",
+        sev: idx % 5 === 0 ? "S3" : undefined,
+        title,
+        state: "done",
+        pts: (idx % 3) + 1,
+        role: idx % 2 === 0 ? "backend-engineer" : "frontend-engineer",
+        ac: ["1/1"],
+        acItems: [{ t: "Verified in CI smoke suite", done: true }],
+        deps: [],
+        sessions: [],
+        cp: { CP0: "pass", CP1: "pass" }
+      }));
+
+      const TESTRUNS = [
+        { id: "TR-043", status: "running", build: "v0.19.0-dev", suite: "smoke", actor: "qa-validator", CP0: "pass", CP1: "run", items: ["S1-188", "BUG-12"], note: "Awaiting final Web Studio build check after S1-186 UX sign-off." },
+        { id: "TR-042", status: "passed",  build: "v0.18.4",     suite: "full",  actor: "qa-validator", CP0: "pass", CP1: "pass", items: ["S1-170", "S1-171", "S1-172", "S1-194"], note: "All 428 unit tests + Vite bundle passed cleanly." }
+      ];
+
+      const STATE_LABEL = {
+        backlog: "Backlog", ready: "Ready", design: "Plan",
+        dev: "Dev", test: "Test", blocked: "Blocked", done: "Done"
+      };
+      const DONE_CAP = 3;
+
+      /* =====================================================================
+         3. APPLICATION STATE
+         ===================================================================== */
+      const state = {
+        view: "swimlanes",       // swimlanes | kanban | list
+        preset: "grouped",       // grouped | classic | custom
+        scenario: "active",      // active | large | empty
+        density: "comfortable",  // comfortable | compact
+        sprint: "S1",            // S1 | S2 | ALL
+        search: "",
+        quickFilter: "all",      // all | blocked | active | ready | qa | handoff
+        featureFilter: "all",
+        roleFilter: "all",
+        coverStage: "all",
+        coverTab: "board",
+        sideTab: "inspector",
+        selectedId: "S1-186",
+        criticalPath: false,
+        collapsedLanes: new Set(["context-pool-v2"]), // Completed auto-collapsed!
+        expandedDoneCells: new Set(),
+        headerCompact: false,
+        lastScrollKey: ""
+      };
+
+      function getDataset() {
+        if (state.scenario === "empty") {
+          return {
+            features: {},
+            items: BASE_ITEMS.slice(0, 14).concat(EXTRA_HISTORY.slice(0, 8)).map(it => ({
+              ...it,
+              feature: null
+            }))
+          };
+        }
+        let items = BASE_ITEMS.concat(EXTRA_HISTORY);
+        if (state.scenario === "large") {
+          const bulk = [];
+          for (let i = 1; i <= 218; i++) {
+            bulk.push({
+              id: "H-" + String(i).padStart(3, "0"),
+              sprint: "S1",
+              feature: i % 11 === 0 ? "context-pool-v2" : null,
+              type: "task",
+              title: "Historical completed task #" + i + " — archived sprint deliverable",
+              state: "done",
+              pts: 1,
+              role: i % 2 === 0 ? "backend-engineer" : "frontend-engineer",
+              ac: ["1/1"],
+              acItems: [{ t: "Passed legacy QA run", done: true }],
+              deps: [],
+              sessions: [],
+              cp: { CP0: "pass", CP1: "pass" }
+            });
+          }
+          items = items.concat(bulk);
+        }
+        return { features: BASE_FEATURES, items };
+      }
+
+      /* =====================================================================
+         4. HELPERS & RENDERING UTILITIES
+         ===================================================================== */
+      function esc(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function getColorSet(colorKey) {
+        return FEATURE_COLORS[colorKey] || FEATURE_COLORS.slate;
+      }
+
+      function effectiveState(item, preset) {
+        if (item.state === "blocked" && preset.inlineBlocked) {
+          return item.blockedFrom || "dev";
+        }
+        return item.state;
+      }
+
+      function findColumnForItem(item, preset) {
+        const eff = effectiveState(item, preset);
+        return preset.columns.find(c => c.states.includes(eff)) || preset.columns[0];
+      }
+
+      function showToast(title, detail) {
+        const region = document.getElementById("toastRegion");
+        const el = document.createElement("div");
+        el.className = "toast";
+        el.innerHTML =
+          '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;margin-top:2px;color:var(--accent-text)" aria-hidden="true">' +
+          '<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/>' +
+          '<path d="M8 5v3.5M8 11h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' +
+          '<div><strong>' + esc(title) + '</strong><span>' + esc(detail) + '</span></div>';
+        region.innerHTML = "";
+        region.appendChild(el);
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => { el.remove(); }, 4200);
+      }
+
+      function getFilteredItems(dataset) {
+        const q = state.search.trim().toLowerCase();
+        return dataset.items.filter(it => {
+          if (state.sprint !== "ALL" && it.sprint !== state.sprint) return false;
+          if (state.featureFilter !== "all") {
+            const slug = it.feature || "__unassigned__";
+            if (slug !== state.featureFilter) return false;
+          }
+          if (state.roleFilter !== "all" && it.role !== state.roleFilter) return false;
+          if (state.quickFilter === "blocked" && it.state !== "blocked") return false;
+          if (state.quickFilter === "active" && !["design", "dev", "test"].includes(it.state)) return false;
+          if (state.quickFilter === "ready" && it.state !== "ready") return false;
+          if (state.quickFilter === "qa" && !it.qaBlocked) return false;
+          if (state.quickFilter === "handoff" && !it.handoff) return false;
+          if (q) {
+            const fTitle = it.feature && dataset.features[it.feature] ? dataset.features[it.feature].title : "unassigned general";
+            const hay = (it.id + " " + it.title + " " + it.role + " " + it.type + " " + fTitle).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function computeLaneMeta(slug, laneItems, allDatasetItems, featuresMap) {
+        const isUnassigned = slug === "__unassigned__";
+        const feat = isUnassigned ? null : featuresMap[slug];
+        const colorKey = feat ? feat.color : "slate";
+        const totalPts = laneItems.reduce((s, i) => s + (i.pts || 0), 0);
+        const doneItems = laneItems.filter(i => i.state === "done");
+        const donePts = doneItems.reduce((s, i) => s + (i.pts || 0), 0);
+        const hasBlocked = laneItems.some(i => i.state === "blocked");
+        const hasActive = laneItems.some(i => ["design", "dev", "test"].includes(i.state));
+        const allDone = laneItems.length > 0 && doneItems.length === laneItems.length;
+
+        let status = "planned", statusLabel = "Planned", orderRank = 1;
+        if (isUnassigned) { status = "general"; statusLabel = "General"; orderRank = 3; }
+        else if (hasBlocked) { status = "blocked"; statusLabel = "Blocked"; orderRank = 0; }
+        else if (hasActive) { status = "active"; statusLabel = "Active"; orderRank = 0; }
+        else if (allDone) { status = "completed"; statusLabel = "Completed"; orderRank = 2; }
+
+        // Count items belonging to this feature in OTHER sprints
+        const otherSprintMap = {};
+        if (state.sprint !== "ALL") {
+          for (const it of allDatasetItems) {
+            const itSlug = it.feature || "__unassigned__";
+            if (itSlug === slug && it.sprint !== state.sprint) {
+              otherSprintMap[it.sprint] = (otherSprintMap[it.sprint] || 0) + 1;
+            }
+          }
+        }
+        const otherEntries = Object.entries(otherSprintMap);
+        const otherCount = otherEntries.reduce((s, [, n]) => s + n, 0);
+        const otherHint = otherEntries.map(([sp, n]) => "+" + n + " in " + sp).join(" · ");
+
+        return {
+          slug,
+          isUnassigned,
+          title: feat ? feat.title : "Unassigned / General",
+          colorKey,
+          colors: getColorSet(colorKey),
+          sessions: feat ? (feat.sessions || []) : [],
+          totalCount: laneItems.length,
+          doneCount: doneItems.length,
+          totalPts,
+          donePts,
+          pct: totalPts > 0 ? Math.round((donePts / totalPts) * 100) : 0,
+          status,
+          statusLabel,
+          orderRank,
+          otherCount,
+          otherHint,
+          items: laneItems
+        };
+      }
+
+      /* =====================================================================
+         5. RENDER: HEADER, KPIs, FILTERS, BANNERS
+         ===================================================================== */
+      function renderHeaderAndKpis(dataset) {
+        const sprintItems = dataset.items.filter(i => state.sprint === "ALL" || i.sprint === state.sprint);
+        const totalPts = sprintItems.reduce((s, i) => s + (i.pts || 0), 0);
+        const ptsBy = st => sprintItems.filter(i => i.state === st).reduce((s, i) => s + (i.pts || 0), 0);
+        const donePts = ptsBy("done");
+        const pct = totalPts ? Math.round((donePts / totalPts) * 100) : 0;
+
+        const goalTexts = {
+          S1: "Ship Feature Swimlanes, multi-session feature lineage & configurable column presets.",
+          S2: "Planned follow-on polish: pinned lane ordering, Markdown export & token sparklines.",
+          ALL: "Viewing combined Sprint S1 + S2 scope across all registered features."
+        };
+        document.getElementById("sprintGoalText").textContent = goalTexts[state.sprint] || goalTexts.S1;
+        document.getElementById("velocitySummary").innerHTML = "<strong>" + donePts + " / " + totalPts + " pts</strong> completed (" + pct + "%) · " + sprintItems.length + " items";
+        const compactVel = document.getElementById("compactVelPill");
+        if (compactVel) compactVel.textContent = donePts + "/" + totalPts + "p (" + pct + "%)";
+
+        const track = document.getElementById("velocityTrack");
+        track.setAttribute("aria-valuenow", String(pct));
+        const segs = [
+          ["sp-seg-done", donePts],
+          ["sp-seg-test", ptsBy("test")],
+          ["sp-seg-dev", ptsBy("dev")],
+          ["sp-seg-design", ptsBy("design")],
+          ["sp-seg-blocked", ptsBy("blocked")],
+          ["sp-seg-ready", ptsBy("ready") + ptsBy("backlog")]
+        ];
+        track.innerHTML = segs
+          .filter(([, p]) => p > 0 && totalPts > 0)
+          .map(([cls, p]) => '<div class="sp-seg ' + cls + '" style="width:' + ((p / totalPts) * 100).toFixed(2) + '%"></div>')
+          .join("");
+
+        const cnt = fn => sprintItems.filter(fn).length;
+        const pts = fn => sprintItems.filter(fn).reduce((s, i) => s + (i.pts || 0), 0);
+        const qaCount = cnt(i => i.qaBlocked);
+        const qaBtn = document.getElementById("qaGateBtn");
+        qaBtn.classList.toggle("is-clear", qaCount === 0);
+        document.getElementById("qaGateLabel").textContent = qaCount ? ("QA Gate · " + qaCount + " Pending") : "QA Gate · Clear";
+
+        const kpis = [
+          { key: "all",     lbl: "Total",       val: sprintItems.length,                                pts: totalPts + " pts", cls: "" },
+          { key: "active",  lbl: "In Progress", val: cnt(i => ["design","dev","test"].includes(i.state)), pts: pts(i => ["design","dev","test"].includes(i.state)) + " pts", cls: "kpi-dev" },
+          { key: "blocked", lbl: "Blocked",     val: cnt(i => i.state === "blocked"),                    pts: pts(i => i.state === "blocked") + " pts", cls: "kpi-err" },
+          { key: "qa",      lbl: "QA Gate",     val: qaCount,                                            pts: "pending", cls: "kpi-warn" },
+          { key: "handoff", lbl: "Handoffs",    val: cnt(i => !!i.handoff),                              pts: "briefs", cls: "kpi-ok", last: true }
+        ];
+        document.getElementById("kpiStrip").innerHTML = kpis.map(k =>
+          '<button type="button" class="kpi-card ' + (k.last ? "kpi-card-last" : "") + '" data-kpi="' + k.key + '" aria-pressed="' + (state.quickFilter === k.key) + '">' +
+          '<span class="kpi-lbl">' + k.lbl + '</span>' +
+          '<span class="kpi-val-row"><b class="' + k.cls + '">' + k.val + '</b><span class="kpi-pts">' + k.pts + '</span></span>' +
+          '</button>'
+        ).join("");
+      }
+
+      function renderFilters(dataset, filtered) {
+        const chips = [
+          { id: "all", label: "All" },
+          { id: "active", label: "In Progress" },
+          { id: "blocked", label: "Blocked" },
+          { id: "ready", label: "Ready" },
+          { id: "qa", label: "QA Pending" },
+          { id: "handoff", label: "Handoffs" }
+        ];
+        document.getElementById("quickChips").innerHTML = chips.map(c =>
+          '<button type="button" class="board-filter-chip" data-chip="' + c.id + '" aria-pressed="' + (state.quickFilter === c.id) + '">' + c.label + '</button>'
+        ).join("");
+
+        const featSel = document.getElementById("featureFilter");
+        const featOpts = ['<option value="all">All Features</option>'];
+        for (const f of Object.values(dataset.features)) {
+          featOpts.push('<option value="' + esc(f.slug) + '">' + esc(f.title) + '</option>');
+        }
+        featOpts.push('<option value="__unassigned__">Unassigned / General</option>');
+        featSel.innerHTML = featOpts.join("");
+        featSel.value = state.featureFilter;
+        if (featSel.value !== state.featureFilter) { state.featureFilter = "all"; featSel.value = "all"; }
+
+        const roles = Array.from(new Set(dataset.items.map(i => i.role))).sort();
+        const roleSel = document.getElementById("roleFilter");
+        roleSel.innerHTML = '<option value="all">All Roles</option>' + roles.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join("");
+        roleSel.value = state.roleFilter;
+
+        document.getElementById("searchClearBtn").hidden = !state.search;
+        document.getElementById("matchCountText").textContent = filtered.length + " item" + (filtered.length === 1 ? "" : "s");
+        const dirty = state.search || state.quickFilter !== "all" || state.featureFilter !== "all" || state.roleFilter !== "all" || state.sprint !== "S1";
+        document.getElementById("resetFiltersBtn").hidden = !dirty;
+
+        // Banners
+        const banners = [];
+        if (state.scenario === "empty") {
+          banners.push(
+            '<div class="migration-banner" role="note">' +
+            '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;margin-top:2px;color:var(--accent-text)" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 7v4M8 4.8h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' +
+            '<div><strong>No features registered yet — legacy board mode active.</strong> Existing items render safely inside <em>Unassigned / General</em> with capped Done history. Add a feature tag via <code>board add --feature &lt;slug&gt;</code> or <code>board { op: "feature" }</code> to unlock color-coded swimlanes and cross-session lineage automatically.</div>' +
+            '</div>'
+          );
+        }
+        if (state.featureFilter !== "all") {
+          const f = dataset.features[state.featureFilter];
+          const label = f ? f.title : "Unassigned / General";
+          const cols = getColorSet(f ? f.color : "slate");
+          banners.push(
+            '<div class="focus-banner">' +
+            '<span class="focus-banner-left"><span class="lane-swatch" style="--lane-color:' + cols.c + '"></span>' +
+            '<span>Focused on feature: <strong>' + esc(label) + '</strong> (' + (state.sprint === "ALL" ? "All Sprints" : "Sprint " + esc(state.sprint)) + ')</span></span>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="clearFeatureFocusBtn">Clear focus</button>' +
+            '</div>'
+          );
+        }
+        if (state.criticalPath) {
+          banners.push(
+            '<div class="cp-banner">' +
+            '<span><strong>Critical Path Highlight:</strong> S1-186 &rarr; S1-187 &rarr; S1-188 &nbsp;|&nbsp; BUG-12 blocks S1-191 (cross-lane dependency)</span>' +
+            '<span class="mono" style="font-size:11px">4 items on critical chain</span>' +
+            '</div>'
+          );
+        }
+        document.getElementById("dynamicBanners").innerHTML = banners.join("");
+        const clearFocusBtn = document.getElementById("clearFeatureFocusBtn");
+        if (clearFocusBtn) clearFocusBtn.addEventListener("click", () => { state.featureFilter = "all"; render(); });
+      }
+
+      /* =====================================================================
+         6. RENDER: SHARED CARD COMPONENT
+         ===================================================================== */
+      function renderCard(item, dataset, preset, opts) {
+        opts = opts || {};
+        const feat = item.feature ? dataset.features[item.feature] : null;
+        const colors = getColorSet(feat ? feat.color : "slate");
+        const isSel = state.selectedId === item.id;
+        const isBlocked = item.state === "blocked";
+        const badges = [];
+
+        if (item.type === "bug" && item.sev) {
+          badges.push('<span class="badge b-sev-' + item.sev.toLowerCase() + '">' + esc(item.sev) + '</span>');
+        } else {
+          badges.push('<span class="badge b-type">' + esc(item.type) + '</span>');
+        }
+        if (isBlocked) {
+          const fromTxt = preset.inlineBlocked ? (" · from " + esc(STATE_LABEL[item.blockedFrom || "dev"])) : "";
+          badges.push('<span class="badge b-blocked">Blocked' + fromTxt + '</span>');
+        } else if (item.state === "ready" && (preset.id !== "classic")) {
+          badges.push('<span class="badge b-ready">Ready</span>');
+        }
+        if (item.qaBlocked) {
+          badges.push('<span class="badge b-qa">QA Pending</span>');
+        }
+        if (item.handoff) {
+          badges.push('<span class="badge b-handoff">Handoff</span>');
+        }
+        if (state.criticalPath && item.critical) {
+          badges.push('<span class="badge b-cp">' + (item.blocks ? ("Blocks " + item.blocks.length) : "Critical") + '</span>');
+        }
+
+        const featChip = opts.showFeatureChip && feat
+          ? '<span class="k-feat-chip" style="--lane-color:' + colors.c + ';--lane-fg:' + colors.fg + '"><i class="feat-dot"></i>' + esc(feat.title.split("&")[0].trim()) + '</span>'
+          : "";
+
+        return (
+          '<button type="button" class="k-card ' +
+            (isSel ? "is-selected " : "") +
+            (isBlocked ? "is-blocked-card " : "") +
+            (state.criticalPath && item.critical ? "is-cp-card " : "") + '" ' +
+            'style="--lane-color:' + colors.c + ';--lane-card-tint:' + colors.card + ';" ' +
+            'data-item-id="' + esc(item.id) + '" aria-pressed="' + isSel + '">' +
+            '<span class="k-card-top">' +
+              '<span class="k-id">' + esc(item.id) + '</span>' +
+              (state.sprint === "ALL" ? '<span class="badge b-type">' + esc(item.sprint) + '</span>' : '') +
+              '<span class="k-pts">' + item.pts + 'p</span>' +
+            '</span>' +
+            '<span class="k-title">' + esc(item.title) + '</span>' +
+            '<span class="k-meta">' + badges.join("") + featChip + '</span>' +
+            '<span class="k-meta">' +
+              '<span class="k-role-label">' + esc(item.role) + '</span>' +
+              (item.ac ? '<span class="k-ac-chip">AC ' + esc(item.ac[0]) + '</span>' : '') +
+            '</span>' +
+          '</button>'
+        );
+      }
+
+      /* =====================================================================
+         7. RENDER: 2-TIER / 1-TIER MATRIX COLUMN HEADER
+         ===================================================================== */
+      function getEffectiveGroups(preset) {
+        if (preset.groups && preset.groups.length) return preset.groups;
+        return preset.columns.map(c => ({
+          id: c.id + "_grp",
+          label: c.label,
+          theme: c.isBlockedCol ? "is-blocked-col" : "",
+          cols: [c.id],
+          isFlat: true
+        }));
+      }
+
+      function renderMatrixHeader(preset, items) {
+        const colCounts = {};
+        for (const c of preset.columns) colCounts[c.id] = { n: 0, pts: 0 };
+        for (const it of items) {
+          const col = findColumnForItem(it, preset);
+          colCounts[col.id].n++;
+          colCounts[col.id].pts += (it.pts || 0);
+        }
+
+        const groups = getEffectiveGroups(preset);
+        return '<div class="matrix-head" role="row">' +
+          groups.map(grp => {
+            if (grp.cols.length === 1) {
+              const col = preset.columns.find(c => c.id === grp.cols[0]);
+              const ct = colCounts[col.id];
+              const innerCls = grp.isFlat ? "col-head-flat" : "col-head-top-standalone";
+              return (
+                '<div class="col-group-head ' + (grp.theme || "") + (col.isBlockedCol ? " is-blocked-col" : "") + '" role="columnheader">' +
+                  '<div class="' + innerCls + (col.isBlockedCol ? " is-blocked-col" : "") + '">' +
+                    '<span class="col-title-text"><i class="dot-swatch" style="background:' + col.dot + '"></i>' + esc(col.label) + '</span>' +
+                    '<span class="col-counts"><span class="cnt-pill">' + ct.n + '</span>' + (grp.isFlat ? '' : '<span class="cnt-pill pts">' + ct.pts + 'p</span>') + '</span>' +
+                  '</div>' +
+                '</div>'
+              );
+            }
+            const gN = grp.cols.reduce((s, id) => s + colCounts[id].n, 0);
+            const gPts = grp.cols.reduce((s, id) => s + colCounts[id].pts, 0);
+            const subHtml = grp.cols.map(cid => {
+              const col = preset.columns.find(c => c.id === cid);
+              const ct = colCounts[cid];
+              return (
+                '<div class="col-head-sub ' + (grp.theme || "") + '" role="columnheader">' +
+                  '<span class="col-title-text"><i class="dot-swatch" style="background:' + col.dot + '"></i>' + esc(col.label) + '</span>' +
+                  '<span class="col-counts"><span class="cnt-pill">' + ct.n + '</span></span>' +
+                '</div>'
+              );
+            }).join("");
+            return (
+              '<div class="col-group-head ' + (grp.theme || "") + '">' +
+                '<div class="col-head-super ' + (grp.theme || "") + '">' +
+                  '<span>' + esc(grp.label) + '</span>' +
+                  '<span class="col-counts"><span class="cnt-pill">' + gN + '</span><span class="cnt-pill pts">' + gPts + 'p</span></span>' +
+                '</div>' +
+                '<div class="col-group-sub-row" style="--sub-cols:' + grp.cols.length + ';">' + subHtml + '</div>' +
+              '</div>'
+            );
+          }).join("") +
+        '</div>';
+      }
+
+      /* =====================================================================
+         8. RENDER: SWIMLANES | KANBAN | LIST + MOBILE ACCORDION
+         ===================================================================== */
+      function buildLanes(dataset, filtered) {
+        const grouped = new Map();
+        for (const it of filtered) {
+          const slug = it.feature || "__unassigned__";
+          if (!grouped.has(slug)) grouped.set(slug, []);
+          grouped.get(slug).push(it);
+        }
+        // Keep lanes sorted: Active/Blocked (0) -> Planned (1) -> Completed (2) -> Unassigned (3)
+        const lanes = Array.from(grouped.entries()).map(([slug, items]) =>
+          computeLaneMeta(slug, items, dataset.items, dataset.features)
+        );
+        lanes.sort((a, b) => a.orderRank - b.orderRank || b.totalCount - a.totalCount || a.title.localeCompare(b.title));
+        return lanes;
+      }
+
+      function renderSessionPill(lane) {
+        if (!lane.sessions.length) return "";
+        const liveSession = lane.sessions.find(s => s.live);
+        const latest = liveSession || lane.sessions[0];
+        const countLabel = lane.sessions.length + " session" + (lane.sessions.length === 1 ? "" : "s");
+        if (liveSession) {
+          return '<button type="button" class="session-pill is-live" data-jump-session="' + esc(liveSession.id) + '" data-jump-ide="' + esc(liveSession.ide) + '" title="Jump to live session in Live Studio">' +
+            '<span class="live-dot" aria-hidden="true"></span>' +
+            '<span>' + esc(countLabel) + ' · Live</span></button>';
+        }
+        return '<button type="button" class="session-pill" data-jump-session="' + esc(latest.id) + '" data-jump-ide="' + esc(latest.ide) + '" title="Jump to last session in Live Studio">' +
+          '<span>' + esc(countLabel) + ' · ' + esc(latest.ago) + '</span></button>';
+      }
+
+      function renderColumnBackdrop(preset) {
+        const groups = getEffectiveGroups(preset);
+        return '<div class="board-column-backdrop" aria-hidden="true">' +
+          groups.map(grp =>
+            '<div class="backdrop-parent-col ' + (grp.theme || "") + '" style="--sub-cols:' + grp.cols.length + ';">' +
+              grp.cols.map(() => '<div class="backdrop-sub-col"></div>').join("") +
+            '</div>'
+          ).join("") +
+        '</div>';
+      }
+
+      function renderSwimlanesView(dataset, filtered, preset) {
+        const lanes = buildLanes(dataset, filtered);
+        if (!lanes.length) {
+          return '<div class="card empty-state"><h3>No matching items</h3><p>Try widening your search query, feature filter, or sprint selector.</p><button type="button" class="btn" id="emptyResetBtn">Reset Filters</button></div>';
+        }
+
+        // Unified Single Board: continuous vertical parent columns + horizontal swimlane dividers
+        const effGroups = getEffectiveGroups(preset);
+        const rowsHtml = lanes.map(lane => {
+          const isCollapsed = state.collapsedLanes.has(lane.slug);
+          const statusCls = lane.status === "completed" ? "is-completed" : lane.status === "blocked" ? "is-blocked" : lane.status === "active" ? "is-active" : "is-planned";
+
+          const cellHtml = effGroups.map(grp => {
+            const innerCols = grp.cols.map(cid => {
+              const col = preset.columns.find(c => c.id === cid);
+              const cellItems = lane.items.filter(it => findColumnForItem(it, preset).id === col.id);
+              const isDoneCol = col.states.length === 1 && col.states[0] === "done";
+              const cellKey = lane.slug + "::" + col.id;
+              const expanded = state.expandedDoneCells.has(cellKey);
+              let shown = cellItems;
+              let moreBtn = "";
+              if (isDoneCol && !expanded && cellItems.length > DONE_CAP) {
+                shown = cellItems.slice(0, DONE_CAP);
+                const hiddenN = cellItems.length - DONE_CAP;
+                moreBtn = '<button type="button" class="done-expand-btn" data-expand-done="' + esc(cellKey) + '">Show ' + hiddenN + ' earlier done item' + (hiddenN === 1 ? "" : "s") + '</button>';
+              } else if (isDoneCol && expanded && cellItems.length > DONE_CAP) {
+                moreBtn = '<button type="button" class="done-expand-btn" data-collapse-done="' + esc(cellKey) + '">Collapse earlier done</button>';
+              }
+              const inner = shown.length
+                ? shown.map(it => renderCard(it, dataset, preset)).join("") + moreBtn
+                : '<span class="cell-empty-mark" aria-hidden="true">&mdash;</span>';
+              return '<div class="lane-cell">' + inner + '</div>';
+            }).join("");
+            return '<div class="lane-group-slot" style="--sub-cols:' + grp.cols.length + ';">' + innerCols + '</div>';
+          }).join("");
+
+          const sprintBtn = lane.otherCount > 0
+            ? '<button type="button" class="sprint-span-pill" data-expand-feature-sprints="' + esc(lane.slug) + '" title="Show this feature across all sprints">' + esc(lane.otherHint) + '</button>'
+            : "";
+
+          const focusBtn = !lane.isUnassigned
+            ? '<button type="button" class="btn btn-ghost btn-sm" data-focus-feature="' + esc(lane.slug) + '">' + (state.featureFilter === lane.slug ? "Unfocus" : "Focus") + '</button>'
+            : "";
+
+          return (
+            '<section class="swimlane-band ' + (isCollapsed ? "is-collapsed " : "") + (lane.status === "completed" ? "is-completed" : "") + '" ' +
+              'style="--lane-color:' + lane.colors.c + ';--lane-fg:' + lane.colors.fg + ';--lane-tint:' + lane.colors.tint + ';--lane-card-tint:' + lane.colors.card + ';" ' +
+              'aria-label="' + esc(lane.title) + ' swimlane">' +
+              '<div class="swimlane-header">' +
+                '<div class="lane-head-left">' +
+                  '<button type="button" class="lane-toggle-btn" data-toggle-lane="' + esc(lane.slug) + '" aria-expanded="' + (!isCollapsed) + '">' +
+                    '<span class="lane-chevron" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' +
+                    '<span class="lane-swatch" aria-hidden="true"></span>' +
+                    '<span class="lane-title">' + esc(lane.title) + '</span>' +
+                  '</button>' +
+                  '<span class="lane-status-pill ' + statusCls + '">' + esc(lane.statusLabel) + '</span>' +
+                  '<span class="lane-collapsed-summary">' + lane.doneCount + '/' + lane.totalCount + ' done · ' + lane.totalPts + ' pts</span>' +
+                '</div>' +
+                '<div class="lane-head-right">' +
+                  '<span class="lane-progress" title="Feature completion by story points">' +
+                    '<span class="lane-prog-track"><span class="lane-prog-fill" style="width:' + lane.pct + '%"></span></span>' +
+                    '<span>' + lane.doneCount + '/' + lane.totalCount + ' · ' + lane.donePts + '/' + lane.totalPts + 'p</span>' +
+                  '</span>' +
+                  renderSessionPill(lane) +
+                  sprintBtn +
+                  focusBtn +
+                '</div>' +
+              '</div>' +
+              '<div class="swimlane-cells">' + cellHtml + '</div>' +
+            '</section>'
+          );
+        }).join("");
+
+        // Fold 7 Cover (< 640px) Stacked Feature Accordions
+        const stageItemsFilter = it => {
+          if (state.coverStage === "all") return true;
+          return findColumnForItem(it, preset).id === state.coverStage;
+        };
+        const accHtml = lanes.map(lane => {
+          const isCollapsed = state.collapsedLanes.has(lane.slug);
+          const shownItems = lane.items.filter(stageItemsFilter);
+          const doneOnly = shownItems.filter(i => i.state === "done");
+          const nonDone = shownItems.filter(i => i.state !== "done");
+          const cellKey = lane.slug + "::acc-done";
+          const exp = state.expandedDoneCells.has(cellKey);
+          const visDone = exp ? doneOnly : doneOnly.slice(0, DONE_CAP);
+          const statusCls = lane.status === "completed" ? "is-completed" : lane.status === "blocked" ? "is-blocked" : lane.status === "active" ? "is-active" : "is-planned";
+
+          let bodyHtml = nonDone.concat(visDone).map(it => renderCard(it, dataset, preset)).join("");
+          if (!exp && doneOnly.length > DONE_CAP) {
+            bodyHtml += '<button type="button" class="done-expand-btn" data-expand-done="' + esc(cellKey) + '">Show ' + (doneOnly.length - DONE_CAP) + ' earlier done</button>';
+          }
+          if (!bodyHtml) {
+            bodyHtml = '<span class="cell-empty-mark" style="padding:10px 0;">No items in this stage</span>';
+          }
+
+          return (
+            '<section class="acc-lane ' + (isCollapsed ? "is-collapsed" : "") + '" ' +
+              'style="--lane-color:' + lane.colors.c + ';--lane-fg:' + lane.colors.fg + ';--lane-tint:' + lane.colors.tint + ';--lane-card-tint:' + lane.colors.card + ';">' +
+              '<div class="acc-lane-head">' +
+                '<div class="acc-lane-head-row">' +
+                  '<button type="button" class="lane-toggle-btn" data-toggle-lane="' + esc(lane.slug) + '" aria-expanded="' + (!isCollapsed) + '">' +
+                    '<span class="lane-chevron" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' +
+                    '<span class="lane-swatch" aria-hidden="true"></span>' +
+                    '<span class="lane-title">' + esc(lane.title) + '</span>' +
+                  '</button>' +
+                  '<span class="lane-status-pill ' + statusCls + '">' + esc(lane.doneCount) + '/' + esc(lane.totalCount) + '</span>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+                  renderSessionPill(lane) +
+                  (lane.otherCount > 0 ? '<button type="button" class="sprint-span-pill" data-expand-feature-sprints="' + esc(lane.slug) + '">' + esc(lane.otherHint) + '</button>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="acc-lane-body">' + bodyHtml + '</div>' +
+            '</section>'
+          );
+        }).join("");
+
+        return (
+          '<div class="swimlane-scroll desktop-only-matrix" role="region" tabindex="0" aria-label="Unified agile board with continuous vertical columns and horizontal feature swimlanes">' +
+            '<div class="unified-board" style="--matrix-min-w:' + preset.minWidth + 'px;--group-grid-tpl:' + preset.groupGridTemplate + ';--col-gap:' + preset.colGap + ';">' +
+              renderMatrixHeader(preset, filtered) +
+              '<div class="unified-board-body">' +
+                renderColumnBackdrop(preset) +
+                '<div class="swimlane-rows">' + rowsHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="accordion-stack mobile-accordion-only">' + accHtml + '</div>'
+        );
+      }
+
+      function renderKanbanView(dataset, filtered, preset) {
+        if (!filtered.length) {
+          return '<div class="card empty-state"><h3>No matching items</h3><button type="button" class="btn" id="emptyResetBtn">Reset Filters</button></div>';
+        }
+        const effGroups = getEffectiveGroups(preset);
+        const colsHtml = effGroups.map(grp => {
+          const innerCols = grp.cols.map(cid => {
+            const col = preset.columns.find(c => c.id === cid);
+            const items = filtered.filter(it => findColumnForItem(it, preset).id === col.id);
+            const isDone = col.states.length === 1 && col.states[0] === "done";
+            const cellKey = "kanban::" + col.id;
+            const exp = state.expandedDoneCells.has(cellKey);
+            const shown = isDone && !exp && items.length > 6 ? items.slice(0, 6) : items;
+            let extra = "";
+            if (isDone && !exp && items.length > 6) {
+              extra = '<button type="button" class="done-expand-btn" data-expand-done="' + esc(cellKey) + '">Show ' + (items.length - 6) + ' earlier done</button>';
+            } else if (isDone && exp && items.length > 6) {
+              extra = '<button type="button" class="done-expand-btn" data-collapse-done="' + esc(cellKey) + '">Collapse earlier done</button>';
+            }
+            return '<div class="kanban-col-body">' +
+              (shown.length ? shown.map(it => renderCard(it, dataset, preset, { showFeatureChip: true })).join("") + extra : '<span class="cell-empty-mark">Empty</span>') +
+            '</div>';
+          }).join("");
+          return '<div class="lane-group-slot" style="--sub-cols:' + grp.cols.length + ';">' + innerCols + '</div>';
+        }).join("");
+
+        return (
+          '<div class="kanban-scroll" role="region" tabindex="0" aria-label="Kanban board honoring ' + esc(preset.label) + ' preset">' +
+            '<div class="unified-board" style="--matrix-min-w:' + preset.minWidth + 'px;--group-grid-tpl:' + preset.groupGridTemplate + ';--col-gap:' + preset.colGap + ';">' +
+              renderMatrixHeader(preset, filtered) +
+              '<div class="unified-board-body">' +
+                renderColumnBackdrop(preset) +
+                '<div class="kanban-body-grid">' + colsHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+
+      function renderListView(dataset, filtered, preset) {
+        if (!filtered.length) {
+          return '<div class="card empty-state"><h3>No matching items</h3><button type="button" class="btn" id="emptyResetBtn">Reset Filters</button></div>';
+        }
+        const rows = filtered.map(it => {
+          const feat = it.feature ? dataset.features[it.feature] : null;
+          const colors = getColorSet(feat ? feat.color : "slate");
+          const col = findColumnForItem(it, preset);
+          const isSel = it.id === state.selectedId;
+          const stClass = it.state === "done" ? "b-done" : it.state === "blocked" ? "b-blocked" : it.state === "test" ? "b-qa" : it.state === "dev" ? "b-dev" : it.state === "design" ? "b-design" : it.state === "ready" ? "b-ready" : "b-idle";
+          return (
+            '<tr data-selected="' + isSel + '">' +
+              '<td><button type="button" class="issue-row-btn" data-item-id="' + esc(it.id) + '">' +
+                '<span class="k-id">' + esc(it.id) + '</span>' +
+                '<span>' + esc(it.title) + '</span>' +
+              '</button></td>' +
+              '<td><button type="button" class="k-feat-chip" style="--lane-color:' + colors.c + ';--lane-fg:' + colors.fg + '" data-focus-feature="' + esc(it.feature || "__unassigned__") + '"><i class="feat-dot"></i>' + esc(feat ? feat.title.split("&")[0].trim() : "General") + '</button></td>' +
+              '<td><span class="badge ' + stClass + '">' + esc(STATE_LABEL[it.state]) + (it.state === "blocked" ? " · " + esc(col.label) : "") + '</span></td>' +
+              '<td class="mono" style="font-size:11.5px;color:var(--text-secondary)">' + esc(it.role) + '</td>' +
+              '<td class="mono" style="font-size:11.5px;color:var(--text-secondary)">' + it.pts + 'p</td>' +
+            '</tr>'
+          );
+        }).join("");
+
+        return (
+          '<div class="list-scroll" role="region" tabindex="0" aria-label="Agile board issue list table">' +
+            '<table class="issue-table">' +
+              '<thead><tr><th>Item</th><th>Feature</th><th>State</th><th>Role</th><th>Pts</th></tr></thead>' +
+              '<tbody>' + rows + '</tbody>' +
+            '</table>' +
+          '</div>'
+        );
+      }
+
+      /* =====================================================================
+         9. RENDER: RIGHT SIDE RAIL (Inspector | Bugs | QA) & MOBILE SHEET
+         ===================================================================== */
+      function buildInspectorHtml(item, dataset, preset) {
+        if (!item) return '<div class="panel-body"><p style="color:var(--text-muted);margin:0;">Select any card to inspect feature lineage, acceptance criteria, dependencies, and QA checkpoints.</p></div>';
+        const feat = item.feature ? dataset.features[item.feature] : null;
+        const colors = getColorSet(feat ? feat.color : "slate");
+        const col = findColumnForItem(item, preset);
+        const stClass = item.state === "done" ? "b-done" : item.state === "blocked" ? "b-blocked" : item.state === "test" ? "b-qa" : item.state === "dev" ? "b-dev" : item.state === "design" ? "b-design" : item.state === "ready" ? "b-ready" : "b-idle";
+
+        const sessRows = (item.sessions || []).map(sid => {
+          const s = feat && feat.sessions ? feat.sessions.find(x => x.id === sid) : null;
+          if (!s) return "";
+          return (
+            '<button type="button" class="lineage-row" data-jump-session="' + esc(s.id) + '" data-jump-ide="' + esc(s.ide) + '">' +
+              '<span class="lineage-left">' +
+                (s.live ? '<span class="live-dot" aria-hidden="true"></span>' : '') +
+                '<span class="mono" style="font-weight:600">' + esc(s.id) + '</span>' +
+                '<span class="ide-chip ide-' + esc(s.ide) + '">' + esc(s.ide === "copilot-vscode" ? "Copilot" : s.ide === "claude-code" ? "Claude" : "Antigravity") + '</span>' +
+                '<span style="color:var(--text-muted)">' + esc(s.label) + '</span>' +
+              '</span>' +
+              '<span class="mono" style="color:' + (s.live ? "var(--status-live-fg)" : "var(--text-muted)") + ';font-size:11px">' + esc(s.ago) + '</span>' +
+            '</button>'
+          );
+        }).filter(Boolean).join("");
+
+        const acHtml = (item.acItems || []).map(a =>
+          '<li class="ac-item"><span class="ac-check ' + (a.done ? "is-done" : "") + '" aria-hidden="true">' + (a.done ? "&#10003;" : "") + '</span><span>' + esc(a.t) + '</span></li>'
+        ).join("");
+
+        const depHtml = (item.deps || []).length
+          ? '<div class="dep-row">' + item.deps.map(d => '<button type="button" class="dep-link-btn" data-select-item="' + esc(d) + '">' + esc(d) + '</button>').join("") + '</div>'
+          : '<span style="color:var(--text-muted);font-size:12px">None</span>';
+
+        const cpBadge = st => st === "pass" ? '<span class="badge b-done">Pass</span>' : st === "fail" ? '<span class="badge b-blocked">Fail</span>' : st === "run" ? '<span class="badge b-qa">Running</span>' : '<span class="badge b-idle">Pending</span>';
+
+        return (
+          '<div class="panel-body">' +
+            '<div class="insp-badges">' +
+              '<span class="k-id">' + esc(item.id) + '</span>' +
+              '<span class="badge ' + stClass + '">' + esc(STATE_LABEL[item.state]) + (item.state === "blocked" ? " (from " + esc(STATE_LABEL[item.blockedFrom || "dev"]) + ")" : "") + '</span>' +
+              (item.qaBlocked ? '<span class="badge b-qa">QA Gate Blocked</span>' : '') +
+              '<button type="button" class="k-feat-chip" style="--lane-color:' + colors.c + ';--lane-fg:' + colors.fg + '" data-focus-feature="' + esc(item.feature || "__unassigned__") + '"><i class="feat-dot"></i>' + esc(feat ? feat.title : "Unassigned / General") + '</button>' +
+            '</div>' +
+            '<h3 class="insp-title">' + esc(item.title) + '</h3>' +
+            (item.blockedReason ? '<div style="padding:7px 9px;border-radius:var(--radius-sm);border:1px solid var(--status-err-border);background:var(--status-err-bg);color:var(--status-err-fg);font-size:12px;">' + esc(item.blockedReason) + '</div>' : '') +
+            '<div class="insp-meta-grid">' +
+              '<div class="insp-meta-cell"><span>Column</span><b>' + esc(col.label) + ' (' + esc(preset.label) + ')</b></div>' +
+              '<div class="insp-meta-cell"><span>Owner Role</span><b>' + esc(item.role) + '</b></div>' +
+              '<div class="insp-meta-cell"><span>Sprint</span><b class="mono">' + esc(item.sprint) + '</b></div>' +
+              '<div class="insp-meta-cell"><span>Estimate</span><b class="mono">' + item.pts + ' pts</b></div>' +
+            '</div>' +
+            '<div><h4 class="insp-section-hdr">Session Lineage</h4>' +
+              (sessRows ? '<div class="session-lineage-list">' + sessRows + '</div>' : '<span style="color:var(--text-muted);font-size:12px">No recorded sessions yet — auto-populated on next MCP board mutation.</span>') +
+            '</div>' +
+            '<div><h4 class="insp-section-hdr">Acceptance Criteria</h4><ul class="ac-list">' + acHtml + '</ul></div>' +
+            '<div><h4 class="insp-section-hdr">Dependencies</h4>' + depHtml + '</div>' +
+            '<div><h4 class="insp-section-hdr">QA Checkpoints</h4><div class="cp-matrix">' +
+              '<div class="cp-cell"><span class="mono">CP0</span>' + cpBadge(item.cp ? item.cp.CP0 : "skip") + '</div>' +
+              '<div class="cp-cell"><span class="mono">CP1</span>' + cpBadge(item.cp ? item.cp.CP1 : "skip") + '</div>' +
+            '</div></div>' +
+            (item.handoffBrief ? '<details class="handoff-details" open><summary>Context Handoff Brief</summary><div class="handoff-body">' + esc(item.handoffBrief) + '</div></details>' : '') +
+          '</div>'
+        );
+      }
+
+      function renderSidePanel(dataset, preset) {
+        const panel = document.getElementById("sidePanel");
+        const bugs = dataset.items.filter(i => i.type === "bug" && i.state !== "done");
+        document.getElementById("bugsTabCount").textContent = "(" + bugs.length + ")";
+        document.getElementById("qaTabCount").textContent = "(" + TESTRUNS.length + ")";
+        document.querySelectorAll(".side-sub-btn").forEach(btn => {
+          btn.setAttribute("aria-selected", String(btn.dataset.sideTab === state.sideTab));
+        });
+
+        if (state.sideTab === "bugs") {
+          panel.innerHTML =
+            '<div class="panel-head"><h2>Open Bugs</h2><span class="cnt-pill">' + bugs.length + '</span></div>' +
+            '<div class="panel-body">' +
+              bugs.map(b => {
+                const f = b.feature ? dataset.features[b.feature] : null;
+                return '<button type="button" class="bug-row" data-select-item="' + esc(b.id) + '">' +
+                  '<span class="bug-row-top"><span class="k-id">' + esc(b.id) + '</span>' +
+                  '<span class="badge b-sev-' + (b.sev || "S3").toLowerCase() + '">' + esc(b.sev || "S3") + '</span>' +
+                  '<span class="badge b-type">' + esc(STATE_LABEL[b.state]) + '</span></span>' +
+                  '<span style="font-size:12.5px;font-weight:500">' + esc(b.title) + '</span>' +
+                  '<span style="font-size:11px;color:var(--text-muted)">' + esc(f ? f.title : "Unassigned / General") + '</span>' +
+                '</button>';
+              }).join("") +
+            '</div>';
+          return;
+        }
+        if (state.sideTab === "qa") {
+          panel.innerHTML =
+            '<div class="panel-head"><h2>QA Testruns</h2><span class="cnt-pill">' + TESTRUNS.length + '</span></div>' +
+            '<div class="panel-body">' +
+              TESTRUNS.map(tr =>
+                '<div class="tr-row">' +
+                  '<div class="bug-row-top"><span class="k-id">' + esc(tr.id) + '</span>' +
+                  '<span class="badge ' + (tr.status === "passed" ? "b-done" : "b-qa") + '">' + esc(tr.status) + '</span>' +
+                  '<span class="mono" style="font-size:11px;color:var(--text-muted);margin-left:auto">' + esc(tr.build) + '</span></div>' +
+                  '<div style="font-size:12px;color:var(--text-secondary)">' + esc(tr.note) + '</div>' +
+                  '<div class="dep-row">' + tr.items.map(id => '<button type="button" class="dep-link-btn" data-select-item="' + esc(id) + '">' + esc(id) + '</button>').join("") + '</div>' +
+                '</div>'
+              ).join("") +
+            '</div>';
+          return;
+        }
+        const selected = dataset.items.find(i => i.id === state.selectedId);
+        panel.innerHTML =
+          '<div class="panel-head"><h2>Item Inspector</h2><span class="mono" style="font-size:11px;color:var(--text-muted)">' + esc(selected ? selected.id : "None") + '</span></div>' +
+          buildInspectorHtml(selected, dataset, preset);
+      }
+
+      function openSheetFor(id, dataset, filtered, preset) {
+        const item = dataset.items.find(i => i.id === id);
+        if (!item) return;
+        const dlg = document.getElementById("itemSheet");
+        document.getElementById("sheetTitle").textContent = item.id + " · Details";
+        document.getElementById("sheetBody").innerHTML = buildInspectorHtml(item, dataset, preset);
+        const idx = filtered.findIndex(i => i.id === id);
+        const prevBtn = document.getElementById("sheetPrevBtn");
+        const nextBtn = document.getElementById("sheetNextBtn");
+        prevBtn.disabled = idx <= 0;
+        nextBtn.disabled = idx < 0 || idx >= filtered.length - 1;
+        prevBtn.onclick = () => { if (idx > 0) { state.selectedId = filtered[idx - 1].id; render(); openSheetFor(state.selectedId, dataset, filtered, preset); } };
+        nextBtn.onclick = () => { if (idx >= 0 && idx < filtered.length - 1) { state.selectedId = filtered[idx + 1].id; render(); openSheetFor(state.selectedId, dataset, filtered, preset); } };
+        if (!dlg.open) dlg.showModal();
+      }
+
+      /* =====================================================================
+         10. MASTER RENDER & EVENT DELEGATION
+         ===================================================================== */
+      function render() {
+        const dataset = getDataset();
+        const preset = PRESETS[state.preset] || PRESETS.grouped;
+        const filtered = getFilteredItems(dataset);
+
+        document.getElementById("presetSelect").value = state.preset;
+        document.getElementById("sprintSelect").value = state.sprint;
+        document.getElementById("cpToggleBtn").setAttribute("aria-pressed", String(state.criticalPath));
+        document.getElementById("swimlaneCollapseActions").hidden = state.view !== "swimlanes";
+
+        const hdr = document.getElementById("boardHeader");
+        const hdrMeta = document.getElementById("boardHeaderMeta");
+        const hdrBtn = document.getElementById("headerCompactBtn");
+        const hdrLbl = document.getElementById("headerCompactLabel");
+        hdr.classList.toggle("is-compact", state.headerCompact);
+        hdrMeta.hidden = state.headerCompact;
+        hdrBtn.setAttribute("aria-expanded", String(!state.headerCompact));
+        hdrBtn.setAttribute("aria-pressed", String(state.headerCompact));
+        hdrLbl.textContent = state.headerCompact ? "Show KPIs" : "Compact Header";
+
+        document.querySelectorAll("[data-view]").forEach(btn => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view));
+        });
+
+        // Cover stage pills
+        const stageBar = document.getElementById("coverStageBar");
+        stageBar.innerHTML = ['<button type="button" class="board-filter-chip" data-cover-stage="all" aria-pressed="' + (state.coverStage === "all") + '">All Stages</button>']
+          .concat(preset.columns.map(c =>
+            '<button type="button" class="board-filter-chip" data-cover-stage="' + esc(c.id) + '" aria-pressed="' + (state.coverStage === c.id) + '">' + esc(c.label) + '</button>'
+          )).join("");
+
+        renderHeaderAndKpis(dataset);
+        renderFilters(dataset, filtered);
+
+        const canvas = document.getElementById("boardCanvas");
+        const scrollKey = state.view + "|" + state.preset + "|" + state.sprint + "|" + state.scenario;
+        const prevScroller = canvas.querySelector(".swimlane-scroll, .kanban-scroll, .list-scroll");
+        const savedScroll = (prevScroller && state.lastScrollKey === scrollKey)
+          ? { top: prevScroller.scrollTop, left: prevScroller.scrollLeft }
+          : { top: 0, left: 0 };
+        state.lastScrollKey = scrollKey;
+
+        if (state.view === "swimlanes") canvas.innerHTML = renderSwimlanesView(dataset, filtered, preset);
+        else if (state.view === "kanban") canvas.innerHTML = renderKanbanView(dataset, filtered, preset);
+        else canvas.innerHTML = renderListView(dataset, filtered, preset);
+
+        // Bind sticky-header scrolled shadow + restore scroll position inside bounded scroller
+        const nextScroller = canvas.querySelector(".swimlane-scroll, .kanban-scroll, .list-scroll");
+        if (nextScroller) {
+          nextScroller.scrollTop = savedScroll.top;
+          nextScroller.scrollLeft = savedScroll.left;
+          const syncScrolled = () => {
+            if (nextScroller.scrollTop > 2) nextScroller.setAttribute("data-scrolled", "true");
+            else nextScroller.removeAttribute("data-scrolled");
+          };
+          syncScrolled();
+          nextScroller.addEventListener("scroll", syncScrolled, { passive: true });
+        }
+
+        renderSidePanel(dataset, preset);
+
+        const emptyReset = document.getElementById("emptyResetBtn");
+        if (emptyReset) emptyReset.addEventListener("click", resetFilters);
+      }
+
+      function resetFilters() {
+        state.search = "";
+        state.quickFilter = "all";
+        state.featureFilter = "all";
+        state.roleFilter = "all";
+        state.sprint = "S1";
+        document.getElementById("searchInput").value = "";
+        render();
+      }
+
+      // Event Delegation
+      document.addEventListener("click", e => {
+        const target = e.target.closest("button");
+        if (!target) return;
+
+        if (target.dataset.kpi) {
+          const k = target.dataset.kpi;
+          state.quickFilter = (state.quickFilter === k && k !== "all") ? "all" : k;
+          render();
+          return;
+        }
+        if (target.dataset.chip) {
+          state.quickFilter = target.dataset.chip;
+          render();
+          return;
+        }
+        if (target.dataset.view) {
+          state.view = target.dataset.view;
+          render();
+          return;
+        }
+        if (target.dataset.coverStage) {
+          state.coverStage = target.dataset.coverStage;
+          render();
+          return;
+        }
+        if (target.dataset.coverTab) {
+          state.coverTab = target.dataset.coverTab;
+          document.getElementById("boardSplit").setAttribute("data-cover-tab", state.coverTab);
+          document.querySelectorAll(".cover-subtab-btn").forEach(b => b.setAttribute("aria-selected", String(b === target)));
+          return;
+        }
+        if (target.dataset.sideTab) {
+          state.sideTab = target.dataset.sideTab;
+          render();
+          return;
+        }
+        if (target.dataset.toggleLane) {
+          const slug = target.dataset.toggleLane;
+          if (state.collapsedLanes.has(slug)) state.collapsedLanes.delete(slug);
+          else state.collapsedLanes.add(slug);
+          render();
+          return;
+        }
+        if (target.dataset.focusFeature) {
+          const slug = target.dataset.focusFeature;
+          state.featureFilter = (state.featureFilter === slug) ? "all" : slug;
+          render();
+          return;
+        }
+        if (target.dataset.expandFeatureSprints) {
+          state.sprint = "ALL";
+          state.featureFilter = target.dataset.expandFeatureSprints;
+          render();
+          showToast("Showing all sprints", "Filtered to feature across Sprint S1 & S2.");
+          return;
+        }
+        if (target.dataset.expandDone) {
+          state.expandedDoneCells.add(target.dataset.expandDone);
+          render();
+          return;
+        }
+        if (target.dataset.collapseDone) {
+          state.expandedDoneCells.delete(target.dataset.collapseDone);
+          render();
+          return;
+        }
+        if (target.dataset.jumpSession) {
+          const sid = target.dataset.jumpSession;
+          const ide = target.dataset.jumpIde || "antigravity";
+          showToast("Jump to Live Studio", "Would open session " + sid + " (" + ide + ") · scoped to host IDE & workspace in embed=1.");
+          return;
+        }
+        if (target.dataset.selectItem) {
+          state.selectedId = target.dataset.selectItem;
+          state.sideTab = "inspector";
+          render();
+          if (document.getElementById("itemSheet").open) {
+            const ds = getDataset();
+            openSheetFor(state.selectedId, ds, getFilteredItems(ds), PRESETS[state.preset] || PRESETS.grouped);
+          }
+          return;
+        }
+        if (target.dataset.itemId) {
+          state.selectedId = target.dataset.itemId;
+          state.sideTab = "inspector";
+          render();
+          if (window.matchMedia("(max-width: 639px)").matches) {
+            const ds = getDataset();
+            openSheetFor(state.selectedId, ds, getFilteredItems(ds), PRESETS[state.preset] || PRESETS.grouped);
+          }
+        }
+      });
+
+      // Controls
+      document.getElementById("sprintSelect").addEventListener("change", e => { state.sprint = e.target.value; render(); });
+      document.getElementById("presetSelect").addEventListener("change", e => { state.preset = e.target.value; state.coverStage = "all"; render(); });
+      document.getElementById("featureFilter").addEventListener("change", e => { state.featureFilter = e.target.value; render(); });
+      document.getElementById("roleFilter").addEventListener("change", e => { state.roleFilter = e.target.value; render(); });
+      document.getElementById("searchInput").addEventListener("input", e => { state.search = e.target.value; render(); });
+      document.getElementById("searchClearBtn").addEventListener("click", () => { state.search = ""; document.getElementById("searchInput").value = ""; render(); });
+      document.getElementById("resetFiltersBtn").addEventListener("click", resetFilters);
+      document.getElementById("cpToggleBtn").addEventListener("click", () => { state.criticalPath = !state.criticalPath; render(); });
+      document.getElementById("headerCompactBtn").addEventListener("click", () => { state.headerCompact = !state.headerCompact; render(); });
+      document.getElementById("qaGateBtn").addEventListener("click", () => { state.quickFilter = state.quickFilter === "qa" ? "all" : "qa"; state.sideTab = "qa"; render(); });
+      document.getElementById("readonlyInfoBtn").addEventListener("click", () => {
+        showToast("MCP QA-Gated Board", "State moves are read-only in the UI. Agents transition items via MCP board/testrun so QA gates remain enforced.");
+      });
+      document.getElementById("expandAllBtn").addEventListener("click", () => { state.collapsedLanes.clear(); render(); });
+      document.getElementById("collapseAllBtn").addEventListener("click", () => {
+        const ds = getDataset();
+        buildLanes(ds, getFilteredItems(ds)).forEach(l => state.collapsedLanes.add(l.slug));
+        render();
+      });
+
+      // Native <dialog closedby="any"> close button + Safari light-dismiss fallback
+      const sheet = document.getElementById("itemSheet");
+      document.getElementById("sheetCloseBtn").addEventListener("click", () => sheet.close());
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        sheet.addEventListener("click", event => {
+          if (event.target !== sheet) return;
+          const r = sheet.getBoundingClientRect();
+          const inside = r.top <= event.clientY && event.clientY <= r.top + r.height && r.left <= event.clientX && event.clientX <= r.left + r.width;
+          if (!inside) sheet.close();
+        });
+      }
+
+      // Resizable split handle (pointer + keyboard)
+      const splitEl = document.getElementById("boardSplit");
+      const resizer = document.getElementById("panelResizer");
+      let leftPct = 70;
+      const applySplit = p => {
+        leftPct = Math.max(48, Math.min(80, p));
+        splitEl.style.setProperty("--board-left", leftPct + "%");
+        resizer.setAttribute("aria-valuenow", String(Math.round(leftPct)));
+      };
+      resizer.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        resizer.setPointerCapture(e.pointerId);
+        resizer.classList.add("is-dragging");
+        const rect = splitEl.getBoundingClientRect();
+        const onMove = ev => applySplit(((ev.clientX - rect.left) / rect.width) * 100);
+        const onUp = () => {
+          resizer.classList.remove("is-dragging");
+          resizer.removeEventListener("pointermove", onMove);
+          resizer.removeEventListener("pointerup", onUp);
+        };
+        resizer.addEventListener("pointermove", onMove);
+        resizer.addEventListener("pointerup", onUp);
+      });
+      resizer.addEventListener("keydown", e => {
+        if (e.key === "ArrowLeft")  { e.preventDefault(); applySplit(leftPct - 3); }
+        if (e.key === "ArrowRight") { e.preventDefault(); applySplit(leftPct + 3); }
+      });
+
+      /* =====================================================================
+         11. STUDIO-HOSTED MOCKUP CONTROLS INTEGRATION (controls.json)
+         ===================================================================== */
+      function applyStudioControls(values, changedId) {
+        if (!values || typeof values !== "object") return;
+        let dirty = false;
+        const shouldApply = key => !changedId || changedId === key;
+        if (shouldApply("theme") && (values.theme === "light" || values.theme === "dark")) {
+          document.documentElement.setAttribute("data-theme", values.theme);
+        }
+        if (shouldApply("preset") && values.preset && PRESETS[values.preset] && values.preset !== state.preset) {
+          state.preset = values.preset;
+          state.coverStage = "all";
+          dirty = true;
+        }
+        if (shouldApply("scenario") && values.scenario && ["active", "large", "empty"].includes(values.scenario) && values.scenario !== state.scenario) {
+          state.scenario = values.scenario;
+          state.expandedDoneCells.clear();
+          state.featureFilter = "all";
+          dirty = true;
+        }
+        if (shouldApply("density") && (values.density === "compact" || values.density === "comfortable")) {
+          state.density = values.density;
+          document.documentElement.setAttribute("data-as-ctrl-density", values.density);
+        }
+        if (dirty) render();
+      }
+
+      window.addEventListener("agent-studio:controls", ev => {
+        if (ev && ev.detail && ev.detail.values) {
+          applyStudioControls(ev.detail.values, ev.detail.changedId || null);
+        }
+      });
+
+      // Hydrate from any pre-injected attributes or window.__AGENT_STUDIO_CONTROLS__
+      if (window.__AGENT_STUDIO_CONTROLS__) {
+        applyStudioControls(window.__AGENT_STUDIO_CONTROLS__);
+      } else {
+        const root = document.documentElement;
+        applyStudioControls({
+          theme: root.getAttribute("data-theme") || "dark",
+          preset: root.getAttribute("data-as-ctrl-preset") || "grouped",
+          scenario: root.getAttribute("data-as-ctrl-scenario") || "active",
+          density: root.getAttribute("data-as-ctrl-density") || "comfortable"
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

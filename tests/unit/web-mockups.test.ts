@@ -539,14 +539,14 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       "d:/worktrees/ux-redesign"
     );
 
-    // Event from mismatched IDE in embedMode must still be dropped
+    // Event carrying foreign-IDE activity in embedMode must strip foreign activity/dispatcher while still processing non-activity reasons (asset)
     view.handleMockupSseEvent({
       type: "mockup_update",
       ts: "2026-12-21T23:10:00.000Z",
       mockupId: "docs/mockups/hero/mockup.html",
       slug: "hero",
       projectId: "agent-studio",
-      reasons: ["asset"],
+      reasons: ["asset", "activity"],
       assetMtimeMs: 4444,
       activity: {
         mockupId: "docs/mockups/hero/mockup.html",
@@ -561,10 +561,14 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
         updatedAtMs: 2000,
       },
     });
+    const liveHudAfterForeign = h.bySelector.get("[data-mockup-live-hud]")!;
+    assert.equal(liveHudAfterForeign.hidden, true, "Foreign-IDE activity must be stripped in embedMode");
+    const foreignDebounce = Array.from(h.timeouts.values()).find((t) => t.ms === 180);
+    assert.ok(foreignDebounce, "Non-activity asset reload must still proceed when foreign activity is stripped");
+    foreignDebounce!.fn();
     assert.equal(
-      Array.from(h.timeouts.values()).some((t) => t.ms === 400),
-      false,
-      "embedMode should still drop events from another IDE"
+      h.iframeEl.src,
+      "/api/mockup-p/cap-wt/docs/mockups/hero/mockup.html?t=4444"
     );
 
     // Worktree event where team.yaml projectId ('agent-studio') != projects.json id ('agent-studio-ux-redesign-human-usability')
@@ -590,8 +594,8 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       },
     });
 
-    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 400);
-    assert.ok(debounce, "Expected 400ms debounced asset reload for worktree SSE event");
+    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 180);
+    assert.ok(debounce, "Expected 180ms debounced asset reload for worktree SSE event");
     debounce!.fn();
     assert.equal(
       h.iframeEl.src,
@@ -647,7 +651,7 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       reasons: ["asset"],
       assetMtimeMs: 3333,
     });
-    assert.equal(Array.from(h.timeouts.values()).some((t) => t.ms === 400), false);
+    assert.equal(Array.from(h.timeouts.values()).some((t) => t.ms === 180), false);
 
     // Loaded mockupId ('m1') even with mismatched projectId -> accepted
     view.handleMockupSseEvent({
@@ -658,7 +662,7 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       reasons: ["asset"],
       assetMtimeMs: 6666,
     });
-    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 400);
+    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 180);
     assert.ok(debounce);
     debounce!.fn();
     assert.equal(h.iframeEl.src, "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html?t=6666");
@@ -736,8 +740,8 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       reasons: ["asset"],
       assetMtimeMs: 7777,
     });
-    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 400);
-    assert.ok(debounce, "Expected 400ms asset debounce timer");
+    const debounce = Array.from(h.timeouts.values()).find((t) => t.ms === 180);
+    assert.ok(debounce, "Expected 180ms asset debounce timer");
     debounce!.fn();
     await new Promise((r) => setTimeout(r, 15));
 
@@ -746,6 +750,525 @@ describe("BUG-66: MockupsView optimistic switching, worktree SSE, and reconnect 
       h.iframeEl.src,
       "/api/mockup-p/cap-after-second-drop/docs/mockups/hero/mockup.html?t=7777"
     );
+
+    view.dispose();
+  });
+});
+
+describe("S1-189 Live Designer HUD, In-Place controls.json Hot-Reload & Embed Scoping", () => {
+  let cleanup: (() => void) | null = null;
+
+  afterEach(() => {
+    cleanup?.();
+    cleanup = null;
+  });
+
+  it("hot-reloads controls.json in-place without reloading iframe.src and pulses .is-reloading", async () => {
+    const h = createMockupDomHarness();
+    cleanup = () => h.restore();
+
+    const postedMessages: unknown[] = [];
+    (h.iframeEl as Record<string, unknown>).contentWindow = {
+      postMessage(msg: unknown) {
+        postedMessages.push(msg);
+      },
+    };
+
+    let controlsTheme = "dark";
+    globalThis.fetch = ((input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/api/mockups/chat")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            messages: [],
+            unreadCount: 0,
+            activePrompt: null,
+            availableTargets: [],
+            activity: null,
+          })
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          mockups: [
+            {
+              id: "m1",
+              slug: "hero",
+              title: "Hero",
+              fileName: "mockup.html",
+              url: "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html",
+              mtimeMs: 1000,
+              controls: {
+                schemaVersion: 1,
+                controls: [
+                  {
+                    id: "theme",
+                    label: "Theme",
+                    type: "segmented",
+                    default: controlsTheme,
+                    options: [
+                      { value: "dark", label: "Dark" },
+                      { value: "light", label: "Light" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        })
+      );
+    }) as typeof fetch;
+
+    const view = new webMockupsView.MockupsView(h.root);
+    await view.load("agent-studio", "m1", "d:/repo");
+    assert.equal(h.iframeEl.src, "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html?t=1000");
+
+    h.iframeSrcHistory.length = 0;
+    postedMessages.length = 0;
+    controlsTheme = "light";
+
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:20:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["controls"],
+      controlsMtimeMs: 2222,
+    });
+
+    assert.equal(h.iframeSrcHistory.length, 0, "controls SSE must NOT reload iframe.src");
+    assert.equal(
+      postedMessages.length,
+      0,
+      "controls SSE must await refreshGalleryOnly() before rendering controls or pulsing"
+    );
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(h.iframeSrcHistory.length, 0, "gallery refresh for controls must NOT reload iframe.src");
+    assert.equal(postedMessages.length, 1, "controls SSE must render/post updated controls once after refresh");
+    const lastMsg = postedMessages[0] as { type?: string; values?: Record<string, unknown> };
+    assert.equal(lastMsg.type, "as:mockup:setControls");
+    assert.equal(lastMsg.values?.theme, "light", "posted controls must reflect freshly fetched theme");
+
+    const liveHud = h.bySelector.get("[data-mockup-live-hud]")!;
+    const revPill = h.bySelector.get("[data-mockup-autoreload-toggle]")!;
+    const revLabel = h.bySelector.get("[data-mockup-rev-label]")!;
+    const revCls = revPill.classList as { contains(c: string): boolean };
+    assert.equal(liveHud.hidden, true, "Idle HUD stays hidden to avoid 600ms layout bounce");
+    assert.equal(revCls.contains("is-reloading"), true, ".msc-rev-pill pulses when HUD is idle");
+    assert.equal(revLabel.textContent, "Controls updated");
+
+    // 600ms pulse timer clears .is-reloading cleanly
+    const pulseTimer = Array.from(h.timeouts.values()).find((t) => t.ms === 600);
+    assert.ok(pulseTimer, "Expected 600ms reload pulse timer");
+    pulseTimer!.fn();
+    assert.equal(revCls.contains("is-reloading"), false);
+    assert.equal(liveHud.hidden, true, "HUD remains hidden once pulse finishes while idle");
+
+    view.dispose();
+  });
+
+  it("renders [data-mockup-live-hud] with thinking, tool, progressbar, and dispatcher chip, and enforces embed=1 filtering", async () => {
+    const h = createMockupDomHarness();
+    cleanup = () => h.restore();
+
+    globalThis.fetch = ((input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/api/mockups/chat")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            messages: [],
+            unreadCount: 0,
+            activePrompt: null,
+            availableTargets: [],
+            activity: null,
+          })
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          mockups: [
+            {
+              id: "m1",
+              slug: "hero",
+              title: "Hero",
+              fileName: "mockup.html",
+              url: "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html",
+              mtimeMs: 1000,
+            },
+          ],
+        })
+      );
+    }) as typeof fetch;
+
+    const view = new webMockupsView.MockupsView(h.root);
+    view.setEmbedScope({
+      embedMode: true,
+      lockedIde: "antigravity",
+      lockedWorkspace: "d:/repo",
+    });
+    await view.load("agent-studio", "m1", "d:/repo");
+
+    const liveHud = h.bySelector.get("[data-mockup-live-hud]")!;
+    assert.equal(liveHud.hidden, true, "HUD hidden initially when idle");
+
+    // Active thinking + stepProgress + same-IDE dispatcher
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:25:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["activity"],
+      activity: {
+        mockupId: "m1",
+        slug: "hero",
+        phase: "thinking",
+        active: true,
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        ide: "antigravity",
+        headline: "Refining hero spacing",
+        startedAtMs: 1000,
+        updatedAtMs: 2000,
+        activeTool: "edit_file",
+        thinkingPreview: "Tuning Fold 7 hinge alignment",
+        stepProgress: { done: 2, total: 5, activeLabel: "Tune responsive CSS" },
+        dispatcher: {
+          state: "watching",
+          agentId: "mockup-dispatcher",
+          agentLabel: "Mockup Dispatcher",
+          ide: "antigravity",
+          updatedAtMs: 2000,
+          headline: "Watching for feedback",
+        },
+      },
+    });
+
+    assert.equal(liveHud.hidden, false);
+    const hudHtml = String(liveHud.innerHTML);
+    assert.match(hudHtml, /Thinking/);
+    assert.match(hudHtml, /edit_file/);
+    assert.match(hudHtml, /Tuning Fold 7 hinge alignment/);
+    assert.match(hudHtml, /role="progressbar"/);
+    assert.match(hudHtml, /aria-valuenow="2"/);
+    assert.match(hudHtml, /aria-valuemax="5"/);
+    assert.match(hudHtml, /2\/5/);
+    assert.match(hudHtml, /Watching for feedback/);
+
+    // Cross-IDE dispatcher (claude-code in antigravity embed) must be stripped even if activity.ide matches
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:26:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["activity"],
+      activity: {
+        mockupId: "m1",
+        slug: "hero",
+        phase: "working",
+        active: true,
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        ide: "antigravity",
+        headline: "Writing mockup",
+        startedAtMs: 1000,
+        updatedAtMs: 3000,
+        dispatcher: {
+          state: "dispatching",
+          agentId: "mockup-dispatcher",
+          agentLabel: "Mockup Dispatcher",
+          ide: "claude-code",
+          updatedAtMs: 3000,
+          headline: "Cross-IDE leak",
+        },
+      },
+    });
+    assert.doesNotMatch(String(liveHud.innerHTML), /Dispatching @ux-designer/);
+
+    // Asset reload at 180ms toggles .is-reloading on HUD
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:27:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["asset"],
+      assetMtimeMs: 9999,
+    });
+    const assetDebounce = Array.from(h.timeouts.values()).find((t) => t.ms === 180);
+    assert.ok(assetDebounce, "Expected 180ms asset debounce");
+    assetDebounce!.fn();
+    assert.equal(
+      (liveHud.classList as { contains(c: string): boolean }).contains("is-reloading"),
+      true
+    );
+
+    view.dispose();
+  });
+
+  it("ships WCAG AA light/dark, Fold 7 3-tier, reduced-motion, and forced-colors CSS for live HUD and dispatcher pill", () => {
+    const viewsCss = fs.readFileSync(path.join(REPO_ROOT, "web/src/styles/views.css"), "utf8");
+    const mockupsCss = fs.readFileSync(path.join(REPO_ROOT, "web/src/styles/mockups.css"), "utf8");
+    const responsiveCss = fs.readFileSync(path.join(REPO_ROOT, "web/src/styles/responsive.css"), "utf8");
+    const themeCss = fs.readFileSync(path.join(REPO_ROOT, "web/src/styles/mcp-app-theme.css"), "utf8");
+
+    assert.match(viewsCss, /\.mk-live-hud\b/);
+    assert.match(viewsCss, /\.msc-dispatcher-pill\b/);
+    assert.match(viewsCss, /@container mockups-stage \(inline-size < 720px\)/);
+    assert.match(mockupsCss, /@media \(max-width: 639px\)/);
+    assert.match(mockupsCss, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.match(mockupsCss, /\.mk-ctrl-select,\s*\.mk-ctrl-range/);
+    assert.match(responsiveCss, /@media \(forced-colors: active\)/);
+    assert.match(responsiveCss, /\.mk-hud-progress-fill/);
+    assert.match(responsiveCss, /\.mk-live-hud\.is-reloading\s*\{\s*border-bottom:\s*2px solid Highlight;/);
+    assert.match(themeCss, /:root\[data-theme="light"\] \.mk-live-hud/);
+    assert.match(themeCss, /:root\[data-theme="light"\] \.msc-dispatcher-pill/);
+  });
+
+  it("renders accessible live HUD region/status, aria-valuetext, dynamic dispatcher targetAgentId, and preserves open prompt on concurrent activity", async () => {
+    const h = createMockupDomHarness();
+    cleanup = () => h.restore();
+
+    const openPrompt = {
+      id: "pr-concurrent",
+      agentId: "architect",
+      agentLabel: "Architect",
+      kind: "question" as const,
+      title: "Approve token?",
+      questions: [],
+      blockingToolCall: true,
+      status: "pending" as const,
+      mockupId: "m1",
+      mockupSlug: "hero",
+      ts: "2026-12-28T06:00:00.000Z",
+    };
+
+    globalThis.fetch = ((input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/api/mockups/chat")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            messages: [],
+            unreadCount: 1,
+            activePrompt: openPrompt,
+            availableTargets: [],
+            activity: null,
+          })
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          mockups: [
+            {
+              id: "m1",
+              slug: "hero",
+              title: "Hero",
+              fileName: "mockup.html",
+              url: "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html",
+              mtimeMs: 1000,
+              active_prompt: openPrompt,
+            },
+          ],
+        })
+      );
+    }) as typeof fetch;
+
+    const view = new webMockupsView.MockupsView(h.root);
+    await view.load("agent-studio", "m1", "d:/repo");
+
+    const rootHtml = String(h.root.innerHTML);
+    assert.match(rootHtml, /data-mockup-live-hud role="region" aria-label="Designer live status"/);
+    assert.match(rootHtml, /data-mk-hud-live role="status" aria-live="polite"/);
+
+    // Concurrent activity event (without "prompt" reason) must NOT clear open active_prompt
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:05:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["activity"],
+      activity: {
+        mockupId: "m1",
+        slug: "hero",
+        phase: "thinking",
+        active: true,
+        agentId: "frontend-engineer",
+        agentLabel: "Frontend Engineer",
+        headline: "Tuning CSS",
+        startedAtMs: 1000,
+        updatedAtMs: Date.parse("2026-12-28T06:05:00.000Z"),
+        stepProgress: { done: 2, total: 4, activeLabel: "Verify Fold 7" },
+        dispatcher: {
+          state: "dispatching",
+          agentId: "mockup-dispatcher",
+          agentLabel: "Mockup Dispatcher",
+          targetAgentId: "frontend-engineer",
+          updatedAtMs: Date.parse("2026-12-28T06:05:00.000Z"),
+          headline: "Dispatching @frontend-engineer",
+        },
+      },
+    });
+
+    const liveHud = h.bySelector.get("[data-mockup-live-hud]")!;
+    const hudHtml = String(liveHud.innerHTML);
+    assert.match(hudHtml, /aria-valuetext="2 of 4: Verify Fold 7"/);
+    assert.match(hudHtml, /Dispatching @frontend-engineer/);
+    const promptDock = h.bySelector.get("[data-msc-prompt-dock]")!;
+    assert.equal(promptDock.hidden, false, "Concurrent activity SSE must preserve open prompt dock");
+
+    view.dispose();
+  });
+
+  it("does not speculatively clear active_prompt on prompt SSE with undefined or thinking activity, and triggers authoritative refresh once", async () => {
+    const h = createMockupDomHarness();
+    cleanup = () => h.restore();
+
+    const openPrompt = {
+      id: "pr-host",
+      agentId: "ux-designer",
+      agentLabel: "UX Designer",
+      kind: "question" as const,
+      title: "Confirm layout?",
+      questions: [],
+      blockingToolCall: true,
+      status: "pending" as const,
+      ide: "antigravity" as const,
+      mockupId: "m1",
+      mockupSlug: "hero",
+      ts: "2026-12-28T06:00:00.000Z",
+    };
+
+    let serverHasPrompt = true;
+    const mockupsCalls: string[] = [];
+    const chatCalls: string[] = [];
+
+    globalThis.fetch = ((input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/api/mockups/chat")) {
+        chatCalls.push(url);
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            messages: [],
+            unreadCount: serverHasPrompt ? 1 : 0,
+            activePrompt: serverHasPrompt ? openPrompt : null,
+            availableTargets: [],
+            activity: null,
+          })
+        );
+      }
+      mockupsCalls.push(url);
+      return Promise.resolve(
+        jsonResponse({
+          mockups: [
+            {
+              id: "m1",
+              slug: "hero",
+              title: "Hero",
+              fileName: "mockup.html",
+              url: "/api/mockup-p/cap-1/docs/mockups/hero/mockup.html",
+              mtimeMs: 1000,
+              unread_count: serverHasPrompt ? 1 : 0,
+              active_prompt: serverHasPrompt ? openPrompt : null,
+            },
+          ],
+        })
+      );
+    }) as typeof fetch;
+
+    const view = new webMockupsView.MockupsView(h.root);
+    view.setEmbedScope({
+      embedMode: true,
+      lockedIde: "antigravity",
+      lockedWorkspace: "d:/repo",
+    });
+    await view.load("agent-studio", "m1", "d:/repo", undefined, "antigravity");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const promptDock = h.bySelector.get("[data-msc-prompt-dock]")!;
+    assert.equal(promptDock.hidden, false);
+
+    // 1. embed=1 stripped foreign activity: reasons=["prompt"], activity=undefined
+    mockupsCalls.length = 0;
+    chatCalls.length = 0;
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:10:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["prompt"],
+      activity: undefined,
+    });
+    assert.equal(
+      promptDock.hidden,
+      false,
+      "reasons=['prompt'] with activity=undefined must not speculatively clear open prompt"
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(mockupsCalls.length, 1);
+    assert.equal(chatCalls.length, 1);
+    assert.match(mockupsCalls[0]!, /ide=antigravity/);
+    assert.match(chatCalls[0]!, /ide=antigravity/);
+    assert.equal(promptDock.hidden, false);
+
+    // 2. Coalesced concurrent event: reasons=["prompt", "activity"] with phase="thinking"
+    mockupsCalls.length = 0;
+    chatCalls.length = 0;
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:11:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["prompt", "activity"],
+      activity: {
+        mockupId: "m1",
+        slug: "hero",
+        phase: "thinking",
+        active: true,
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        ide: "antigravity",
+        headline: "Refining spacing",
+        startedAtMs: 1000,
+        updatedAtMs: 3000,
+      },
+    });
+    assert.equal(
+      promptDock.hidden,
+      false,
+      "reasons=['prompt','activity'] with phase='thinking' must not speculatively clear open prompt"
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(mockupsCalls.length, 1);
+    assert.equal(chatCalls.length, 1);
+    assert.equal(promptDock.hidden, false);
+
+    // 3. Authoritative server resolution clears prompt without duplicate chat refresh when chat+prompt combine
+    serverHasPrompt = false;
+    mockupsCalls.length = 0;
+    chatCalls.length = 0;
+    view.handleMockupSseEvent({
+      type: "mockup_update",
+      ts: "2026-12-28T06:12:00.000Z",
+      mockupId: "m1",
+      slug: "hero",
+      projectId: "agent-studio",
+      reasons: ["prompt", "chat"],
+    });
+    assert.equal(mockupsCalls.length, 1);
+    assert.equal(chatCalls.length, 1, "must not duplicate refreshChatFromServer when chat and prompt combine");
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(promptDock.hidden, true, "authoritative server response clears resolved prompt");
 
     view.dispose();
   });

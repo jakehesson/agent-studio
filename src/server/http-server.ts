@@ -20,9 +20,12 @@ import {
   listProjects,
   normalizeComparePath,
   readBoard,
+  resolveBoardColumnPresets,
+  resolveDefaultColumnPresetId,
   resolveProject,
   testrunList,
 } from "../board/index.js";
+import { buildActiveSessionsByFeature } from "../mcp/server.js";
 import { runInit } from "../cli/commands/init.js";
 import {
   DoctorGitignoreApplyRequestSchema,
@@ -101,11 +104,13 @@ import {
 import {
   MockupChatMarkReadSchema,
   MockupChatPostSchema,
+  MockupFeedbackWatchRequestSchema,
   MockupStubPostSchema,
   deriveMockupSlug,
   type MockupChatDelivery,
   type MockupChatMessage,
   type MockupChatTarget,
+  type MockupFeedbackEvent,
   type MockupSseEvent,
   type MockupSseReason,
 } from "../schema/mockup-chat.js";
@@ -249,6 +254,14 @@ import {
   type FeedbackServerDeps,
 } from "./feedback.js";
 import {
+  MAX_FEEDBACK_WATCH_HTTP_WAIT_MS,
+  MockupFeedbackWatchHub,
+  WATCH_ID_RE,
+  encodeWatchCursor,
+  parseWatchCursor,
+  readSafeFeedbackTail,
+} from "./mockup-feedback-watcher.js";
+import {
   computeHealthProof,
   generateAuthToken,
   removeRuntimeServerTokenIfOwner,
@@ -363,7 +376,7 @@ const PatchTeamRoutingSchema = z.object({
       modelTier: ModelTierSchema.nullable().optional(),
       modelPolicy: ModelRoutingPolicySchema.nullable().optional(),
       models: z
-        .record(IdeTargetSchema, IdeModelOverrideSchema.nullable())
+        .partialRecord(IdeTargetSchema, IdeModelOverrideSchema.nullable())
         .nullable()
         .optional(),
     })
@@ -2249,6 +2262,8 @@ export function createStudioServer(
     abs_dir: string;
     assetMtimeMs: number;
     assetSize: number;
+    controlsMtimeMs: number;
+    controlsSize: number;
     chatMtimeMs: number;
     feedbackMtimeMs: number;
     isStub: boolean;
@@ -2270,13 +2285,20 @@ export function createStudioServer(
     }
   >();
   let mockupWatchDebounceTimer: NodeJS.Timeout | null = null;
+  let mockupReconcileDebounceTimer: NodeJS.Timeout | null = null;
   let mockupPollInFlight = false;
   let mockupPollPending = false;
   let lastMockupActivityReconcileAtMs = 0;
   let mockupActivityReconcileInFlight = false;
   let promptMirrorChain: Promise<void> = Promise.resolve();
   const mockupActivity = new MockupActivityTracker();
-  const ACTIVE_SNAPSHOT_CACHE_TTL_MS = 1500;
+  let pendingFeedbackWatchCount = 0;
+  const feedbackWatchHub = new MockupFeedbackWatchHub();
+  const hasActiveMockupConsumers = (): boolean =>
+    sseClients.size > 0 ||
+    feedbackWatchHub.getActiveWaiterCount() > 0 ||
+    pendingFeedbackWatchCount > 0;
+  const ACTIVE_SNAPSHOT_CACHE_TTL_MS = 1000;
   const snapshotCacheBySession = new Map<
     string,
     { mtimeMs: number; fetchedAtMs: number; snapshot: RichSessionSnapshot }
@@ -2322,7 +2344,9 @@ export function createStudioServer(
   const MAX_MOCKUP_WATCHERS = 128;
   const SUPPORTS_RECURSIVE_WATCH =
     process.platform === "win32" || process.platform === "darwin";
-  const MOCKUP_ACTIVITY_RECONCILE_INTERVAL_MS = 5000;
+  const MOCKUP_ACTIVITY_RECONCILE_ACTIVE_MS = 1_200;
+  const MOCKUP_ACTIVITY_RECONCILE_IDLE_MS = 5_000;
+  const PUSH_RECONCILE_DEBOUNCE_MS = 200;
   const LINUX_NESTED_SKIP_DIRS = new Set([
     "node_modules",
     ".git",
@@ -2545,6 +2569,12 @@ export function createStudioServer(
         2,
         opts?.realBaseDir,
       );
+      const ctrlSt = await fs
+        .lstat(path.join(entry.abs_dir, "controls.json"))
+        .catch(() => null);
+      const controlsValid = Boolean(
+        ctrlSt && !ctrlSt.isSymbolicLink() && ctrlSt.isFile(),
+      );
       const chatSt = await fs
         .lstat(path.join(entry.abs_dir, "CHAT.jsonl"))
         .catch(() => null);
@@ -2561,6 +2591,8 @@ export function createStudioServer(
         abs_dir: entry.abs_dir,
         assetMtimeMs,
         assetSize,
+        controlsMtimeMs: controlsValid ? ctrlSt!.mtimeMs : 0,
+        controlsSize: controlsValid ? ctrlSt!.size : 0,
         chatMtimeMs:
           chatSt && !chatSt.isSymbolicLink() && chatSt.isFile()
             ? chatSt.mtimeMs
@@ -2578,6 +2610,10 @@ export function createStudioServer(
     if (mockupWatchDebounceTimer) {
       clearTimeout(mockupWatchDebounceTimer);
       mockupWatchDebounceTimer = null;
+    }
+    if (mockupReconcileDebounceTimer) {
+      clearTimeout(mockupReconcileDebounceTimer);
+      mockupReconcileDebounceTimer = null;
     }
     mockupPollPending = false;
     lastMockupActivityReconcileAtMs = 0;
@@ -2605,7 +2641,7 @@ export function createStudioServer(
 
   const removeSseClient = (client: SseClient): void => {
     sseClients.delete(client);
-    if (sseClients.size === 0) {
+    if (!hasActiveMockupConsumers()) {
       teardownMockupWatchers();
     }
   };
@@ -2643,11 +2679,27 @@ export function createStudioServer(
       let outFrame = frame;
       const clientIde = client.ide?.trim().toLowerCase();
       if (clientIde && clientIde !== "all" && event.activity) {
-        const scopedActivity = event.mockupId
-          ? mockupActivity.getActivity(event.mockupId, clientIde)
-          : mockupActivity.isActivityVisibleForIde(event.activity, clientIde)
-            ? event.activity
-            : null;
+        let scopedActivity: typeof event.activity | null;
+        if (event.mockupId) {
+          scopedActivity = mockupActivity.getActivity(event.mockupId, clientIde);
+        } else if (
+          mockupActivity.isActivityVisibleForIde(event.activity, clientIde)
+        ) {
+          const dispIde = event.activity.dispatcher?.ide?.trim().toLowerCase();
+          if (
+            event.activity.dispatcher &&
+            dispIde &&
+            dispIde !== "mcp" &&
+            dispIde !== clientIde
+          ) {
+            const { dispatcher: _omitDisp, ...restAct } = event.activity;
+            scopedActivity = restAct;
+          } else {
+            scopedActivity = event.activity;
+          }
+        } else {
+          scopedActivity = null;
+        }
         if (!scopedActivity) {
           if (event.reasons.length === 1 && event.reasons[0] === "activity") {
             continue;
@@ -2656,6 +2708,8 @@ export function createStudioServer(
           if (filteredReasons.length === 0) continue;
           const { activity: _omit, ...rest } = event;
           outFrame = `event: mockup\ndata: ${JSON.stringify({ ...rest, reasons: filteredReasons })}\n\n`;
+        } else {
+          outFrame = `event: mockup\ndata: ${JSON.stringify({ ...event, activity: scopedActivity })}\n\n`;
         }
       }
       if (!safeWrite(client.res, outFrame)) {
@@ -2725,6 +2779,7 @@ export function createStudioServer(
           ...(fp
             ? {
                 assetMtimeMs: Math.round(fp.assetMtimeMs),
+                controlsMtimeMs: Math.round(fp.controlsMtimeMs),
                 chatMtimeMs: Math.round(fp.chatMtimeMs),
                 feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
               }
@@ -2766,6 +2821,21 @@ export function createStudioServer(
     return out;
   };
 
+  const getActiveAuthorizedWatchWorkspaces = (): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const wsRaw of feedbackWatchHub.getActiveWorkspaces()) {
+      const ws = wsRaw.trim();
+      if (!ws || !isAuthorizedWorkspaceRoot(ws, wsAuthOpts)) continue;
+      const resolved = path.resolve(ws);
+      const norm = normalizeComparePath(resolved);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(resolved);
+    }
+    return out;
+  };
+
   const getMergedWatchWorkspaceRoots = (
     activeSseWorkspaces: ReadonlyArray<string>,
   ): string[] => {
@@ -2795,10 +2865,10 @@ export function createStudioServer(
     dirs: Iterable<string>,
     recursive = false,
   ): void => {
-    if (sseClients.size === 0 || closed) return;
+    if (!hasActiveMockupConsumers() || closed) return;
     const useRecursive = recursive && SUPPORTS_RECURSIVE_WATCH;
     const onWatchEvent = (): void => {
-      if (sseClients.size === 0 || closed) return;
+      if (!hasActiveMockupConsumers() || closed) return;
       invalidateScanCache();
       if (mockupPollInFlight) {
         mockupPollPending = true;
@@ -2900,7 +2970,7 @@ export function createStudioServer(
     alreadyNotifiedIds: Set<string>,
   ): Promise<void> => {
     if (
-      sseClients.size === 0 ||
+      !hasActiveMockupConsumers() ||
       closed ||
       mockupActivityReconcileInFlight
     ) {
@@ -2914,7 +2984,7 @@ export function createStudioServer(
       const discovered = await aggregator
         .discoverSessions({ limit: 20 })
         .catch(() => []);
-      if (sseClients.size === 0 || closed) return;
+      if (!hasActiveMockupConsumers() || closed) return;
 
       const changedFresh = discovered
         .filter((s) => {
@@ -2944,7 +3014,7 @@ export function createStudioServer(
         const snap = await getSessionSnapshotCached(s).catch(() => null);
         if (snap) snapshots.push(snap);
       }
-      if (sseClients.size === 0 || closed) return;
+      if (!hasActiveMockupConsumers() || closed) return;
 
       for (const s of discovered) {
         if (nowMs - s.mtimeMs > FRESH_WINDOW_MS) continue;
@@ -2982,6 +3052,7 @@ export function createStudioServer(
             ...(fp
               ? {
                   assetMtimeMs: Math.round(fp.assetMtimeMs),
+                  controlsMtimeMs: Math.round(fp.controlsMtimeMs),
                   chatMtimeMs: Math.round(fp.chatMtimeMs),
                   feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
                 }
@@ -2999,7 +3070,7 @@ export function createStudioServer(
   };
 
   const pollMockupChanges = async (seedOnly: boolean): Promise<void> => {
-    if (sseClients.size === 0 || closed) return;
+    if (!hasActiveMockupConsumers() || closed) return;
     if (mockupPollInFlight) {
       if (!seedOnly) {
         mockupPollPending = true;
@@ -3011,26 +3082,49 @@ export function createStudioServer(
     const pollStartScanGen = scanCacheGen;
     try {
       const activeSseWorkspaces = getActiveAuthorizedSseWorkspaces();
+      const activeWatchWorkspaces = getActiveAuthorizedWatchWorkspaces();
+      const priorityWorkspaces = [
+        ...activeSseWorkspaces,
+        ...activeWatchWorkspaces,
+      ];
       const mergedWorkspaceRoots =
-        getMergedWatchWorkspaceRoots(activeSseWorkspaces);
+        getMergedWatchWorkspaceRoots(priorityWorkspaces);
       const entries = await scanMockupEntries({
         extraMockupDirs,
         workspaceRoots: mergedWorkspaceRoots,
       });
-      if (sseClients.size === 0 || closed) return;
+      if (!hasActiveMockupConsumers() || closed) return;
+
+      if (seedOnly) {
+        for (const e of entries) {
+          if (mockupFingerprints.has(e.id)) continue;
+          const fp = await computeEntryFingerprint(e);
+          if (!hasActiveMockupConsumers() || closed) return;
+          if (fp && !mockupFingerprints.has(fp.id)) {
+            mockupFingerprints.set(fp.id, fp);
+          }
+        }
+        if (
+          activeSseWorkspaces.length === 0 &&
+          pollStartScanGen === scanCacheGen
+        ) {
+          setScanCacheEntry(makeScanCacheKey(undefined), entries);
+        }
+      }
 
       const watchPlan = await listConfiguredMockupWatchPlan({
         extraMockupDirs,
         workspaceRoots: mergedWorkspaceRoots,
-        priorityWorkspaceRoots: activeSseWorkspaces,
+        priorityWorkspaceRoots: priorityWorkspaces,
       });
+      if (!hasActiveMockupConsumers() || closed) return;
       attachWatchersForDirs(watchPlan.recursiveDirs, true);
 
       const activeEntryDirs: string[] = [];
       const otherEntryDirs: string[] = [];
       const parentAndRootDirs: string[] = [];
       for (const e of entries) {
-        const isPriority = activeSseWorkspaces.some((ws) =>
+        const isPriority = priorityWorkspaces.some((ws) =>
           pathMatchesRoot(e.abs_dir, ws),
         );
         if (isPriority) {
@@ -3052,6 +3146,7 @@ export function createStudioServer(
           attachWatchersForDirs(nestedDirs, false);
         }
       }
+      if (seedOnly) return;
 
       const nextFingerprints = new Map<string, MockupFingerprint>();
       const alreadyNotifiedIds = new Set<string>();
@@ -3061,7 +3156,6 @@ export function createStudioServer(
         if (!fp) continue;
         nextFingerprints.set(fp.id, fp);
         const prev = mockupFingerprints.get(fp.id);
-        if (seedOnly) continue;
         if (!prev) {
           detectedFilesystemChange = true;
           if (fp.isStub) {
@@ -3081,6 +3175,7 @@ export function createStudioServer(
               reasons: ["list", "asset", "activity"],
               is_stub: fp.isStub,
               assetMtimeMs: Math.round(fp.assetMtimeMs),
+              controlsMtimeMs: Math.round(fp.controlsMtimeMs),
               chatMtimeMs: Math.round(fp.chatMtimeMs),
               feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
               ...(act ? { activity: act } : {}),
@@ -3107,11 +3202,32 @@ export function createStudioServer(
             reasons.push("activity");
           }
         }
+        if (
+          fp.controlsMtimeMs !== prev.controlsMtimeMs ||
+          fp.controlsSize !== prev.controlsSize
+        ) {
+          reasons.push("controls");
+        }
         if (fp.chatMtimeMs !== prev.chatMtimeMs) {
           reasons.push("chat");
         }
         if (fp.feedbackMtimeMs !== prev.feedbackMtimeMs) {
           reasons.push("feedback");
+          if (fp.feedbackMtimeMs > 0) {
+            const fbTail = await readSafeFeedbackTail(e).catch(() => null);
+            if (fbTail) {
+              const fbWsRoot =
+                mergedWorkspaceRoots.find((ws) =>
+                  pathMatchesRoot(e.abs_dir, ws),
+                ) ?? e.scan_root;
+              feedbackWatchHub.emitFeedbackFileDelta({
+                entry: e,
+                mtimeMs: fbTail.mtimeMs,
+                tailPreview: fbTail.tailPreview,
+                workspaceRoot: fbWsRoot,
+              });
+            }
+          }
         }
         if (reasons.length > 0) {
           detectedFilesystemChange = true;
@@ -3133,6 +3249,7 @@ export function createStudioServer(
               reasons,
               is_stub: fp.isStub,
               assetMtimeMs: Math.round(fp.assetMtimeMs),
+              controlsMtimeMs: Math.round(fp.controlsMtimeMs),
               chatMtimeMs: Math.round(fp.chatMtimeMs),
               feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
               ...(summary ? { unreadCount: summary.unreadCount } : {}),
@@ -3178,10 +3295,18 @@ export function createStudioServer(
 
       if (!seedOnly) {
         const nowMs = Date.now();
+        const hasFreshActive =
+          hasActiveMockupConsumers() &&
+          (entries.some((e) => Boolean(mockupActivity.getActivity(e.id)?.active)) ||
+            aggregator.pushBus
+              .discoverPushSessions()
+              .some((s) => nowMs - s.mtimeMs < 5 * 60_000));
+        const reconcileIntervalMs = hasFreshActive
+          ? MOCKUP_ACTIVITY_RECONCILE_ACTIVE_MS
+          : MOCKUP_ACTIVITY_RECONCILE_IDLE_MS;
         if (
           !mockupActivityReconcileInFlight &&
-          nowMs - lastMockupActivityReconcileAtMs >=
-            MOCKUP_ACTIVITY_RECONCILE_INTERVAL_MS
+          nowMs - lastMockupActivityReconcileAtMs >= reconcileIntervalMs
         ) {
           void reconcileMockupSessionActivity(
             entries,
@@ -3194,10 +3319,10 @@ export function createStudioServer(
       // Non-fatal mockup poll error
     } finally {
       mockupPollInFlight = false;
-      if (mockupPollPending && sseClients.size > 0 && !closed) {
+      if (mockupPollPending && hasActiveMockupConsumers() && !closed) {
         mockupPollPending = false;
         queueMicrotask(() => {
-          if (sseClients.size > 0 && !closed) {
+          if (hasActiveMockupConsumers() && !closed) {
             void pollMockupChanges(false);
           }
         });
@@ -3206,7 +3331,7 @@ export function createStudioServer(
   };
 
   const seedWorkspaceMockups = async (workspacePath: string): Promise<void> => {
-    if (sseClients.size === 0 || closed) return;
+    if (!hasActiveMockupConsumers() || closed) return;
     if (!isAuthorizedWorkspaceRoot(workspacePath, wsAuthOpts)) return;
     try {
       const resolvedWs = path.resolve(workspacePath);
@@ -3215,10 +3340,19 @@ export function createStudioServer(
         workspaceRoots: [resolvedWs],
         workspace: resolvedWs,
       });
-      if (sseClients.size === 0 || closed) return;
+      if (!hasActiveMockupConsumers() || closed) return;
+      for (const e of entries) {
+        if (mockupFingerprints.has(e.id)) continue;
+        const fp = await computeEntryFingerprint(e);
+        if (!hasActiveMockupConsumers() || closed) return;
+        if (fp && !mockupFingerprints.has(fp.id)) {
+          mockupFingerprints.set(fp.id, fp);
+        }
+      }
       const watchPlan = await listConfiguredMockupWatchPlan({
         priorityWorkspaceRoots: [resolvedWs],
       });
+      if (!hasActiveMockupConsumers() || closed) return;
       attachWatchersForDirs(watchPlan.recursiveDirs, true);
       attachWatchersForDirs(
         entries.map((e) => e.abs_dir),
@@ -3237,13 +3371,6 @@ export function createStudioServer(
           if (mockupWatchers.size >= MAX_MOCKUP_WATCHERS) break;
           const nestedDirs = await collectLinuxNestedAssetDirs(e.abs_dir);
           attachWatchersForDirs(nestedDirs, false);
-        }
-      }
-      for (const e of entries) {
-        if (mockupFingerprints.has(e.id)) continue;
-        const fp = await computeEntryFingerprint(e);
-        if (fp) {
-          mockupFingerprints.set(fp.id, fp);
         }
       }
     } catch {
@@ -3648,11 +3775,25 @@ export function createStudioServer(
     }, SSE_DEBOUNCE_MS);
   };
 
+  const isMockupReconcileRelevantEvent = (ev: EnrichedEvent): boolean => {
+    if (ev.kind === "thinking_start") return true;
+    const tLow = (ev.toolName ?? "").trim().toLowerCase();
+    if (
+      tLow === "update_steps" ||
+      tLow === "todowrite" ||
+      tLow === "manage_todo_list"
+    ) {
+      return true;
+    }
+    return ev.kind === "tool_start" || ev.kind === "tool_end";
+  };
+
   const onPushIngest = (events?: EnrichedEvent[]): void => {
     broadcastDebounced();
     invalidateAvailableTargetsCache();
     invalidateDiscoveredSessionTargetsCache();
     if (!events || events.length === 0) return;
+    if (!hasActiveMockupConsumers() || closed) return;
     void (async () => {
       try {
         const entries = await getCachedScanEntries();
@@ -3666,6 +3807,25 @@ export function createStudioServer(
             workspace: en?.scan_root,
           });
         }
+        if (
+          hasActiveMockupConsumers() &&
+          !closed &&
+          events.some(isMockupReconcileRelevantEvent)
+        ) {
+          if (mockupReconcileDebounceTimer) {
+            clearTimeout(mockupReconcileDebounceTimer);
+          }
+          mockupReconcileDebounceTimer = setTimeout(() => {
+            mockupReconcileDebounceTimer = null;
+            if (!hasActiveMockupConsumers() || closed) return;
+            void reconcileMockupSessionActivity(
+              entries,
+              new Map(mockupFingerprints),
+              new Set(changedIds),
+            );
+          }, PUSH_RECONCILE_DEBOUNCE_MS);
+          mockupReconcileDebounceTimer.unref();
+        }
       } catch {
         // Non-fatal mockup activity ingest error
       }
@@ -3676,6 +3836,7 @@ export function createStudioServer(
     type?: string;
     prompt?: PendingHumanPrompt;
     mirrorToMockupChat?: boolean;
+    supersededBy?: string;
   }): void => {
     broadcastDebounced();
     invalidateAvailableTargetsCache();
@@ -3761,6 +3922,11 @@ export function createStudioServer(
               absDir: entry.abs_dir,
             });
           }
+          feedbackWatchHub.recordSelfWriteSuppression({
+            mockupId: entry.id,
+            promptId: prompt.id,
+          });
+          feedbackWatchHub.emitPromptAnsweredFeedback({ prompt, entry });
           if (!mirrorToChat) return;
           const msg = buildChatMessageRecord({
             mockupId: entry.id,
@@ -3783,13 +3949,28 @@ export function createStudioServer(
             markPriorHumanReadByAgentId: prompt.agentId,
             dedupeByPromptAndKind: { promptId: prompt.id, kind: "answer" },
           });
+          const fbStatAfter = await fs
+            .lstat(path.join(entry.abs_dir, "FEEDBACK.md"))
+            .catch(() => null);
+          if (fbStatAfter && !fbStatAfter.isSymbolicLink() && fbStatAfter.isFile()) {
+            feedbackWatchHub.recordSelfWriteSuppression({
+              mockupId: entry.id,
+              promptId: prompt.id,
+              feedbackMtimeMs: fbStatAfter.mtimeMs,
+            });
+          }
           notifyMockupChanged(entry.id, ["chat", "feedback", "prompt", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
             absDir: entry.abs_dir,
           });
         } else if (evType === "canceled" || evType === "expired") {
-          mockupActivity.recordPromptClosed(entry, prompt, evType);
+          const isSuperseded =
+            evType === "canceled" &&
+            Boolean(ev?.supersededBy || prompt.supersededBy);
+          if (!isSuperseded) {
+            mockupActivity.recordPromptClosed(entry, prompt, evType);
+          }
           notifyMockupChanged(entry.id, ["prompt", "activity"], {
             slug: entry.slug,
             projectId: entry.project,
@@ -3805,7 +3986,9 @@ export function createStudioServer(
             targetAgentId: prompt.agentId,
             sessionId: prompt.sessionId,
             ide: prompt.ide,
-            text: `Prompt ${evType}: ${prompt.title}`,
+            text: isSuperseded
+              ? `Superseded previous prompt: ${prompt.title}`
+              : `Prompt ${evType}: ${prompt.title}`,
             promptId: prompt.id,
             kind: "system",
             delivery: "logged",
@@ -3890,11 +4073,14 @@ export function createStudioServer(
       if (wsHit.kind !== "none") return wsHit;
     }
 
-    const activeSseWorkspaces = getActiveAuthorizedSseWorkspaces();
-    if (activeSseWorkspaces.length > 0) {
+    const priorityWorkspaces = [
+      ...getActiveAuthorizedSseWorkspaces(),
+      ...getActiveAuthorizedWatchWorkspaces(),
+    ];
+    if (priorityWorkspaces.length > 0) {
       const freshWithSse = await scanMockupEntries({
         extraMockupDirs,
-        workspaceRoots: getMergedWatchWorkspaceRoots(activeSseWorkspaces),
+        workspaceRoots: getMergedWatchWorkspaceRoots(priorityWorkspaces),
       });
       return matchMockupPathInEntries(freshWithSse, rest);
     }
@@ -4466,6 +4652,7 @@ export function createStudioServer(
           ? undefined
           : url.searchParams.get("project")?.trim() || undefined,
         workspace: wsParam,
+        mockupId: url.searchParams.get("mockupId")?.trim() || undefined,
       });
       sendPromptScoped(res, 200, { ok: true, prompts }, originCheck.origin);
       return;
@@ -4567,7 +4754,13 @@ export function createStudioServer(
       sendPromptScoped(
         res,
         201,
-        { ok: true, prompt: created.prompt },
+        {
+          ok: true,
+          prompt: created.prompt,
+          ...(created.supersededIds?.length
+            ? { supersededIds: created.supersededIds }
+            : {}),
+        },
         originCheck.origin,
       );
       return;
@@ -5605,23 +5798,82 @@ export function createStudioServer(
     // 6. GET /api/board
     if (method === "GET" && pathname === "/api/board") {
       try {
+        const embedFlag = url.searchParams.get("embed") === "1";
         const workspaceParam = url.searchParams.get("workspace")?.trim() || undefined;
         const projectParam = url.searchParams.get("project")?.trim() || undefined;
+        const ideParam = url.searchParams.get("ide")?.trim() || undefined;
+        const normalizedIdeParam = ideParam?.toLowerCase();
+        const isAllowedHostIde =
+          normalizedIdeParam === "antigravity" ||
+          normalizedIdeParam === "claude-code" ||
+          normalizedIdeParam === "copilot-vscode";
+        const effectiveIde = embedFlag
+          ? isAllowedHostIde
+            ? normalizedIdeParam
+            : undefined
+          : normalizedIdeParam && normalizedIdeParam !== "all"
+            ? ideParam
+            : undefined;
         if (workspaceParam && !isAuthorizedWorkspaceRoot(workspaceParam, wsAuthOpts)) {
           sendJsonScoped(res, 403, { ok: false, error: "Forbidden workspace root" });
           return;
         }
+        const embedPrimary =
+          embedFlag && options.extraWorkspaces?.[0]
+            ? path.resolve(options.extraWorkspaces[0])
+            : undefined;
+        if (
+          embedPrimary &&
+          workspaceParam &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(workspaceParam)),
+            resolveRealSafe(embedPrimary),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace "${workspaceParam}" is outside embedded workspace scope.`,
+          );
+        }
+        const effectiveWorkspace =
+          workspaceParam ??
+          (embedPrimary &&
+          (!projectParam || projectParam.toLowerCase() === "all")
+            ? embedPrimary
+            : undefined);
         const ref =
           projectParam && projectParam.toLowerCase() !== "all"
             ? projectParam
-            : workspaceParam;
+            : effectiveWorkspace;
         const allowDefaultFallback =
-          !workspaceParam && (!projectParam || projectParam.toLowerCase() === "all");
-        const project = resolveProject(ref, workspaceParam, {
+          !effectiveWorkspace &&
+          (!projectParam || projectParam.toLowerCase() === "all");
+        const project = resolveProject(ref, effectiveWorkspace, {
           allowDefaultFallback,
           requireBoard: true,
         });
         assertAuthorizedWorkspaceRoot(project.root, wsAuthOpts);
+        if (
+          workspaceParam &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(workspaceParam)),
+            resolveRealSafe(project.root),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace path "${workspaceParam}" does not match project "${project.id}".`,
+          );
+        }
+        if (
+          embedPrimary &&
+          !pathMatchesRoot(
+            resolveRealSafe(path.resolve(project.root)),
+            resolveRealSafe(embedPrimary),
+          )
+        ) {
+          throw new WorkspaceUnauthorizedError(
+            `Workspace "${project.root}" is outside embedded workspace scope.`,
+          );
+        }
         const ctx = { project };
         const [board, statusRes, gateRes, runsRes] = await Promise.all([
           readBoard(project.boardPath),
@@ -5632,6 +5884,20 @@ export function createStudioServer(
           boardGate(ctx),
           testrunList(ctx, { limit: 25 }),
         ]);
+        const activeSessionsByFeature =
+          embedFlag && !effectiveIde
+            ? {}
+            : await buildActiveSessionsByFeature({
+                board,
+                projectRoot: project.root,
+                aggregator,
+                effectiveIde,
+                strictScope: embedFlag,
+              });
+        const columnPresets = resolveBoardColumnPresets(project.teamManifest);
+        const defaultColumnPreset = resolveDefaultColumnPresetId(
+          project.teamManifest,
+        );
         sendJsonScoped(res, 200, {
           project: {
             id: project.id,
@@ -5643,6 +5909,9 @@ export function createStudioServer(
           status: statusRes.data,
           gate: gateRes.data,
           testruns: runsRes.data,
+          columnPresets,
+          defaultColumnPreset,
+          activeSessionsByFeature,
         });
       } catch (err) {
         if (err instanceof WorkspaceUnauthorizedError) {
@@ -7801,6 +8070,13 @@ export function createStudioServer(
             answers: data.answers,
           });
 
+          if (delivery === "answered_prompt" && resolvedPrompt) {
+            feedbackWatchHub.recordSelfWriteSuppression({
+              mockupId: entry.id,
+              promptId: resolvedPrompt.id,
+            });
+          }
+
           const saved = await appendMockupChatMessage(entry, msg, {
             appendToFeedback: true,
             ...(delivery === "answered_prompt"
@@ -7810,6 +8086,18 @@ export function createStudioServer(
                 }
               : {}),
           });
+          if (delivery === "answered_prompt" && resolvedPrompt) {
+            const fbStatAfter = await fs
+              .lstat(path.join(entry.abs_dir, "FEEDBACK.md"))
+              .catch(() => null);
+            if (fbStatAfter && !fbStatAfter.isSymbolicLink() && fbStatAfter.isFile()) {
+              feedbackWatchHub.recordSelfWriteSuppression({
+                mockupId: entry.id,
+                promptId: resolvedPrompt.id,
+                feedbackMtimeMs: fbStatAfter.mtimeMs,
+              });
+            }
+          }
           invalidateScanCache();
           invalidateAvailableTargetsCache();
 
@@ -7838,6 +8126,11 @@ export function createStudioServer(
               targetAgentId: effectiveTargetAgentId,
               sessionId: effectiveSessionId,
               ide: data.ide,
+              unreadCount: saved.unreadCount,
+            });
+            feedbackWatchHub.emitHumanChatFeedback({
+              entry,
+              message: saved.message,
               unreadCount: saved.unreadCount,
             });
           }
@@ -8058,6 +8351,441 @@ export function createStudioServer(
         }
         throw err;
       }
+      return;
+    }
+
+    // 7d-bis. POST /api/mockups/feedback/watch — blocking feedback & answer watcher
+    if (method === "POST" && pathname === "/api/mockups/feedback/watch") {
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, MAX_PROMPT_ANSWER_BYTES);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "PAYLOAD_TOO_LARGE") {
+          sendPromptScoped(
+            res,
+            413,
+            { ok: false, error: "Payload exceeds 64 KB limit" },
+            originCheck.origin,
+          );
+          return;
+        }
+        sendPromptScoped(
+          res,
+          400,
+          { ok: false, error: "Invalid JSON payload" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const HttpWatchBodySchema = MockupFeedbackWatchRequestSchema.extend({
+        waitMs: z
+          .number()
+          .finite()
+          .min(0)
+          .max(MAX_FEEDBACK_WATCH_HTTP_WAIT_MS)
+          .optional(),
+      });
+      const parsed = HttpWatchBodySchema.safeParse(body);
+      if (!parsed.success) {
+        sendPromptScoped(
+          res,
+          400,
+          {
+            ok: false,
+            error: parsed.error.issues
+              .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+              .join("; "),
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+      const data = parsed.data;
+      if (
+        data.watchId &&
+        (!WATCH_ID_RE.test(data.watchId) || data.watchId.includes(".."))
+      ) {
+        sendPromptScoped(
+          res,
+          400,
+          { ok: false, error: "Invalid watchId" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (
+        data.mockupId &&
+        (data.mockupId.includes("..") || data.mockupId.includes("\u0000"))
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden mockup target" },
+          originCheck.origin,
+        );
+        return;
+      }
+      if (
+        data.workspace &&
+        !isAuthorizedWorkspaceRoot(data.workspace, wsAuthOpts)
+      ) {
+        sendPromptScoped(
+          res,
+          403,
+          { ok: false, error: "Forbidden workspace root" },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const cursorParsed = parseWatchCursor(data.cursor, data.sinceEpochMs);
+      if (!cursorParsed.ok) {
+        sendPromptScoped(
+          res,
+          400,
+          { ok: false, error: cursorParsed.error },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      let scopedEntries: MockupEntry[] = [];
+      if (data.mockupId) {
+        const entry = await resolveMockupEntryByTarget(data.mockupId, {
+          project: data.project,
+          workspace: data.workspace,
+        });
+        if (!entry) {
+          sendPromptScoped(
+            res,
+            404,
+            { ok: false, error: `Mockup not found: ${data.mockupId}` },
+            originCheck.origin,
+          );
+          return;
+        }
+        try {
+          await assertMockupDirSafe(entry.abs_dir, entry.scan_root);
+        } catch (err) {
+          const status = err instanceof MockupChatSecurityError ? err.statusCode : 403;
+          sendPromptScoped(
+            res,
+            status,
+            { ok: false, error: err instanceof Error ? err.message : "Forbidden" },
+            originCheck.origin,
+          );
+          return;
+        }
+        scopedEntries = [entry];
+      } else {
+        const allEntries = await getCachedScanEntries(data.workspace);
+        scopedEntries = allEntries.filter((e) => {
+          if (data.workspace) {
+            const target = e.abs_dir || e.scan_root;
+            if (!target || !pathMatchesRoot(target, data.workspace)) {
+              return false;
+            }
+          } else if (data.project && data.project.toLowerCase() !== "all") {
+            if (e.project.toLowerCase() !== data.project.toLowerCase()) {
+              return false;
+            }
+          }
+          return true;
+        });
+      }
+
+      const singleEntry = scopedEntries.length === 1 ? scopedEntries[0] : undefined;
+      const { watch, expired } = feedbackWatchHub.getOrCreateWatch(
+        {
+          ...data,
+          ...(singleEntry
+            ? { mockupId: singleEntry.id, mockupSlug: singleEntry.slug }
+            : {}),
+        },
+        cursorParsed.cursor,
+      );
+
+      const getClearableDispatcherEntries = (): MockupEntry[] =>
+        scopedEntries.filter((e) => {
+          if (
+            feedbackWatchHub.getActiveWaiterCountForMockup(
+              {
+                mockupId: e.id,
+                slug: e.slug,
+                projectId: e.project,
+                absDir: e.abs_dir,
+                workspacePath: e.scan_root,
+              },
+              watch.watchId,
+            ) > 0
+          ) {
+            return false;
+          }
+          const curDispWatchId = mockupActivity.getActivity(e.id)?.dispatcher?.watchId;
+          if (
+            curDispWatchId &&
+            curDispWatchId !== watch.watchId &&
+            feedbackWatchHub.isWatchActive(curDispWatchId)
+          ) {
+            return false;
+          }
+          return true;
+        });
+
+      if (expired) {
+        const clearedIds = mockupActivity.recordDispatcherState(
+          getClearableDispatcherEntries(),
+          null,
+        );
+        for (const id of clearedIds) {
+          const en = scopedEntries.find((e) => e.id === id);
+          notifyMockupChanged(id, ["activity"], {
+            slug: en?.slug,
+            projectId: en?.project,
+            absDir: en?.abs_dir,
+            workspace: en?.scan_root,
+          });
+        }
+        sendPromptScoped(
+          res,
+          200,
+          {
+            ok: true,
+            status: "expired",
+            watchId: watch.watchId,
+            cursor: encodeWatchCursor({
+              v: 1,
+              sinceEpochMs: watch.sinceEpochMs,
+              seenKeys: watch.seenKeys,
+            }),
+            expiresAt: toIsoUtc(watch.expiresAtMs / 1000),
+            events: [],
+            watchedMockups: scopedEntries.map((e) => ({
+              id: e.id,
+              slug: e.slug,
+              unreadCount: 0,
+            })),
+            recommendedAction: "complete",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const emitDispatcherActivityChanges = (ids: string[]): void => {
+        for (const id of ids) {
+          const en = scopedEntries.find((e) => e.id === id);
+          notifyMockupChanged(id, ["activity"], {
+            slug: en?.slug,
+            projectId: en?.project,
+            absDir: en?.abs_dir,
+            workspace: en?.scan_root,
+          });
+        }
+      };
+
+      emitDispatcherActivityChanges(
+        mockupActivity.recordDispatcherState(scopedEntries, {
+          state: "watching",
+          agentId: data.agentId,
+          agentLabel: data.agentLabel,
+          watchId: watch.watchId,
+          ...(data.sessionId ? { sessionId: data.sessionId } : {}),
+          ...(data.ide ? { ide: data.ide } : {}),
+          updatedAtMs: Date.now(),
+          headline: "Watching for feedback",
+        }),
+      );
+
+      const initialScan = await feedbackWatchHub.scanInitialEvents(
+        watch,
+        scopedEntries,
+      );
+      const preBuffered = feedbackWatchHub.drainBufferedEvents(watch);
+      let events: MockupFeedbackEvent[] = [...initialScan.events];
+      for (const ev of preBuffered) {
+        if (!events.some((e) => e.id === ev.id)) {
+          events.push(ev);
+        }
+      }
+
+      const requestedWaitMs =
+        data.waitMs !== undefined
+          ? data.waitMs
+          : Math.min(
+              MAX_FEEDBACK_WATCH_HTTP_WAIT_MS,
+              Math.round(data.waitSeconds * 1000),
+            );
+      let clientAborted = false;
+
+      if (events.length === 0 && requestedWaitMs > 0) {
+        const ac = new AbortController();
+        const onClose = (): void => {
+          clientAborted = true;
+          ac.abort();
+        };
+        const onResClose = (): void => {
+          if (!res.writableEnded) onClose();
+        };
+        res.on("close", onResClose);
+        pendingFeedbackWatchCount++;
+        try {
+          if (
+            !res.writableEnded &&
+            !res.destroyed &&
+            !ac.signal.aborted &&
+            !closed
+          ) {
+            if (data.workspace) {
+              await seedWorkspaceMockups(data.workspace);
+            } else if (mockupWatchers.size === 0) {
+              await pollMockupChanges(true);
+            }
+          }
+          if (res.writableEnded || res.destroyed || ac.signal.aborted) {
+            clientAborted = true;
+          } else if (!closed) {
+            const waited = await feedbackWatchHub.waitForBufferedEvents(
+              watch,
+              requestedWaitMs,
+              ac.signal,
+              (activeCount) => {
+                if (activeCount === 0 && !hasActiveMockupConsumers()) {
+                  teardownMockupWatchers();
+                }
+              },
+            );
+            for (const ev of waited) {
+              if (!events.some((e) => e.id === ev.id)) {
+                events.push(ev);
+              }
+            }
+          }
+        } finally {
+          pendingFeedbackWatchCount = Math.max(
+            0,
+            pendingFeedbackWatchCount - 1,
+          );
+          res.off("close", onResClose);
+          if (!hasActiveMockupConsumers()) {
+            teardownMockupWatchers();
+          }
+        }
+      }
+
+      if (events.length > 0) {
+        const watchedMap = new Map(
+          initialScan.watchedMockups.map((w) => [w.id, { ...w }]),
+        );
+        if (data.autoMarkRead) {
+          const maxChatEpochByMockup = new Map<string, number>();
+          for (const ev of events) {
+            if (ev.trigger !== "chat_message" || !ev.messages?.length) continue;
+            const latestMs = Math.max(...ev.messages.map((m) => m.epochMs));
+            const prev = maxChatEpochByMockup.get(ev.mockupId) ?? 0;
+            if (latestMs > prev) maxChatEpochByMockup.set(ev.mockupId, latestMs);
+          }
+          for (const [mId, upToEpochMs] of maxChatEpochByMockup.entries()) {
+            const targetEntry = scopedEntries.find((e) => e.id === mId);
+            if (!targetEntry) continue;
+            const readRes = await markMockupChatRead(targetEntry, {
+              agentId: data.agentId,
+              upToEpochMs,
+            }).catch(() => null);
+            if (readRes) {
+              const wm = watchedMap.get(mId);
+              if (wm) wm.unreadCount = readRes.unreadCount;
+              notifyMockupChanged(targetEntry.id, ["chat", "activity"], {
+                slug: targetEntry.slug,
+                projectId: targetEntry.project,
+                absDir: targetEntry.abs_dir,
+              });
+            }
+          }
+        }
+
+        const requiresRevision = events.some((e) => e.requiresDesignRevision);
+        const affectedEntries = scopedEntries.filter((e) =>
+          events.some((ev) => ev.mockupId === e.id),
+        );
+        if (requiresRevision && affectedEntries.length > 0) {
+          emitDispatcherActivityChanges(
+            mockupActivity.recordDispatcherState(affectedEntries, {
+              state: "dispatching",
+              agentId: data.agentId,
+              agentLabel: data.agentLabel,
+              watchId: watch.watchId,
+              ...(data.sessionId ? { sessionId: data.sessionId } : {}),
+              ...(data.ide ? { ide: data.ide } : {}),
+              updatedAtMs: Date.now(),
+              headline: "Dispatching @ux-designer",
+            }),
+          );
+        } else {
+          emitDispatcherActivityChanges(
+            mockupActivity.recordDispatcherState(scopedEntries, null),
+          );
+        }
+
+        sendPromptScoped(
+          res,
+          200,
+          {
+            ok: true,
+            status: "feedback_ready",
+            watchId: watch.watchId,
+            cursor: encodeWatchCursor({
+              v: 1,
+              sinceEpochMs: watch.sinceEpochMs,
+              seenKeys: watch.seenKeys,
+            }),
+            expiresAt: toIsoUtc(watch.expiresAtMs / 1000),
+            events,
+            watchedMockups: [...watchedMap.values()],
+            recommendedAction: requiresRevision
+              ? "dispatch_ux_designer"
+              : "complete",
+          },
+          originCheck.origin,
+        );
+        return;
+      }
+
+      const nowMs = Date.now();
+      const status = clientAborted
+        ? "canceled"
+        : nowMs >= watch.expiresAtMs
+          ? "expired"
+          : "pending";
+      if (status !== "pending") {
+        emitDispatcherActivityChanges(
+          mockupActivity.recordDispatcherState(
+            getClearableDispatcherEntries(),
+            null,
+          ),
+        );
+      }
+      sendPromptScoped(
+        res,
+        200,
+        {
+          ok: true,
+          status,
+          watchId: watch.watchId,
+          cursor: encodeWatchCursor({
+            v: 1,
+            sinceEpochMs: watch.sinceEpochMs,
+            seenKeys: watch.seenKeys,
+          }),
+          expiresAt: toIsoUtc(watch.expiresAtMs / 1000),
+          events: [],
+          watchedMockups: initialScan.watchedMockups,
+          recommendedAction: status === "pending" ? "reattach_watch" : "complete",
+        },
+        originCheck.origin,
+      );
       return;
     }
 
@@ -8284,6 +9012,7 @@ export function createStudioServer(
             ...(fp
               ? {
                   assetMtimeMs: Math.round(fp.assetMtimeMs),
+                  controlsMtimeMs: Math.round(fp.controlsMtimeMs),
                   chatMtimeMs: Math.round(fp.chatMtimeMs),
                   feedbackMtimeMs: Math.round(fp.feedbackMtimeMs),
                 }
@@ -8603,6 +9332,22 @@ export function createStudioServer(
         : (input.controls ?? null);
       try {
         const writeRes = await writeMockupControls(entry.abs_dir, nextControls);
+        const ctrlSt = writeRes.cleared
+          ? null
+          : await fs
+              .lstat(path.join(entry.abs_dir, "controls.json"))
+              .catch(() => null);
+        const controlsValid = Boolean(
+          ctrlSt && !ctrlSt.isSymbolicLink() && ctrlSt.isFile(),
+        );
+        const controlsMtimeMs = controlsValid
+          ? Math.round(ctrlSt!.mtimeMs)
+          : 0;
+        const existingFp = mockupFingerprints.get(entry.id);
+        if (existingFp) {
+          existingFp.controlsMtimeMs = controlsValid ? ctrlSt!.mtimeMs : 0;
+          existingFp.controlsSize = controlsValid ? ctrlSt!.size : 0;
+        }
         invalidateScanCache();
         emitMockupSseEvent(
           {
@@ -8611,7 +9356,8 @@ export function createStudioServer(
             mockupId: entry.id,
             slug: entry.slug,
             projectId: entry.project,
-            reasons: ["list", "asset"],
+            reasons: ["list", "controls"],
+            controlsMtimeMs,
           },
           entry.abs_dir,
           input.workspace,
@@ -9472,7 +10218,7 @@ export function createStudioServer(
     heartbeatTimer = setInterval(() => {
       void (async () => {
         await aggregator.pollPushFiles().catch(() => undefined);
-        if (sseClients.size > 0) {
+        if (hasActiveMockupConsumers()) {
           await pollMockupChanges(false).catch(() => undefined);
         }
         for (const client of [...sseClients]) {
@@ -9524,6 +10270,7 @@ export function createStudioServer(
     }
     aggregator.pushBus.off("ingest", onPushIngest);
     aggregator.promptBridge.off("change", onPromptChange);
+    feedbackWatchHub.dispose();
     teardownMockupWatchers();
     snapshotCacheBySession.clear();
     invalidateScanCache();

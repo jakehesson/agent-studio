@@ -1,6 +1,7 @@
 import type { ResolvedRoleModel } from "../models/resolve.js";
 import {
   isHandoffRole,
+  isMockupDispatchRole,
   type Capability,
   type CopilotHarness,
   type RosterEntry,
@@ -38,6 +39,7 @@ export function resolveEffectiveCapabilities(
   const caps = role.capabilities ?? [];
   if (
     isHandoffRole(role) ||
+    isMockupDispatchRole(role) ||
     (enforcement.orchestratorReadOnly && role.roleType === "orchestrator")
   ) {
     return caps.filter((cap) => !ORCHESTRATOR_FORBIDDEN_CAPABILITIES.has(cap));
@@ -153,7 +155,11 @@ export function mapCapabilitiesToClaudeCode(
         tools.push("Agent");
         break;
       case "ask_user":
-        tools.push("AskUserQuestion", "mcp__agent-studio__ask_human");
+        tools.push(
+          "AskUserQuestion",
+          "mcp__agent-studio__ask_human",
+          "mcp__agent-studio__watch_mockup_feedback",
+        );
         break;
       case "mcp_board":
         tools.push(

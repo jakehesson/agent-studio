@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "title": "Story / Task / Bug / Spike Grouping",
+  "subtitle": "Azure DevOps-Style PBI Nesting & Collapsible Story Sub-Lanes (Zero Arrows)",
+  "hints": [
+    "Compare 'Nested on Story' vs 'Story Sub-Lanes' via toolbar or Studio controls",
+    "Click a Story's child counter bar to expand/collapse its Tasks, Bugs & Spikes",
+    "Click any Story or nested child item to inspect details in the right pane"
+  ],
+  "badge": {
+    "label": "v2 · ADO Grouping & Nesting",
+    "tone": "ok"
+  },
+  "controls": [
+    {
+      "id": "theme",
+      "label": "Theme",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "dark",
+          "label": "Obsidian Dark"
+        },
+        {
+          "value": "light",
+          "label": "Light Paper"
+        }
+      ],
+      "default": "dark",
+      "attr": "data-theme"
+    },
+    {
+      "id": "grouping",
+      "label": "Grouping Mode",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "nested",
+          "label": "Nested on Story"
+        },
+        {
+          "value": "sublanes",
+          "label": "Story Sub-Lanes"
+        }
+      ],
+      "default": "nested"
+    },
+    {
+      "id": "preset",
+      "label": "Column Preset",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "grouped",
+          "label": "Grouped"
+        },
+        {
+          "value": "classic",
+          "label": "Classic 7-Col"
+        }
+      ],
+      "default": "grouped"
+    },
+    {
+      "id": "density",
+      "label": "Card Density",
+      "type": "segmented",
+      "options": [
+        {
+          "value": "comfortable",
+          "label": "Comfortable"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "default": "comfortable"
+    }
+  ]
+}

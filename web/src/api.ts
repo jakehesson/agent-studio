@@ -1,9 +1,11 @@
 import type {
   ArchitectureProfile,
   BoardApiResponse,
+  BoardColumnPreset,
   BoardCriticalPathReport,
   BoardCriticalPathResponse,
   BoardData,
+  BoardFeature,
   BoardItem,
   BoardUninstallHandling,
   CheckStatus,
@@ -23,6 +25,7 @@ import type {
   DoctorGitignoreReport,
   DoctorGitignoreTarget,
   DoctorMigrationWarning,
+  FeatureActiveSession,
   FeedbackStatusResponse,
   FeedbackSubmissionPayload,
   FeedbackSubmitResult,
@@ -41,6 +44,11 @@ import type {
   MockupActivityPhase,
   MockupActivityStep,
   MockupAgentActivity,
+  MockupDispatcherLifecycleState,
+  MockupDispatcherState,
+  MockupStepProgress,
+  MockupStepProgressItem,
+  MockupStepProgressStatus,
   MockupChatMessage,
   MockupChatPostResponse,
   MockupChatReadResponse,
@@ -1648,11 +1656,52 @@ export async function fetchEventBody(params: {
   }
 }
 
+const UNSAFE_DICT_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "tostring",
+  "valueof",
+  "hasownproperty",
+]);
+
+function copyOwnFeatures(raw: unknown): Record<string, BoardFeature> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const out: Record<string, BoardFeature> = {};
+  for (const key of Object.keys(rec)) {
+    if (UNSAFE_DICT_KEYS.has(key.toLowerCase())) continue;
+    const val = rec[key];
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      out[key] = val as BoardFeature;
+    }
+  }
+  return out;
+}
+
+function copyOwnActiveSessionsByFeature(
+  raw: unknown
+): Record<string, FeatureActiveSession[]> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const out: Record<string, FeatureActiveSession[]> = {};
+  for (const key of Object.keys(rec)) {
+    if (UNSAFE_DICT_KEYS.has(key.toLowerCase())) continue;
+    const val = rec[key];
+    if (Array.isArray(val)) {
+      out[key] = val as FeatureActiveSession[];
+    }
+  }
+  return out;
+}
+
 export async function fetchBoard(opts: {
   project?: string;
   workspace?: string;
   sprint?: string;
   showDone?: boolean;
+  embed?: boolean;
+  ide?: IdeFilter | HostIde | null;
 }): Promise<BoardApiResponse> {
   let raw: Record<string, unknown>;
   let httpStatus = 200;
@@ -1662,6 +1711,8 @@ export async function fetchBoard(opts: {
       workspace: opts.workspace,
       sprint: opts.sprint,
       showDone: opts.showDone,
+      ...(opts.embed ? { embed: true } : {}),
+      ...(opts.ide ? { ide: opts.ide } : {}),
     });
   } else {
     const res = await fetchJsonAllowStatuses<Record<string, unknown>>(
@@ -1670,6 +1721,8 @@ export async function fetchBoard(opts: {
         workspace: opts.workspace || undefined,
         sprint: opts.sprint || undefined,
         showDone: opts.showDone ? "true" : undefined,
+        embed: opts.embed ? "1" : undefined,
+        ide: opts.ide || undefined,
       })}`,
       [404]
     );
@@ -1744,6 +1797,8 @@ export async function fetchBoard(opts: {
     const testruns =
       rawTestrunsFromBoard.length > 0 ? rawTestrunsFromBoard : rawTestrunsFromApi;
 
+    const features = copyOwnFeatures(rawBoard.features);
+
     board = {
       project:
         typeof rawBoard.project === "string" ? rawBoard.project : projectId,
@@ -1758,6 +1813,7 @@ export async function fetchBoard(opts: {
       suites: rawBoard.suites
         ? (rawBoard.suites as BoardData["suites"])
         : undefined,
+      ...(features ? { features } : {}),
       items: rawItems,
       testruns,
     };
@@ -1800,6 +1856,17 @@ export async function fetchBoard(opts: {
       ? (raw.criticalPath as BoardCriticalPathReport)
       : undefined;
 
+  const columnPresets = Array.isArray(raw.columnPresets)
+    ? (raw.columnPresets as BoardColumnPreset[])
+    : undefined;
+  const defaultColumnPreset =
+    typeof raw.defaultColumnPreset === "string" && raw.defaultColumnPreset.trim()
+      ? raw.defaultColumnPreset.trim()
+      : undefined;
+  const activeSessionsByFeature = copyOwnActiveSessionsByFeature(
+    raw.activeSessionsByFeature
+  );
+
   return {
     ok: raw.ok !== false,
     project: projectId,
@@ -1809,6 +1876,9 @@ export async function fetchBoard(opts: {
     openBugs: openBugsFromApi,
     qaGate,
     ...(criticalPath ? { criticalPath } : {}),
+    ...(columnPresets ? { columnPresets } : {}),
+    ...(defaultColumnPreset ? { defaultColumnPreset } : {}),
+    ...(activeSessionsByFeature ? { activeSessionsByFeature } : {}),
     ...(workspaceStatus ? { workspaceStatus } : {}),
     ...(errorCode ? { errorCode } : {}),
     error: typeof raw.error === "string" ? raw.error : undefined,
@@ -2088,6 +2158,83 @@ function normalizeMockupActivityStep(raw: unknown): MockupActivityStep | null {
   };
 }
 
+const VALID_STEP_PROGRESS_STATUSES = new Set<MockupStepProgressStatus>([
+  "pending",
+  "in_progress",
+  "done",
+  "failed",
+]);
+
+const VALID_DISPATCHER_STATES = new Set<MockupDispatcherLifecycleState>([
+  "idle",
+  "watching",
+  "dispatching",
+]);
+
+function normalizeMockupStepProgress(raw: unknown): MockupStepProgress | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.done !== "number" || !Number.isFinite(r.done)) return undefined;
+  if (typeof r.total !== "number" || !Number.isFinite(r.total)) return undefined;
+  const done = Math.max(0, Math.trunc(r.done));
+  const total = Math.max(0, Math.trunc(r.total));
+  const activeLabel =
+    typeof r.activeLabel === "string" && r.activeLabel.trim()
+      ? r.activeLabel.trim().slice(0, 200)
+      : undefined;
+  const items: MockupStepProgressItem[] | undefined = Array.isArray(r.items)
+    ? r.items
+        .slice(0, 12)
+        .map((item): MockupStepProgressItem | null => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+          const it = item as Record<string, unknown>;
+          const label = typeof it.label === "string" ? it.label.trim().slice(0, 200) : "";
+          const statusRaw = typeof it.status === "string" ? it.status.trim() : "";
+          if (!label || !VALID_STEP_PROGRESS_STATUSES.has(statusRaw as MockupStepProgressStatus)) {
+            return null;
+          }
+          return { label, status: statusRaw as MockupStepProgressStatus };
+        })
+        .filter((item): item is MockupStepProgressItem => item !== null)
+    : undefined;
+  return {
+    done,
+    total,
+    ...(activeLabel ? { activeLabel } : {}),
+    ...(items && items.length > 0 ? { items } : {}),
+  };
+}
+
+function normalizeMockupDispatcherState(raw: unknown): MockupDispatcherState | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const stateRaw = typeof r.state === "string" ? r.state.trim() : "";
+  if (!VALID_DISPATCHER_STATES.has(stateRaw as MockupDispatcherLifecycleState)) return undefined;
+  const agentId = typeof r.agentId === "string" ? r.agentId.trim() : "";
+  if (!agentId) return undefined;
+  const agentLabel =
+    typeof r.agentLabel === "string" && r.agentLabel.trim() ? r.agentLabel.trim() : agentId;
+  const updatedAtMs =
+    typeof r.updatedAtMs === "number" && Number.isFinite(r.updatedAtMs)
+      ? Math.max(0, Math.round(r.updatedAtMs))
+      : 0;
+  return {
+    state: stateRaw as MockupDispatcherLifecycleState,
+    agentId,
+    agentLabel,
+    ...(typeof r.targetAgentId === "string" && r.targetAgentId.trim()
+      ? { targetAgentId: r.targetAgentId.trim() }
+      : {}),
+    ...(typeof r.watchId === "string" && r.watchId.trim() ? { watchId: r.watchId.trim() } : {}),
+    ...(typeof r.sessionId === "string" && r.sessionId.trim()
+      ? { sessionId: r.sessionId.trim() }
+      : {}),
+    ...(typeof r.ide === "string" && r.ide.trim() ? { ide: r.ide.trim() as IdeSource } : {}),
+    updatedAtMs,
+    headline: typeof r.headline === "string" ? r.headline : "",
+  };
+}
+
 export function normalizeMockupAgentActivity(raw: unknown): MockupAgentActivity | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
@@ -2120,6 +2267,20 @@ export function normalizeMockupAgentActivity(raw: unknown): MockupAgentActivity 
         .map(normalizeMockupActivityStep)
         .filter((s): s is MockupActivityStep => s !== null)
     : undefined;
+  const activeTool =
+    typeof r.activeTool === "string" && r.activeTool.trim()
+      ? r.activeTool.trim().slice(0, 120)
+      : undefined;
+  const thinkingPreview =
+    typeof r.thinkingPreview === "string" && r.thinkingPreview.trim()
+      ? r.thinkingPreview.trim().slice(0, 200)
+      : undefined;
+  const currentStep =
+    typeof r.currentStep === "string" && r.currentStep.trim()
+      ? r.currentStep.trim().slice(0, 200)
+      : undefined;
+  const stepProgress = normalizeMockupStepProgress(r.stepProgress);
+  const dispatcher = normalizeMockupDispatcherState(r.dispatcher);
 
   return {
     mockupId,
@@ -2148,6 +2309,11 @@ export function normalizeMockupAgentActivity(raw: unknown): MockupAgentActivity 
       ? { assetUpdatedAtMs: Math.max(0, Math.round(r.assetUpdatedAtMs)) }
       : {}),
     ...(typeof r.isStale === "boolean" ? { isStale: r.isStale } : {}),
+    ...(activeTool ? { activeTool } : {}),
+    ...(thinkingPreview ? { thinkingPreview } : {}),
+    ...(currentStep ? { currentStep } : {}),
+    ...(stepProgress ? { stepProgress } : {}),
+    ...(dispatcher ? { dispatcher } : {}),
   };
 }
 
@@ -4187,6 +4353,7 @@ export function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
   const r = raw as Record<string, unknown>;
   const validReasons = new Set<MockupSseReason>([
     "asset",
+    "controls",
     "chat",
     "feedback",
     "prompt",
@@ -4209,6 +4376,7 @@ export function normalizeMockupSseEvent(raw: unknown): MockupSseEvent | null {
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
     reasons,
     ...(typeof r.assetMtimeMs === "number" ? { assetMtimeMs: r.assetMtimeMs } : {}),
+    ...(typeof r.controlsMtimeMs === "number" ? { controlsMtimeMs: r.controlsMtimeMs } : {}),
     ...(typeof r.chatMtimeMs === "number" ? { chatMtimeMs: r.chatMtimeMs } : {}),
     ...(typeof r.feedbackMtimeMs === "number" ? { feedbackMtimeMs: r.feedbackMtimeMs } : {}),
     ...(typeof r.unreadCount === "number" ? { unreadCount: r.unreadCount } : {}),

@@ -387,6 +387,8 @@ export interface PendingHumanPrompt {
   mockupId?: string;
   mockupSlug?: string;
   unreadFeedback?: MockupChatMessage[];
+  cancelReason?: string;
+  supersededBy?: string;
 }
 
 export interface ReplyToHostRequest {
@@ -521,6 +523,74 @@ export interface ContextHandoffRecord {
   split_proposals?: SplitProposal[];
 }
 
+export type FeatureColor =
+  | "emerald"
+  | "cobalt"
+  | "coral"
+  | "violet"
+  | "amber"
+  | "teal"
+  | "indigo"
+  | "rose";
+
+export type FeatureStatus = "active" | "planned" | "completed" | "archived";
+
+export interface FeatureSessionRef {
+  session_id: string;
+  ide?: string;
+  actor?: string;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface BoardFeature {
+  slug: string;
+  title: string;
+  color: FeatureColor;
+  status: FeatureStatus;
+  summary?: string;
+  created_at?: string;
+  updated_at?: string;
+  last_session_id?: string | null;
+  last_active_at?: string | null;
+  sessions?: FeatureSessionRef[];
+}
+
+export interface BoardLeafColumn {
+  id: string;
+  label: string;
+  dot?: string;
+  states: BoardState[];
+}
+
+export interface BoardColumnGroup {
+  id: string;
+  label: string;
+  children: BoardLeafColumn[];
+}
+
+export type BoardColumnEntry = BoardColumnGroup | BoardLeafColumn;
+
+export interface BoardColumnPreset {
+  id: string;
+  label: string;
+  description?: string;
+  showBacklogByDefault?: boolean;
+  columns: BoardColumnEntry[];
+}
+
+export interface FeatureActiveSession {
+  sessionId: string;
+  ide: IdeSource;
+  status: AgentStatus;
+  title?: string;
+  isWaiting?: boolean;
+  waitingOn?: string | null;
+  isCompleted?: boolean;
+  updatedAt?: string;
+  isLive: boolean;
+}
+
 export interface BoardItem {
   id: string;
   type: "spike" | "story" | "task" | "bug";
@@ -535,10 +605,14 @@ export interface BoardItem {
   severity?: BugSeverity | null;
   points?: number | null;
   resolution?: string | null;
+  blocked_from?: BoardState | null;
+  blocked_reason?: string | null;
+  feature?: string | null;
   suite?: string;
   required_checkpoints?: string[];
   created_at?: string;
   handoff?: ContextHandoffRecord | null;
+  parent_id?: string | null;
   split_from?: string | null;
 }
 
@@ -575,6 +649,7 @@ export interface BoardData {
   sprints?: Record<string, SprintInfo>;
   suites?: Record<string, string[]>;
   items: BoardItem[];
+  features?: Record<string, BoardFeature>;
   testruns: TestrunRecord[];
 }
 
@@ -594,6 +669,9 @@ export interface BoardApiResponse {
   workspaceStatus?: WorkspaceSetupStatus;
   error?: string;
   criticalPath?: BoardCriticalPathReport;
+  columnPresets?: BoardColumnPreset[];
+  defaultColumnPreset?: string;
+  activeSessionsByFeature?: Record<string, FeatureActiveSession[]>;
 }
 
 /* ---------- Mockups & Addressable Session Chat Types ---------- */
@@ -667,6 +745,34 @@ export interface MockupActivityStep {
   status?: "running" | "ok" | "error";
 }
 
+export type MockupStepProgressStatus = "pending" | "in_progress" | "done" | "failed";
+
+export interface MockupStepProgressItem {
+  label: string;
+  status: MockupStepProgressStatus;
+}
+
+export interface MockupStepProgress {
+  done: number;
+  total: number;
+  activeLabel?: string;
+  items?: MockupStepProgressItem[];
+}
+
+export type MockupDispatcherLifecycleState = "idle" | "watching" | "dispatching";
+
+export interface MockupDispatcherState {
+  state: MockupDispatcherLifecycleState;
+  agentId: string;
+  agentLabel: string;
+  targetAgentId?: string;
+  watchId?: string;
+  sessionId?: string;
+  ide?: IdeSource;
+  updatedAtMs: number;
+  headline: string;
+}
+
 export interface MockupAgentActivity {
   mockupId: string;
   slug: string;
@@ -691,10 +797,16 @@ export interface MockupAgentActivity {
   recentSteps?: MockupActivityStep[];
   assetUpdatedAtMs?: number;
   isStale?: boolean;
+  activeTool?: string;
+  thinkingPreview?: string;
+  currentStep?: string;
+  stepProgress?: MockupStepProgress;
+  dispatcher?: MockupDispatcherState;
 }
 
 export type MockupSseReason =
   | "asset"
+  | "controls"
   | "chat"
   | "feedback"
   | "prompt"
@@ -709,6 +821,7 @@ export interface MockupSseEvent {
   projectId?: string;
   reasons: MockupSseReason[];
   assetMtimeMs?: number;
+  controlsMtimeMs?: number;
   chatMtimeMs?: number;
   feedbackMtimeMs?: number;
   unreadCount?: number;

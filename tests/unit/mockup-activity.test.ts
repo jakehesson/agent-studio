@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
+  DISPATCHER_STALE_TTL_MS,
   doesPathMatchMockupEntry,
   extractRawToolArgPaths,
+  MAX_DISPATCHER_ENTRIES,
   MAX_TRACKED_MOCKUPS,
   MockupActivityTracker,
   STALE_WORK_MS,
@@ -1649,5 +1651,212 @@ describe("S1-114: MockupActivityTracker & Antigravity subagent rollup", () => {
     const richAct = tracker.getActivity(richStub.id, "antigravity");
     assert.ok(richAct);
     assert.equal(richAct.headline, "Streaming header layout");
+  });
+
+  it("S1-188: extracts activeTool, thinkingPreview, stepProgress, orthogonal dispatcher state, and preserves on cached polls", () => {
+    const tracker = new MockupActivityTracker();
+    const entry = makeEntry("hud-live");
+
+    // 1. Dispatcher watching state does not clobber idle/designer headline
+    const dispWatchIds = tracker.recordDispatcherState([entry], {
+      state: "watching",
+      agentId: "mockup-dispatcher",
+      agentLabel: "Mockup Dispatcher",
+      watchId: "mw_test1",
+      ide: "antigravity",
+      updatedAtMs: 1_000,
+      headline: "Watching for feedback",
+    });
+    assert.deepEqual(dispWatchIds, [entry.id]);
+    // Unchanged state does not re-emit
+    assert.deepEqual(
+      tracker.recordDispatcherState([entry], {
+        state: "watching",
+        agentId: "mockup-dispatcher",
+        agentLabel: "Mockup Dispatcher",
+        watchId: "mw_test1",
+        ide: "antigravity",
+        updatedAtMs: 1_500,
+        headline: "Watching for feedback",
+      }),
+      [],
+    );
+
+    const watchAct = tracker.getActivity(entry.id, "antigravity");
+    assert.ok(watchAct);
+    assert.equal(watchAct.phase, "idle");
+    assert.equal(watchAct.dispatcher?.state, "watching");
+    assert.equal(watchAct.dispatcher?.headline, "Watching for feedback");
+    // IDE filter hides cross-IDE dispatcher state
+    const otherIdeWatch = tracker.getActivity(entry.id, "claude-code");
+    assert.equal(otherIdeWatch, null);
+
+    // 2. Dispatching state -> cleared automatically when designer resumes working/thinking
+    tracker.recordDispatcherState([entry], {
+      state: "dispatching",
+      agentId: "mockup-dispatcher",
+      agentLabel: "Mockup Dispatcher",
+      watchId: "mw_test1",
+      ide: "antigravity",
+      updatedAtMs: 2_000,
+      headline: "Dispatching @ux-designer",
+    });
+
+    const longThought = "Analyzing mobile cover layout spacing ".repeat(10);
+    tracker.ingestEvents(
+      [
+        makeEvent({
+          id: "ev-think-hud",
+          ide: "antigravity",
+          sessionId: "sess-hud",
+          agentId: "ux-designer",
+          kind: "thinking_start",
+          summary: longThought,
+          payload: { toolInput: { TargetFile: entry.file_path } },
+        }),
+        makeEvent({
+          id: "ev-tool-hud",
+          ide: "antigravity",
+          sessionId: "sess-hud",
+          agentId: "ux-designer",
+          kind: "tool_start",
+          toolName: "write_file",
+          payload: { toolInput: { TargetFile: entry.file_path } },
+        }),
+        makeEvent({
+          id: "ev-steps-hud",
+          ide: "antigravity",
+          sessionId: "sess-hud",
+          agentId: "ux-designer",
+          kind: "tool_start",
+          toolName: "update_steps",
+          payload: {
+            args: {
+              steps: [
+                { title: "Audit viewport contrast", status: "done" },
+                { title: "Refine Fold 7 Open grid", status: "in_progress" },
+                { title: "Publish & ask review", status: "pending" },
+              ],
+            },
+          },
+        }),
+      ],
+      [entry],
+      3_000,
+    );
+
+    const liveAct = tracker.getActivity(entry.id, "antigravity");
+    assert.ok(liveAct);
+    assert.equal(liveAct.dispatcher, undefined, "dispatching cleared on designer activity");
+    assert.equal(liveAct.activeTool, "update_steps");
+    assert.ok(liveAct.thinkingPreview && liveAct.thinkingPreview.length <= 200);
+    assert.equal(liveAct.stepProgress?.done, 1);
+    assert.equal(liveAct.stepProgress?.total, 3);
+    assert.equal(liveAct.stepProgress?.activeLabel, "Refine Fold 7 Open grid");
+    assert.equal(liveAct.currentStep, "Refine Fold 7 Open grid");
+
+    // 3. Cached snapshot poll with older nodeLastMs must NOT wipe thinkingPreview or stepProgress
+    const staleSnap: RichSessionSnapshot = {
+      sessionId: "sess-hud",
+      session_id: "sess-hud",
+      ide: "antigravity",
+      updatedAt: new Date(2_500).toISOString(),
+      server_time: new Date(2_500).toISOString(),
+      status: "WORKING",
+      waiting_on: null,
+      is_waiting: false,
+      is_completed: false,
+      is_multi_agent: false,
+      agents: [
+        {
+          id: "ux-designer",
+          label: "UX Designer",
+          ide: "antigravity",
+          status: "WORKING",
+          state: "working",
+          nodeType: "agent",
+          isRoot: false,
+          role: "ux",
+          color: "#a855f7",
+          action: "Editing",
+          activeTool: "edit_file",
+          lastEventAt: new Date(2_500).toISOString(),
+          steps: 1,
+          ageSec: 1,
+          recentActions: [],
+          toolCalls: 1,
+          messagesSent: 0,
+          messagesReceived: 0,
+        },
+      ],
+      edges: [],
+      events: [],
+      activity: [],
+      edge_counts: {},
+      counters: {
+        totalEvents: 1,
+        toolCalls: 1,
+        messages: 0,
+        boardMutations: 0,
+        activeAgents: 1,
+        completedAgents: 0,
+      },
+    };
+    tracker.reconcileFromSnapshots([entry], [staleSnap], 3_500);
+    const afterPoll = tracker.getActivity(entry.id, "antigravity");
+    assert.ok(afterPoll);
+    assert.ok(afterPoll.thinkingPreview, "thinkingPreview preserved on stale poll");
+    assert.equal(afterPoll.stepProgress?.total, 3, "stepProgress preserved on stale poll");
+  });
+
+  it("23. S1-188 P2: bounds dispatcherByMockup (<=100), expires stale watching/dispatching, and derives slug from parent dir", () => {
+    const tracker = new MockupActivityTracker();
+    const nowMs = Date.now();
+
+    // 1. Orphaned dispatcher state for .../mockup.html derives slug from parent dir, never "mockup.html"
+    const v1Entry = makeEntry("v1-card");
+    tracker.recordDispatcherState([v1Entry], {
+      state: "watching",
+      agentId: "mockup-dispatcher",
+      agentLabel: "Mockup Dispatcher",
+      watchId: "mw_1",
+      updatedAtMs: nowMs,
+      headline: "Watching",
+    });
+    // Clear tracked record to simulate orphaned dispatcher entry
+    const trackerAny = tracker as unknown as { records: Map<string, unknown> };
+    trackerAny.records.clear();
+    const orphanAct = tracker.getActivity(v1Entry.id);
+    assert.ok(orphanAct);
+    assert.equal(orphanAct.slug, "v1-card");
+    assert.notEqual(orphanAct.slug, "mockup.html");
+
+    // 2. Stale TTL expiry drops old dispatcher entry on checkStale(nowMs) / subsequent prune
+    const staleEntry = makeEntry("stale-disp");
+    tracker.recordDispatcherState([staleEntry], {
+      state: "dispatching",
+      agentId: "mockup-dispatcher",
+      agentLabel: "Mockup Dispatcher",
+      watchId: "mw_stale",
+      updatedAtMs: nowMs - DISPATCHER_STALE_TTL_MS - 1_000,
+      headline: "Stale dispatch",
+    });
+    tracker.checkStale(nowMs);
+    assert.equal(tracker.getActivity(staleEntry.id)?.dispatcher, undefined);
+
+    // 3. Bounding <= MAX_DISPATCHER_ENTRIES (100)
+    for (let i = 0; i < MAX_DISPATCHER_ENTRIES + 15; i++) {
+      const e = makeEntry(`bound-${i}`);
+      tracker.recordDispatcherState([e], {
+        state: "watching",
+        agentId: "mockup-dispatcher",
+        agentLabel: "Mockup Dispatcher",
+        watchId: `mw_${i}`,
+        updatedAtMs: nowMs + i,
+        headline: "Watching",
+      });
+    }
+    const dispMap = (tracker as unknown as { dispatcherByMockup: Map<string, unknown> }).dispatcherByMockup;
+    assert.ok(dispMap.size <= MAX_DISPATCHER_ENTRIES, `expected <= ${MAX_DISPATCHER_ENTRIES}, got ${dispMap.size}`);
   });
 });

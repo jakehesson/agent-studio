@@ -2126,6 +2126,60 @@ describe("S1-111: Addressable Mockup Session Chat, Sync & SSE", () => {
         ),
         false,
       );
+
+      // 7. S1-188: controls.json write emits reasons: ["controls"] without "asset", and PUT /api/mockups/controls emits ["list", "controls"]
+      const sseCountBeforeControls = parseSseMockupFrames(ccSseBuf).length;
+      await fs.writeFile(
+        path.join(nativeDir, "controls.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          title: "Preview Controls",
+          controls: [{ id: "theme", label: "Theme", type: "toggle", default: false }],
+        }),
+        "utf8",
+      );
+      await waitFor(
+        () =>
+          parseSseMockupFrames(ccSseBuf)
+            .slice(sseCountBeforeControls)
+            .some(
+              (e) =>
+                e.slug === "native-stub" &&
+                Array.isArray(e.reasons) &&
+                e.reasons.includes("controls") &&
+                !e.reasons.includes("asset"),
+            ),
+        "controls.json FS controls SSE event",
+      );
+
+      const sseCountBeforePutControls = parseSseMockupFrames(ccSseBuf).length;
+      const putCtrlRes = await fetch(`${base}/api/mockups/controls`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mockupId: "native-stub",
+          workspace: emptyProjDir,
+          controls: {
+            schemaVersion: 1,
+            title: "Updated Controls",
+            controls: [{ id: "dense", label: "Dense", type: "toggle", default: true }],
+          },
+        }),
+      });
+      assert.equal(putCtrlRes.status, 200);
+      await waitFor(
+        () =>
+          parseSseMockupFrames(ccSseBuf)
+            .slice(sseCountBeforePutControls)
+            .some(
+              (e) =>
+                e.slug === "native-stub" &&
+                Array.isArray(e.reasons) &&
+                e.reasons.includes("controls") &&
+                !e.reasons.includes("asset"),
+            ),
+        "PUT /api/mockups/controls SSE event",
+      );
     } finally {
       acCc.abort();
       acAgy.abort();

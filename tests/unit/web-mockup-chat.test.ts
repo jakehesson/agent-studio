@@ -1653,6 +1653,7 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
         mockupSlug: "hero",
       };
 
+      let promptResolvedOnServer = false;
       globalThis.fetch = (async (input: string | URL) => {
         const url = String(input);
         if (url.includes("/api/mockups/chat")) {
@@ -1661,9 +1662,11 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
               ok: true,
               messages: [],
               unreadCount: 2,
-              activePrompt: null,
+              activePrompt: promptResolvedOnServer ? null : pendingPrompt,
               availableTargets: [],
-              activity: workingAct,
+              activity: promptResolvedOnServer
+                ? workingAct
+                : { ...workingAct, phase: "waiting", active: false },
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
           );
@@ -1677,12 +1680,14 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
                 title: "Hero",
                 fileName: "mockup.html",
                 unread_count: 2,
-                active_prompt: pendingPrompt,
-                activity: {
-                  ...workingAct,
-                  phase: "waiting",
-                  active: false,
-                },
+                active_prompt: promptResolvedOnServer ? null : pendingPrompt,
+                activity: promptResolvedOnServer
+                  ? workingAct
+                  : {
+                      ...workingAct,
+                      phase: "waiting",
+                      active: false,
+                    },
               },
             ],
           }),
@@ -1699,6 +1704,7 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
           lockedWorkspace: "",
         });
         await view.load("agent-studio", "m1", "d:/repo");
+        await new Promise((r) => setTimeout(r, 0));
 
         // Ensure Cover template includes data-msc-working-sr inside #mk-tab-chat
         assert.ok(String(root.innerHTML).includes('data-msc-working-sr'));
@@ -1711,7 +1717,8 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
         assert.equal(workingSr.hidden, true);
         assert.match(String(unreadSr.textContent), /pending replies/);
 
-        // SSE activity transitions away from waiting -> clears cached active_prompt, shows working dot + "Agent working" SR even with unreadCount=2, and badge SR says "unread notes"
+        // Authoritative server resolution + SSE transition -> refreshes active_prompt=null from server, shows working dot + "Agent working" SR even with unreadCount=2, and badge SR says "unread notes"
+        promptResolvedOnServer = true;
         view.handleMockupSseEvent({
           type: "mockup_update",
           ts: "2026-12-05T22:01:00.000Z",
@@ -1722,6 +1729,7 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
           unreadCount: 2,
           activity: workingAct,
         });
+        await new Promise((r) => setTimeout(r, 0));
 
         assert.equal(workingDot.hidden, false);
         assert.equal(workingSr.hidden, false);
@@ -2329,10 +2337,10 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
           reasons: ["asset"],
           assetMtimeMs: 5555,
         });
-        // Not reloaded immediately (debounced 400ms)
+        // Not reloaded immediately (debounced 180ms)
         assert.equal(String(iframeEl.src), initialSrc);
-        const debounceEntry = Array.from(timeouts.entries()).find(([, t]) => t.ms === 400);
-        assert.ok(debounceEntry, "Expected 400ms asset debounce timer");
+        const debounceEntry = Array.from(timeouts.entries()).find(([, t]) => t.ms === 180);
+        assert.ok(debounceEntry, "Expected 180ms asset debounce timer");
         debounceEntry![1].fn();
         assert.match(String(iframeEl.src), /t=5555/);
 
@@ -2356,6 +2364,827 @@ describe("Web Studio S1-114 Live Mockup Feedback Helpers", () => {
         view.dispose();
       } finally {
         globalThis.fetch = origFetch;
+        (globalThis as { window?: unknown }).window = origWindow;
+        (globalThis as { document?: unknown }).document = origDocument;
+      }
+    });
+  });
+
+  describe("BUG-68 & S1-189 Single-Prompt Dedupe, Concurrent Working Card & Dispatcher Pill", () => {
+    it("normalizes activeTool, thinkingPreview, currentStep, stepProgress, dispatcher, controls SSE, and supersededBy", () => {
+      const act = webApi.normalizeMockupAgentActivity({
+        mockupId: "m1",
+        slug: "hero",
+        phase: "thinking",
+        active: true,
+        agentId: "ux-designer",
+        agentLabel: "UX Designer",
+        headline: "Refining hero grid",
+        startedAtMs: 1000,
+        updatedAtMs: 2000,
+        activeTool: "edit_file",
+        thinkingPreview: "Balancing Fold 7 open split padding",
+        currentStep: "Update CSS tokens",
+        stepProgress: {
+          done: 2,
+          total: 4,
+          activeLabel: "Update CSS tokens",
+          items: [
+            { label: "Inspect layout", status: "done" },
+            { label: "Update CSS tokens", status: "in_progress" },
+          ],
+        },
+        dispatcher: {
+          state: "watching",
+          agentId: "mockup-dispatcher",
+          agentLabel: "Mockup Dispatcher",
+          watchId: "watch-1",
+          ide: "antigravity",
+          updatedAtMs: 1900,
+          headline: "Watching for feedback",
+        },
+      });
+      assert.ok(act);
+      assert.equal(act.activeTool, "edit_file");
+      assert.equal(act.thinkingPreview, "Balancing Fold 7 open split padding");
+      assert.equal(act.currentStep, "Update CSS tokens");
+      assert.equal(act.stepProgress?.done, 2);
+      assert.equal(act.stepProgress?.total, 4);
+      assert.equal(act.stepProgress?.items?.length, 2);
+      assert.equal(act.dispatcher?.state, "watching");
+      assert.equal(act.dispatcher?.agentId, "mockup-dispatcher");
+
+      const sse = webApi.normalizeMockupSseEvent({
+        type: "mockup_update",
+        ts: "2026-12-28T06:00:00.000Z",
+        mockupId: "m1",
+        slug: "hero",
+        reasons: ["controls"],
+        controlsMtimeMs: 987654,
+      });
+      assert.ok(sse);
+      assert.deepEqual(sse.reasons, ["controls"]);
+      assert.equal(sse.controlsMtimeMs, 987654);
+
+      const normPrompt = (webSnapshot.normalizePendingHumanPrompt as (raw: unknown) => PendingHumanPrompt | null)({
+        id: "pb_old",
+        agentId: "ux-designer",
+        title: "Old prompt",
+        status: "canceled",
+        cancelReason: "Superseded by newer prompt",
+        supersededBy: "pb_new",
+      });
+      assert.ok(normPrompt);
+      assert.equal(normPrompt.cancelReason, "Superseded by newer prompt");
+      assert.equal(normPrompt.supersededBy, "pb_new");
+    });
+
+    it("dedupes stacked prompts (excludes supersededBy, prefers explicit newest match, mounts <= 1 QuestionCard)", async () => {
+      const origWindow = (globalThis as { window?: unknown }).window;
+      const origDocument = (globalThis as { document?: unknown }).document;
+
+      const bySelector = new Map<string, Record<string, unknown>>();
+      const appendedPrompts: unknown[] = [];
+      const makeEl = (tag = "div", selKey?: string): Record<string, unknown> => {
+        const classSet = new Set<string>();
+        const el: Record<string, unknown> = {
+          tagName: tag.toUpperCase(),
+          innerHTML: "",
+          textContent: "",
+          value: "",
+          hidden: false,
+          disabled: false,
+          open: false,
+          scrollHeight: 100,
+          scrollTop: 0,
+          clientHeight: 100,
+          dataset: {},
+          className: "",
+          style: { removeProperty() {} },
+          classList: {
+            toggle(cls: string, force?: boolean) {
+              if (force === undefined) {
+                if (classSet.has(cls)) classSet.delete(cls);
+                else classSet.add(cls);
+              } else if (force) classSet.add(cls);
+              else classSet.delete(cls);
+            },
+            add(cls: string) {
+              classSet.add(cls);
+            },
+            remove(cls: string) {
+              classSet.delete(cls);
+            },
+            contains(cls: string) {
+              return classSet.has(cls);
+            },
+          },
+          addEventListener() {},
+          setAttribute() {},
+          getAttribute: () => null,
+          contains: () => false,
+          closest: () => null,
+          matches: () => false,
+          focus() {},
+          scrollTo() {},
+          scrollIntoView() {},
+          appendChild(child: unknown) {
+            if (selKey === "[data-msc-prompts-slot]") {
+              appendedPrompts.push(child);
+            }
+          },
+          remove() {
+            const idx = appendedPrompts.indexOf(el);
+            if (idx >= 0) appendedPrompts.splice(idx, 1);
+          },
+          close() {},
+          querySelector(sel: string) {
+            if (!bySelector.has(sel)) bySelector.set(sel, makeEl("div", sel));
+            return bySelector.get(sel)!;
+          },
+          querySelectorAll: () => [],
+        };
+        return el;
+      };
+
+      (globalThis as { window?: unknown }).window = {
+        setInterval: () => 1,
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        requestAnimationFrame: (cb: () => void) => {
+          cb();
+          return 1;
+        },
+        matchMedia: () => ({ matches: false }),
+      };
+      (globalThis as { document?: unknown }).document = {
+        activeElement: null,
+        createElement: (tag: string) => makeEl(tag),
+      };
+
+      try {
+        const host = makeEl("div", "host");
+        const chat = new webMockupChat.MockupSessionChat(host, {
+          onCopyLink: () => {},
+          onRequestPinToggle: () => {},
+          onTargetSessionChange: () => {},
+          onAfterSend: () => {},
+          onUnreadCountChange: () => {},
+          onAnnounce: () => {},
+          getReplyCapabilities: () => ({ canSendMessage: true, isMcpApp: false, isEmbed: false }),
+          onReplyToHost: async () => ({ ok: true, mode: "ok", message: "ok" }),
+          onCancelPrompt: async () => ({ ok: true, mode: "ok", message: "ok" }),
+        });
+
+        const superseded: PendingHumanPrompt = {
+          id: "pb_superseded",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "approval",
+          title: "Superseded prompt",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          supersededBy: "pb_explicit_new",
+          mockupId: "m1",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:10:00.000Z",
+        };
+        const heuristicNewer: PendingHumanPrompt = {
+          id: "pb_heuristic",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "question",
+          title: "Heuristic match for hero",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          ts: "2026-12-28T06:09:00.000Z",
+        };
+        const explicitOlder: PendingHumanPrompt = {
+          id: "pb_explicit_old",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "approval",
+          title: "Older explicit",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          mockupId: "m1",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:01:00.000Z",
+        };
+        const explicitNewest: PendingHumanPrompt = {
+          id: "pb_explicit_new",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "approval",
+          title: "Newest explicit approval",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          mockupId: "m1",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:05:00.000Z",
+        };
+
+        chat.setScopeAndContext({
+          project: "agent-studio",
+          workspace: "d:/repo",
+          embedScope: { embedMode: false, lockedIde: null, lockedWorkspace: "" },
+          connection: "live",
+          snapshot: {
+            sessionId: "s1",
+            ide: "antigravity",
+            updatedAt: "2026-12-28T06:10:00.000Z",
+            status: "WAITING",
+            agents: [],
+            edges: [],
+            events: [],
+            pendingPrompts: [superseded, heuristicNewer, explicitOlder, explicitNewest],
+            counters: {
+              totalEvents: 0,
+              toolCalls: 0,
+              messages: 0,
+              boardMutations: 0,
+              activeAgents: 0,
+              completedAgents: 0,
+            },
+          },
+          sessions: [],
+        });
+
+        await chat.setActiveMockup(
+          {
+            id: "m1",
+            slug: "hero",
+            title: "Hero",
+            fileName: "mockup.html",
+            active_prompt: explicitOlder,
+          },
+          { skipFetch: true }
+        );
+
+        assert.equal(appendedPrompts.length, 1, "Must mount at most 1 QuestionCard");
+        const dockTitle = bySelector.get("[data-msc-dock-title]")!;
+        assert.match(String(dockTitle.textContent), /@ux-designer/);
+        const promptWrap = appendedPrompts[0] as { innerHTML?: string };
+        assert.match(String(promptWrap.innerHTML), /Newest explicit approval/);
+        assert.doesNotMatch(String(promptWrap.innerHTML), /Superseded prompt/);
+        chat.dispose();
+      } finally {
+        (globalThis as { window?: unknown }).window = origWindow;
+        (globalThis as { document?: unknown }).document = origDocument;
+      }
+    });
+
+    it("renders working card concurrently with open prompt during active thinking/working and renders dispatcher pill", async () => {
+      const origWindow = (globalThis as { window?: unknown }).window;
+      const origDocument = (globalThis as { document?: unknown }).document;
+
+      const bySelector = new Map<string, Record<string, unknown>>();
+      const makeEl = (tag = "div", selKey?: string): Record<string, unknown> => {
+        const classSet = new Set<string>();
+        const el: Record<string, unknown> = {
+          tagName: tag.toUpperCase(),
+          innerHTML: "",
+          textContent: "",
+          value: "",
+          hidden: false,
+          disabled: false,
+          open: false,
+          scrollHeight: 100,
+          scrollTop: 0,
+          clientHeight: 100,
+          dataset: {},
+          className: "",
+          style: { removeProperty() {} },
+          classList: {
+            toggle(cls: string, force?: boolean) {
+              if (force === undefined) {
+                if (classSet.has(cls)) classSet.delete(cls);
+                else classSet.add(cls);
+              } else if (force) classSet.add(cls);
+              else classSet.delete(cls);
+            },
+            add(cls: string) {
+              classSet.add(cls);
+            },
+            remove(cls: string) {
+              classSet.delete(cls);
+            },
+            contains(cls: string) {
+              return classSet.has(cls);
+            },
+          },
+          addEventListener() {},
+          setAttribute() {},
+          getAttribute: () => null,
+          contains: () => false,
+          closest: () => null,
+          matches: () => false,
+          focus() {},
+          scrollTo() {},
+          scrollIntoView() {},
+          appendChild() {},
+          remove() {},
+          close() {},
+          querySelector(sel: string) {
+            if (!bySelector.has(sel)) bySelector.set(sel, makeEl("div", sel));
+            return bySelector.get(sel)!;
+          },
+          querySelectorAll: () => [],
+        };
+        return el;
+      };
+
+      (globalThis as { window?: unknown }).window = {
+        setInterval: () => 1,
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        requestAnimationFrame: (cb: () => void) => {
+          cb();
+          return 1;
+        },
+        matchMedia: () => ({ matches: false }),
+      };
+      (globalThis as { document?: unknown }).document = {
+        activeElement: null,
+        createElement: (tag: string) => makeEl(tag),
+      };
+
+      try {
+        const chat = new webMockupChat.MockupSessionChat(makeEl("div"), {
+          onCopyLink: () => {},
+          onRequestPinToggle: () => {},
+          onTargetSessionChange: () => {},
+          onAfterSend: () => {},
+          onUnreadCountChange: () => {},
+          onAnnounce: () => {},
+          getReplyCapabilities: () => ({ canSendMessage: true, isMcpApp: false, isEmbed: false }),
+          onReplyToHost: async () => ({ ok: true, mode: "ok", message: "ok" }),
+          onCancelPrompt: async () => ({ ok: true, mode: "ok", message: "ok" }),
+        });
+
+        const openPrompt: PendingHumanPrompt = {
+          id: "pb_open",
+          agentId: "architect",
+          agentLabel: "Architect",
+          kind: "question",
+          title: "Confirm color token?",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          mockupId: "m1",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:00:00.000Z",
+        };
+
+        chat.setScopeAndContext({
+          project: "agent-studio",
+          workspace: "d:/repo",
+          embedScope: {
+            embedMode: true,
+            lockedIde: "antigravity",
+            lockedWorkspace: "d:/repo",
+          },
+          connection: "live",
+          snapshot: {
+            sessionId: "s1",
+            ide: "antigravity",
+            updatedAt: "2026-12-28T06:01:00.000Z",
+            status: "WORKING",
+            agents: [],
+            edges: [],
+            events: [],
+            pendingPrompts: [openPrompt],
+            counters: {
+              totalEvents: 0,
+              toolCalls: 0,
+              messages: 0,
+              boardMutations: 0,
+              activeAgents: 1,
+              completedAgents: 0,
+            },
+          },
+          sessions: [],
+        });
+
+        await chat.setActiveMockup(
+          {
+            id: "m1",
+            slug: "hero",
+            title: "Hero",
+            fileName: "mockup.html",
+            activity: {
+              mockupId: "m1",
+              slug: "hero",
+              phase: "thinking",
+              active: true,
+              agentId: "ux-designer",
+              agentLabel: "UX Designer",
+              ide: "antigravity",
+              headline: "Refining Fold 7 layout",
+              startedAtMs: 1000,
+              updatedAtMs: 5000,
+              activeTool: "edit_file",
+              thinkingPreview: "Checking contrast in light mode",
+              stepProgress: { done: 1, total: 3, activeLabel: "Update CSS" },
+              dispatcher: {
+                state: "dispatching",
+                agentId: "mockup-dispatcher",
+                agentLabel: "Mockup Dispatcher",
+                ide: "antigravity",
+                updatedAtMs: 4900,
+                headline: "Dispatching @ux-designer",
+              },
+            },
+          },
+          { skipFetch: true }
+        );
+
+        const promptDock = bySelector.get("[data-msc-prompt-dock]")!;
+        const workingSlot = bySelector.get("[data-msc-working-slot]")!;
+        assert.equal(promptDock.hidden, false, "Prompt dock should remain visible");
+        assert.equal(workingSlot.hidden, false, "Working slot should remain visible concurrently");
+        const html = String(workingSlot.innerHTML);
+        assert.match(html, /msc-working-card/);
+        assert.match(html, /edit_file/);
+        assert.match(html, /Checking contrast in light mode/);
+        assert.match(html, /role="progressbar"/);
+        assert.match(html, /1\/3/);
+        assert.match(html, /msc-dispatcher-pill/);
+        assert.match(html, /Dispatching @ux-designer/);
+
+        // Waiting phase with open prompt + cross-IDE dispatcher (claude-code in antigravity embed):
+        // suppresses redundant waiting card AND filters out cross-IDE dispatcher pill
+        chat.setLiveActivity({
+          mockupId: "m1",
+          slug: "hero",
+          phase: "waiting",
+          active: false,
+          agentId: "architect",
+          agentLabel: "Architect",
+          ide: "antigravity",
+          headline: "Waiting",
+          startedAtMs: 1000,
+          updatedAtMs: 6000,
+          dispatcher: {
+            state: "watching",
+            agentId: "mockup-dispatcher",
+            agentLabel: "Mockup Dispatcher",
+            ide: "claude-code",
+            updatedAtMs: 6000,
+            headline: "Watching from another IDE",
+          },
+        });
+        assert.equal(workingSlot.hidden, true, "Redundant waiting card + cross-IDE dispatcher must hide");
+
+        // Same-IDE dispatcher watching while waiting -> shows dispatcher pill ONLY (no waiting card)
+        chat.setLiveActivity({
+          mockupId: "m1",
+          slug: "hero",
+          phase: "waiting",
+          active: false,
+          agentId: "architect",
+          agentLabel: "Architect",
+          ide: "antigravity",
+          headline: "Waiting",
+          startedAtMs: 1000,
+          updatedAtMs: 7000,
+          dispatcher: {
+            state: "watching",
+            agentId: "mockup-dispatcher",
+            agentLabel: "Mockup Dispatcher",
+            ide: "antigravity",
+            updatedAtMs: 7000,
+            headline: "Watching for feedback",
+          },
+        });
+        assert.equal(workingSlot.hidden, false);
+        const waitHtml = String(workingSlot.innerHTML);
+        assert.match(waitHtml, /Watching for feedback/);
+        assert.doesNotMatch(waitHtml, /msc-working-card/);
+
+        chat.dispose();
+      } finally {
+        (globalThis as { window?: unknown }).window = origWindow;
+        (globalThis as { document?: unknown }).document = origDocument;
+      }
+    });
+
+    it("preserves serverActivePrompt on thinking/working activity, handles promptTsMs===0/equal timestamps, prevents slug collision, filters foreign activity.ide in embed=1, and clamps short-pane dock", async () => {
+      // 1. resolveEffectiveActivity: updatedAtMs === promptTsMs & promptTsMs === 0 with concurrent signal
+      const promptTs = "2026-12-28T06:30:00.000Z";
+      const equalTsRes = webMockupChat.resolveEffectiveActivity(
+        {
+          mockupId: "m1",
+          slug: "hero",
+          phase: "working",
+          active: true,
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          headline: "Editing CSS",
+          startedAtMs: 1000,
+          updatedAtMs: Date.parse(promptTs),
+        },
+        null,
+        {
+          id: "p-eq",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "question",
+          title: "Pick variant",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          ts: promptTs,
+        },
+        "ux-designer",
+        Date.parse(promptTs) + 500
+      );
+      assert.equal(equalTsRes?.phase, "working", "Equal updatedAtMs === promptTsMs must surface concurrent working activity");
+
+      const zeroTsRes = webMockupChat.resolveEffectiveActivity(
+        {
+          mockupId: "m1",
+          slug: "hero",
+          phase: "thinking",
+          active: true,
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          headline: "Refining tokens",
+          thinkingPreview: "Checking contrast",
+          startedAtMs: 1000,
+          updatedAtMs: 2000,
+        },
+        null,
+        {
+          id: "p-zero",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "question",
+          title: "Pick variant",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+        },
+        "ux-designer",
+        3000
+      );
+      assert.equal(zeroTsRes?.phase, "thinking", "promptTsMs===0 with concurrent thinking signal must surface");
+
+      // 2. MockupSessionChat harness for prompt preservation, slug non-collision, embed=1 activity.ide, and short-pane dock clamp
+      const origWindow = (globalThis as { window?: unknown }).window;
+      const origDocument = (globalThis as { document?: unknown }).document;
+      const bySelector = new Map<string, Record<string, unknown>>();
+      const cssProps = new Map<string, string>();
+      const attrsBySel = new Map<string, Map<string, string>>();
+      let wrapHeight = 340;
+      let workingHeight = 112;
+
+      const makeEl = (tag = "div", selKey?: string): Record<string, unknown> => {
+        const classSet = new Set<string>();
+        const attrs = new Map<string, string>();
+        if (selKey) attrsBySel.set(selKey, attrs);
+        const el: Record<string, unknown> = {
+          tagName: tag.toUpperCase(),
+          innerHTML: "",
+          textContent: "",
+          value: "",
+          hidden: false,
+          disabled: false,
+          open: false,
+          scrollHeight: 100,
+          scrollTop: 0,
+          clientHeight: 100,
+          dataset: {},
+          className: "",
+          style: {
+            setProperty(k: string, v: string) {
+              cssProps.set(k, v);
+            },
+            removeProperty(k: string) {
+              cssProps.delete(k);
+            },
+          },
+          getBoundingClientRect() {
+            if (selKey === "[data-msc-stream-wrap]") return { height: wrapHeight };
+            if (selKey === "[data-msc-working-slot]") return { height: workingHeight };
+            return { height: 240 };
+          },
+          classList: {
+            toggle(cls: string, force?: boolean) {
+              if (force === undefined) {
+                if (classSet.has(cls)) classSet.delete(cls);
+                else classSet.add(cls);
+              } else if (force) classSet.add(cls);
+              else classSet.delete(cls);
+            },
+            add(cls: string) {
+              classSet.add(cls);
+            },
+            remove(cls: string) {
+              classSet.delete(cls);
+            },
+            contains(cls: string) {
+              return classSet.has(cls);
+            },
+          },
+          addEventListener() {},
+          setAttribute(k: string, v: string) {
+            attrs.set(k, v);
+          },
+          getAttribute: (k: string) => attrs.get(k) ?? null,
+          contains: () => false,
+          closest: () => null,
+          matches: () => false,
+          focus() {},
+          scrollTo() {},
+          scrollIntoView() {},
+          appendChild() {},
+          remove() {},
+          close() {},
+          querySelector(sel: string) {
+            if (!bySelector.has(sel)) bySelector.set(sel, makeEl("div", sel));
+            return bySelector.get(sel)!;
+          },
+          querySelectorAll: () => [],
+        };
+        return el;
+      };
+
+      (globalThis as { window?: unknown }).window = {
+        setInterval: () => 1,
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        requestAnimationFrame: (cb: () => void) => {
+          cb();
+          return 1;
+        },
+        matchMedia: () => ({ matches: false }),
+      };
+      (globalThis as { document?: unknown }).document = {
+        activeElement: null,
+        createElement: (tag: string) => makeEl(tag),
+      };
+
+      try {
+        const chat = new webMockupChat.MockupSessionChat(makeEl("div"), {
+          onCopyLink: () => {},
+          onRequestPinToggle: () => {},
+          onTargetSessionChange: () => {},
+          onAfterSend: () => {},
+          onUnreadCountChange: () => {},
+          onAnnounce: () => {},
+          getReplyCapabilities: () => ({ canSendMessage: true, isMcpApp: false, isEmbed: true }),
+          onReplyToHost: async () => ({ ok: true, mode: "ok", message: "ok" }),
+          onCancelPrompt: async () => ({ ok: true, mode: "ok", message: "ok" }),
+        });
+
+        const promptForA: PendingHumanPrompt = {
+          id: "p-a",
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          kind: "question",
+          title: "Prompt for mockup A",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          mockupId: "docs/mockups/a/hero.html",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:30:00.000Z",
+        };
+        const promptForB: PendingHumanPrompt = {
+          id: "p-b",
+          agentId: "architect",
+          agentLabel: "Architect",
+          kind: "question",
+          title: "Prompt for mockup B",
+          questions: [],
+          blockingToolCall: true,
+          status: "pending",
+          mockupId: "docs/mockups/b/hero.html",
+          mockupSlug: "hero",
+          ts: "2026-12-28T06:29:00.000Z",
+        };
+
+        chat.setScopeAndContext({
+          project: "agent-studio",
+          workspace: "d:/repo",
+          embedScope: {
+            embedMode: true,
+            lockedIde: "antigravity",
+            lockedWorkspace: "d:/repo",
+          },
+          connection: "live",
+          snapshot: {
+            sessionId: "s1",
+            ide: "antigravity",
+            updatedAt: "2026-12-28T06:31:00.000Z",
+            status: "WORKING",
+            agents: [],
+            edges: [],
+            events: [],
+            pendingPrompts: [promptForA],
+            counters: {
+              totalEvents: 0,
+              toolCalls: 0,
+              messages: 0,
+              boardMutations: 0,
+              activeAgents: 1,
+              completedAgents: 0,
+            },
+          },
+          sessions: [],
+        });
+
+        // Active mockup B (same slug 'hero', distinct canonical mockupId) must NOT match promptForA
+        await chat.setActiveMockup(
+          {
+            id: "docs/mockups/b/hero.html",
+            slug: "hero",
+            title: "Hero B",
+            fileName: "hero.html",
+            active_prompt: promptForB,
+            activity: {
+              mockupId: "docs/mockups/b/hero.html",
+              slug: "hero",
+              phase: "working",
+              active: true,
+              agentId: "ux-designer",
+              agentLabel: "UX Designer",
+              ide: "claude-code", // Foreign IDE in antigravity embed
+              headline: "Foreign IDE work",
+              startedAtMs: 1000,
+              updatedAtMs: 2000,
+            },
+          },
+          { skipFetch: true }
+        );
+
+        assert.equal(chat.hasPendingPrompts(), true);
+        const workingSlot = bySelector.get("[data-msc-working-slot]")!;
+        assert.equal(workingSlot.hidden, true, "Foreign activity.ide must be filtered out in embed=1");
+
+        // Switch to concurrent same-IDE thinking activity -> serverActivePrompt for B MUST remain open,
+        // and short-pane dock clamp (wrapH=340, workingHeight=112) must clamp --prompt-dock-h <= 192px
+        chat.setLiveActivity({
+          mockupId: "docs/mockups/b/hero.html",
+          slug: "hero",
+          phase: "thinking",
+          active: true,
+          agentId: "ux-designer",
+          agentLabel: "UX Designer",
+          ide: "antigravity",
+          headline: "Updating hero B",
+          startedAtMs: 1000,
+          updatedAtMs: 5000,
+          stepProgress: { done: 1, total: 3, activeLabel: "Tune spacing" },
+          dispatcher: {
+            state: "dispatching",
+            agentId: "mockup-dispatcher",
+            agentLabel: "Mockup Dispatcher",
+            targetAgentId: "frontend-engineer",
+            ide: "antigravity",
+            updatedAtMs: 5000,
+            headline: "Dispatching @frontend-engineer",
+          },
+        });
+
+        assert.equal(chat.hasPendingPrompts(), true, "Concurrent thinking activity must NOT clear serverActivePrompt");
+        const promptDock = bySelector.get("[data-msc-prompt-dock]")!;
+        assert.equal(promptDock.hidden, false);
+        assert.equal(workingSlot.hidden, false);
+        const workingHtml = String(workingSlot.innerHTML);
+        assert.match(workingHtml, /Dispatching @frontend-engineer/);
+        assert.match(workingHtml, /aria-valuetext="1 of 3: Tune spacing"/);
+
+        const dockH = Number.parseInt(String(cssProps.get("--prompt-dock-h") ?? "0"), 10);
+        assert.ok(dockH > 0 && dockH <= 192, `Expected clamped short-pane --prompt-dock-h <= 192px, got ${dockH}`);
+
+        // Verify promptForA does NOT collide onto mockup B when promptForB is absent
+        await chat.setActiveMockup(
+          {
+            id: "docs/mockups/b/hero.html",
+            slug: "hero",
+            title: "Hero B",
+            fileName: "hero.html",
+            active_prompt: null,
+          },
+          { skipFetch: true }
+        );
+        assert.equal(
+          chat.hasPendingPrompts(),
+          false,
+          "Prompt with canonical mockupId 'docs/mockups/a/hero.html' must NOT match 'docs/mockups/b/hero.html' by slug"
+        );
+
+        chat.dispose();
+      } finally {
         (globalThis as { window?: unknown }).window = origWindow;
         (globalThis as { document?: unknown }).document = origDocument;
       }

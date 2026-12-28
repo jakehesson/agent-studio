@@ -3,9 +3,11 @@ import {
   WorkspaceNotConfiguredError,
   boardAdd,
   boardCriticalPath,
+  boardFeature,
   boardGate,
   boardHandoff,
   boardHandoffPack,
+  boardLink,
   boardMove,
   boardNext,
   boardNote,
@@ -23,14 +25,17 @@ import {
   testrunRecord,
   testrunStart,
   testrunStep,
+  type BoardFeatureAction,
 } from "../board/index.js";
 import { MCP_SERVER_INFO, startMcpStdioServer } from "../mcp/server.js";
-import type {
-  BoardItemType,
-  BoardState,
-  BugResolution,
-  BugSeverity,
-  HandoffRecommendedTier,
+import {
+  FeatureColorSchema,
+  FeatureStatusSchema,
+  type BoardItemType,
+  type BoardState,
+  type BugResolution,
+  type BugSeverity,
+  type HandoffRecommendedTier,
 } from "../schema/board.js";
 import type { IdeSource } from "../schema/telemetry.js";
 import { IdeTargetSchema, type IdeTarget } from "../schema/team.js";
@@ -159,7 +164,7 @@ function printHelp(): void {
       "  serve [--port 8767] [--host 127.0.0.1] [--open]  Launch unified single-port Web Studio (Live, Board, Mockups, Doctor)",
       "  mcp [--project <id|path>]                        Run stdio MCP server (JSON-RPC 2.0)",
       "  hook-emit --ide <ide> --event <type> [--port N]  Fast IDE hook telemetry & PreToolUse guardrail bridge",
-      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|move|note|owner|handoff|handoff-pack|split|plan|gate|report|critical-path)",
+      "  board <op> [--project <id|path>] [...]           Agile Board (status|next|show|add|link|move|note|owner|handoff|handoff-pack|split|plan|gate|report|critical-path|feature)",
       "  testrun <op> [--project <id|path>] [...]         QA Testruns (start|record|step|close|list)",
       "  context-pool <op> [--project <id|path>] [...]    Shared Worker Context Pool (stats|list|get|put|pack|invalidate|prune)",
       "  projects <list|register|info> [options]          Manage ~/.agent-studio/projects.json",
@@ -275,6 +280,7 @@ async function runBoardCli(args: string[]): Promise<void> {
           "Usage: agent-studio board add --type <story|task|bug|spike> --title <text> --role <role>",
         );
       }
+      const featureColorRaw = flagStr(flags, "feature-color", "featureColor");
       res = await boardAdd(ctx, {
         type,
         title,
@@ -290,6 +296,31 @@ async function runBoardCli(args: string[]): Promise<void> {
         repro: flagStr(flags, "repro"),
         foundIn: flagStr(flags, "found-in", "foundIn"),
         suite: flagStr(flags, "suite"),
+        feature: flagStr(flags, "feature"),
+        featureTitle: flagStr(flags, "feature-title", "featureTitle"),
+        featureColor: featureColorRaw
+          ? FeatureColorSchema.parse(featureColorRaw)
+          : undefined,
+        featureSummary: flagStr(flags, "feature-summary", "featureSummary"),
+        parentId: flagStr(flags, "parent", "parentId", "parent-id"),
+      });
+      break;
+    }
+    case "link": {
+      const itemId = positionals[1] ?? flagStr(flags, "id", "item", "itemId");
+      const clear = flagBool(flags, "clear");
+      const parentId = clear
+        ? null
+        : (positionals[2] ?? flagStr(flags, "parent", "parentId", "parent-id"));
+      if (!itemId || (!clear && !parentId)) {
+        throw new Error(
+          "Usage: agent-studio board link <itemId> <parentId|--clear>",
+        );
+      }
+      res = await boardLink(ctx, {
+        itemId,
+        parentId,
+        actor,
       });
       break;
     }
@@ -508,6 +539,45 @@ async function runBoardCli(args: string[]): Promise<void> {
         sprint: flagStr(flags, "sprint"),
         includeDone: flagBool(flags, "include-done", "includeDone"),
         bottleneckThreshold,
+      });
+      break;
+    }
+    case "feature": {
+      const actionRaw = positionals[1] ?? flagStr(flags, "action") ?? "list";
+      const validActions: readonly BoardFeatureAction[] = [
+        "list",
+        "create",
+        "update",
+        "assign",
+        "unassign",
+        "archive",
+      ];
+      if (!(validActions as readonly string[]).includes(actionRaw)) {
+        throw new Error(
+          `Usage: agent-studio board feature <${validActions.join("|")}> [--feature <slug>] [...]`,
+        );
+      }
+      const action = actionRaw as BoardFeatureAction;
+      const colorRaw = flagStr(flags, "color", "feature-color", "featureColor");
+      const statusRaw = flagStr(flags, "status");
+      const featureSlug =
+        action === "unassign"
+          ? flagStr(flags, "feature")
+          : (flagStr(flags, "feature") ?? positionals[2]);
+      const singleItemId =
+        action === "unassign"
+          ? (flagStr(flags, "id", "item", "itemId") ?? positionals[2])
+          : flagStr(flags, "id", "item", "itemId");
+      res = await boardFeature(ctx, {
+        action,
+        feature: featureSlug,
+        title: flagStr(flags, "title", "feature-title", "featureTitle"),
+        color: colorRaw ? FeatureColorSchema.parse(colorRaw) : undefined,
+        summary: flagStr(flags, "summary", "feature-summary", "featureSummary"),
+        status: statusRaw ? FeatureStatusSchema.parse(statusRaw) : undefined,
+        itemId: singleItemId,
+        itemIds: flagList(flags, "items", "itemIds"),
+        actor,
       });
       break;
     }

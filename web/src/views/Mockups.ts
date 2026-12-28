@@ -4,6 +4,7 @@ import {
 } from "../api.js";
 import {
   MockupSessionChat,
+  doesPromptMatchMockup,
   isIdeAllowedInEmbed,
   type ViewportPreset,
 } from "../components/MockupSessionChat.js";
@@ -13,11 +14,13 @@ import type {
   EmbedScope,
   IdeFilter,
   IdeSource,
+  MockupAgentActivity,
   MockupElementContext,
   MockupEntry,
   MockupSseEvent,
   MockupViewportPreset,
   MockupViewportScale,
+  PendingHumanPrompt,
   ReplyCapabilities,
   ReplyToHostRequest,
   ReplyToHostResult,
@@ -102,8 +105,9 @@ export interface MockupsViewOptions {
   onSelectionChange?: (mockupId: string, sessionId: string) => void;
 }
 
-const ASSET_RELOAD_DEBOUNCE_MS = 400;
+const ASSET_RELOAD_DEBOUNCE_MS = 180;
 const CAP_TOKEN_REFRESH_THRESHOLD_MS = 600_000;
+const RELOAD_PULSE_MS = 600;
 
 export function resolveNewDraftNotification(
   prevIds: Set<string>,
@@ -230,6 +234,7 @@ export class MockupsView {
   private vpSaving = false;
   private stageResizeObserver: ResizeObserver | null = null;
   private controlValuesByMockup = new Map<string, Record<string, string | boolean | number>>();
+  private controlDefaultsByMockup = new Map<string, Record<string, string | boolean | number>>();
   private coverPane: CoverMockupPane = "canvas";
   private galleryCollapsed = false;
   private galleryQuery = "";
@@ -254,6 +259,11 @@ export class MockupsView {
   private flashTimer: number | null = null;
   private copyPathTimer: number | null = null;
   private assetReloadTimer: number | null = null;
+  private reloadPulseTimer: number | null = null;
+  private reloadPulseActive = false;
+  private reloadPulseLabel = "Live updated";
+  private lastLiveHudRenderKey = "";
+  private lastHudLiveSummary = "";
   private lastScrollPos: { x: number; y: number } = { x: 0, y: 0 };
   private pendingRestoreScrollPos: { x: number; y: number } | null = null;
   private bridgeMessageBound = false;
@@ -293,6 +303,8 @@ export class MockupsView {
   private vpDialogSubtitleEl: HTMLElement | null = null;
   private vpDialogStatusEl: HTMLElement | null = null;
   private controlsBarEl: HTMLElement | null = null;
+  private liveHudEl: HTMLElement | null = null;
+  private liveHudStatusEl: HTMLElement | null = null;
   private stagePathLabelEl: HTMLElement | null = null;
   private stageDimLabelEl: HTMLElement | null = null;
   private stageTitleEl: HTMLElement | null = null;
@@ -320,6 +332,7 @@ export class MockupsView {
     this.clearFlashTimer();
     this.clearCopyPathTimer();
     this.clearAssetReloadTimer();
+    this.clearReloadPulseTimer();
     this.teardownWorkspace();
   }
 
@@ -345,6 +358,63 @@ export class MockupsView {
     this.pendingDebouncedAssetMtimeMs = null;
   }
 
+  private clearReloadPulseTimer(): void {
+    if (this.reloadPulseTimer !== null) {
+      window.clearTimeout(this.reloadPulseTimer);
+      this.reloadPulseTimer = null;
+    }
+    this.reloadPulseActive = false;
+    this.liveHudEl?.classList.remove("is-reloading");
+    this.autoReloadBtnEl?.classList.remove("is-reloading");
+  }
+
+  private isLiveHudContentActive(active: MockupEntry | null): boolean {
+    if (!active) return false;
+    const scopedAct = this.scopeActivityForEmbed(active.activity);
+    const effPhase =
+      scopedAct?.phase &&
+      (scopedAct.phase === "thinking" ||
+        scopedAct.phase === "working" ||
+        scopedAct.phase === "resumed" ||
+        scopedAct.phase === "blocked" ||
+        scopedAct.phase === "stale")
+        ? scopedAct.phase
+        : active.is_stub && (!scopedAct || scopedAct.phase === "idle" || scopedAct.phase === "queued")
+          ? "working"
+          : null;
+    const dispatcher =
+      scopedAct?.dispatcher && scopedAct.dispatcher.state !== "idle"
+        ? scopedAct.dispatcher
+        : null;
+    return Boolean(effPhase || dispatcher);
+  }
+
+  private pulseLiveReload(label = "Live updated"): void {
+    if (this.reloadPulseTimer !== null) {
+      window.clearTimeout(this.reloadPulseTimer);
+      this.reloadPulseTimer = null;
+    }
+    this.reloadPulseActive = true;
+    this.reloadPulseLabel = label;
+    const hudActive = this.isLiveHudContentActive(this.getActiveMockup());
+    if (hudActive) {
+      this.autoReloadBtnEl?.classList.remove("is-reloading");
+      this.syncLiveHud();
+    } else {
+      this.syncLiveHud();
+      this.autoReloadBtnEl?.classList.add("is-reloading");
+      this.flashUpdatedStatus(label);
+    }
+    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+      this.reloadPulseTimer = window.setTimeout(() => {
+        this.reloadPulseTimer = null;
+        this.reloadPulseActive = false;
+        this.autoReloadBtnEl?.classList.remove("is-reloading");
+        this.syncLiveHud();
+      }, RELOAD_PULSE_MS);
+    }
+  }
+
   public onDeactivate(): void {
     this.exitPinMode(false);
     if (this.galleryDialogEl?.open) {
@@ -356,6 +426,7 @@ export class MockupsView {
     this.clearFlashTimer();
     this.clearCopyPathTimer();
     this.clearAssetReloadTimer();
+    this.clearReloadPulseTimer();
     if (
       this.bridgeMessageBound &&
       typeof window !== "undefined" &&
@@ -376,7 +447,11 @@ export class MockupsView {
     this.lastRenderedIframeId = null;
     this.lastRenderedAssetMtimeMs = 0;
     this.lastRenderedSafeUrl = null;
+    this.lastLiveHudRenderKey = "";
+    this.lastHudLiveSummary = "";
     this.viewEl = null;
+    this.liveHudEl = null;
+    this.liveHudStatusEl = null;
     this.stubBannerEl = null;
     this.stubBannerTextEl = null;
     this.stubBannerJumpEl = null;
@@ -426,6 +501,7 @@ export class MockupsView {
     });
     if (this.shellMounted) {
       this.renderGalleryLists();
+      this.syncLiveHud();
       this.syncCoverWorkingIndicator();
     }
   }
@@ -482,6 +558,7 @@ export class MockupsView {
     });
     if (this.shellMounted) {
       this.renderGalleryLists();
+      this.syncLiveHud();
       this.syncCoverWorkingIndicator();
     }
   }
@@ -610,7 +687,9 @@ export class MockupsView {
           this.sessionChat?.setIsStub(Boolean(nextActive.is_stub));
         }
         if (nextActive.activity !== undefined) {
-          this.sessionChat?.setLiveActivity(nextActive.activity ?? null);
+          this.sessionChat?.setLiveActivity(
+            this.scopeActivityForEmbed(nextActive.activity) ?? null
+          );
         }
         this.syncStageHeaderAndIframe(nextActive);
         this.syncCoverTabStates();
@@ -632,6 +711,20 @@ export class MockupsView {
     }
   }
 
+  private scopeActivityForEmbed(
+    activity: MockupAgentActivity | null | undefined
+  ): MockupAgentActivity | null | undefined {
+    if (!activity || !this.embedScope.embedMode) return activity;
+    const effIde = this.getEffectiveIde();
+    if (!isIdeAllowedInEmbed(activity.ide, effIde)) {
+      return null;
+    }
+    if (activity.dispatcher && !isIdeAllowedInEmbed(activity.dispatcher.ide, effIde)) {
+      return { ...activity, dispatcher: undefined };
+    }
+    return activity;
+  }
+
   public handleMockupSseEvent(ev: MockupSseEvent): void {
     const hasWorkspaceScope = Boolean(this.currentWorkspace.trim());
     const evTargetId = ev.mockupId || ev.activity?.mockupId;
@@ -650,19 +743,24 @@ export class MockupsView {
     }
 
     const effIde = this.getEffectiveIde();
-    if (
+    const isForeignActivity = Boolean(
       this.embedScope.embedMode &&
-      !isIdeAllowedInEmbed(ev.activity?.ide, effIde)
-    ) {
-      return;
-    }
+        ev.activity &&
+        !isIdeAllowedInEmbed(ev.activity.ide, effIde)
+    );
+    const scopedActivity =
+      !isForeignActivity && ev.activity !== undefined
+        ? this.scopeActivityForEmbed(ev.activity)
+        : undefined;
 
-    if (ev.reasons.includes("list")) {
-      void this.refreshGalleryOnly();
-    }
+    const needsListRefresh =
+      ev.reasons.includes("list") ||
+      ev.reasons.includes("controls") ||
+      ev.reasons.includes("prompt");
+    const refreshPromise = needsListRefresh ? this.refreshGalleryOnly() : null;
 
     if (
-      ev.reasons.includes("activity") ||
+      (ev.reasons.includes("activity") && !isForeignActivity) ||
       ev.reasons.includes("prompt") ||
       ev.is_stub !== undefined
     ) {
@@ -670,9 +768,9 @@ export class MockupsView {
       const targetSlug = (ev.slug || ev.activity?.slug || "").toLowerCase();
       let updatedAny = false;
       for (const m of this.mockups) {
-        const matches =
-          (targetId && m.id.toLowerCase() === targetId.toLowerCase()) ||
-          (targetSlug && (m.slug ?? "").toLowerCase() === targetSlug);
+        const matches = targetId
+          ? m.id.toLowerCase() === targetId.toLowerCase()
+          : Boolean(targetSlug && (m.slug ?? "").toLowerCase() === targetSlug);
         if (!matches) continue;
         if (ev.is_stub !== undefined && m.is_stub !== ev.is_stub) {
           if (
@@ -686,15 +784,9 @@ export class MockupsView {
           m.is_stub = ev.is_stub;
           updatedAny = true;
         }
-        if (ev.reasons.includes("activity") || ev.reasons.includes("prompt")) {
-          if (ev.activity !== undefined) {
-            m.activity = ev.activity;
-            if (!ev.activity || ev.activity.phase !== "waiting") {
-              m.active_prompt = null;
-            }
-            updatedAny = true;
-          } else if (ev.reasons.includes("prompt")) {
-            m.active_prompt = null;
+        if ((ev.reasons.includes("activity") && !isForeignActivity) || ev.reasons.includes("prompt")) {
+          if (scopedActivity !== undefined) {
+            m.activity = scopedActivity;
             updatedAny = true;
           }
         }
@@ -713,10 +805,9 @@ export class MockupsView {
 
     const evMockupId = ev.mockupId || ev.activity?.mockupId;
     const evSlug = ev.slug || ev.activity?.slug;
-    const matchesActive =
-      !evMockupId ||
-      evMockupId.toLowerCase() === active.id.toLowerCase() ||
-      (evSlug && active.slug && evSlug.toLowerCase() === active.slug.toLowerCase());
+    const matchesActive = evMockupId
+      ? evMockupId.toLowerCase() === active.id.toLowerCase()
+      : !evSlug || Boolean(active.slug && evSlug.toLowerCase() === active.slug.toLowerCase());
     if (!matchesActive) return;
 
     if (ev.is_stub !== undefined) {
@@ -727,19 +818,31 @@ export class MockupsView {
       }
       this.sessionChat?.setIsStub(ev.is_stub);
       this.syncRevisionPills();
+      this.syncLiveHud();
       this.syncCoverWorkingIndicator();
       if (this.justFinishedStub && !ev.reasons.includes("asset")) {
         this.justFinishedStub = false;
         this.flashUpdatedStatus("Live preview ready");
+        this.pulseLiveReload("Live preview ready");
       }
     }
 
-    if (ev.reasons.includes("activity")) {
-      this.sessionChat?.setLiveActivity(ev.activity ?? null);
+    if (ev.reasons.includes("activity") && !isForeignActivity) {
+      this.sessionChat?.setLiveActivity(scopedActivity ?? null);
+    }
+    if ((ev.reasons.includes("activity") && !isForeignActivity) || ev.reasons.includes("prompt")) {
+      this.syncLiveHud();
       this.syncCoverWorkingIndicator();
-    } else if (ev.reasons.includes("prompt") && (!ev.activity || ev.activity.phase !== "waiting")) {
-      this.sessionChat?.clearServerActivePrompt();
-      this.syncCoverWorkingIndicator();
+    }
+
+    if (ev.reasons.includes("controls") && refreshPromise) {
+      const targetId = active.id;
+      void refreshPromise.then(() => {
+        if (!this.shellMounted) return;
+        const current = this.getActiveMockup();
+        if (!current || current.id.toLowerCase() !== targetId.toLowerCase()) return;
+        this.pulseLiveReload("Controls updated");
+      });
     }
 
     if (ev.reasons.includes("asset")) {
@@ -846,6 +949,11 @@ export class MockupsView {
         if (nextActive) {
           this.syncStageHeaderAndIframe(nextActive);
         }
+        if (this.sessionChat) {
+          this.updateUnreadBadge(this.sessionChat.getUnreadOrPendingCount());
+        } else {
+          this.syncCoverWorkingIndicator();
+        }
       } else {
         this.render();
       }
@@ -939,8 +1047,12 @@ export class MockupsView {
 
     const urlSid = this.pendingUrlSessionId;
     this.pendingUrlSessionId = "";
+    const scopedActive: MockupEntry =
+      active.activity !== undefined
+        ? { ...active, activity: this.scopeActivityForEmbed(active.activity) ?? null }
+        : active;
     void this.sessionChat
-      ?.setActiveMockup(active, {
+      ?.setActiveMockup(scopedActive, {
         urlSessionId: urlSid || undefined,
       })
       .then(() => {
@@ -1143,6 +1255,9 @@ export class MockupsView {
               </div>
             </header>
 
+            <div class="mk-live-hud" data-mockup-live-hud role="region" aria-label="Designer live status" hidden></div>
+            <span class="sr-only" data-mk-hud-live role="status" aria-live="polite" aria-atomic="true"></span>
+
             <div class="mk-controls-bar" data-mockup-controls-bar hidden
               role="region" aria-label="Mockup configuration controls"></div>
 
@@ -1252,6 +1367,8 @@ export class MockupsView {
     this.vpDialogSubtitleEl = this.root.querySelector("[data-mk-vp-subtitle]");
     this.vpDialogStatusEl = this.root.querySelector("[data-mk-vp-status]");
     this.controlsBarEl = this.root.querySelector("[data-mockup-controls-bar]");
+    this.liveHudEl = this.root.querySelector("[data-mockup-live-hud]");
+    this.liveHudStatusEl = this.root.querySelector("[data-mk-hud-live]");
     this.stagePathLabelEl = this.root.querySelector("[data-mockup-stage-path]");
     this.stageDimLabelEl = this.root.querySelector("[data-mockup-stage-dim]");
     this.stageTitleEl = this.root.querySelector("[data-mockup-title]");
@@ -1807,16 +1924,8 @@ export class MockupsView {
     const query = this.galleryQuery.trim().toLowerCase();
 
     const matchesFilter = (m: MockupEntry): boolean => {
-      const slugLow = (m.slug ?? "").toLowerCase();
-      const hasPendingPrompt =
-        Boolean(m.active_prompt && (!m.active_prompt.status || m.active_prompt.status === "pending")) ||
-        pendingPrompts.some(
-          (p) =>
-            (!p.status || p.status === "pending") &&
-            ((p.mockupId && p.mockupId.toLowerCase() === m.id.toLowerCase()) ||
-              (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
-        );
-      const isDrafting = Boolean(m.is_stub || m.activity?.active);
+      const hasPendingPrompt = this.hasGalleryPendingPrompt(m, pendingPrompts);
+      const isDrafting = Boolean(m.is_stub || this.scopeActivityForEmbed(m.activity)?.active);
       if (this.galleryStatusFilter === "waiting" && !hasPendingPrompt) return false;
       if (this.galleryStatusFilter === "drafting" && !isDrafting) return false;
       if (query) {
@@ -1841,20 +1950,9 @@ export class MockupsView {
         : filtered
             .map((m) => {
               const isActive = m.id === activeId;
-              const slugLow = (m.slug ?? "").toLowerCase();
-              const hasPendingPrompt =
-                Boolean(
-                  m.active_prompt &&
-                    (!m.active_prompt.status || m.active_prompt.status === "pending")
-                ) ||
-                pendingPrompts.some(
-                  (p) =>
-                    (!p.status || p.status === "pending") &&
-                    ((p.mockupId && p.mockupId.toLowerCase() === m.id.toLowerCase()) ||
-                      (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
-                );
+              const hasPendingPrompt = this.hasGalleryPendingPrompt(m, pendingPrompts);
               const unread = m.unread_count ?? 0;
-              const isWorking = Boolean(m.activity?.active || m.is_stub);
+              const isWorking = Boolean(this.scopeActivityForEmbed(m.activity)?.active || m.is_stub);
               const draftingBadgeHtml = m.is_stub
                 ? `<span class="mk-drafting-badge tech-tag is-drafting">${escHtml("Drafting")}</span>`
                 : "";
@@ -1996,6 +2094,7 @@ export class MockupsView {
     const safeUrl = resolveSafeMockupUrl(active);
     this.syncStageSecurityAndActions(safeUrl);
     this.renderMockupControlsBar(active);
+    this.syncLiveHud();
     this.applyViewportAndScale();
     if (this.iframeEl) {
       this.iframeEl.title = active.title || active.fileName;
@@ -2070,11 +2169,187 @@ export class MockupsView {
       if (this.justFinishedStub) {
         this.justFinishedStub = false;
         this.flashUpdatedStatus("Live preview ready");
+        this.pulseLiveReload("Live preview ready");
       } else {
         this.flashUpdatedStatus();
+        this.pulseLiveReload("Live updated");
       }
       this.announce(`Updated preview for ${current.title || current.fileName}`);
     }, ASSET_RELOAD_DEBOUNCE_MS);
+  }
+
+  private formatLiveHudPhaseLabel(phase: string): string {
+    switch (phase) {
+      case "thinking":
+        return "Thinking";
+      case "working":
+        return "Working";
+      case "resumed":
+        return "Resumed";
+      case "blocked":
+        return "Blocked";
+      case "stale":
+        return "Stale";
+      case "updated":
+        return "Updated";
+      default:
+        return phase;
+    }
+  }
+
+  private syncLiveHud(): void {
+    if (!this.liveHudEl) return;
+    const active = this.getActiveMockup();
+    const scopedAct = this.scopeActivityForEmbed(active?.activity);
+    const effPhase =
+      scopedAct?.phase &&
+      (scopedAct.phase === "thinking" ||
+        scopedAct.phase === "working" ||
+        scopedAct.phase === "resumed" ||
+        scopedAct.phase === "blocked" ||
+        scopedAct.phase === "stale")
+        ? scopedAct.phase
+        : active?.is_stub && (!scopedAct || scopedAct.phase === "idle" || scopedAct.phase === "queued")
+          ? "working"
+          : null;
+    const dispatcher =
+      scopedAct?.dispatcher && scopedAct.dispatcher.state !== "idle"
+        ? scopedAct.dispatcher
+        : null;
+    const isReloading = this.reloadPulseActive;
+
+    if (!active || (!effPhase && !dispatcher)) {
+      this.liveHudEl.hidden = true;
+      this.liveHudEl.classList.remove("is-reloading");
+      this.liveHudEl.removeAttribute("data-phase");
+      if (this.lastLiveHudRenderKey !== "") {
+        this.lastLiveHudRenderKey = "";
+        this.liveHudEl.innerHTML = "";
+      }
+      if (this.lastHudLiveSummary !== "") {
+        this.lastHudLiveSummary = "";
+        if (this.liveHudStatusEl) this.liveHudStatusEl.textContent = "";
+      }
+      return;
+    }
+
+    const activeTool = effPhase ? scopedAct?.activeTool?.trim() || "" : "";
+    const thinkingPreview = effPhase
+      ? scopedAct?.thinkingPreview?.trim() ||
+        (!activeTool ? scopedAct?.headline?.trim() || "" : "")
+      : "";
+    const stepProgress =
+      effPhase && scopedAct?.stepProgress && scopedAct.stepProgress.total > 0
+        ? scopedAct.stepProgress
+        : null;
+    const activeLabel = stepProgress?.activeLabel || (effPhase ? scopedAct?.currentStep : "") || "";
+    const dispatchTarget = dispatcher?.targetAgentId?.trim()
+      ? `@${dispatcher.targetAgentId.trim().replace(/^@+/, "")}`
+      : "@ux-designer";
+    const dispLabel = dispatcher
+      ? dispatcher.state === "dispatching"
+        ? `Dispatching ${dispatchTarget}`
+        : "Watching for feedback"
+      : "";
+
+    const renderKey = JSON.stringify({
+      effPhase: effPhase ?? "",
+      activeTool,
+      thinkingPreview,
+      stepProgress: stepProgress
+        ? { done: stepProgress.done, total: stepProgress.total, activeLabel }
+        : null,
+      dispatcher: dispatcher
+        ? {
+            state: dispatcher.state,
+            headline: dispatcher.headline,
+            agentId: dispatcher.agentId,
+            targetAgentId: dispatcher.targetAgentId ?? "",
+          }
+        : null,
+      isReloading,
+      reloadPulseLabel: isReloading ? this.reloadPulseLabel : "",
+    });
+
+    const phaseAttr = effPhase || (isReloading ? "updated" : "watching");
+    this.liveHudEl.hidden = false;
+    this.liveHudEl.setAttribute("data-phase", phaseAttr);
+    this.liveHudEl.classList.toggle("is-reloading", isReloading);
+
+    const liveSummaryParts: string[] = [];
+    if (effPhase) liveSummaryParts.push(this.formatLiveHudPhaseLabel(effPhase));
+    if (stepProgress) {
+      const done = Math.min(stepProgress.done, stepProgress.total);
+      liveSummaryParts.push(`${done} of ${stepProgress.total}`);
+    }
+    if (dispLabel) liveSummaryParts.push(dispLabel);
+    if (isReloading && this.reloadPulseLabel) liveSummaryParts.push(this.reloadPulseLabel);
+    const liveSummary = liveSummaryParts.join(" · ");
+    if (liveSummary !== this.lastHudLiveSummary) {
+      this.lastHudLiveSummary = liveSummary;
+      if (this.liveHudStatusEl) {
+        this.liveHudStatusEl.textContent = liveSummary;
+      }
+    }
+
+    if (renderKey === this.lastLiveHudRenderKey) {
+      return;
+    }
+    this.lastLiveHudRenderKey = renderKey;
+
+    const phaseBadgeHtml = effPhase
+      ? `<span class="mk-hud-phase is-${escHtml(effPhase)}" data-mk-hud-phase><span class="mk-hud-dot" aria-hidden="true"></span><span>${escHtml(this.formatLiveHudPhaseLabel(effPhase))}</span></span>`
+      : isReloading
+        ? `<span class="mk-hud-phase is-updated" data-mk-hud-phase><span class="mk-hud-dot" aria-hidden="true"></span><span>Updated</span></span>`
+        : "";
+
+    const toolHtml = activeTool
+      ? `<code class="mk-hud-tool" data-mk-hud-tool title="${escHtml(activeTool)}">${escHtml(activeTool)}</code>`
+      : "";
+    const thinkingHtml = thinkingPreview
+      ? `<span class="mk-hud-thinking" data-mk-hud-thinking title="${escHtml(thinkingPreview)}">${escHtml(thinkingPreview)}</span>`
+      : "";
+
+    const progressHtml = stepProgress
+      ? (() => {
+          const total = stepProgress.total;
+          const done = Math.min(stepProgress.done, total);
+          const pct = Math.round((done / total) * 100);
+          const valueText = activeLabel
+            ? `${done} of ${total}: ${activeLabel}`
+            : `${done} of ${total} steps`;
+          return `
+            <div class="mk-hud-progress" data-mk-hud-progress>
+              <div class="mk-hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-valuetext="${escHtml(valueText)}" aria-label="${escHtml(activeLabel || "Design step progress")}">
+                <div class="mk-hud-progress-fill" style="width:${pct}%"></div>
+              </div>
+              <span class="mk-hud-progress-count">${done}/${total}</span>
+              ${activeLabel ? `<span class="mk-hud-progress-label" title="${escHtml(activeLabel)}">${escHtml(activeLabel)}</span>` : ""}
+            </div>
+          `;
+        })()
+      : "";
+
+    const dispatcherHtml = dispatcher
+      ? `<span class="mk-hud-dispatcher is-${escHtml(dispatcher.state)}" data-mk-hud-dispatcher title="${escHtml(dispatcher.headline || dispLabel)}"><span class="mk-hud-dispatcher-dot" aria-hidden="true"></span><span>${escHtml(dispLabel)}</span></span>`
+      : "";
+
+    const reloadHtml = isReloading
+      ? `<span class="mk-hud-reload-badge" data-mk-hud-reload>${escHtml(this.reloadPulseLabel)}</span>`
+      : "";
+
+    this.liveHudEl.innerHTML = `
+      <div class="mk-hud-primary">
+        ${phaseBadgeHtml}
+        ${toolHtml}
+        ${thinkingHtml}
+      </div>
+      <div class="mk-hud-meta">
+        ${progressHtml}
+        ${dispatcherHtml}
+        ${reloadHtml}
+      </div>
+    `;
   }
 
   private reloadIframe(mtimeMs: number, preserveScroll: boolean): void {
@@ -2281,6 +2556,28 @@ export class MockupsView {
     this.announce(`Pinned ${label} to Chat`);
   }
 
+  private hasGalleryPendingPrompt(
+    m: MockupEntry,
+    pendingPrompts: PendingHumanPrompt[]
+  ): boolean {
+    const effIde = this.getEffectiveIde();
+    if (
+      m.active_prompt &&
+      (!m.active_prompt.status || m.active_prompt.status === "pending") &&
+      !m.active_prompt.supersededBy &&
+      (!this.embedScope.embedMode || isIdeAllowedInEmbed(m.active_prompt.ide, effIde))
+    ) {
+      return true;
+    }
+    return pendingPrompts.some(
+      (p) =>
+        (!p.status || p.status === "pending") &&
+        !p.supersededBy &&
+        (!this.embedScope.embedMode || isIdeAllowedInEmbed(p.ide, effIde)) &&
+        doesPromptMatchMockup(p, m)
+    );
+  }
+
   private hasActivePendingPrompt(): boolean {
     if (this.sessionChat?.hasPendingPrompts()) return true;
     const active = this.getActiveMockup();
@@ -2289,17 +2586,17 @@ export class MockupsView {
     if (
       active.active_prompt &&
       (!active.active_prompt.status || active.active_prompt.status === "pending") &&
+      !active.active_prompt.supersededBy &&
       (!this.embedScope.embedMode || isIdeAllowedInEmbed(active.active_prompt.ide, effIde))
     ) {
       return true;
     }
-    const slugLow = (active.slug ?? "").toLowerCase();
     return (this.snapshot?.pendingPrompts ?? []).some(
       (p) =>
         (!p.status || p.status === "pending") &&
+        !p.supersededBy &&
         (!this.embedScope.embedMode || isIdeAllowedInEmbed(p.ide, effIde)) &&
-        ((p.mockupId && p.mockupId.toLowerCase() === active.id.toLowerCase()) ||
-          (slugLow && p.mockupSlug && p.mockupSlug.toLowerCase() === slugLow))
+        doesPromptMatchMockup(p, active)
     );
   }
 
@@ -2330,8 +2627,9 @@ export class MockupsView {
   private syncCoverWorkingIndicator(): void {
     if (!this.workingDotEl) return;
     const active = this.getActiveMockup();
+    const scopedAct = this.scopeActivityForEmbed(active?.activity);
     const isWorking = Boolean(
-      this.sessionChat?.isAgentActivelyWorking() || active?.activity?.active || active?.is_stub
+      this.sessionChat?.isAgentActivelyWorking() || scopedAct?.active || active?.is_stub
     );
     const hasPendingPrompt = this.hasActivePendingPrompt();
     const showDot = isWorking && !hasPendingPrompt;
@@ -3123,9 +3421,18 @@ export class MockupsView {
       return {};
     }
     const existing = this.controlValuesByMockup.get(active.id) ?? {};
+    const prevDefaults = this.controlDefaultsByMockup.get(active.id) ?? {};
     const next: Record<string, string | boolean | number> = {};
+    const nextDefaults: Record<string, string | boolean | number> = {};
     for (const c of cfg.controls) {
-      if (Object.prototype.hasOwnProperty.call(existing, c.id)) {
+      nextDefaults[c.id] = c.default;
+      const defaultChanged =
+        Object.prototype.hasOwnProperty.call(prevDefaults, c.id) &&
+        prevDefaults[c.id] !== c.default;
+      const keepExisting =
+        Object.prototype.hasOwnProperty.call(existing, c.id) &&
+        (!defaultChanged || existing[c.id] !== prevDefaults[c.id]);
+      if (keepExisting) {
         const val = existing[c.id];
         if (c.type === "toggle" && typeof val === "boolean") {
           next[c.id] = val;
@@ -3152,6 +3459,7 @@ export class MockupsView {
       }
       next[c.id] = c.default;
     }
+    this.controlDefaultsByMockup.set(active.id, nextDefaults);
     this.controlValuesByMockup.set(active.id, next);
     return next;
   }
@@ -3369,8 +3677,12 @@ export class MockupsView {
       const values = this.getOrInitMockupControlValues(active);
       values[id] = num;
       this.controlValuesByMockup.set(active.id, values);
+      const safeId =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(id)
+          : id.replace(/["\\]/g, "\\$&");
       const readout = this.controlsBarEl?.querySelector(
-        `[data-mk-ctrl-range-val="${id}"]`
+        `[data-mk-ctrl-range-val="${safeId}"]`
       );
       if (readout) {
         readout.textContent = `${num}${ctrl.unit ?? ""}`;

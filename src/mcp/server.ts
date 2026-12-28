@@ -7,9 +7,11 @@ import {
   WorkspaceNotConfiguredError,
   boardAdd,
   boardCriticalPath,
+  boardFeature,
   boardGate,
   boardHandoff,
   boardHandoffPack,
+  boardLink,
   boardMove,
   boardNext,
   boardNote,
@@ -23,7 +25,10 @@ import {
   listProjects,
   readBoard,
   registerProject,
+  resolveBoardColumnPresets,
+  resolveDefaultColumnPresetId,
   resolveProject,
+  type BoardFeatureAction,
   testrunClose,
   testrunList,
   testrunRecord,
@@ -60,13 +65,21 @@ import {
   BOARD_STATES,
   BUG_RESOLUTIONS,
   BUG_SEVERITIES,
+  FEATURE_PALETTE_COLORS,
+  FEATURE_STATUSES,
+  FeatureColorSchema,
+  FeatureStatusSchema,
   HANDOFF_RECOMMENDED_TIERS,
   HandoffRecommendedTierSchema,
   SplitProposalSchema,
+  isReservedFeatureSlug,
+  type Board,
   type BoardItemType,
   type BoardState,
   type BugResolution,
   type BugSeverity,
+  type FeatureColor,
+  type FeatureStatus,
   type HandoffRecommendedTier,
 } from "../schema/board.js";
 import {
@@ -78,6 +91,7 @@ import {
   PromptBridgeCancelSchema,
   PromptBridgeCreateSchema,
   USAGE_INSIGHTS_WINDOWS,
+  type AgentStatus,
   type EventKind,
   type IdeSource,
   type NormalizedEvent,
@@ -98,11 +112,14 @@ import {
   inferContextWindow,
   lookupModelContextWindow,
   toIsoUtc,
+  type DiscoveredSession,
   type EnrichedEvent,
 } from "../telemetry/index.js";
 import {
+  MockupFeedbackWatchRequestSchema,
   deriveMockupSlug,
   type MockupChatMessage,
+  type MockupFeedbackEvent,
 } from "../schema/mockup-chat.js";
 import {
   appendMockupChatMessage,
@@ -367,6 +384,7 @@ export const MCP_TOOLS = [
             "next",
             "show",
             "add",
+            "link",
             "move",
             "note",
             "owner",
@@ -377,6 +395,7 @@ export const MCP_TOOLS = [
             "gate",
             "report",
             "critical_path",
+            "feature",
           ],
           description: "Board operation to execute.",
         },
@@ -391,6 +410,11 @@ export const MCP_TOOLS = [
         id: {
           type: "string",
           description: "Alias for itemId.",
+        },
+        parentId: {
+          type: "string",
+          description:
+            "Parent item ID (e.g. parent Story) for op=add or op=link; omit or pass empty on op=link to clear.",
         },
         sprint: { type: "string", description: "Sprint ID (e.g. S1)." },
         goal: { type: "string", description: "Sprint goal (for plan)." },
@@ -494,7 +518,7 @@ export const MCP_TOOLS = [
           type: "string",
           description: "Task objective for the handoff (for op=handoff).",
         },
-        summary: { type: "string", description: "Handoff summary (for op=handoff)." },
+        summary: { type: "string", description: "Handoff or feature summary." },
         evidenceItems: {
           type: "array",
           items: { type: "string" },
@@ -576,6 +600,44 @@ export const MCP_TOOLS = [
         writeFile: {
           type: "boolean",
           description: "Write docs/sprints/<sprint>-review.md (for op=report).",
+        },
+        feature: {
+          type: "string",
+          description:
+            "Feature slug (kebab-case, e.g. auth-refresh) for op=add or op=feature.",
+        },
+        featureTitle: {
+          type: "string",
+          description: "Optional human-readable feature title (for op=add auto-upsert).",
+        },
+        featureColor: {
+          type: "string",
+          enum: [...FEATURE_PALETTE_COLORS],
+          description: "Optional feature palette color (for op=add auto-upsert).",
+        },
+        featureSummary: {
+          type: "string",
+          description: "Optional feature summary (for op=add auto-upsert).",
+        },
+        action: {
+          type: "string",
+          enum: ["list", "create", "update", "assign", "unassign", "archive"],
+          description: "Sub-action for op=feature.",
+        },
+        color: {
+          type: "string",
+          enum: [...FEATURE_PALETTE_COLORS],
+          description: "Feature palette color (for op=feature create/update/assign).",
+        },
+        status: {
+          type: "string",
+          enum: [...FEATURE_STATUSES],
+          description: "Feature lifecycle status (for op=feature create/update).",
+        },
+        itemIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Item IDs to assign or unassign (for op=feature).",
         },
         sessionId: { type: "string", description: "Optional caller session ID for telemetry." },
         ide: {
@@ -1088,6 +1150,76 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "watch_mockup_feedback",
+    description:
+      "Blockingly watch Agent Studio mockup feedback (CHAT.jsonl messages, FEEDBACK.md edits, and answered ask_human prompts) and return immediately when feedback arrives. Long watches (default 600s, max 1800s) checkpoint cleanly every waitSeconds (default 150s) with status='pending', watchId, and cursor so callers can re-attach without losing events or exceeding 3-minute MCP transport caps.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        watchId: {
+          type: "string",
+          description:
+            "Existing watchId returned by a pending checkpoint to resume without creating a new watch.",
+        },
+        mockupId: {
+          type: "string",
+          description:
+            "Optional mockup ID, relative path, or slug to watch; omit to watch all scoped mockups in the workspace/project.",
+        },
+        project: { type: "string", description: "Optional project ID filter." },
+        workspace: {
+          type: "string",
+          description: "Optional workspace root path.",
+        },
+        ide: {
+          type: "string",
+          enum: [...IDE_SOURCES],
+          description: "Optional host IDE identifier.",
+        },
+        sinceEpochMs: {
+          type: "number",
+          description:
+            "Optional epoch milliseconds baseline for initial FEEDBACK.md delta checks.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque mw_... cursor returned by the previous watch_mockup_feedback checkpoint or event batch.",
+        },
+        timeoutSeconds: {
+          type: "number",
+          minimum: 5,
+          maximum: 1800,
+          description:
+            "Total watch lifetime in seconds before expiry (default 600 = 10 minutes, max 1800 = 30 minutes).",
+        },
+        waitSeconds: {
+          type: "number",
+          minimum: 1,
+          maximum: 1800,
+          description:
+            "Max seconds this call blocks before returning status='pending' checkpoint (default 150s).",
+        },
+        autoMarkRead: {
+          type: "boolean",
+          description:
+            "Automatically mark delivered unread CHAT.jsonl human messages as read (default true).",
+        },
+        agentId: {
+          type: "string",
+          description:
+            "Watcher agent ID for activity attribution and read receipts (default 'mockup-dispatcher').",
+        },
+        agentLabel: {
+          type: "string",
+          description:
+            "Human-readable watcher label (default 'Mockup Dispatcher').",
+        },
+        sessionId: { type: "string", description: "Optional session ID." },
+      },
+    },
+  },
+  {
     name: "app_get_state",
     description:
       "App-only data bridge returning live multi-agent session snapshot, discovered sessions, and registered board projects.",
@@ -1139,6 +1271,8 @@ export const MCP_TOOLS = [
         workspace: { type: "string" },
         sprint: { type: "string" },
         showDone: { type: "boolean" },
+        embed: { type: "boolean" },
+        ide: { type: "string" },
       },
     },
     _meta: {
@@ -1685,7 +1819,7 @@ async function executeBoardTool(
   );
   const ctx = { project };
   const actor = str(args.actor) ?? "orchestrator";
-  const ide = asIdeSource(args.ide);
+  const ide = asIdeSource(str(args.ide) ?? options.clientIde);
   const sessionId = str(args.sessionId) ?? options.sessionId;
   const itemId = str(args.itemId) ?? str(args.id);
 
@@ -1740,6 +1874,15 @@ async function executeBoardTool(
         repro: str(args.repro),
         suite: str(args.suite),
         requiredCheckpoints: strArray(args.requiredCheckpoints),
+        feature: str(args.feature),
+        featureTitle: str(args.featureTitle),
+        featureColor: str(args.featureColor)
+          ? FeatureColorSchema.parse(str(args.featureColor))
+          : undefined,
+        featureSummary: str(args.featureSummary),
+        parentId: str(args.parentId),
+        sessionId,
+        ide,
       });
       text = res.text;
       isMutation = true;
@@ -1749,6 +1892,26 @@ async function executeBoardTool(
         type: res.data.type,
         state: res.data.state,
         role: res.data.role,
+        ...(res.data.feature ? { feature: res.data.feature } : {}),
+        ...(res.data.parent_id ? { parentId: res.data.parent_id } : {}),
+      };
+      break;
+    }
+    case "link": {
+      if (!itemId) throw new Error("board link requires itemId");
+      const res = await boardLink(ctx, {
+        itemId,
+        parentId: str(args.parentId) ?? null,
+        actor,
+        sessionId,
+        ide,
+      });
+      text = res.text;
+      isMutation = true;
+      eventPayload = {
+        ...eventPayload,
+        itemId: res.data.id,
+        parentId: res.data.parent_id ?? null,
       };
       break;
     }
@@ -1767,6 +1930,8 @@ async function executeBoardTool(
         build: str(args.build),
         resolution: str(args.resolution) as BugResolution | undefined,
         overrideReason: str(args.overrideReason),
+        sessionId,
+        ide,
       });
       text = res.text;
       isMutation = true;
@@ -1788,6 +1953,8 @@ async function executeBoardTool(
         actor,
         text: noteText,
         evidence: str(args.evidence),
+        sessionId,
+        ide,
       });
       text = res.text;
       isMutation = true;
@@ -1798,7 +1965,7 @@ async function executeBoardTool(
       if (!itemId) throw new Error("board owner requires itemId");
       const owner = str(args.owner);
       if (!owner) throw new Error("board owner requires owner");
-      const res = await boardOwner(ctx, { itemId, owner });
+      const res = await boardOwner(ctx, { itemId, owner, actor, sessionId, ide });
       text = res.text;
       isMutation = true;
       eventPayload = { ...eventPayload, itemId, owner };
@@ -1856,6 +2023,7 @@ async function executeBoardTool(
         contextTokens: num(args.contextTokens),
         contextWindow: num(args.contextWindow),
         sessionId,
+        ide,
         agentId: str(args.agentId),
         keepOwner: bool(args.keepOwner),
       });
@@ -1908,6 +2076,8 @@ async function executeBoardTool(
         actor,
         subtasks,
         blockParent,
+        sessionId,
+        ide,
       });
       text = res.text;
       isMutation = true;
@@ -1954,6 +2124,46 @@ async function executeBoardTool(
         sprint: res.data.sprint,
         hasCycle: res.data.hasCycle,
         criticalRemainingPoints: res.data.criticalRemainingPoints,
+      };
+      break;
+    }
+    case "feature": {
+      const actionRaw = str(args.action) ?? "list";
+      const validActions: readonly BoardFeatureAction[] = [
+        "list",
+        "create",
+        "update",
+        "assign",
+        "unassign",
+        "archive",
+      ];
+      if (!(validActions as readonly string[]).includes(actionRaw)) {
+        throw new Error(
+          `board feature requires action in ${validActions.join(", ")}`,
+        );
+      }
+      const action = actionRaw as BoardFeatureAction;
+      const colorRaw = str(args.color) ?? str(args.featureColor);
+      const statusRaw = str(args.status);
+      const res = await boardFeature(ctx, {
+        action,
+        feature: str(args.feature),
+        title: str(args.title) ?? str(args.featureTitle),
+        color: colorRaw ? FeatureColorSchema.parse(colorRaw) : undefined,
+        summary: str(args.summary) ?? str(args.featureSummary),
+        status: statusRaw ? FeatureStatusSchema.parse(statusRaw) : undefined,
+        itemId,
+        itemIds: strArray(args.itemIds),
+        actor,
+        sessionId,
+        ide,
+      });
+      text = res.text;
+      isMutation = action !== "list";
+      eventPayload = {
+        ...eventPayload,
+        action,
+        ...(str(args.feature) ? { feature: str(args.feature) } : {}),
       };
       break;
     }
@@ -3318,6 +3528,153 @@ async function executeAppGetEventBodyTool(
   };
 }
 
+export interface FeatureActiveSession {
+  sessionId: string;
+  ide: IdeSource;
+  status: AgentStatus;
+  title?: string;
+  isWaiting?: boolean;
+  waitingOn?: string | null;
+  isCompleted?: boolean;
+  updatedAt?: string;
+  isLive: boolean;
+}
+
+export async function buildActiveSessionsByFeature(params: {
+  board: Board;
+  projectRoot: string;
+  aggregator?: TelemetryAggregator;
+  effectiveIde?: string;
+  strictScope?: boolean;
+}): Promise<Record<string, FeatureActiveSession[]>> {
+  const features = params.board.features;
+  if (!features || Object.keys(features).length === 0) {
+    return {};
+  }
+
+  const featureSessionIds = new Map<string, string[]>();
+  const allReferencedIds = new Set<string>();
+  for (const [slug, feat] of Object.entries(features)) {
+    if (!Object.hasOwn(features, slug) || isReservedFeatureSlug(slug)) {
+      continue;
+    }
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    if (feat.last_session_id?.trim()) {
+      const sid = feat.last_session_id.trim();
+      seen.add(sid);
+      ids.push(sid);
+      allReferencedIds.add(sid);
+    }
+    for (const ref of feat.sessions ?? []) {
+      const sid = ref.session_id?.trim();
+      if (sid && !seen.has(sid)) {
+        seen.add(sid);
+        ids.push(sid);
+        allReferencedIds.add(sid);
+      }
+    }
+    if (ids.length > 0) {
+      featureSessionIds.set(slug, ids);
+    }
+  }
+
+  if (allReferencedIds.size === 0 || !params.aggregator) {
+    return {};
+  }
+
+  const normalizedIde = params.effectiveIde?.trim().toLowerCase();
+  const ideFilter =
+    normalizedIde && normalizedIde !== "all" ? normalizedIde : undefined;
+  const STRICT_HOST_IDES = new Set([
+    "antigravity",
+    "claude-code",
+    "copilot-vscode",
+  ]);
+  if (
+    params.strictScope &&
+    (!ideFilter || !STRICT_HOST_IDES.has(ideFilter))
+  ) {
+    return {};
+  }
+
+  const discovered = await params.aggregator.discoverSessions({
+    workspace: params.projectRoot,
+    ...(ideFilter ? { ide: ideFilter } : {}),
+    limit: 100,
+  });
+
+  const byId = new Map<string, DiscoveredSession>();
+  for (const s of discovered) {
+    if (
+      params.strictScope &&
+      ideFilter &&
+      s.ide.toLowerCase() !== ideFilter.toLowerCase()
+    ) {
+      continue;
+    }
+    if (params.strictScope) {
+      const workspaces = [
+        ...(s.workspacePath ? [s.workspacePath] : []),
+        ...(s.workspaces ?? []),
+      ].filter(Boolean);
+      const wsMatches = workspaces.some((w) =>
+        pathMatchesRoot(w, params.projectRoot),
+      );
+      if (!wsMatches) {
+        continue;
+      }
+    }
+    byId.set(s.sessionId, s);
+  }
+
+  const resultAcc = Object.create(null) as Record<
+    string,
+    FeatureActiveSession[]
+  >;
+  for (const [slug, ids] of featureSessionIds.entries()) {
+    if (isReservedFeatureSlug(slug)) continue;
+    const matched: FeatureActiveSession[] = [];
+    for (const sid of ids) {
+      const s = byId.get(sid);
+      if (!s) continue;
+      const status: AgentStatus = s.status ?? "IDLE";
+      const statusLow = status.toLowerCase();
+      const isLive =
+        !s.isCompleted && statusLow !== "idle" && statusLow !== "done";
+      const updatedAt =
+        typeof s.mtimeMs === "number" && s.mtimeMs > 0
+          ? new Date(s.mtimeMs).toISOString()
+          : undefined;
+      matched.push({
+        sessionId: s.sessionId,
+        ide: s.ide,
+        status,
+        ...(s.title ? { title: s.title } : {}),
+        ...(s.isWaiting !== undefined ? { isWaiting: s.isWaiting } : {}),
+        ...(s.waitingOn !== undefined ? { waitingOn: s.waitingOn } : {}),
+        ...(s.isCompleted !== undefined ? { isCompleted: s.isCompleted } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+        isLive,
+      });
+    }
+    if (matched.length > 0) {
+      matched.sort((a, b) => {
+        const liveDiff = Number(b.isLive) - Number(a.isLive);
+        if (liveDiff !== 0) return liveDiff;
+        return (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+      });
+      Object.defineProperty(resultAcc, slug, {
+        value: matched,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return { ...resultAcc };
+}
+
 async function executeAppGetBoardTool(
   args: Record<string, unknown>,
   options: McpServerOptions,
@@ -3356,6 +3713,24 @@ async function executeAppGetBoardTool(
         })
       : undefined;
 
+  const embedRequested = bool(args.embed) === true;
+  const rawIde = str(args.ide) ?? options.clientIde;
+  const effectiveIde =
+    rawIde && rawIde !== "mcp" && rawIde !== "unknown"
+      ? rawIde
+      : undefined;
+  const activeSessionsByFeature = await buildActiveSessionsByFeature({
+    board,
+    projectRoot: project.root,
+    aggregator: options.aggregator,
+    effectiveIde,
+    strictScope: embedRequested || Boolean(effectiveIde),
+  });
+  const columnPresets = resolveBoardColumnPresets(project.teamManifest);
+  const defaultColumnPreset = resolveDefaultColumnPresetId(
+    project.teamManifest,
+  );
+
   const structuredContent: Record<string, unknown> = {
     project: {
       id: project.id,
@@ -3367,6 +3742,9 @@ async function executeAppGetBoardTool(
     status: statusRes.data,
     gate: gateRes.data,
     testruns: runsRes.data,
+    columnPresets,
+    defaultColumnPreset,
+    activeSessionsByFeature,
     ...(criticalPathRes ? { criticalPath: criticalPathRes.data } : {}),
   };
 
@@ -4219,6 +4597,24 @@ function formatResolvedAskHumanResult(
     };
   }
   const status = prompt.status ?? "canceled";
+  if (status === "canceled" && prompt.supersededBy) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: `Prompt superseded by ${prompt.supersededBy}; do not create a duplicate prompt.`,
+        },
+      ],
+      structuredContent: {
+        ok: false,
+        status: "canceled",
+        superseded: true,
+        supersededBy: prompt.supersededBy,
+        promptId: prompt.id,
+      },
+    };
+  }
   const msg = `Human prompt ${status} (promptId=${prompt.id}).`;
   return {
     isError: true,
@@ -4329,6 +4725,50 @@ const MIN_ASK_HUMAN_WAIT_SLICE_MS = 50;
 const MAX_ASK_HUMAN_WAIT_SLICE_MS = 1_800_000;
 const PENDING_CHECKPOINT_EXPIRY_BUFFER_MS = 500;
 const ASK_HUMAN_PROMPT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+export const ASK_HUMAN_CHAT_PROBE_TIMEOUT_MS = 2_500;
+export const ASK_HUMAN_REATTACH_TIMEOUT_MS = 4_000;
+export const ASK_HUMAN_CREATE_TIMEOUT_MS = 8_000;
+export const ASK_HUMAN_RECOVERY_GET_TIMEOUT_MS = 3_000;
+const WATCH_MOCKUP_PROBE_TIMEOUT_MS = 4_000;
+
+const OFFLINE_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ECONNABORTED",
+  "ENETUNREACH",
+  "EPIPE",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = "name" in err ? String((err as { name?: unknown }).name) : "";
+  if (name === "TimeoutError" || name === "AbortError") return true;
+  const code = "code" in err ? String((err as { code?: unknown }).code) : "";
+  return code === "ABORT_ERR";
+}
+
+function getErrorCodeRecursive(err: unknown, depth = 0): string | undefined {
+  if (!err || typeof err !== "object" || depth > 3) return undefined;
+  const rec = err as { code?: unknown; cause?: unknown };
+  if (typeof rec.code === "string" && rec.code) return rec.code;
+  if (rec.cause) return getErrorCodeRecursive(rec.cause, depth + 1);
+  return undefined;
+}
+
+export function isHttpConnectionOfflineError(err: unknown): boolean {
+  if (isTimeoutOrAbortError(err)) return false;
+  const code = getErrorCodeRecursive(err);
+  if (code && OFFLINE_ERROR_CODES.has(code)) return true;
+  if (err instanceof TypeError) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (isTimeoutOrAbortError(cause)) return false;
+    return code ? OFFLINE_ERROR_CODES.has(code) : true;
+  }
+  return false;
+}
 
 function resolveAskHumanWaitSliceMs(waitSecondsArg: number | undefined): number {
   if (waitSecondsArg !== undefined && Number.isFinite(waitSecondsArg)) {
@@ -4594,18 +5034,29 @@ async function executeAskHumanReattach(
 
   if (useHttp) {
     const baseUrl = getStudioHttpBaseUrl();
-    const probeSig = createCombinedSignal(options.signal, 500);
+    const fetchReattachOnce = async (): Promise<Response> => {
+      const probeSig = createCombinedSignal(
+        options.signal,
+        ASK_HUMAN_REATTACH_TIMEOUT_MS,
+      );
+      try {
+        return await fetch(
+          `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}`,
+          {
+            headers: getStudioHttpHeaders(options),
+            signal: probeSig.signal,
+          },
+        );
+      } finally {
+        probeSig.cleanup();
+      }
+    };
+
     let firstRes: Response | null = null;
     let httpOffline = false;
     try {
-      firstRes = await fetch(
-        `${baseUrl}/api/prompts/${encodeURIComponent(promptId)}`,
-        {
-          headers: getStudioHttpHeaders(options),
-          signal: probeSig.signal,
-        },
-      );
-    } catch {
+      firstRes = await fetchReattachOnce();
+    } catch (err) {
       if (options.signal?.aborted) {
         await cancelHttpPromptBestEffort(baseUrl, promptId, "cancelled", options);
         return {
@@ -4614,9 +5065,48 @@ async function executeAskHumanReattach(
           structuredContent: { ok: false, status: "canceled", promptId },
         };
       }
-      httpOffline = true;
-    } finally {
-      probeSig.cleanup();
+      if (isHttpConnectionOfflineError(err)) {
+        httpOffline = true;
+      } else {
+        await new Promise((r) => setTimeout(r, 250));
+        try {
+          firstRes = await fetchReattachOnce();
+        } catch (retryErr) {
+          if (options.signal?.aborted) {
+            await cancelHttpPromptBestEffort(
+              baseUrl,
+              promptId,
+              "cancelled",
+              options,
+            );
+            return {
+              isError: true,
+              content: [{ type: "text", text: `Prompt canceled (promptId=${promptId}).` }],
+              structuredContent: { ok: false, status: "canceled", promptId },
+            };
+          }
+          if (isHttpConnectionOfflineError(retryErr)) {
+            httpOffline = true;
+          } else {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: "Timed out waiting for Agent Studio HTTP server.",
+                },
+              ],
+              structuredContent: {
+                ok: false,
+                status: "timeout",
+                retryable: true,
+                fallbackRequired: false,
+                promptId,
+              },
+            };
+          }
+        }
+      }
     }
 
     if (!httpOffline && firstRes) {
@@ -4967,7 +5457,10 @@ async function executeAskHumanTool(
     const baseUrl = getStudioHttpBaseUrl();
 
     if (input.mockupId && effectiveAutoConsume) {
-      const chatProbe = createCombinedSignal(options.signal, 500);
+      const chatProbe = createCombinedSignal(
+        options.signal,
+        ASK_HUMAN_CHAT_PROBE_TIMEOUT_MS,
+      );
       let chatRes: Response | null = null;
       let chatHttpOffline = false;
       try {
@@ -4980,8 +5473,10 @@ async function executeAskHumanTool(
           headers: getStudioHttpHeaders(options),
           signal: chatProbe.signal,
         });
-      } catch {
-        chatHttpOffline = true;
+      } catch (err) {
+        if (isHttpConnectionOfflineError(err)) {
+          chatHttpOffline = true;
+        }
       } finally {
         chatProbe.cleanup();
       }
@@ -5025,8 +5520,12 @@ async function executeAskHumanTool(
       }
     }
 
-    const createProbe = createCombinedSignal(options.signal, 1500);
+    const createProbe = createCombinedSignal(
+      options.signal,
+      ASK_HUMAN_CREATE_TIMEOUT_MS,
+    );
     let createRes: Response | null = null;
+    let createErr: unknown = null;
     let httpOffline = false;
     try {
       createRes = await fetch(`${baseUrl}/api/prompts`, {
@@ -5037,8 +5536,11 @@ async function executeAskHumanTool(
         body: JSON.stringify(input),
         signal: createProbe.signal,
       });
-    } catch {
-      httpOffline = true;
+    } catch (err) {
+      createErr = err;
+      if (isHttpConnectionOfflineError(err)) {
+        httpOffline = true;
+      }
     } finally {
       createProbe.cleanup();
     }
@@ -5063,6 +5565,74 @@ async function executeAskHumanTool(
         isError: true,
         content: [{ type: "text", text: "ask_human cancelled before submission." }],
         structuredContent: { ok: false, status: "canceled" },
+      };
+    }
+
+    if (createErr && !httpOffline) {
+      if (input.mockupId) {
+        const recProbe = createCombinedSignal(
+          options.signal,
+          ASK_HUMAN_RECOVERY_GET_TIMEOUT_MS,
+        );
+        try {
+          const qs = new URLSearchParams();
+          qs.set("mockupId", input.mockupId);
+          if (resolvedWorkspace) qs.set("workspace", resolvedWorkspace);
+          if (projectArg) qs.set("project", projectArg);
+          const recRes = await fetch(`${baseUrl}/api/prompts?${qs.toString()}`, {
+            headers: getStudioHttpHeaders(options),
+            signal: recProbe.signal,
+          });
+          if (recRes.ok) {
+            const recJson = (await recRes.json().catch(() => ({}))) as {
+              prompts?: PendingHumanPrompt[];
+            };
+            const recovered = (recJson.prompts ?? []).find(
+              (p) =>
+                p.status === "pending" &&
+                !p.supersededBy &&
+                (p.mockupId?.toLowerCase() === input.mockupId!.toLowerCase() ||
+                  p.mockupSlug?.toLowerCase() ===
+                    deriveMockupSlug(input.mockupId!).toLowerCase()),
+            );
+            if (recovered) {
+              const promptDeadlineMs = resolvePromptDeadlineMs(
+                recovered,
+                fallbackDeadlineMs,
+              );
+              const callDeadlineMs = Math.min(
+                promptDeadlineMs,
+                Date.now() + waitSliceMs,
+              );
+              return await waitForHttpPromptLoop({
+                baseUrl,
+                promptId: recovered.id,
+                initialPrompt: recovered,
+                promptDeadlineMs,
+                callDeadlineMs,
+                waitSliceMs,
+                signal: options.signal,
+                options,
+              });
+            }
+          }
+        } catch {
+          // Fall through to retryable timeout result (never fallbackRequired: true)
+        } finally {
+          recProbe.cleanup();
+        }
+      }
+      const timeoutReason = "Timed out waiting for Agent Studio HTTP server.";
+      return {
+        isError: true,
+        content: [{ type: "text", text: timeoutReason }],
+        structuredContent: {
+          ok: false,
+          status: "timeout",
+          retryable: true,
+          fallbackRequired: false,
+          reason: timeoutReason,
+        },
       };
     }
 
@@ -5216,6 +5786,305 @@ async function executeAskHumanTool(
     waitSliceMs,
     signal: options.signal,
   });
+}
+
+function formatWatchFeedbackReadyResult(body: {
+  watchId: string;
+  cursor: string;
+  expiresAt: string;
+  events: MockupFeedbackEvent[];
+  watchedMockups: Array<{ id: string; slug: string; unreadCount: number }>;
+  recommendedAction: string;
+}): McpToolCallResult {
+  const lines = body.events.map((ev) => {
+    if (ev.trigger === "prompt_answered" && ev.answeredPrompt) {
+      return `[${ev.slug}] Prompt answered (${ev.answeredPrompt.title}): ${ev.answeredPrompt.answerText}`;
+    }
+    if (ev.trigger === "feedback_file" && ev.feedbackDelta) {
+      return `[${ev.slug}] Feedback file updated (${ev.feedbackDelta.path}): ${ev.feedbackDelta.tailPreview}`;
+    }
+    const msgsText = (ev.messages ?? [])
+      .map((m) => {
+        const meta = [m.viewport, m.elementContext?.selector]
+          .filter(Boolean)
+          .join(", ");
+        return meta ? `[${meta}] ${m.text}` : m.text;
+      })
+      .join(" | ");
+    return `[${ev.slug}] Chat feedback: ${msgsText || ev.summary}`;
+  });
+  return {
+    content: [
+      {
+        type: "text",
+        text: wrapUntrustedWorkspaceData("mockup-feedback", lines.join("\n\n")),
+      },
+    ],
+    structuredContent: {
+      ok: true,
+      status: "feedback_ready",
+      watchId: body.watchId,
+      cursor: body.cursor,
+      expiresAt: body.expiresAt,
+      events: body.events,
+      watchedMockups: body.watchedMockups,
+      recommendedAction: body.recommendedAction,
+    },
+  };
+}
+
+async function executeWatchMockupFeedbackTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const parsed = MockupFeedbackWatchRequestSchema.safeParse(args);
+  if (!parsed.success) {
+    const errText = parsed.error.issues
+      .map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`)
+      .join("; ");
+    return {
+      isError: true,
+      content: [
+        { type: "text", text: `Invalid watch_mockup_feedback arguments: ${errText}` },
+      ],
+      structuredContent: { ok: false, error: errText },
+    };
+  }
+
+  const input = parsed.data;
+  const resolvedWorkspace = input.workspace ?? options.cwd ?? process.cwd();
+  const resolvedProject =
+    input.project ?? inferLocalProjectId(resolvedWorkspace);
+  const resolvedIde = input.ide ?? options.clientIde;
+  const resolvedSessionId = input.sessionId ?? options.sessionId;
+  const waitSliceMs = resolveAskHumanWaitSliceMs(
+    args.waitSeconds !== undefined ? input.waitSeconds : undefined,
+  );
+  const timeoutMs = Math.round(input.timeoutSeconds * 1000);
+  const callStartedAt = Date.now();
+  const watchDeadlineMs = callStartedAt + timeoutMs;
+  const callDeadlineMs = Math.min(watchDeadlineMs, callStartedAt + waitSliceMs);
+
+  const useHttp =
+    process.env.AGENT_STUDIO_MCP_NO_HTTP !== "1" && !options.aggregator;
+
+  if (!useHttp) {
+    const reason =
+      "Agent Studio HTTP server is offline; cannot watch live mockup feedback.";
+    return {
+      isError: true,
+      content: [{ type: "text", text: reason }],
+      structuredContent: {
+        ok: false,
+        status: "unavailable",
+        fallbackRequired: true,
+        reason,
+      },
+    };
+  }
+
+  const baseUrl = getStudioHttpBaseUrl();
+  let currentWatchId = input.watchId;
+  let currentCursor = input.cursor;
+  let effectiveDeadlineMs = watchDeadlineMs;
+
+  while (true) {
+    if (options.signal?.aborted) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "watch_mockup_feedback canceled." }],
+        structuredContent: {
+          ok: false,
+          status: "canceled",
+          ...(currentWatchId ? { watchId: currentWatchId } : {}),
+          ...(currentCursor ? { cursor: currentCursor } : {}),
+        },
+      };
+    }
+
+    const now = Date.now();
+    const remainingWatchMs = effectiveDeadlineMs - now;
+    const remainingCallMs = callDeadlineMs - now;
+    const effectiveRemaining =
+      remainingCallMs > 0 ? remainingCallMs : Math.max(0, remainingWatchMs);
+    const waitSlice = Math.min(
+      20_000,
+      Math.max(50, effectiveRemaining > 0 ? effectiveRemaining : 50),
+    );
+    const probeTimeoutMs = Math.max(
+      WATCH_MOCKUP_PROBE_TIMEOUT_MS,
+      waitSlice + 5_000,
+    );
+    const pollSig = createCombinedSignal(options.signal, probeTimeoutMs);
+
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api/mockups/feedback/watch`, {
+        method: "POST",
+        headers: getStudioHttpHeaders(options, {
+          "Content-Type": "application/json",
+        }),
+        body: JSON.stringify({
+          ...(currentWatchId ? { watchId: currentWatchId } : {}),
+          ...(input.mockupId ? { mockupId: input.mockupId } : {}),
+          ...(resolvedProject ? { project: resolvedProject } : {}),
+          ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : {}),
+          ...(resolvedIde ? { ide: resolvedIde } : {}),
+          ...(input.sinceEpochMs !== undefined
+            ? { sinceEpochMs: input.sinceEpochMs }
+            : {}),
+          ...(currentCursor ? { cursor: currentCursor } : {}),
+          timeoutSeconds: input.timeoutSeconds,
+          waitSeconds: Math.max(1, Math.ceil(waitSlice / 1000)),
+          waitMs: waitSlice,
+          autoMarkRead: input.autoMarkRead,
+          agentId: input.agentId,
+          agentLabel: input.agentLabel,
+          ...(resolvedSessionId ? { sessionId: resolvedSessionId } : {}),
+        }),
+        signal: pollSig.signal,
+      });
+    } catch (err) {
+      if (options.signal?.aborted) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "watch_mockup_feedback canceled." }],
+          structuredContent: {
+            ok: false,
+            status: "canceled",
+            ...(currentWatchId ? { watchId: currentWatchId } : {}),
+            ...(currentCursor ? { cursor: currentCursor } : {}),
+          },
+        };
+      }
+      if (isHttpConnectionOfflineError(err)) {
+        const reason =
+          "Agent Studio HTTP server is offline; cannot watch live mockup feedback.";
+        return {
+          isError: true,
+          content: [{ type: "text", text: reason }],
+          structuredContent: {
+            ok: false,
+            status: "unavailable",
+            fallbackRequired: true,
+            reason,
+          },
+        };
+      }
+      const timeoutReason =
+        "Timed out waiting for Agent Studio HTTP server while watching mockup feedback.";
+      return {
+        isError: true,
+        content: [{ type: "text", text: timeoutReason }],
+        structuredContent: {
+          ok: false,
+          status: "timeout",
+          retryable: true,
+          fallbackRequired: false,
+          reason: timeoutReason,
+          ...(currentWatchId ? { watchId: currentWatchId } : {}),
+          ...(currentCursor ? { cursor: currentCursor } : {}),
+        },
+      };
+    } finally {
+      pollSig.cleanup();
+    }
+
+    const resJson = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      status?: "feedback_ready" | "pending" | "expired" | "canceled";
+      watchId?: string;
+      cursor?: string;
+      expiresAt?: string;
+      events?: MockupFeedbackEvent[];
+      watchedMockups?: Array<{ id: string; slug: string; unreadCount: number }>;
+      recommendedAction?: string;
+    };
+
+    if (!res.ok) {
+      const errMsg =
+        resJson.error || `HTTP ${res.status} watching mockup feedback`;
+      return {
+        isError: true,
+        content: [{ type: "text", text: errMsg }],
+        structuredContent: {
+          ok: false,
+          statusCode: res.status,
+          error: errMsg,
+        },
+      };
+    }
+
+    if (resJson.watchId) currentWatchId = resJson.watchId;
+    if (resJson.cursor) currentCursor = resJson.cursor;
+    if (resJson.expiresAt) {
+      const parsedExp = Date.parse(resJson.expiresAt);
+      if (Number.isFinite(parsedExp)) effectiveDeadlineMs = parsedExp;
+    }
+
+    if (resJson.status === "feedback_ready" && Array.isArray(resJson.events)) {
+      return formatWatchFeedbackReadyResult({
+        watchId: currentWatchId ?? "",
+        cursor: currentCursor ?? "",
+        expiresAt: resJson.expiresAt ?? "",
+        events: resJson.events,
+        watchedMockups: resJson.watchedMockups ?? [],
+        recommendedAction:
+          resJson.recommendedAction ?? "dispatch_ux_designer",
+      });
+    }
+
+    if (resJson.status === "expired" || resJson.status === "canceled") {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Mockup feedback watch ${resJson.status} (watchId=${currentWatchId ?? ""}).`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          status: resJson.status,
+          watchId: currentWatchId ?? "",
+          cursor: currentCursor ?? "",
+          ...(resJson.expiresAt ? { expiresAt: resJson.expiresAt } : {}),
+          events: [],
+          watchedMockups: resJson.watchedMockups ?? [],
+          recommendedAction: resJson.recommendedAction ?? "complete",
+        },
+      };
+    }
+
+    // status === "pending"
+    const nowAfter = Date.now();
+    if (
+      nowAfter >= callDeadlineMs &&
+      effectiveDeadlineMs - nowAfter > PENDING_CHECKPOINT_EXPIRY_BUFFER_MS
+    ) {
+      const watchIdOut = currentWatchId ?? "";
+      const cursorOut = currentCursor ?? "";
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `Still watching mockup feedback (watchId=${watchIdOut}). ` +
+              `Call watch_mockup_feedback again with {"watchId":"${watchIdOut}","cursor":"${cursorOut}"} to keep watching without missing events.`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          status: "pending",
+          watchId: watchIdOut,
+          cursor: cursorOut,
+          ...(resJson.expiresAt ? { expiresAt: resJson.expiresAt } : {}),
+          watchedMockups: resJson.watchedMockups ?? [],
+          recommendedAction: "reattach_watch",
+        },
+      };
+    }
+  }
 }
 
 async function executeAppAnswerPromptTool(
@@ -5459,6 +6328,8 @@ export async function dispatchToolCall(
         return await executeOpenStudioTool(args, options);
       case "ask_human":
         return await executeAskHumanTool(args, options);
+      case "watch_mockup_feedback":
+        return await executeWatchMockupFeedbackTool(args, options);
       case "context_pool":
         return await executeContextPoolTool(args, options);
       case "app_get_state":
@@ -5760,12 +6631,15 @@ export async function startMcpStdioServer(
       return;
     }
 
-    const isOffQueueAskHuman =
+    const offQueueToolName =
       parsed.method === "tools/call" &&
-      parsed.params?.name === "ask_human" &&
-      parsed.id !== undefined;
+      (parsed.params?.name === "ask_human" ||
+        parsed.params?.name === "watch_mockup_feedback") &&
+      parsed.id !== undefined
+        ? parsed.params.name
+        : null;
 
-    if (isOffQueueAskHuman) {
+    if (offQueueToolName) {
       const reqKey = String(parsed.id);
       const ac = new AbortController();
       inFlightRequests.set(reqKey, ac);
@@ -5794,6 +6668,10 @@ export async function startMcpStdioServer(
           ? meta.progressToken
           : undefined;
       let progressTick = 0;
+      const progressMsg =
+        offQueueToolName === "watch_mockup_feedback"
+          ? "Watching for mockup feedback in Agent Studio…"
+          : "Waiting for user answer in Agent Studio…";
       const progressTimer =
         progressToken !== undefined
           ? setInterval(() => {
@@ -5805,7 +6683,7 @@ export async function startMcpStdioServer(
                 params: {
                   progressToken,
                   progress: progressTick,
-                  message: "Waiting for user answer in Agent Studio…",
+                  message: progressMsg,
                 },
               });
             }, 20_000)

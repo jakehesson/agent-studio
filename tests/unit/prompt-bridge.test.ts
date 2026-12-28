@@ -486,4 +486,141 @@ describe("S1-77: PromptBridge, Schemas, Attribution & embed=1 Isolation", () => 
       }
     }
   });
+
+  it("BUG-68: supersedes prior pending prompt for same canonical mockup, wakes waiter, avoids 429 at cap, and isolates across workspaces", async () => {
+    const pushBus = new PushBus({ includeGlobalTelemetryFile: false });
+    const bridge = new PromptBridge({ pushBus });
+    const changes: Array<{ type: string; id: string; supersededBy?: string }> = [];
+    bridge.on("change", (ev: { type: string; prompt: { id: string; supersededBy?: string }; supersededBy?: string }) => {
+      changes.push({
+        type: ev.type,
+        id: ev.prompt.id,
+        supersededBy: ev.supersededBy ?? ev.prompt.supersededBy,
+      });
+    });
+
+    try {
+      const wsA = path.join(os.tmpdir(), "ws-alpha");
+      const wsB = path.join(os.tmpdir(), "ws-beta");
+
+      const first = await bridge.createPrompt({
+        title: "Review v1",
+        questions: [{ question: "Approve v1?" }],
+        mockupId: "alpha/docs/mockups/hero/mockup.html",
+        workspacePath: wsA,
+        projectId: "alpha",
+      });
+      assert.equal(first.ok, true);
+      if (!first.ok) throw new Error("first failed");
+
+      // Cross-workspace same slug must NOT be canceled
+      const otherWs = await bridge.createPrompt({
+        title: "Review beta hero",
+        questions: [{ question: "Approve beta?" }],
+        mockupId: "beta/docs/mockups/hero/mockup.html",
+        workspacePath: wsB,
+        projectId: "beta",
+      });
+      assert.equal(otherWs.ok, true);
+      if (!otherWs.ok) throw new Error("otherWs failed");
+
+      const waiterPromise = bridge.waitForResolution(first.prompt.id, 10_000);
+
+      const second = await bridge.createPrompt({
+        title: "Review v2",
+        questions: [{ question: "Approve v2?" }],
+        mockupId: "alpha/docs/mockups/hero/mockup.html",
+        workspacePath: wsA,
+        projectId: "alpha",
+      });
+      assert.equal(second.ok, true);
+      if (!second.ok) throw new Error("second failed");
+      assert.deepEqual(second.supersededIds, [first.prompt.id]);
+
+      const woke = await waiterPromise;
+      assert.ok(woke);
+      assert.equal(woke.status, "canceled");
+      assert.equal(woke.supersededBy, second.prompt.id);
+      assert.equal(woke.cancelReason, "Superseded by newer prompt");
+
+      const pendingWsA = bridge.listPending({
+        workspace: wsA,
+        mockupId: "alpha/docs/mockups/hero/mockup.html",
+      });
+      assert.equal(pendingWsA.length, 1);
+      assert.equal(pendingWsA[0]!.id, second.prompt.id);
+
+      const pendingWsB = bridge.listPending({ workspace: wsB });
+      assert.equal(pendingWsB.length, 1);
+      assert.equal(pendingWsB[0]!.id, otherWs.prompt.id);
+
+      // Chronological change events: canceled precedes created
+      const cancelIdx = changes.findIndex(
+        (c) => c.type === "canceled" && c.id === first.prompt.id,
+      );
+      const createIdx = changes.findIndex(
+        (c) => c.type === "created" && c.id === second.prompt.id,
+      );
+      assert.ok(cancelIdx >= 0 && createIdx > cancelIdx);
+
+      // Fill remaining slots up to MAX_ACTIVE_PROMPTS and confirm superseding still succeeds (no 429)
+      const currentActive = bridge.getActiveCount();
+      for (let i = currentActive; i < MAX_ACTIVE_PROMPTS; i++) {
+        const filler = await bridge.createPrompt({
+          questions: [{ question: `Filler ${i}` }],
+          sessionId: `sess-filler-${i}`,
+        });
+        assert.equal(filler.ok, true);
+      }
+      assert.equal(bridge.getActiveCount(), MAX_ACTIVE_PROMPTS);
+
+      const third = await bridge.createPrompt({
+        title: "Review v3 at cap",
+        questions: [{ question: "Approve v3?" }],
+        mockupId: "alpha/docs/mockups/hero/mockup.html",
+        workspacePath: wsA,
+        projectId: "alpha",
+      });
+      assert.equal(third.ok, true);
+      if (third.ok) {
+        assert.deepEqual(third.supersededIds, [second.prompt.id]);
+      }
+      assert.equal(bridge.getActiveCount(), MAX_ACTIVE_PROMPTS);
+    } finally {
+      bridge.dispose();
+    }
+  });
+
+  it("BUG-68 P1-7: distinct canonical mockupIds sharing a slug do NOT supersede each other", async () => {
+    const pushBus = new PushBus();
+    const bridge = new PromptBridge({ pushBus });
+    try {
+      const ws = path.join(tmpDir, "ws-canon");
+      const pV1 = await bridge.createPrompt({
+        title: "Review v1 card",
+        questions: [{ question: "Approve v1?" }],
+        mockupId: "alpha/docs/mockups/v1/card/mockup.html",
+        workspacePath: ws,
+        projectId: "alpha",
+      });
+      assert.equal(pV1.ok, true);
+      if (!pV1.ok) throw new Error("pV1 failed");
+
+      const pV2 = await bridge.createPrompt({
+        title: "Review v2 card",
+        questions: [{ question: "Approve v2?" }],
+        mockupId: "alpha/docs/mockups/v2/card/mockup.html",
+        workspacePath: ws,
+        projectId: "alpha",
+      });
+      assert.equal(pV2.ok, true);
+      if (!pV2.ok) throw new Error("pV2 failed");
+
+      assert.equal(pV2.supersededIds?.length ?? 0, 0);
+      assert.equal(bridge.getPrompt(pV1.prompt.id)?.status, "pending");
+      assert.equal(bridge.getPrompt(pV2.prompt.id)?.status, "pending");
+    } finally {
+      bridge.dispose();
+    }
+  });
 });
