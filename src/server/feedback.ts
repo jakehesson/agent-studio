@@ -164,7 +164,7 @@ export const FeedbackSubmitPayloadSchema = z
       ),
     includeDiagnostics: z.boolean().optional().default(true),
     diagnostics: z
-      .record(z.unknown())
+      .record(z.string(), z.unknown())
       .nullish()
       .transform((v) => v ?? undefined),
   })

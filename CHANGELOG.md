@@ -5,6 +5,34 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2026-12-28
+
+### Added
+- **Board Feature Swimlanes, Grouped Column Presets & ADO Work-Item Hierarchy (`S1-186`, `S1-190`–`S1-196`):**
+  - Added first-class `feature` entities (`BoardFeatureSchema`, `normalizeFeatureSlug`, `deriveFeatureTitle`, `pickDeterministicFeatureColor`, bounded `sessions` ring buffer) and `parent_id` hierarchy links in `src/schema/board.ts` and `src/board/engine.ts`, with `board feature` (`list|create|update|assign|unassign|archive`), `board link`, `--feature` / `--parent` flags, feature inheritance across `split`/`add`, and cross-session `buildActiveSessionsByFeature` enrichment in `GET /api/board` and SEP-1865 `app_get_board`.
+  - Added configurable `workflow.boardColumns` presets (`grouped` and `classic` built-ins plus custom 1-level column groups in `src/schema/team.ts` and `src/board/columns.ts`).
+  - Upgraded `web/src/views/AgileBoard.ts`, `web/src/views/boardSwimlanes.ts`, and `web/src/styles/board.css` with **Feature Swimlanes**, **Grouped Column Presets**, **ADO Work-Item Grouping & Nesting** (`Nested on Story` & `Story Sub-Lanes`), **Pinned Column Headers**, **Live Session Jump** pills, and parent/child Work-Item Hierarchy in the right Inspector (with WCAG AA, Forced Colors, and Fold 7 responsiveness).
+- **Mockups Live Feedback Dispatcher & Thinking/Progress HUD (`S1-187`, `S1-188`, `S1-189`):**
+  - Added `MockupFeedbackWatchHub` (`src/server/mockup-feedback-watcher.ts`), `POST /api/mockups/feedback/watch` (30s long-poll, `mw_` cursor, self-write suppression), and blocking `watch_mockup_feedback` MCP tool (`150s` checkpoint / `600s` TTL in `src/mcp/server.ts`), plus `controls.json` FS fingerprint/SSE reload and adaptive `1.2s`/`5s` activity reconciliation in `src/server/mockup-activity.ts`.
+  - Registered the dedicated read-only **`mockup-dispatcher`** role (`.agent-team/agents/mockup-dispatcher.md`, `src/compiler/`, and all 3 IDE adapters) and updated `ux-designer` / workflow rules.
+  - Upgraded `web/src/views/Mockups.ts` and `web/src/components/MockupSessionChat.ts` with concurrent working + prompt cards, dispatcher status pill (`Watching for feedback` / `Dispatching @ux-designer`), compact **Live Designer Thinking & Progress HUD** (`[data-mockup-live-hud]`), and **Instant Hot-Reload Indicator** (`180ms` debounced HTML reload + in-place `controls.json` updates without iframe teardown).
+
+### Changed
+- **Model Index Audit & `roleRecommendations` Alignment (`2026-12-28`):**
+  - Audited Layer 0/2 model catalogs (`src/schema/model-index.ts`, `src/models/defaults.ts`, `.agent-team/model-index.json`, `web/src/state/modelIndex.ts`) and added explicit `balanced`-tier `roleRecommendations` for `handoff-dispatcher`, `mockup-dispatcher`, `release-engineer`, and `model-specialist` plus `mockup-dispatch` handling in `defaultTierForRoleType`, verified by `tests/unit/model-routing.test.ts`.
+- **Retrospective Workflow Refinements & Compiled IDE Sync:**
+  - Refined `.agent-team/agents/code-reviewer.md` and `.agent-team/skills/token-efficiency/SKILL.md` for compound read-only shell probes and single-read canonical agent definitions (`107` files in sync across Antigravity, Claude Code, and VS Code Copilot).
+- **Documentation, Media Refresh & SemVer Lockstep:**
+  - Updated `README.md` (`0.40.0` badge, Agile Board Swimlanes/Column Presets/ADO Hierarchy, `watch_mockup_feedback`/`mockup-dispatcher`/Live Designer HUD, 15 roles / 18 skills, and spec links), refreshed sanitized `docs/media/agile-board.png` and `docs/media/mockups-session-chat.png`, and bumped `0.40.0` across `package.json`, `web/package.json`, `extension/package.json`, `src/mcp/server.ts`, `extension/src/mcpProvider.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `SECURITY.md` (`0.40.x`).
+
+### Fixed
+- **Single Active Mockup Prompt Deduplication & Timeout Recovery (`BUG-68`):**
+  - Updated `PromptBridge.createPromptReserved` (`src/telemetry/prompt-bridge.ts`) to atomically supersede prior `pending` prompts targeting the same canonical mockup within the same workspace/project, hardened `ask_human` HTTP timeouts & `GET /api/prompts?mockupId=` recovery in `src/mcp/server.ts` (eliminating false `fallbackRequired: true` duplicates), and deduplicated `MockupSessionChat` active prompts.
+
+### Security
+- **Dependabot Dependency & Zod v4 Compatibility Updates (`BUG-45`, `BUG-46`, `BUG-47`, `BUG-48`, `BUG-49`):**
+  - Upgraded root `zod` to `^4.6.7` (`zod@4.6.7` with Zod v4 `z.record(z.string(), z.unknown())` compatibility in `src/server/feedback.ts`), pinned `web/package-lock.json` `cross-spawn@7.1.2`, and added `extension/package.json` `overrides` for `glob@^14.0.6` (`glob@14.0.9`) and `minimatch@^11.0.8` (`minimatch@11.0.28`), verified by QA `TR-183`.
+
 ## [0.39.0] - 2026-12-22
 
 ### Added

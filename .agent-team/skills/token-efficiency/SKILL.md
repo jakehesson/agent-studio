@@ -32,6 +32,7 @@ description: Core playbook for minimizing token and context usage across all age
 - For 5+ file surveys or log mining, delegate to a scoped `fast`/`balanced` subagent with an explicit **word cap** and compact bullet/table output.
 - **No reasoning tier on routine work:** Route exploration, QA checkpoints, board/MCP triage, and shell/build tasks to `balanced` (`flash`/`sonnet`) or `fast` (`flash_lite`/`haiku`)—never inherit Coordinator `reasoning`.
 - **Reuse verified checks:** Forward digests instead of repeating probes; read-only reviewers inspect `git diff` + source rather than re-running full tests (left to `qa-validator`).
+- **Compound read-only shell probes & single-read subagent definitions:** Chain independent read-only shell probes (`git status`, `npm ls`, `npm audit`, `rg`, `sync --check`) into 1–2 compound commands (`;` / `&&`) instead of multi-turn single-command bursts, and read only canonical `.agent-team/agents/<role>.md` once (never double-read compiled `.agents/plugins/.../agents/<role>.md`) when defining runtime subagents.
 
 ## 4. Workspace Quickref Memory (`*-quickref/SKILL.md`)
 - Persist durable verified facts (build/test cmds, ports, quirks, root causes) as crisp one-liners.

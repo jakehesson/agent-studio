@@ -108,19 +108,23 @@ export function defaultTierForRoleType(
   roleType: RoleType,
   roleId?: string,
 ): ModelTier {
+  const lowType = (roleType as string).trim().toLowerCase();
+  const lowId = (roleId ?? "").trim().toLowerCase();
   if (
-    roleType === "orchestrator" ||
-    roleType === "handoff" ||
-    roleType === "qa"
+    lowType === "orchestrator" ||
+    lowType === "handoff" ||
+    lowType === "mockup-dispatch" ||
+    lowType === "qa" ||
+    lowId === "handoff-dispatcher" ||
+    lowId === "mockup-dispatcher"
   ) {
     return "balanced";
   }
-  const lowId = (roleId ?? "").trim().toLowerCase();
   if (
     lowId === "architect" ||
     lowId === "ux-designer" ||
     lowId === "code-reviewer" ||
-    (roleType as string).trim().toLowerCase() === "review"
+    lowType === "review"
   ) {
     return "reasoning";
   }

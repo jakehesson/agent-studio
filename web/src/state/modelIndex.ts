@@ -99,6 +99,16 @@ export function buildDefaultModelIndex(): ModelIndex {
         rationale:
           "Coordination, task-splitting, and board triage require strong judgment without falling back to low-accuracy fast models.",
       },
+      "handoff-dispatcher": {
+        tier: "balanced",
+        rationale:
+          "Dedicated read-only context handoff packing, task splitting, and fresh-worker dispatch without reasoning-tier bleed.",
+      },
+      "mockup-dispatcher": {
+        tier: "balanced",
+        rationale:
+          "Dedicated read-only mockup feedback watching, CHAT.jsonl/FEEDBACK.md triage, and ux-designer dispatch without reasoning-tier bleed.",
+      },
       architect: {
         tier: "reasoning",
         rationale:
@@ -129,6 +139,16 @@ export function buildDefaultModelIndex(): ModelIndex {
         tier: "balanced",
         rationale:
           "Deterministic checkpoint runs, MCP testrun recording, and accurate pass/fail bug triage.",
+      },
+      "release-engineer": {
+        tier: "balanced",
+        rationale:
+          "Deterministic CI/CD workflow verification, SemVer lockstep checks, CHANGELOG curation, and pre-release packaging.",
+      },
+      "model-specialist": {
+        tier: "balanced",
+        rationale:
+          "Model lineup research, Layer 0/2 catalog updates, pricing/context-window parity, and pre-release audit handoffs with release-engineer.",
       },
       "team-setup": {
         tier: "balanced",

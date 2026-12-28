@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-20T16:20:00.000Z",
+  "updatedAt": "2026-12-28T00:00:00.000Z",
   "updatedBy": "user",
   "notes": "Workspace Agent Studio model index (.agent-team/model-index.json). Agents and Web Studio may update tier bindings, role recommendations, and catalog metadata deterministically.",
   "selectionPriority": [
@@ -17,6 +17,10 @@
     "handoff-dispatcher": {
       "tier": "balanced",
       "rationale": "Dedicated read-only context handoff packing, task splitting, and fresh-worker dispatch without reasoning-tier bleed."
+    },
+    "mockup-dispatcher": {
+      "tier": "balanced",
+      "rationale": "Dedicated read-only mockup feedback watching, CHAT.jsonl/FEEDBACK.md triage, and ux-designer dispatch without reasoning-tier bleed."
     },
     "architect": {
       "tier": "reasoning",
@@ -54,6 +58,10 @@
     "qa-validator": {
       "tier": "balanced",
       "rationale": "Deterministic checkpoint runs, MCP testrun recording, and accurate pass/fail bug triage."
+    },
+    "release-engineer": {
+      "tier": "balanced",
+      "rationale": "Deterministic CI/CD workflow verification, SemVer lockstep checks, CHANGELOG curation, and pre-release packaging."
     },
     "model-specialist": {
       "tier": "balanced",

@@ -72,7 +72,23 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
   it("validates DEFAULT_MODEL_INDEX and enforces 3-layer overlay merge & vscode-lm availability propagation", async () => {
     const validated = ModelIndexSchema.parse(DEFAULT_MODEL_INDEX);
     assert.equal(validated.roleRecommendations.orchestrator?.tier, "balanced");
+    assert.equal(
+      validated.roleRecommendations["handoff-dispatcher"]?.tier,
+      "balanced",
+    );
+    assert.equal(
+      validated.roleRecommendations["mockup-dispatcher"]?.tier,
+      "balanced",
+    );
     assert.equal(validated.roleRecommendations["qa-validator"]?.tier, "balanced");
+    assert.equal(
+      validated.roleRecommendations["release-engineer"]?.tier,
+      "balanced",
+    );
+    assert.equal(
+      validated.roleRecommendations["model-specialist"]?.tier,
+      "balanced",
+    );
     assert.equal(validated.roleRecommendations.architect?.tier, "reasoning");
     assert.equal(
       validated.roleRecommendations["code-reviewer"]?.tier,
@@ -81,6 +97,25 @@ describe("Per-Role Model Routing, 3-Layer Model Index & Compilers", () => {
     assert.equal(
       defaultTierForRoleType("specialist", "code-reviewer"),
       "reasoning",
+    );
+    assert.equal(
+      defaultTierForRoleType("handoff", "handoff-dispatcher"),
+      "balanced",
+    );
+    assert.equal(
+      defaultTierForRoleType(
+        "mockup-dispatch" as Parameters<typeof defaultTierForRoleType>[0],
+        "mockup-dispatcher",
+      ),
+      "balanced",
+    );
+    assert.equal(
+      defaultTierForRoleType("specialist", "mockup-dispatcher"),
+      "balanced",
+    );
+    assert.equal(
+      defaultTierForRoleType("specialist", "release-engineer"),
+      "balanced",
     );
     assert.equal(
       validated.roleRecommendations["ux-designer"]?.multimodalPreferred,
