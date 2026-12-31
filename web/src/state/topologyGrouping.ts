@@ -9,6 +9,12 @@ import type {
   TeamDefinitionEntry,
   TeamRosterRef,
 } from "../types.js";
+import type {
+  BubbleMediaPlan,
+  MediaAssetEntry,
+  MediaEventRefItem,
+  MediaLedger,
+} from "./mediaLedger.js";
 import {
   resolveMessageDisplay,
   type MessageEnvelopeMeta,
@@ -181,6 +187,7 @@ export interface SmsMessageItem {
   chosenAnswerText?: string;
   behindSteps: BehindStep[];
   behindSummary: BehindSummary;
+  mediaPlan?: BubbleMediaPlan;
 }
 
 export interface SmsToolBurstItem {
@@ -195,6 +202,7 @@ export interface SmsToolBurstItem {
   hasError: boolean;
   dir: "inbound" | "outbound";
   accentColor: string;
+  mediaRefs?: MediaEventRefItem[];
 }
 
 export type SmsStreamEntry = SmsMessageItem | SmsToolBurstItem;
@@ -224,6 +232,7 @@ export interface WorkingDraftItem {
   accentColor: string;
   behindSteps: BehindStep[];
   behindSummary: BehindSummary;
+  mediaSkeletons?: MediaAssetEntry[];
 }
 
 export interface ExtractWorkingDraftsOptions {
@@ -237,6 +246,7 @@ export interface ExtractWorkingDraftsOptions {
   nowMs?: number;
   pendingStepsByAgent?: Map<string, BehindStep[]>;
   priorCommAgents?: Set<string>;
+  mediaLedger?: MediaLedger;
 }
 
 export interface WorkingDraftTransitionDiff {
@@ -1405,6 +1415,7 @@ export interface ExtractSmsStreamOptions {
   teamRoster?: TeamRosterRef[];
   definitions?: TeamDefinitionEntry[];
   showRawTools?: boolean;
+  mediaLedger?: MediaLedger;
 }
 
 export interface SmsStreamResult {
@@ -1616,7 +1627,7 @@ export function extractSmsStreamWithMeta(
   opts: ExtractSmsStreamOptions,
   options?: { showRawTools?: boolean }
 ): SmsStreamResult {
-  const { events, agents, thread, labelMap, clusters, teamRoster, definitions } = opts;
+  const { events, agents, thread, labelMap, clusters, teamRoster, definitions, mediaLedger } = opts;
   const showRawTools = options?.showRawTools ?? opts.showRawTools ?? false;
 
   const aiAgents = agents.filter((a) => (a.nodeType ?? "agent") === "agent");
@@ -1681,6 +1692,18 @@ export function extractSmsStreamWithMeta(
       const firstTime = fmtClock(first.ts || first.epoch);
       const lastTime = fmtClock(last.ts || last.epoch);
       const timeRange = firstTime === lastTime ? firstTime : `${firstTime}–${lastTime}`;
+      const burstMediaRefs: MediaEventRefItem[] = [];
+      if (mediaLedger) {
+        const seenBurstRefs = new Set<string>();
+        for (const bev of burstEvents) {
+          for (const item of mediaLedger.byEventId.get(bev.id) ?? []) {
+            const rKey = `${item.kind}:${item.mediaId}:${item.targetEventId ?? ""}`;
+            if (seenBurstRefs.has(rKey)) continue;
+            seenBurstRefs.add(rKey);
+            burstMediaRefs.push(item);
+          }
+        }
+      }
 
       entries.push({
         kind: "tool_burst",
@@ -1694,6 +1717,7 @@ export function extractSmsStreamWithMeta(
         hasError: burstEvents.some(isErrorEvent),
         dir: resolveActorDirection(agentId, thread, rootId),
         accentColor: getAccent(agentId),
+        ...(burstMediaRefs.length > 0 ? { mediaRefs: burstMediaRefs } : {}),
       });
     }
     gapBurstsByAgent.clear();
@@ -1944,6 +1968,9 @@ export function extractSmsStreamWithMeta(
         toolCount,
         ...(durationLabel ? { durationLabel } : {}),
       },
+      ...(mediaLedger?.byBubbleEventId.get(ev.id)
+        ? { mediaPlan: mediaLedger.byBubbleEventId.get(ev.id) }
+        : {}),
     });
   }
 
@@ -2292,6 +2319,10 @@ export function extractWorkingDrafts(
     const roleBadge =
       normId === rootId ? "Orchestrator" : nonGenericRole || "Subagent";
 
+    const mediaSkeletons =
+      opts.mediaLedger?.pendingByAgentId.get(normId) ??
+      opts.mediaLedger?.pendingByAgentId.get(agent.id);
+
     drafts.push({
       kind: "working_draft",
       agentId: agent.id,
@@ -2318,6 +2349,7 @@ export function extractWorkingDrafts(
         thoughtCount,
         toolCount,
       },
+      ...(mediaSkeletons && mediaSkeletons.length > 0 ? { mediaSkeletons } : {}),
     });
   }
 

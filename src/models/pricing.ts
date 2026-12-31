@@ -128,7 +128,15 @@ function matchModelFamilyRates(
     .replace(/^(?:copilot|anthropic|google|openai|xai)\//i, "");
 
   // Anthropic Claude family
-  if (/opus[-_ ]?5[.-]5/.test(m)) {
+  if (/fable/.test(m)) {
+    return {
+      inputPer1M: 8,
+      outputPer1M: 40,
+      cacheReadPer1M: 0.2,
+      cacheWritePer1M: 10,
+    };
+  }
+  if (/opus[-_ ]?5[.-][56]/.test(m)) {
     return {
       inputPer1M: 4,
       outputPer1M: 20,
@@ -152,7 +160,7 @@ function matchModelFamilyRates(
       cacheWritePer1M: 6.25,
     };
   }
-  if (/sonnet[-_ ]?5[.-]5/.test(m)) {
+  if (/sonnet[-_ ]?5[.-][56]/.test(m)) {
     return {
       inputPer1M: 2,
       outputPer1M: 10,
@@ -273,11 +281,27 @@ function matchModelFamilyRates(
       cacheWritePer1M: 8,
     };
   }
+  if (/gpt[-_ ]?(?:5\.6|6)(?:[.-]\d+)?[-_ ]?luna|\bluna\b/.test(m)) {
+    return {
+      inputPer1M: 0.1,
+      outputPer1M: 0.5,
+      cacheReadPer1M: 0.01,
+      cacheWritePer1M: 0.1,
+    };
+  }
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?terra|\bterra\b/.test(m)) {
+    return {
+      inputPer1M: 1,
+      outputPer1M: 5,
+      cacheReadPer1M: 0.05,
+      cacheWritePer1M: 1,
+    };
+  }
   if (/gpt[-_ ]?6/.test(m)) {
     return {
       inputPer1M: 2,
       outputPer1M: 10,
-      cacheReadPer1M: 0.2,
+      cacheReadPer1M: 0.1,
       cacheWritePer1M: 2,
     };
   }

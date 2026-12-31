@@ -100,16 +100,21 @@ export function estimateAccuracyScore(entry: ModelCatalogEntry): number {
     return entry.accuracyRank;
   }
   const combined = `${entry.id} ${entry.family ?? ""} ${entry.label}`.toLowerCase();
+  if (/claude[-_ ]?opus[-_ ]?5[.-]6|\bopus[-_ ]?5[.-]6\b/.test(combined)) return 108;
+  if (/claude[-_ ]?fable[-_ ]?5[.-]2|\bfable\b/.test(combined)) return 106;
   if (/claude[-_ ]?opus[-_ ]?5[.-]5|\bopus[-_ ]?5[.-]5\b/.test(combined)) return 105;
   if (/gemini[-_ ]?4[-_ ]?carbon/.test(combined)) return 102;
   if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?astra/.test(combined)) return 101;
   if (/claude[-_ ]?opus[-_ ]?4[.-]6|\bopus[-_ ]?4[.-]6\b/.test(combined)) return 100;
+  if (/claude[-_ ]?sonnet[-_ ]?5[.-]6|\bsonnet[-_ ]?5[.-]6\b/.test(combined)) return 98;
   if (/gpt[-_ ]?5[.-]4/.test(combined)) return 96;
   if (/claude[-_ ]?sonnet[-_ ]?5[.-]5|\bsonnet[-_ ]?5[.-]5\b/.test(combined)) return 95;
   if (/gemini[-_ ]?4[-_ ]?neon/.test(combined)) return 94;
   if (/claude[-_ ]?opus[-_ ]?4[.-]5|\bopus[-_ ]?4[.-]5\b/.test(combined)) return 93;
-  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?sol|gpt[-_ ]?6\b/.test(combined)) return 92;
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?sol/.test(combined)) return 92;
   if (/gemini[-_ ]?3[.-]1[-_ ]?pro|gemini[-_ ]?4[-_ ]?argon/.test(combined)) return 90;
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?terra/.test(combined)) return 89;
+  if (/gpt[-_ ]?6\b(?!.*luna)/.test(combined)) return 92;
   if (/claude[-_ ]?sonnet[-_ ]?4[.-]6|\bsonnet[-_ ]?4[.-]6\b/.test(combined)) return 88;
   if (/gemini[-_ ]?(?:4[-_ ]?)?helium/.test(combined)) return 86;
   if (/\bmai[-_ ]?code[-_ ]?2\b(?!.*flash)/.test(combined)) return 85;
@@ -117,6 +122,7 @@ export function estimateAccuracyScore(entry: ModelCatalogEntry): number {
   if (/gemini[-_ ]?4[-_ ]?hydrogen/.test(combined)) return 82;
   if (/claude[-_ ]?haiku[-_ ]?5[.-]5|\bhaiku[-_ ]?5[.-]5\b/.test(combined)) return 80;
   if (/gpt[-_ ]?5[.-]3[-_ ]?codex|gpt[-_ ]?5(?!.*mini)/.test(combined)) return 80;
+  if (/gpt[-_ ]?(?:5\.6|6)(?:[.-]\d+)?[-_ ]?luna|\bluna\b/.test(combined)) return 79;
   if (/gemini[-_ ]?3[-_ ]?pro|gemini[-_ ]?3[.-]8/.test(combined)) return 79;
   if (/gemini[-_ ]?3[-_ ]?flash/.test(combined)) return 78;
   if (/\bmai[-_ ]?code[-_ ]?2[-_ ]?flash\b/.test(combined)) return 76;
@@ -147,10 +153,11 @@ export function estimateApiRates(entry: ModelCatalogEntry): {
   outputPer1M: number;
 } {
   const m = `${entry.id} ${entry.family ?? ""}`.toLowerCase();
-  if (/opus[-_ ]?5[.-]5/.test(m)) return { inputPer1M: 4, outputPer1M: 20 };
+  if (/fable/.test(m)) return { inputPer1M: 8, outputPer1M: 40 };
+  if (/opus[-_ ]?5[.-][56]/.test(m)) return { inputPer1M: 4, outputPer1M: 20 };
   if (/opus[-_ ]?4[.-][01]/.test(m)) return { inputPer1M: 15, outputPer1M: 75 };
   if (/opus/.test(m)) return { inputPer1M: 5, outputPer1M: 25 };
-  if (/sonnet[-_ ]?5[.-]5/.test(m)) return { inputPer1M: 2, outputPer1M: 10 };
+  if (/sonnet[-_ ]?5[.-][56]/.test(m)) return { inputPer1M: 2, outputPer1M: 10 };
   if (/sonnet/.test(m)) return { inputPer1M: 3, outputPer1M: 15 };
   if (/haiku[-_ ]?5[.-]5/.test(m)) return { inputPer1M: 0.1, outputPer1M: 0.5 };
   if (/haiku/.test(m)) return { inputPer1M: 1, outputPer1M: 5 };
@@ -161,6 +168,8 @@ export function estimateApiRates(entry: ModelCatalogEntry): {
   if (/flash[-_ ]?lite/.test(m)) return { inputPer1M: 0.1, outputPer1M: 0.4 };
   if (/gemini.*flash/.test(m)) return { inputPer1M: 0.3, outputPer1M: 2.5 };
   if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?astra/.test(m)) return { inputPer1M: 8, outputPer1M: 40 };
+  if (/gpt[-_ ]?(?:5\.6|6)(?:[.-]\d+)?[-_ ]?luna|\bluna\b/.test(m)) return { inputPer1M: 0.1, outputPer1M: 0.5 };
+  if (/gpt[-_ ]?6(?:[.-]\d+)?[-_ ]?terra|\bterra\b/.test(m)) return { inputPer1M: 1, outputPer1M: 5 };
   if (/gpt[-_ ]?6/.test(m)) return { inputPer1M: 2, outputPer1M: 10 };
   if (/gpt[-_ ]?5[-_ ]?(?:mini|nano)/.test(m)) return { inputPer1M: 0.25, outputPer1M: 2 };
   if (/gpt[-_ ]?5[.-]4/.test(m)) return { inputPer1M: 2.5, outputPer1M: 15 };
@@ -219,7 +228,7 @@ export function resolveEvidenceLinks(
       url: "https://ai.google.dev/gemini-api/docs/pricing",
       kind: "pricing",
     });
-  } else if (/claude|opus|sonnet|haiku/.test(combined) || entry.vendor === "anthropic") {
+  } else if (/claude|opus|sonnet|haiku|fable/.test(combined) || entry.vendor === "anthropic") {
     push({
       label: "Claude Models",
       url: "https://docs.anthropic.com/en/docs/about-claude/models/overview",

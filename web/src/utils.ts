@@ -272,6 +272,67 @@ export interface ReadableEventClass {
   isLowSignal: boolean;
 }
 
+const IMAGE_CREATE_TOOLS = new Set([
+  "generate_image",
+  "create_image",
+  "ideogram_generate",
+  "image_gen",
+  "save_image",
+]);
+
+const IMAGE_EDIT_TOOLS = new Set([
+  "edit_image",
+  "modify_image",
+  "upscale_image",
+  "inpaint_image",
+]);
+
+const SCREENSHOT_TOOLS = new Set([
+  "take_screenshot",
+  "screenshot",
+  "capture_screenshot",
+  "browser_take_screenshot",
+  "page_screenshot",
+]);
+
+function stripToolNameQuotes(raw: string): string {
+  let s = raw.trim();
+  for (let i = 0; i < 2; i++) {
+    if (
+      (s.startsWith('"') && s.endsWith('"')) ||
+      (s.startsWith("'") && s.endsWith("'")) ||
+      (s.startsWith("`") && s.endsWith("`"))
+    ) {
+      s = s.slice(1, -1).trim();
+    }
+  }
+  return s;
+}
+
+function unwrapMediaToolName(
+  toolLower: string,
+  payload?: Record<string, unknown>
+): string {
+  if (toolLower === "call_mcp_tool" && payload) {
+    for (const key of ["args", "input", "toolArgs", "toolInput"]) {
+      const rec = payload[key];
+      if (rec && typeof rec === "object" && !Array.isArray(rec)) {
+        const obj = rec as Record<string, unknown>;
+        const nested = obj.ToolName ?? obj.toolName ?? obj.name;
+        if (typeof nested === "string" && nested.trim()) {
+          const cleaned = stripToolNameQuotes(nested);
+          if (cleaned) return cleaned.toLowerCase();
+        }
+      }
+    }
+  }
+  const doubleMcp = /^mcp__[^_]+__(.+)$/i.exec(toolLower);
+  if (doubleMcp?.[1]) return doubleMcp[1].toLowerCase();
+  const singleMcp = /^mcp_[^_]+_(.+)$/i.exec(toolLower);
+  if (singleMcp?.[1]) return singleMcp[1].toLowerCase();
+  return toolLower;
+}
+
 export function classifyEventReadable(
   ev: Pick<NormalizedEvent, "kind" | "toolName" | "summary" | "payload">
 ): ReadableEventClass {
@@ -425,6 +486,34 @@ export function classifyEventReadable(
           isLowSignal: false,
         };
       }
+      const mediaTool = unwrapMediaToolName(tool, ev.payload);
+      if (IMAGE_CREATE_TOOLS.has(mediaTool)) {
+        return {
+          badge: "Image",
+          cssClass: "dispatch",
+          category: "edit",
+          humanTitle: "Generated Image",
+          isLowSignal: false,
+        };
+      }
+      if (IMAGE_EDIT_TOOLS.has(mediaTool)) {
+        return {
+          badge: "Image",
+          cssClass: "dispatch",
+          category: "edit",
+          humanTitle: "Edited Image",
+          isLowSignal: false,
+        };
+      }
+      if (SCREENSHOT_TOOLS.has(mediaTool)) {
+        return {
+          badge: "Image",
+          cssClass: "dispatch",
+          category: "edit",
+          humanTitle: "Captured Screenshot",
+          isLowSignal: false,
+        };
+      }
       const toolCmd =
         typeof ev.payload?.command === "string"
           ? ev.payload.command.toLowerCase()
@@ -432,6 +521,8 @@ export function classifyEventReadable(
       if (
         tool === "edit_file" ||
         tool === "write_file" ||
+        tool === "write_to_file" ||
+        tool === "create_file" ||
         tool === "edit" ||
         tool === "write" ||
         tool === "create" ||
@@ -901,6 +992,8 @@ export function classifyExternalTarget(toolName?: string): { id: string; label: 
   if (
     low === "read_file" ||
     low === "write_file" ||
+    low === "write_to_file" ||
+    low === "create_file" ||
     low === "edit_file" ||
     low === "view_file" ||
     low === "view_file_outline" ||

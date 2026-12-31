@@ -16,6 +16,7 @@ import {
   computeSessionBreakdown,
   type AgentBreakdownInput,
 } from "./breakdown.js";
+import { mergeMediaRefs } from "./media.js";
 import {
   MAX_EVENTS_PER_SESSION,
   PALETTE,
@@ -114,6 +115,7 @@ function mergeTwoEvents(a: EnrichedEvent, b: EnrichedEvent): EnrichedEvent {
   const labelPref =
     CHANNEL_LABEL_RANK[b.channel] > CHANNEL_LABEL_RANK[a.channel] ? b : a;
   const labelAlt = labelPref === b ? a : b;
+  const mergedMediaRefs = mergeMediaRefs(lower.mediaRefs, higher.mediaRefs);
 
   return {
     ...lower,
@@ -136,6 +138,7 @@ function mergeTwoEvents(a: EnrichedEvent, b: EnrichedEvent): EnrichedEvent {
     waitingReason: higher.waitingReason ?? lower.waitingReason,
     status: higher.status ?? lower.status,
     usageDelta: higher.usageDelta ?? lower.usageDelta,
+    ...(mergedMediaRefs.length > 0 ? { mediaRefs: mergedMediaRefs } : {}),
     payload: mergePayloads(lower.payload, higher.payload, channels),
   };
 }

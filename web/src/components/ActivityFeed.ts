@@ -1,5 +1,26 @@
-import { fetchEventBody } from "../api.js";
+import {
+  describeSessionMediaError,
+  fetchEventBody,
+  fetchSessionMediaBlobUrl,
+  getCachedSessionMediaResult,
+  getCachedSessionMediaUrl,
+  invalidateSessionMediaEntry,
+} from "../api.js";
 import { postToHostParent } from "../utils/hostBridge.js";
+import {
+  deriveMediaLedger,
+  getBubbleMediaSuppressedPaths,
+  groupBubbleMediaCards,
+  groupBubbleMediaChips,
+  isTallImageDimensions,
+  normalizeClientMediaPathKey,
+  type BubbleMediaChip,
+  type MediaAssetEntry,
+  type MediaEventRefItem,
+  type MediaLedger,
+  type MediaLineageLink,
+  type MessageAttachmentLike,
+} from "../state/mediaLedger.js";
 import {
   diffWorkingDraftTransitions,
   extractSmsStreamWithMeta,
@@ -106,6 +127,7 @@ export interface ActivityFeedCallbacks {
   onFilterChange?: (filter: FeedFilter) => void;
   onCoverBackToTopology?: () => void;
   onOpenUsageTab?: (opts?: { sessionId?: string; openRetro?: boolean }) => void;
+  onOpenLightbox?: (ledger: MediaLedger, mediaId: string, bubbleEventId?: string) => void;
   embedMode?: boolean;
   mcpAppMode?: boolean;
   getSessionContext?: () => FeedSessionContext;
@@ -363,11 +385,36 @@ function contextItemIcon(kind: MessageContextItem["kind"]): IconName {
   }
 }
 
+function isSafeMediaRenderUrl(url: string | undefined): url is string {
+  if (!url) return false;
+  return (
+    url.startsWith("blob:") ||
+    /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(url)
+  );
+}
+
+function formatImageExtTag(rawPath: string, mimeType?: string): string {
+  const m = /\.([a-z0-9]{2,5})(?:[?#].*)?$/i.exec(rawPath.trim());
+  if (m?.[1]) return m[1].toUpperCase();
+  if (mimeType) {
+    const sub = mimeType.split("/")[1]?.split("+")[0];
+    if (sub) return sub.toUpperCase();
+  }
+  return "";
+}
+
+function isMediaEditTool(toolName?: string): boolean {
+  const low = (toolName ?? "").toLowerCase();
+  return low.includes("edit") || low.includes("modify") || low.includes("inpaint") || low.includes("upscale");
+}
+
 function renderBubbleMetaHtml(
   evId: string,
   displayMd: string,
   meta: MessageEnvelopeMeta | undefined,
-  isNotesOpen: boolean
+  isNotesOpen: boolean,
+  suppressedImagePaths?: ReadonlySet<string>,
+  workspacePath?: string
 ): string {
   if (!meta) return "";
 
@@ -392,7 +439,17 @@ function renderBubbleMetaHtml(
     );
   }
 
-  const atts = meta.attachments ?? [];
+  const atts = (meta.attachments ?? []).filter((att) => {
+    if (att.kind !== "image" || !suppressedImagePaths || suppressedImagePaths.size === 0) {
+      return true;
+    }
+    const raw = (att.path || att.label || "").trim();
+    const normKey = raw ? normalizeClientMediaPathKey(raw, workspacePath) : null;
+    if (normKey && suppressedImagePaths.has(normKey)) return false;
+    if (raw && suppressedImagePaths.has(raw.toLowerCase())) return false;
+    if (att.label && suppressedImagePaths.has(att.label.trim().toLowerCase())) return false;
+    return true;
+  });
   const shownAtts = atts.slice(0, 3);
   const extraAtts = atts.slice(3);
   for (const att of shownAtts) {
@@ -489,9 +546,16 @@ export class ActivityFeed {
   private expandedBubbleTools = new Set<string>();
   private expandedMessageIds = new Set<string>();
   private expandedMetaNoteEventIds = new Set<string>();
+  private expandedMediaChipGroups = new Set<string>();
+  private expandedTallMediaIds = new Set<string>();
+  private mediaDimsByKey = new Map<string, { w: number; h: number }>();
   private fetchedBodiesByEventId = new Map<string, string>();
+  private fetchedBodiesVersion = 0;
   private loadingBodyEventIds = new Set<string>();
   private sessionResetSeq = 0;
+  private memoLedgerKey = "";
+  private memoLedgerEvents: NormalizedEvent[] | null = null;
+  private memoLedgerValue: MediaLedger | null = null;
   private latestSmsMessages: SmsMessageItem[] = [];
   private latestWorkingDrafts: WorkingDraftItem[] = [];
   private prevDraftSnapshots = new Map<string, WorkingDraftItem>();
@@ -536,6 +600,7 @@ export class ActivityFeed {
   private onPromptWindowResizeBound: (() => void) | null = null;
 
   private smsPillBarEl: HTMLElement;
+  private smsMediaSummaryEl: HTMLElement;
   private rawToolsToggleBtn: HTMLButtonElement;
   private runFilterBarEl: HTMLElement;
   private feedListEl: HTMLElement;
@@ -603,6 +668,7 @@ export class ActivityFeed {
       <div class="sms-thread-bar" data-sms-pill-bar hidden>
         <div class="sms-pill-meta">
           <span class="pill status" data-active-pill-route>All Session Messages</span>
+          <span class="dedup-pill" data-sms-media-summary hidden></span>
           <span class="role-meta sms-pill-hint" data-active-pill-hint>SMS view in Messages tab</span>
         </div>
         <div class="run-top-right sms-bar-actions">
@@ -672,6 +738,7 @@ export class ActivityFeed {
     `;
 
     this.smsPillBarEl = this.container.querySelector("[data-sms-pill-bar]") as HTMLElement;
+    this.smsMediaSummaryEl = this.container.querySelector("[data-sms-media-summary]") as HTMLElement;
     this.rawToolsToggleBtn = this.container.querySelector(
       "[data-raw-tools-toggle]"
     ) as HTMLButtonElement;
@@ -1132,22 +1199,66 @@ export class ActivityFeed {
       const jumpBtn = target.closest<HTMLButtonElement>("[data-jump-msg]");
       if (jumpBtn) {
         const targetId = jumpBtn.dataset.jumpMsg;
+        const targetMediaId = jumpBtn.dataset.jumpMedia;
         if (targetId) {
-          const targetBubble = this.smsStreamItemsEl.querySelector<HTMLElement>(
-            `[data-sms-ev-id="${CSS.escape(targetId)}"]`
-          );
-          if (targetBubble) {
-            const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            targetBubble.scrollIntoView({
-              behavior: reduced ? "auto" : "smooth",
-              block: "center",
-            });
-            targetBubble.setAttribute("tabindex", "-1");
-            targetBubble.focus({ preventScroll: true });
-            targetBubble.classList.remove("is-jump-flash");
-            void targetBubble.offsetWidth;
-            targetBubble.classList.add("is-jump-flash");
+          this.jumpToMessage(targetId, targetMediaId);
+        }
+        return;
+      }
+
+      const openLightboxBtn = target.closest<HTMLElement>("[data-open-lightbox]");
+      if (openLightboxBtn) {
+        const mediaId = openLightboxBtn.dataset.openLightbox;
+        const bubbleEvId = openLightboxBtn.dataset.bubbleEvId;
+        if (mediaId) {
+          const ledger = this.getMediaLedger();
+          this.cb.onOpenLightbox?.(ledger, mediaId, bubbleEvId);
+        }
+        return;
+      }
+
+      const toggleTallBtn = target.closest<HTMLButtonElement>("[data-toggle-tall]");
+      if (toggleTallBtn) {
+        const mediaId = toggleTallBtn.dataset.toggleTall;
+        if (mediaId) {
+          const nextExpanded = !this.expandedTallMediaIds.has(mediaId);
+          if (nextExpanded) this.expandedTallMediaIds.add(mediaId);
+          else this.expandedTallMediaIds.delete(mediaId);
+          const cardEl = toggleTallBtn.closest<HTMLElement>("[data-media-card-id]");
+          const triggerEl = cardEl?.querySelector<HTMLElement>(".media-trigger.is-tall");
+          if (triggerEl) {
+            triggerEl.setAttribute("data-expanded", nextExpanded ? "true" : "false");
           }
+          toggleTallBtn.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
+          toggleTallBtn.textContent = nextExpanded ? "Collapse" : "Expand full height";
+          toggleTallBtn.focus({ preventScroll: true });
+        }
+        return;
+      }
+
+      const copyMediaBtn = target.closest<HTMLButtonElement>("[data-copy-media-path]");
+      if (copyMediaBtn) {
+        const rawPath = copyMediaBtn.dataset.copyMediaPath ?? "";
+        if (rawPath) {
+          void this.handleCopyButton(copyMediaBtn, rawPath, "Copy path");
+        }
+        return;
+      }
+
+      const mediaGroupBtn = target.closest<HTMLButtonElement>("[data-media-group-toggle]");
+      if (mediaGroupBtn) {
+        const groupId = mediaGroupBtn.dataset.mediaGroupToggle;
+        if (groupId) {
+          if (this.expandedMediaChipGroups.has(groupId)) {
+            this.expandedMediaChipGroups.delete(groupId);
+          } else {
+            this.expandedMediaChipGroups.add(groupId);
+          }
+          this.renderSmsStream(false, true);
+          const nextBtn = this.smsStreamItemsEl.querySelector<HTMLButtonElement>(
+            `[data-media-group-toggle="${CSS.escape(groupId)}"]`
+          );
+          nextBtn?.focus({ preventScroll: true });
         }
         return;
       }
@@ -1323,6 +1434,7 @@ export class ActivityFeed {
       this.fetchedBodiesByEventId.delete(evId);
     }
     this.fetchedBodiesByEventId.set(evId, body);
+    this.fetchedBodiesVersion += 1;
     if (this.fetchedBodiesByEventId.size > ActivityFeed.MAX_CACHED_BODIES) {
       const oldestKey = this.fetchedBodiesByEventId.keys().next().value;
       if (oldestKey !== undefined) {
@@ -1372,10 +1484,13 @@ export class ActivityFeed {
     const ok = await copyTextSafe(text);
     btn.textContent = ok ? "Copied ✓" : "Copy failed";
     btn.classList.toggle("copied", ok);
+    if (ok) btn.setAttribute("data-copied", "true");
+    else btn.removeAttribute("data-copied");
     window.setTimeout(() => {
       if (document.contains(btn)) {
         btn.textContent = defaultLabel;
         btn.classList.remove("copied");
+        btn.removeAttribute("data-copied");
       }
     }, 1500);
   }
@@ -1541,6 +1656,9 @@ export class ActivityFeed {
     this.expandedBubbleTools.clear();
     this.expandedMessageIds.clear();
     this.expandedMetaNoteEventIds.clear();
+    this.expandedMediaChipGroups.clear();
+    this.expandedTallMediaIds.clear();
+    this.mediaDimsByKey.clear();
     this.expandedMilestones.clear();
     this.execStepsUserToggled = false;
     this.execStepsCollapsed = false;
@@ -1548,7 +1666,11 @@ export class ActivityFeed {
     this.lastAnnouncedStepsState = null;
     this.latestStepsByAgent.clear();
     this.fetchedBodiesByEventId.clear();
+    this.fetchedBodiesVersion += 1;
     this.loadingBodyEventIds.clear();
+    this.memoLedgerKey = "";
+    this.memoLedgerEvents = null;
+    this.memoLedgerValue = null;
     this.latestSmsMessages = [];
     this.latestWorkingDrafts = [];
     this.prevDraftSnapshots.clear();
@@ -1647,7 +1769,14 @@ export class ActivityFeed {
       if (this.sessionId && sessionId !== this.sessionId) {
         this.sessionResetSeq += 1;
         this.fetchedBodiesByEventId.clear();
+        this.fetchedBodiesVersion += 1;
         this.loadingBodyEventIds.clear();
+        this.expandedMediaChipGroups.clear();
+        this.expandedTallMediaIds.clear();
+        this.mediaDimsByKey.clear();
+        this.memoLedgerKey = "";
+        this.memoLedgerEvents = null;
+        this.memoLedgerValue = null;
       }
       this.sessionId = sessionId;
     }
@@ -1897,7 +2026,11 @@ export class ActivityFeed {
     }
   }
 
-  public jumpToEvent(eventId: string, agentId?: string): void {
+  public jumpToMessage(eventId: string, mediaId?: string): void {
+    this.jumpToEvent(eventId, undefined, mediaId);
+  }
+
+  public jumpToEvent(eventId: string, agentId?: string, mediaId?: string): void {
     if (!eventId) return;
     if (this.filter !== "messages") {
       this.filter = "messages";
@@ -1909,7 +2042,7 @@ export class ActivityFeed {
 
     const findTargetEl = () =>
       this.smsStreamItemsEl.querySelector<HTMLElement>(
-        `[data-sms-ev-id="${CSS.escape(eventId)}"], [data-milestone-ev-id="${CSS.escape(eventId)}"]`
+        `[data-sms-ev-id="${CSS.escape(eventId)}"], [data-event-id="${CSS.escape(eventId)}"], [data-milestone-ev-id="${CSS.escape(eventId)}"]`
       );
 
     this.renderPending();
@@ -1960,15 +2093,28 @@ export class ActivityFeed {
       });
       targetEl!.setAttribute("tabindex", "-1");
       targetEl!.focus({ preventScroll: true });
-      targetEl!.classList.remove("is-jump-flash");
+      targetEl!.classList.remove("is-jump-flash", "is-pulse");
       void targetEl!.offsetWidth;
-      targetEl!.classList.add("is-jump-flash");
+      targetEl!.classList.add("is-jump-flash", "is-pulse");
+
+      const pulseMediaEl = mediaId
+        ? targetEl!.querySelector<HTMLElement>(
+            `[data-media-id="${CSS.escape(mediaId)}"], [data-media-chip="${CSS.escape(mediaId)}"]`
+          )
+        : null;
+      if (pulseMediaEl) {
+        pulseMediaEl.classList.remove("is-pulse");
+        void pulseMediaEl.offsetWidth;
+        pulseMediaEl.classList.add("is-pulse");
+      }
+
       if (this.jumpFlashTimerId !== null) {
         window.clearTimeout(this.jumpFlashTimerId);
       }
       this.jumpFlashTimerId = window.setTimeout(() => {
         this.jumpFlashTimerId = null;
-        targetEl?.classList.remove("is-jump-flash");
+        targetEl?.classList.remove("is-jump-flash", "is-pulse");
+        pulseMediaEl?.classList.remove("is-pulse");
       }, 1600);
     });
   }
@@ -2261,9 +2407,847 @@ export class ActivityFeed {
       .join("");
   }
 
+  private getEffectiveMediaContext(): FeedSessionContext {
+    const ctx = this.cb.getSessionContext?.() ?? {};
+    return {
+      sessionId: this.sessionId || ctx.sessionId || undefined,
+      ide: ctx.ide,
+      project: ctx.project,
+      workspace: ctx.workspace || this.events[0]?.workspacePath,
+    };
+  }
+
+  private getMediaLedger(): MediaLedger {
+    const ctx = this.getEffectiveMediaContext();
+    const workspacePath = ctx.workspace;
+    const lastEv = this.events[this.events.length - 1];
+    const key = `${ctx.sessionId ?? ""}|${workspacePath ?? ""}|${this.events.length}|${lastEv?.id ?? ""}|${lastEv?.epoch ?? 0}|${this.fetchedBodiesVersion}|${this.agents.length}|${this.labelMap.size}`;
+    if (
+      this.memoLedgerValue &&
+      this.events === this.memoLedgerEvents &&
+      key === this.memoLedgerKey
+    ) {
+      return this.memoLedgerValue;
+    }
+
+    const messageAttachmentsByEventId = new Map<string, ReadonlyArray<MessageAttachmentLike>>();
+    for (const ev of this.events) {
+      if (ev.kind !== "user_input" && ev.kind !== "message") continue;
+      const cachedBody = this.fetchedBodiesByEventId.get(ev.id);
+      const rawText =
+        cachedBody ||
+        (typeof ev.payload?.body === "string" ? ev.payload.body : "") ||
+        (typeof ev.payload?.text === "string" ? ev.payload.text : "") ||
+        (typeof ev.payload?.message === "string" ? ev.payload.message : "") ||
+        (typeof ev.payload?.Message === "string" ? ev.payload.Message : "") ||
+        (typeof ev.payload?.prompt === "string" ? ev.payload.prompt : "") ||
+        ev.summary ||
+        "";
+      if (Boolean(ev.payload?.messageMeta) || rawText.includes("<attachment")) {
+        const resolved = resolveMessageDisplay(rawText, ev.payload?.messageMeta);
+        const atts = resolved.meta?.attachments;
+        if (atts && atts.length > 0) {
+          messageAttachmentsByEventId.set(ev.id, atts);
+        }
+      }
+    }
+
+    const ledger = deriveMediaLedger(this.events, {
+      workspacePath,
+      labelMap: this.labelMap,
+      agents: this.agents,
+      messageAttachmentsByEventId:
+        messageAttachmentsByEventId.size > 0 ? messageAttachmentsByEventId : undefined,
+    });
+    this.memoLedgerKey = key;
+    this.memoLedgerEvents = this.events;
+    this.memoLedgerValue = ledger;
+    return ledger;
+  }
+
+  private renderMediaFallbackHtml(
+    label: string,
+    rawPath: string,
+    reason: string,
+    mediaId?: string,
+    isTile = false,
+    includeCopy = true
+  ): string {
+    return `
+      <div class="media-fallback${isTile ? " is-tile" : ""}"${mediaId ? ` data-media-id="${escHtml(mediaId)}"` : ""}>
+        <div class="fallback-icon" aria-hidden="true">${renderIcon("alert", { size: 18 })}</div>
+        <div class="fallback-body">
+          <span class="fallback-title" title="${escHtml(rawPath)}">${escHtml(label || rawPath)}</span>
+          <span class="fallback-desc">${escHtml(reason)}</span>
+        </div>
+        ${includeCopy && rawPath ? `<button type="button" class="mini-btn" data-copy-media-path="${escHtml(rawPath)}">Copy path</button>` : ""}
+      </div>
+    `;
+  }
+
+  private renderMediaLineageBarHtml(
+    cards: ReadonlyArray<MediaAssetEntry>,
+    bubbleEventId: string,
+    isBatch = false
+  ): string {
+    const examLinks: Array<{ link: MediaLineageLink; mediaId: string }> = [];
+    const seenExamEventIds = new Set<string>();
+    const updateLinks: Array<{ link: MediaLineageLink; mediaId: string }> = [];
+    const derivativeLinks: Array<{ link: MediaLineageLink; mediaId: string }> = [];
+
+    for (const card of cards) {
+      for (const link of card.examinedBy) {
+        if (!seenExamEventIds.has(link.eventId)) {
+          seenExamEventIds.add(link.eventId);
+          examLinks.push({ link, mediaId: card.mediaId });
+        }
+      }
+      for (const rev of card.revisions) {
+        if (rev.eventId !== bubbleEventId) {
+          updateLinks.push({ link: rev, mediaId: card.mediaId });
+        }
+      }
+      for (const der of card.derivatives) {
+        derivativeLinks.push({ link: der, mediaId: card.mediaId });
+      }
+    }
+
+    if (examLinks.length > 0 || updateLinks.length > 0 || derivativeLinks.length > 0) {
+      const sections: string[] = [];
+      if (examLinks.length > 0 || updateLinks.length > 0) {
+        const chipsHtml = [
+          ...examLinks.slice(0, 6).map(
+            ({ link, mediaId }) =>
+              `<button type="button" class="lineage-jump" data-jump-msg="${escHtml(link.eventId)}" data-jump-media="${escHtml(mediaId)}" title="Jump to examination by ${escHtml(link.agentLabel)}">${escHtml(link.agentLabel)} ↓</button>`
+          ),
+          ...updateLinks.slice(0, 4).map(
+            ({ link, mediaId }) =>
+              `<button type="button" class="lineage-jump is-update" data-jump-msg="${escHtml(link.eventId)}" data-jump-media="${escHtml(mediaId)}" title="Jump to rev ${link.rev ?? 2}">Updated rev ${link.rev ?? 2} ↓</button>`
+          ),
+        ];
+        if (examLinks.length > 6) {
+          chipsHtml.push(`<span class="media-spec">+${examLinks.length - 6} more</span>`);
+        }
+        sections.push(`
+          <div class="lineage-group">
+            <span class="lineage-label">${isBatch ? "Examined by (grouped, 0 dup):" : "Examined by (no dup):"}</span>
+            <div class="lineage-chips">${chipsHtml.join("")}</div>
+          </div>
+        `);
+      }
+
+      if (derivativeLinks.length > 0) {
+        sections.push(`
+          <div class="lineage-group">
+            <span class="lineage-label">Derivatives:</span>
+            <div class="lineage-chips">
+              ${derivativeLinks
+                .slice(0, 4)
+                .map(
+                  ({ link, mediaId }) =>
+                    `<button type="button" class="lineage-jump" data-jump-msg="${escHtml(link.eventId)}" data-jump-media="${escHtml(mediaId)}">${escHtml(link.agentLabel)} ↓</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      return `<div class="lineage-bar">${sections.join("")}</div>`;
+    }
+
+    const firstCard = cards[0];
+    if (!firstCard || isBatch) return "";
+    return `
+      <div class="lineage-bar">
+        <span class="lineage-label">Status:</span>
+        <span class="media-spec">${firstCard.revision > 1 ? `Updated · rev ${firstCard.revision}` : "Created in this turn"}</span>
+      </div>
+    `;
+  }
+
+  private renderBubbleMediaCardsHtml(
+    cards: ReadonlyArray<MediaAssetEntry>,
+    bubbleEventId: string,
+    ledger: MediaLedger
+  ): string {
+    const batch = groupBubbleMediaCards(cards, 3);
+    if (batch.mode === "empty") return "";
+
+    const ctx = this.getEffectiveMediaContext();
+    const sessionId = ctx.sessionId ?? "";
+
+    if (batch.mode === "single") {
+      const card = batch.visibleCards[0]!;
+      if (card.status === "pending") {
+        return `
+          <div class="media-skeleton" role="status" aria-live="polite" data-media-id="${escHtml(card.mediaId)}">
+            <div class="skeleton-stage">
+              ${renderIcon("mockups", { size: 22 })}
+              <span class="skeleton-label">Generating ${escHtml(card.label)}…</span>
+              <span class="skeleton-sub">${escHtml(card.toolName || "image")} · preview pending</span>
+            </div>
+          </div>
+        `;
+      }
+      if (card.status === "error") {
+        return this.renderMediaFallbackHtml(
+          card.label,
+          card.rawPath,
+          "Image generation or read failed",
+          card.mediaId
+        );
+      }
+
+      const mediaKey = `${card.mediaId}:${card.versionTag}`;
+      const cached = sessionId
+        ? getCachedSessionMediaResult({
+            sessionId,
+            mediaId: card.mediaId,
+            versionTag: card.versionTag,
+          })
+        : null;
+      if (cached && !cached.ok) {
+        return this.renderMediaFallbackHtml(
+          card.label,
+          card.rawPath,
+          describeSessionMediaError(cached.code, cached.error),
+          card.mediaId
+        );
+      }
+
+      const dims = this.mediaDimsByKey.get(mediaKey);
+      const isTall = dims ? isTallImageDimensions(dims.w, dims.h) : false;
+      const isTallExpanded = this.expandedTallMediaIds.has(card.mediaId);
+      const extTag = formatImageExtTag(card.rawPath, card.mimeType);
+      const dimsLabel = dims
+        ? `${dims.w}×${dims.h}${extTag ? ` · ${extTag}` : ""}`
+        : extTag;
+
+      const verb = isMediaEditTool(card.toolName) ? "Edited" : "Created";
+      const provLabel =
+        card.revision > 1
+          ? `${verb} · rev ${card.revision}`
+          : card.toolName
+            ? `${verb} · ${card.toolName}`
+            : verb;
+      const derivedAsset = card.derivedFromMediaId
+        ? ledger.assetsById.get(card.derivedFromMediaId)
+        : undefined;
+
+      return `
+        <article class="media-card" data-media-card-id="${escHtml(card.mediaId)}" data-media-id="${escHtml(card.mediaId)}" data-media-key="${escHtml(mediaKey)}">
+          <button
+            type="button"
+            class="media-trigger${isTall ? " is-tall" : ""}"
+            ${isTall ? `data-expanded="${isTallExpanded ? "true" : "false"}"` : ""}
+            data-open-lightbox="${escHtml(card.mediaId)}"
+            data-bubble-ev-id="${escHtml(bubbleEventId)}"
+            aria-label="Inspect ${escHtml(card.label)} in Lightbox"
+          >
+            <span class="media-hover-badge" aria-hidden="true">↗ Expand</span>
+            <div
+              class="artwork-clamp"
+              data-media-stage="${escHtml(card.mediaId)}"
+              data-media-key="${escHtml(mediaKey)}"
+              data-media-label="${escHtml(card.label)}"
+              data-media-path="${escHtml(card.rawPath)}"
+              data-media-version="${escHtml(card.versionTag)}"
+              data-media-mode="card"
+            >
+              <div class="media-loading-stage">
+                <span class="skeleton-label">Loading ${escHtml(card.label)}…</span>
+                <span class="skeleton-sub">16:9 preview</span>
+              </div>
+            </div>
+            ${isTall ? `<div class="tall-fade" aria-hidden="true"><span class="tall-pill">Tall image · clamped</span></div>` : ""}
+          </button>
+          <div class="media-meta">
+            <div class="media-meta-left">
+              <span class="prov-tag${card.derivedFromMediaId ? " is-derived" : ""}">${escHtml(provLabel)}</span>
+              <span class="media-filename" title="${escHtml(card.rawPath)}">${escHtml(card.label)}</span>
+              ${dimsLabel ? `<span class="media-spec" data-media-dims="${escHtml(card.mediaId)}">${escHtml(dimsLabel)}</span>` : `<span class="media-spec" data-media-dims="${escHtml(card.mediaId)}" hidden></span>`}
+              ${
+                card.derivedFromMediaId && derivedAsset?.ownerEventId
+                  ? `<button type="button" class="derived-link" data-jump-msg="${escHtml(derivedAsset.ownerEventId)}" data-jump-media="${escHtml(derivedAsset.mediaId)}" title="Jump to source ${escHtml(card.derivedFromLabel || "")}">From ${escHtml(card.derivedFromLabel || "source")} ↑</button>`
+                  : ""
+              }
+            </div>
+            <div class="media-meta-actions">
+              ${
+                isTall
+                  ? `<button type="button" class="mini-btn" data-toggle-tall="${escHtml(card.mediaId)}" aria-expanded="${isTallExpanded ? "true" : "false"}">${isTallExpanded ? "Collapse" : "Expand full height"}</button>`
+                  : ""
+              }
+              <button type="button" class="mini-btn" data-open-lightbox="${escHtml(card.mediaId)}" data-bubble-ev-id="${escHtml(bubbleEventId)}">↗ Lightbox</button>
+            </div>
+          </div>
+          ${this.renderMediaLineageBarHtml([card], bubbleEventId, false)}
+        </article>
+      `;
+    }
+
+    const totalCount = batch.allCards.length;
+    const tilesHtml = batch.visibleCards
+      .map((card, idx) => {
+        const isLastOverflow =
+          idx === batch.visibleCards.length - 1 && batch.overflowCount > 0;
+        if (card.status === "pending") {
+          return `
+            <article class="gallery-tile" data-media-id="${escHtml(card.mediaId)}">
+              <div class="media-skeleton is-tile" role="status" aria-live="polite">
+                <div class="skeleton-stage">
+                  <span class="skeleton-label">${escHtml(card.label)}…</span>
+                  <span class="skeleton-sub">Generating</span>
+                </div>
+              </div>
+              <div class="gallery-tile-cap">
+                <span class="media-filename">${escHtml(card.label)}</span>
+                <span class="media-spec">${idx + 1}/${totalCount}</span>
+              </div>
+            </article>
+          `;
+        }
+        const renderTileFallback = (reason: string): string => {
+          const fallbackHtml = this.renderMediaFallbackHtml(
+            card.label,
+            card.rawPath,
+            reason,
+            card.mediaId,
+            true,
+            false
+          );
+          const stageHtml = isLastOverflow
+            ? `<button
+                type="button"
+                class="media-trigger"
+                data-open-lightbox="${escHtml(card.mediaId)}"
+                data-bubble-ev-id="${escHtml(bubbleEventId)}"
+                aria-label="Inspect ${escHtml(card.label)} and ${batch.overflowCount} more"
+              >
+                ${fallbackHtml}
+                <span class="gallery-overflow-scrim">+${batch.overflowCount}<span>View all ${totalCount}</span></span>
+              </button>`
+            : fallbackHtml;
+          return `
+            <article class="gallery-tile" data-media-id="${escHtml(card.mediaId)}">
+              ${stageHtml}
+              <div class="gallery-tile-cap">
+                <span class="media-filename" title="${escHtml(card.rawPath)}">${escHtml(card.label)}</span>
+                <span class="media-spec">${idx + 1}/${totalCount}${isLastOverflow ? ` · +${batch.overflowCount}` : ""}</span>
+                ${card.rawPath ? `<button type="button" class="mini-btn gallery-tile-copy" data-copy-media-path="${escHtml(card.rawPath)}">Copy path</button>` : ""}
+              </div>
+            </article>
+          `;
+        };
+        if (card.status === "error") {
+          return renderTileFallback("Preview unavailable");
+        }
+
+        const mediaKey = `${card.mediaId}:${card.versionTag}`;
+        const cached = sessionId
+          ? getCachedSessionMediaResult({
+              sessionId,
+              mediaId: card.mediaId,
+              versionTag: card.versionTag,
+            })
+          : null;
+        if (cached && !cached.ok) {
+          return renderTileFallback(describeSessionMediaError(cached.code, cached.error));
+        }
+
+        return `
+          <article class="gallery-tile" data-media-card-id="${escHtml(card.mediaId)}" data-media-id="${escHtml(card.mediaId)}" data-media-key="${escHtml(mediaKey)}">
+            <button
+              type="button"
+              class="media-trigger"
+              data-open-lightbox="${escHtml(card.mediaId)}"
+              data-bubble-ev-id="${escHtml(bubbleEventId)}"
+              aria-label="Inspect ${escHtml(card.label)}${isLastOverflow ? ` and ${batch.overflowCount} more` : ""}"
+            >
+              <div
+                class="artwork-clamp"
+                data-media-stage="${escHtml(card.mediaId)}"
+                data-media-key="${escHtml(mediaKey)}"
+                data-media-label="${escHtml(card.label)}"
+                data-media-path="${escHtml(card.rawPath)}"
+                data-media-version="${escHtml(card.versionTag)}"
+                data-media-mode="tile"
+              >
+                <div class="media-loading-stage">
+                  <span class="skeleton-label">Loading…</span>
+                </div>
+              </div>
+              ${isLastOverflow ? `<span class="gallery-overflow-scrim">+${batch.overflowCount}<span>View all ${totalCount}</span></span>` : ""}
+            </button>
+            <div class="gallery-tile-cap">
+              <span class="media-filename" title="${escHtml(card.rawPath)}">${escHtml(card.label)}</span>
+              <span class="media-spec">${idx + 1}/${totalCount}${isLastOverflow ? ` · +${batch.overflowCount}` : ""}${card.revision > 1 ? ` · rev ${card.revision}` : ""}</span>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="media-gallery" role="group" aria-label="Created images (${totalCount})">${tilesHtml}</div>
+      ${this.renderMediaLineageBarHtml(batch.allCards, bubbleEventId, true)}
+    `;
+  }
+
+  private renderSingleBubbleMediaChipHtml(
+    chip: BubbleMediaChip,
+    bubbleEventId: string
+  ): string {
+    if (chip.kind === "preexisting") {
+      return `
+        <div class="dedup-ref is-preexisting" data-media-chip="${escHtml(chip.mediaId)}">
+          <span class="dedup-ref-icon" aria-hidden="true">${renderIcon("copy", { size: 13 })}</span>
+          <span>Examined</span>
+          <span class="dedup-ref-name" title="${escHtml(chip.rawPath)}">${escHtml(chip.label)}</span>
+          <span class="dedup-ref-note">· Pre-existing</span>
+          <button type="button" class="dedup-inspect-btn" data-open-lightbox="${escHtml(chip.mediaId)}" data-bubble-ev-id="${escHtml(bubbleEventId)}">Preview ↗</button>
+        </div>
+      `;
+    }
+
+    const verb = chip.kind === "updated" ? "Updated" : "Examined";
+    const note = chip.kind === "updated" ? `· rev ${chip.rev ?? 2}` : "· Shown above";
+    return `
+      <div class="dedup-ref${chip.kind === "updated" ? " is-updated" : ""}" data-media-chip="${escHtml(chip.mediaId)}">
+        <span class="dedup-ref-icon" aria-hidden="true">${renderIcon("mockups", { size: 13 })}</span>
+        <span>${verb}</span>
+        <span class="dedup-ref-name" title="${escHtml(chip.rawPath)}">${escHtml(chip.label)}</span>
+        <span class="dedup-ref-note">${escHtml(note)}</span>
+        ${
+          chip.targetEventId
+            ? `<button type="button" class="dedup-jump-btn" data-jump-msg="${escHtml(chip.targetEventId)}" data-jump-media="${escHtml(chip.mediaId)}">↑ Jump</button>`
+            : ""
+        }
+        <button type="button" class="dedup-inspect-btn" data-open-lightbox="${escHtml(chip.mediaId)}" data-bubble-ev-id="${escHtml(bubbleEventId)}" aria-label="Preview ${escHtml(chip.label)} in Lightbox">↗</button>
+      </div>
+    `;
+  }
+
+  private renderBubbleMediaChipsHtml(
+    chips: ReadonlyArray<BubbleMediaChip>,
+    bubbleEventId: string
+  ): string {
+    if (chips.length === 0) return "";
+    const grouped = groupBubbleMediaChips(chips, 3);
+    const parts: string[] = [];
+
+    if (grouped.inlineChips.length > 0) {
+      parts.push(
+        `<div class="dedup-chip-row">${grouped.inlineChips
+          .map((c) => this.renderSingleBubbleMediaChipHtml(c, bubbleEventId))
+          .join("")}</div>`
+      );
+    }
+
+    if (grouped.groupedExaminedChips.length > 0) {
+      const isOpen = this.expandedMediaChipGroups.has(bubbleEventId);
+      const listId = `dedup-group-${bubbleEventId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+      parts.push(`
+        <div class="dedup-group-wrap">
+          <button
+            type="button"
+            class="dedup-group-toggle"
+            aria-expanded="${isOpen ? "true" : "false"}"
+            aria-controls="${escHtml(listId)}"
+            data-media-group-toggle="${escHtml(bubbleEventId)}"
+          >
+            <span>Examined ${grouped.groupedExaminedChips.length} images · Shown above (0 duplicates)</span>
+            <span>${isOpen ? "Hide refs ▴" : "Show refs ▸"}</span>
+          </button>
+          <div class="dedup-group-list" id="${escHtml(listId)}" ${isOpen ? "" : "hidden"}>
+            ${grouped.groupedExaminedChips
+              .map((c) => this.renderSingleBubbleMediaChipHtml(c, bubbleEventId))
+              .join("")}
+          </div>
+        </div>
+      `);
+    }
+
+    return parts.join("");
+  }
+
+  private renderToolBurstMediaBadgesHtml(mediaRefs?: MediaEventRefItem[]): string {
+    if (!mediaRefs || mediaRefs.length === 0) return "";
+    return mediaRefs
+      .map((item) => {
+        if (item.kind === "created" || item.kind === "pending") {
+          return `<span class="tool-badge is-created">${escHtml(item.label)}${
+            item.targetEventId
+              ? ` <button type="button" class="tool-badge-link" data-jump-msg="${escHtml(item.targetEventId)}" data-jump-media="${escHtml(item.mediaId)}">Shown in bubble ↑</button>`
+              : ""
+          }</span>`;
+        }
+        if (item.kind === "preexisting") {
+          return `<span class="tool-badge is-deduped">${escHtml(item.label)} · pre-existing (chip only)</span>`;
+        }
+        const tag = item.kind === "updated" ? `rev ${item.rev ?? 2}` : "deduped";
+        return `<span class="tool-badge is-deduped">${escHtml(item.label)} · ${tag}${
+          item.targetEventId
+            ? ` <button type="button" class="tool-badge-link" data-jump-msg="${escHtml(item.targetEventId)}" data-jump-media="${escHtml(item.mediaId)}">Msg ↑</button>`
+            : ""
+        }</span>`;
+      })
+      .join("");
+  }
+
+  private syncTallCardDomState(
+    stageEl: HTMLElement,
+    mediaId: string,
+    mediaKey: string,
+    w: number,
+    h: number,
+    mode: string
+  ): void {
+    const cardEl = stageEl.closest<HTMLElement>("[data-media-card-id]");
+    if (!cardEl) return;
+    const dimsEl = cardEl.querySelector<HTMLElement>(
+      `[data-media-dims="${CSS.escape(mediaId)}"]`
+    );
+    const rawPath = stageEl.dataset.mediaPath ?? "";
+    const ext = formatImageExtTag(rawPath);
+    if (dimsEl && w > 0 && h > 0) {
+      dimsEl.hidden = false;
+      dimsEl.textContent = `${w}×${h}${ext ? ` · ${ext}` : ""}`;
+    }
+
+    if (mode !== "card" || !isTallImageDimensions(w, h)) return;
+    const triggerEl = stageEl.closest<HTMLElement>(".media-trigger");
+    if (!triggerEl) return;
+    const isExpanded = this.expandedTallMediaIds.has(mediaId);
+    triggerEl.classList.add("is-tall");
+    triggerEl.setAttribute("data-expanded", isExpanded ? "true" : "false");
+    if (!triggerEl.querySelector(".tall-fade")) {
+      const fade = document.createElement("div");
+      fade.className = "tall-fade";
+      fade.setAttribute("aria-hidden", "true");
+      const pill = document.createElement("span");
+      pill.className = "tall-pill";
+      pill.textContent = "Tall image · clamped";
+      fade.appendChild(pill);
+      triggerEl.appendChild(fade);
+    }
+
+    const actionsEl = cardEl.querySelector<HTMLElement>(".media-meta-actions");
+    if (actionsEl && !actionsEl.querySelector(`[data-toggle-tall="${CSS.escape(mediaId)}"]`)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mini-btn";
+      btn.setAttribute("data-toggle-tall", mediaId);
+      btn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+      btn.textContent = isExpanded ? "Collapse" : "Expand full height";
+      actionsEl.prepend(btn);
+    }
+    this.mediaDimsByKey.set(mediaKey, { w, h });
+  }
+
+  private mountMediaStageFallback(
+    stageEl: HTMLElement,
+    label: string,
+    rawPath: string,
+    reason: string,
+    mediaId: string,
+    mode: string
+  ): void {
+    const wrap = document.createElement("div");
+    wrap.className = mode === "tile" ? "media-fallback is-tile" : "media-fallback";
+    if (mediaId) wrap.setAttribute("data-media-id", mediaId);
+
+    const icon = document.createElement("div");
+    icon.className = "fallback-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = renderIcon("alert", { size: 18 });
+
+    const body = document.createElement("div");
+    body.className = "fallback-body";
+    const title = document.createElement("span");
+    title.className = "fallback-title";
+    title.title = rawPath;
+    title.textContent = label || rawPath;
+    const desc = document.createElement("span");
+    desc.className = "fallback-desc";
+    desc.textContent = reason;
+    body.append(title, desc);
+    wrap.append(icon, body);
+
+    if (mode === "tile") {
+      const tile = stageEl.closest<HTMLElement>(".gallery-tile");
+      if (tile) {
+        const trigger = stageEl.closest<HTMLElement>(".media-trigger");
+        const hasOverflowScrim = Boolean(trigger?.querySelector(".gallery-overflow-scrim"));
+        if (hasOverflowScrim) {
+          stageEl.replaceWith(wrap);
+        } else if (trigger) {
+          trigger.replaceWith(wrap);
+        } else {
+          stageEl.replaceWith(wrap);
+        }
+        const cap = tile.querySelector<HTMLElement>(".gallery-tile-cap");
+        if (rawPath && cap && !cap.querySelector("[data-copy-media-path]")) {
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "mini-btn gallery-tile-copy";
+          copyBtn.setAttribute("data-copy-media-path", rawPath);
+          copyBtn.textContent = "Copy path";
+          cap.append(copyBtn);
+        }
+        return;
+      }
+    } else {
+      if (rawPath) {
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "mini-btn";
+        copyBtn.setAttribute("data-copy-media-path", rawPath);
+        copyBtn.textContent = "Copy path";
+        wrap.append(copyBtn);
+      }
+      const card = stageEl.closest<HTMLElement>(".media-card");
+      if (card) {
+        const trigger = card.querySelector(".media-trigger");
+        if (trigger) {
+          trigger.replaceWith(wrap);
+          return;
+        }
+      }
+    }
+    if (rawPath && !wrap.querySelector("[data-copy-media-path]")) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "mini-btn";
+      copyBtn.setAttribute("data-copy-media-path", rawPath);
+      copyBtn.textContent = "Copy path";
+      wrap.append(copyBtn);
+    }
+    stageEl.replaceChildren(wrap);
+  }
+
+  private mountMediaStageImage(
+    stageEl: HTMLElement,
+    mediaId: string,
+    mediaKey: string,
+    label: string,
+    rawPath: string,
+    url: string,
+    mode: string
+  ): void {
+    if (!isSafeMediaRenderUrl(url)) {
+      this.mountMediaStageFallback(
+        stageEl,
+        label,
+        rawPath,
+        "Unsupported or invalid image",
+        mediaId,
+        mode
+      );
+      return;
+    }
+
+    const img = document.createElement("img");
+    img.className = "artwork media-img";
+    img.alt = label;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.setAttribute("data-media-img", mediaId);
+    img.setAttribute("data-media-key", mediaKey);
+    img.src = url;
+
+    img.addEventListener("load", () => {
+      if (!img.isConnected) return;
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        this.mediaDimsByKey.set(mediaKey, {
+          w: img.naturalWidth,
+          h: img.naturalHeight,
+        });
+        this.syncTallCardDomState(
+          stageEl,
+          mediaId,
+          mediaKey,
+          img.naturalWidth,
+          img.naturalHeight,
+          mode
+        );
+      }
+    });
+
+    img.addEventListener("error", () => {
+      if (!img.isConnected) return;
+      img.removeAttribute("src");
+      const activeSessionId = this.getEffectiveMediaContext().sessionId?.trim();
+      const versionTag = stageEl.dataset.mediaVersion ?? "";
+      if (activeSessionId && mediaId) {
+        invalidateSessionMediaEntry({
+          sessionId: activeSessionId,
+          mediaId,
+          versionTag,
+          code: "MEDIA_INVALID_TYPE",
+        });
+      }
+      this.mountMediaStageFallback(
+        stageEl,
+        label,
+        rawPath,
+        "Unsupported or invalid image",
+        mediaId,
+        mode
+      );
+    });
+
+    stageEl.replaceChildren(img);
+  }
+
+  private hydrateVisibleMediaStages(
+    preservedImgs?: Map<string, HTMLImageElement[]>
+  ): void {
+    const stages = this.smsStreamItemsEl.querySelectorAll<HTMLElement>(
+      "[data-media-stage][data-media-key]"
+    );
+    if (stages.length === 0) return;
+
+    const ctx = this.getEffectiveMediaContext();
+    const sessionId = ctx.sessionId ?? "";
+    const reqSeq = this.sessionResetSeq;
+    const pendingKeys = new Map<
+      string,
+      { mediaId: string; versionTag: string; label: string; rawPath: string; mode: string }
+    >();
+
+    stages.forEach((stageEl) => {
+      const mediaId = stageEl.dataset.mediaStage ?? "";
+      const mediaKey = stageEl.dataset.mediaKey ?? "";
+      const label = stageEl.dataset.mediaLabel ?? "image";
+      const rawPath = stageEl.dataset.mediaPath ?? "";
+      const versionTag = stageEl.dataset.mediaVersion ?? "";
+      const mode = stageEl.dataset.mediaMode ?? "card";
+      if (!mediaId || !mediaKey) return;
+
+      const existingLive = stageEl.querySelector<HTMLImageElement>(
+        `img.media-img[data-media-key="${CSS.escape(mediaKey)}"]`
+      );
+      if (existingLive) return;
+
+      const preservedList = preservedImgs?.get(mediaKey);
+      const preserved = preservedList?.shift();
+      const cachedUrl = sessionId
+        ? getCachedSessionMediaUrl({ sessionId, mediaId, versionTag })
+        : null;
+      if (preserved && cachedUrl && preserved.getAttribute("src") === cachedUrl) {
+        preserved.alt = label;
+        stageEl.replaceChildren(preserved);
+        const dims =
+          this.mediaDimsByKey.get(mediaKey) ??
+          (preserved.naturalWidth > 0 && preserved.naturalHeight > 0
+            ? { w: preserved.naturalWidth, h: preserved.naturalHeight }
+            : undefined);
+        if (dims) {
+          this.syncTallCardDomState(stageEl, mediaId, mediaKey, dims.w, dims.h, mode);
+        }
+        return;
+      }
+
+      if (!sessionId) {
+        this.mountMediaStageFallback(
+          stageEl,
+          label,
+          rawPath,
+          "No active session",
+          mediaId,
+          mode
+        );
+        return;
+      }
+
+      const cached = getCachedSessionMediaResult({
+        sessionId,
+        mediaId,
+        versionTag,
+      });
+      if (cached) {
+        if (cached.ok && cached.url) {
+          this.mountMediaStageImage(
+            stageEl,
+            mediaId,
+            mediaKey,
+            label,
+            rawPath,
+            cached.url,
+            mode
+          );
+        } else {
+          this.mountMediaStageFallback(
+            stageEl,
+            label,
+            rawPath,
+            describeSessionMediaError(cached.code, cached.error),
+            mediaId,
+            mode
+          );
+        }
+        return;
+      }
+
+      if (!pendingKeys.has(mediaKey)) {
+        pendingKeys.set(mediaKey, { mediaId, versionTag, label, rawPath, mode });
+      }
+    });
+
+    if (!sessionId || pendingKeys.size === 0) return;
+
+    for (const [mediaKey, info] of pendingKeys.entries()) {
+      void fetchSessionMediaBlobUrl({
+        sessionId,
+        mediaId: info.mediaId,
+        versionTag: info.versionTag,
+        ide: ctx.ide,
+        project: ctx.project,
+        workspace: ctx.workspace,
+      }).then((res) => {
+        if (reqSeq !== this.sessionResetSeq || this.filter !== "messages") return;
+        const activeSession = this.getEffectiveMediaContext().sessionId ?? "";
+        if (activeSession && activeSession !== sessionId) return;
+
+        const targetStages = this.smsStreamItemsEl.querySelectorAll<HTMLElement>(
+          `[data-media-stage][data-media-key="${CSS.escape(mediaKey)}"]`
+        );
+        targetStages.forEach((stageEl) => {
+          if (!stageEl.isConnected) return;
+          const mode = stageEl.dataset.mediaMode ?? info.mode;
+          const label = stageEl.dataset.mediaLabel ?? info.label;
+          const rawPath = stageEl.dataset.mediaPath ?? info.rawPath;
+          if (res.ok && res.url) {
+            this.mountMediaStageImage(
+              stageEl,
+              info.mediaId,
+              mediaKey,
+              label,
+              rawPath,
+              res.url,
+              mode
+            );
+          } else {
+            this.mountMediaStageFallback(
+              stageEl,
+              label,
+              rawPath,
+              describeSessionMediaError(res.code, res.error),
+              info.mediaId,
+              mode
+            );
+          }
+        });
+      });
+    }
+  }
+
   private renderSmsStreamEntryHtml(
     entry: SmsStreamEntry,
-    showRouteBadge: boolean
+    showRouteBadge: boolean,
+    ledger: MediaLedger
   ): string {
     if (entry.kind === "tool_burst") {
       const openGroups = entry.categories.filter((g) =>
@@ -2271,6 +3255,7 @@ export class ActivityFeed {
       );
       const isAnyOpen = openGroups.length > 0;
       const drawerKey = `burst:${entry.groupKey}`;
+      const burstMediaBadgesHtml = this.renderToolBurstMediaBadgesHtml(entry.mediaRefs);
       return `
         <div class="tool-burst-strip ${entry.dir} ${isAnyOpen ? "is-expanded" : ""} ${entry.hasError ? "has-error" : ""}" data-burst-key="${escHtml(entry.groupKey)}" style="--bubble-accent:${escHtml(entry.accentColor)}">
           <div class="tool-strip-header">
@@ -2281,6 +3266,7 @@ export class ActivityFeed {
               ${entry.hasError ? `<span class="tool-strip-err" title="Contains tool errors">Error</span>` : ""}
             </div>
             <div class="bubble-tools tool-strip-chips">
+              ${burstMediaBadgesHtml}
               ${entry.categories
                 .map((g) => {
                   const chipKey = `${entry.groupKey}|${g.extId}`;
@@ -2344,12 +3330,22 @@ export class ActivityFeed {
     const isFetchingBody = this.loadingBodyEventIds.has(m.event.id);
     const renderedMd = renderMarkdown(displayMd, { enableFileLinks: true });
     const isNotesOpen = this.expandedMetaNoteEventIds.has(m.event.id);
+    const workspacePath = this.getEffectiveMediaContext().workspace;
+    const suppressedImagePaths = getBubbleMediaSuppressedPaths(m.mediaPlan, workspacePath);
     const metaStripHtml = renderBubbleMetaHtml(
       m.event.id,
       displayMd,
       displayMeta,
-      isNotesOpen
+      isNotesOpen,
+      suppressedImagePaths,
+      workspacePath
     );
+    const mediaCardsHtml = m.mediaPlan?.cards.length
+      ? this.renderBubbleMediaCardsHtml(m.mediaPlan.cards, m.event.id, ledger)
+      : "";
+    const mediaChipsHtml = m.mediaPlan?.chips.length
+      ? this.renderBubbleMediaChipsHtml(m.mediaPlan.chips, m.event.id)
+      : "";
 
     const replyQuoteHtml = m.replyToEntryId
       ? `<button
@@ -2411,6 +3407,7 @@ export class ActivityFeed {
       <article
         class="bubble ${m.dir}${m.isHumanAnswer ? " is-human" : ""}${isInspected ? " is-inspected" : ""}${isMorphed ? " is-just-morphed" : ""}"
         data-sms-ev-id="${escHtml(m.event.id)}"
+        data-event-id="${escHtml(m.event.id)}"
         style="--bubble-accent:${escHtml(m.accentColor)}"
       >
         ${showRouteBadge ? `<span class="bubble-route">${escHtml(m.routeLabel)}</span>` : ""}
@@ -2439,6 +3436,8 @@ export class ActivityFeed {
               : ""
           }
         </div>
+        ${mediaCardsHtml}
+        ${mediaChipsHtml}
         ${metaStripHtml}
         ${optionsHtml}
         ${behindBarHtml}
@@ -2548,6 +3547,27 @@ export class ActivityFeed {
 
     this.renderExecutionSteps();
 
+    const mediaLedger = this.getMediaLedger();
+    if (
+      mediaLedger.createdCount > 0 ||
+      mediaLedger.examinedCount > 0 ||
+      mediaLedger.preexistingCount > 0
+    ) {
+      const summaryParts: string[] = [];
+      if (mediaLedger.createdCount > 0) summaryParts.push(`${mediaLedger.createdCount} inline`);
+      if (mediaLedger.duplicatesPrevented > 0) {
+        summaryParts.push(`${mediaLedger.duplicatesPrevented} deduped`);
+      } else if (mediaLedger.examinedCount > 0) {
+        summaryParts.push(`${mediaLedger.examinedCount} examined`);
+      }
+      if (mediaLedger.preexistingCount > 0) summaryParts.push(`${mediaLedger.preexistingCount} ref`);
+      this.smsMediaSummaryEl.textContent = summaryParts.join(" · ");
+      this.smsMediaSummaryEl.hidden = false;
+    } else {
+      this.smsMediaSummaryEl.hidden = true;
+      this.smsMediaSummaryEl.textContent = "";
+    }
+
     const streamResult = extractSmsStreamWithMeta(
       {
         events: this.events,
@@ -2555,6 +3575,7 @@ export class ActivityFeed {
         thread: effectiveThread,
         labelMap: this.labelMap,
         clusters: this.clusters,
+        mediaLedger,
       },
       { showRawTools: this.showRawTools }
     );
@@ -2605,6 +3626,7 @@ export class ActivityFeed {
       nowMs,
       pendingStepsByAgent: streamResult.pendingStepsByAgent,
       priorCommAgents: streamResult.priorCommAgents,
+      mediaLedger,
     });
 
     const contextKey = `${effectiveThread.key}|${this.selectedRunId}|${this.showRawTools ? "raw" : "clean"}`;
@@ -2730,7 +3752,8 @@ export class ActivityFeed {
                 }
                 return this.renderSmsStreamEntryHtml(
                   item.entry,
-                  effectiveThread.kind === "all"
+                  effectiveThread.kind === "all",
+                  mediaLedger
                 );
               })
               .join("")
@@ -2761,10 +3784,27 @@ export class ActivityFeed {
         this.unseenCount = 0;
       }
 
+      const preservedImgs = new Map<string, HTMLImageElement[]>();
+      if (sameContext) {
+        this.smsStreamItemsEl
+          .querySelectorAll<HTMLImageElement>("img.media-img[data-media-key]")
+          .forEach((imgEl) => {
+            const key = imgEl.dataset.mediaKey;
+            if (!key) return;
+            let list = preservedImgs.get(key);
+            if (!list) {
+              list = [];
+              preservedImgs.set(key, list);
+            }
+            list.push(imgEl);
+          });
+      }
+
       this.smsStreamItemsEl.innerHTML = html;
       this.lastSmsHtml = html;
       this.lastSmsContextKey = contextKey;
       this.lastSmsCount = msgCount;
+      this.hydrateVisibleMediaStages(preservedImgs);
 
       const activeDrawerKeys = new Set<string>();
       this.smsStreamItemsEl
@@ -2785,6 +3825,7 @@ export class ActivityFeed {
       }
     } else {
       this.lastSmsContextKey = contextKey;
+      this.hydrateVisibleMediaStages();
     }
 
     this.renderWorkingDrafts(nextDrafts, silentFinishedIds, nowMs);
@@ -2878,9 +3919,40 @@ export class ActivityFeed {
       agentSteps && agentSteps.totalCount > 0 && stepLineTitle
         ? `<span class="draft-step-line">${renderStepGlyphHtml(activeStep ? "in_progress" : "pending", !this.isAtTail)}<span>${escHtml(stepLineTitle)}</span></span>`
         : "";
-    const stepSig = agentSteps
-      ? `${agentSteps.doneCount}/${agentSteps.totalCount}|${stepLineTitle}|${this.isAtTail}`
-      : "";
+    const mediaSkeletons = d.mediaSkeletons ?? [];
+    const mediaSkeletonsHtml = mediaSkeletons
+      .slice(0, 2)
+      .map((sk) => {
+        const statusCls =
+          sk.status === "ready"
+            ? " is-ready"
+            : sk.status === "error"
+              ? " is-error"
+              : "";
+        const titleText =
+          sk.status === "ready"
+            ? `Created ${sk.label}`
+            : sk.status === "error"
+              ? `Failed ${sk.label}`
+              : `Generating ${sk.label}…`;
+        const subSuffix =
+          sk.status === "ready"
+            ? "ready"
+            : sk.status === "error"
+              ? "failed"
+              : "preview pending";
+        return `
+          <span class="media-skeleton is-draft-skeleton${statusCls}" data-media-id="${escHtml(sk.mediaId)}">
+            <span class="skeleton-stage">
+              <span class="skeleton-label">${escHtml(titleText)}</span>
+              <span class="skeleton-sub">${escHtml(sk.toolName || "image")} · ${subSuffix}</span>
+            </span>
+          </span>
+        `;
+      })
+      .join("");
+    const mediaSig = mediaSkeletons.map((s) => `${s.mediaId}:${s.status}`).join(",");
+    const stepSig = `${agentSteps ? `${agentSteps.doneCount}/${agentSteps.totalCount}|${stepLineTitle}|${this.isAtTail}` : ""}|${mediaSig}`;
 
     const innerHtml = `
       <span class="scan-track" aria-hidden="true"></span>
@@ -2899,6 +3971,7 @@ export class ActivityFeed {
       </span>
       ${stepLineHtml}
       <span class="draft-active-line">${escHtml(d.activeLine)}</span>
+      ${mediaSkeletonsHtml}
       <span class="draft-foot-row">
         <span class="draft-inspect-cta">${renderIcon(isInspected ? "chevron" : "chevronRight", { size: 12 })}<span>${isInspected ? "Inspecting live trace" : "Inspect recent actions"}</span></span>
         <span class="draft-live-hint">Live draft</span>

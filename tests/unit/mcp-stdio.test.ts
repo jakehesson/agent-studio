@@ -226,6 +226,7 @@ describe("MCP stdio server (node dist/cli/index.js mcp)", () => {
           "watch_mockup_feedback",
           "app_get_state",
           "app_get_event_body",
+          "app_get_session_media",
           "app_get_board",
           "app_get_team",
           "app_get_doctor",

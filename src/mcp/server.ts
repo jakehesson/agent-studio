@@ -105,6 +105,8 @@ import {
   DEFAULT_INSIGHTS_LIMIT,
   DEFAULT_PROMPT_TTL_MS,
   MAX_INSIGHTS_SESSIONS,
+  MAX_MCP_APP_MEDIA_BYTES,
+  SESSION_MEDIA_ID_RE,
   TelemetryAggregator,
   computeDeterministicEventId,
   discoverTeamDetailsCached,
@@ -181,7 +183,7 @@ function resolveServerVersion(): string {
   } catch {
     // Fall through to default version
   }
-  return "0.40.0";
+  return "0.41.0";
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -1253,6 +1255,27 @@ export const MCP_TOOLS = [
         workspace: { type: "string" },
       },
       required: ["session", "event"],
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "app_get_session_media",
+    description:
+      "App-only data bridge returning a bounded data: URI (<= 2 MiB) for a verified session media image.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        session: { type: "string" },
+        mediaId: { type: "string" },
+        ide: { type: "string" },
+        project: { type: "string" },
+        workspace: { type: "string" },
+      },
+      required: ["session", "mediaId"],
     },
     _meta: {
       ui: {
@@ -3521,6 +3544,86 @@ async function executeAppGetEventBodyTool(
     body: entry.body,
     truncated: entry.truncated,
     byteLength: entry.byteLength,
+  };
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    structuredContent: payload,
+  };
+}
+
+async function executeAppGetSessionMediaTool(
+  args: Record<string, unknown>,
+  options: McpServerOptions,
+): Promise<McpToolCallResult> {
+  const session = str(args.session);
+  const mediaId = str(args.mediaId);
+  if (!session || !mediaId || !SESSION_MEDIA_ID_RE.test(mediaId)) {
+    const errPayload: Record<string, unknown> = {
+      ok: false,
+      code: "MEDIA_BAD_REQUEST",
+      error: "Missing or invalid session or mediaId parameter",
+    };
+    return {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify(errPayload) }],
+      structuredContent: errPayload,
+    };
+  }
+
+  const wsParam = str(args.workspace);
+  if (wsParam && isProtectedWorkspaceRoot(wsParam)) {
+    const errPayload: Record<string, unknown> = {
+      ok: false,
+      code: "MEDIA_FORBIDDEN",
+      error: "Forbidden workspace root",
+    };
+    return {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify(errPayload) }],
+      structuredContent: errPayload,
+    };
+  }
+
+  const aggregator = options.aggregator ?? getMcpAggregator();
+  const result = await aggregator.getSessionMedia({
+    sessionId: session,
+    mediaId,
+    ide: str(args.ide),
+    project: resolveProjectArg(args.project, options.defaultProject),
+    workspace: wsParam,
+    maxBytes: MAX_MCP_APP_MEDIA_BYTES,
+    isProtectedWorkspace: (wsPath: string) => isProtectedWorkspaceRoot(wsPath),
+  });
+
+  if (!result.ok) {
+    const errPayload: Record<string, unknown> =
+      result.code === "MEDIA_TOO_LARGE"
+        ? {
+            ok: false,
+            code: "MEDIA_TOO_LARGE_FOR_MCP_APP",
+            byteLength: result.byteLength ?? 0,
+            error: "Session media exceeds 2 MiB MCP App inline limit",
+          }
+        : {
+            ok: false,
+            code: result.code,
+            error: result.error,
+          };
+    return {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify(errPayload) }],
+      structuredContent: errPayload,
+    };
+  }
+
+  const dataUrl = `data:${result.mimeType};base64,${result.bytes!.toString("base64")}`;
+  const payload: Record<string, unknown> = {
+    ok: true,
+    sessionId: result.sessionId,
+    mediaId: result.mediaId,
+    mimeType: result.mimeType,
+    byteLength: result.byteLength,
+    dataUrl,
   };
   return {
     content: [{ type: "text", text: JSON.stringify(payload) }],
@@ -6336,6 +6439,8 @@ export async function dispatchToolCall(
         return await executeAppGetStateTool(args, options);
       case "app_get_event_body":
         return await executeAppGetEventBodyTool(args, options);
+      case "app_get_session_media":
+        return await executeAppGetSessionMediaTool(args, options);
       case "app_get_board":
         return await executeAppGetBoardTool(args, options);
       case "app_get_team":

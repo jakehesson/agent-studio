@@ -194,6 +194,8 @@ import {
   MAX_INSIGHTS_SESSIONS,
   MAX_RETROSPECTIVE_FILES_LIMIT,
   RetrospectiveContainmentError,
+  SESSION_MEDIA_ID_RE,
+  SESSION_MEDIA_MIME_TYPES,
   TelemetryAggregator,
   clearTeamDetailsCache,
   computeDeterministicEventId,
@@ -5283,6 +5285,89 @@ export function createStudioServer(
         truncated: entry.truncated,
         byteLength: entry.byteLength,
       });
+      return;
+    }
+
+    // 2c. GET /api/session-media
+    if (method === "GET" && pathname === "/api/session-media") {
+      const wsParam = url.searchParams.get("workspace")?.trim() || undefined;
+      if (wsParam && !isAuthorizedWorkspaceRoot(wsParam, wsAuthOpts)) {
+        sendJsonScoped(res, 403, {
+          ok: false,
+          code: "MEDIA_FORBIDDEN",
+          error: "Forbidden workspace root",
+        });
+        return;
+      }
+      const session = url.searchParams.get("session")?.trim();
+      const mediaId = url.searchParams.get("mediaId")?.trim();
+      if (!session || !mediaId || !SESSION_MEDIA_ID_RE.test(mediaId)) {
+        sendJsonScoped(res, 400, {
+          ok: false,
+          code: "MEDIA_BAD_REQUEST",
+          error: "Missing or invalid session or mediaId query parameter",
+        });
+        return;
+      }
+      const hasWorkspacePolicy =
+        Boolean(options.extraWorkspaces && options.extraWorkspaces.length > 0) ||
+        options.allowTempWorkspaces === false;
+      const ifNoneMatchHeader = req.headers["if-none-match"];
+      const ifNoneMatch = Array.isArray(ifNoneMatchHeader)
+        ? ifNoneMatchHeader.join(",")
+        : ifNoneMatchHeader;
+
+      const result = await aggregator.getSessionMedia({
+        sessionId: session,
+        mediaId,
+        ide: url.searchParams.get("ide") ?? undefined,
+        project: url.searchParams.get("project") ?? undefined,
+        workspace: wsParam,
+        ifNoneMatch,
+        allowTempWorkspaces: options.allowTempWorkspaces,
+        isProtectedWorkspace: (wsPath: string) =>
+          isProtectedWorkspaceRoot(wsPath, {
+            allowTempSubdirs: options.allowTempWorkspaces !== false,
+          }),
+        ...(hasWorkspacePolicy
+          ? {
+              isAuthorizedWorkspace: (wsPath: string) =>
+                isAuthorizedWorkspaceRoot(wsPath, wsAuthOpts),
+            }
+          : {}),
+      });
+
+      if (!result.ok) {
+        sendJsonScoped(res, result.status, {
+          ok: false,
+          code: result.code,
+          error: result.error,
+        });
+        return;
+      }
+
+      const safeMime =
+        SESSION_MEDIA_MIME_TYPES[result.ext] ?? result.mimeType;
+      const mediaHeaders: Record<string, string> = {
+        ...corsHeaders(originCheck.origin),
+        "Content-Type": safeMime,
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": `inline; filename="${result.filename}"`,
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "private, no-cache",
+        ETag: result.etag,
+      };
+
+      if (result.notModified) {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(304, mediaHeaders);
+          res.end();
+        }
+        return;
+      }
+
+      sendBytes(res, 200, safeMime, result.bytes!, mediaHeaders);
       return;
     }
 

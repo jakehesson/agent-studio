@@ -1,14 +1,20 @@
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { listProjects, resolveProject } from "../board/registry.js";
 import type { ContextThresholds } from "../schema/team.js";
-import type {
-  AgentStatus,
-  IdeSource,
-  PendingHumanPrompt,
-  SessionRetrospectivePacket,
-  UsageInsightsResponse,
-  UsageInsightsWindow,
+import {
+  IMAGE_MEDIA_EXTS,
+  IMAGE_MIME_BY_EXT,
+  MediaRefSchema,
+  type AgentStatus,
+  type IdeSource,
+  type MediaRef,
+  type PendingHumanPrompt,
+  type SessionRetrospectivePacket,
+  type UsageInsightsResponse,
+  type UsageInsightsWindow,
 } from "../schema/telemetry.js";
 import { AntigravityAdapter } from "./adapters/antigravity.js";
 import { ClaudeCodeAdapter } from "./adapters/claude-code.js";
@@ -41,6 +47,12 @@ import {
   listRetrospectiveRecords,
 } from "./insights.js";
 import {
+  MAX_MEDIA_REFS_PER_EVENT,
+  extractMediaRefsFromEnvelopeText,
+  mergeMediaRefs,
+  normalizeMediaPath,
+} from "./media.js";
+import {
   STALE_SESSION_SEC,
   buildSessionSnapshot,
   computeEvictedBeforeSlice,
@@ -70,6 +82,7 @@ import {
 } from "./types.js";
 
 export * from "./types.js";
+export * from "./media.js";
 export * from "./redact.js";
 export * from "./body-store.js";
 export * from "./definitions.js";
@@ -245,6 +258,555 @@ function extractTeamRosterForSession(
 }
 
 export const MAX_LATEST_SNAPSHOTS = 100;
+export const MAX_SESSION_MEDIA_BYTES = 10 * 1024 * 1024;
+export const MAX_MCP_APP_MEDIA_BYTES = 2 * 1024 * 1024;
+export const SESSION_MEDIA_ID_RE = /^m_[a-f0-9]{16}$/;
+export const SESSION_MEDIA_MIME_TYPES: Readonly<Record<string, string>> =
+  IMAGE_MIME_BY_EXT;
+
+const IMAGE_MEDIA_EXT_SET = new Set<string>(IMAGE_MEDIA_EXTS);
+const SAFE_ANTIGRAVITY_SESSION_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const SENSITIVE_MEDIA_SUBTREE_SEGMENTS = new Set([
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".git",
+  ".env",
+]);
+
+export type SessionMediaErrorCode =
+  | "MEDIA_BAD_REQUEST"
+  | "MEDIA_FORBIDDEN"
+  | "MEDIA_MISSING"
+  | "MEDIA_TOO_LARGE"
+  | "MEDIA_INVALID_TYPE";
+
+export interface GetSessionMediaOptions {
+  sessionId: string;
+  mediaId: string;
+  ide?: string;
+  project?: string;
+  workspace?: string;
+  ifNoneMatch?: string;
+  maxBytes?: number;
+  extraMediaRoots?: ReadonlyArray<string>;
+  allowTempWorkspaces?: boolean;
+  isAuthorizedWorkspace?: (workspacePath: string) => boolean;
+  isProtectedWorkspace?: (workspacePath: string) => boolean;
+}
+
+export type SessionMediaResult =
+  | {
+      ok: true;
+      sessionId: string;
+      mediaId: string;
+      mimeType: string;
+      ext: string;
+      filename: string;
+      byteLength: number;
+      etag: string;
+      notModified?: boolean;
+      bytes?: Buffer;
+    }
+  | {
+      ok: false;
+      status: 400 | 403 | 404 | 413 | 415;
+      code: SessionMediaErrorCode;
+      error: string;
+      byteLength?: number;
+    };
+
+interface ObservedMediaEntry {
+  ref: MediaRef;
+  workspacePath?: string;
+}
+
+interface SessionMediaCacheEntry {
+  versionKey: string;
+  refsById: Map<string, ObservedMediaEntry>;
+}
+
+interface AllowedMediaRoot {
+  path: string;
+  realPath: string;
+  isUnc: boolean;
+}
+
+const MEDIA_REF_STATUS_RANK: Record<string, number> = {
+  pending: 1,
+  error: 2,
+  ready: 3,
+};
+
+function isEnoentErr(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null | undefined)?.code === "ENOENT";
+}
+
+function resolveRealWithAncestorSync(targetPath: string): string {
+  const realFn =
+    typeof fsSync.realpathSync.native === "function"
+      ? fsSync.realpathSync.native
+      : fsSync.realpathSync;
+  const abs = path.resolve(targetPath);
+  const trailing: string[] = [];
+  let cur = abs;
+  while (true) {
+    try {
+      const real = realFn(cur);
+      return trailing.length > 0 ? path.join(real, ...trailing) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      trailing.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+function getTempRootNorms(): Set<string> {
+  const tempRoots = new Set<string>();
+  for (const t of [
+    os.tmpdir(),
+    process.env.TMPDIR,
+    process.env.TEMP,
+    process.env.TMP,
+  ].filter(Boolean) as string[]) {
+    const n1 = normalizeComparePath(path.resolve(t));
+    const n2 = normalizeComparePath(resolveRealWithAncestorSync(t));
+    if (n1) tempRoots.add(n1);
+    if (n2) tempRoots.add(n2);
+  }
+  return tempRoots;
+}
+
+function isInsideOrEqualTempRoot(targetPath: string): boolean {
+  const tempRoots = getTempRootNorms();
+  const cand1 = normalizeComparePath(path.resolve(targetPath));
+  const cand2 = normalizeComparePath(resolveRealWithAncestorSync(targetPath));
+  for (const cand of [cand1, cand2]) {
+    if (!cand) continue;
+    for (const tr of tempRoots) {
+      if (cand === tr || cand.startsWith(tr + "/")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isExactTempRoot(targetPath: string): boolean {
+  const tempRoots = getTempRootNorms();
+  const cand1 = normalizeComparePath(path.resolve(targetPath));
+  const cand2 = normalizeComparePath(resolveRealWithAncestorSync(targetPath));
+  return tempRoots.has(cand1) || tempRoots.has(cand2);
+}
+
+function isUncMediaPath(raw: string): boolean {
+  return /^(\\\\|\/\/)/.test(raw.trim());
+}
+
+function isProtectedMediaRootFallback(
+  root: string,
+  allowTempSubdirs = true,
+): boolean {
+  if (!root || typeof root !== "string" || root.includes("\u0000")) {
+    return true;
+  }
+  const trimmed = root.trim();
+  if (!trimmed) return true;
+  const rawPosix = trimmed.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  if (rawPosix === "" || rawPosix === "/") return true;
+  if (
+    /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(?:\/|$)/i.test(
+      rawPosix,
+    )
+  ) {
+    return true;
+  }
+  const posixSystemTrees = [
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/etc",
+    "/var",
+    "/lib",
+    "/lib64",
+    "/opt",
+    "/boot",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/run",
+    "/system",
+    "/library",
+    "/applications",
+    "/private/etc",
+    "/private/var",
+  ];
+  if (trimmed.startsWith("/")) {
+    for (const sysTree of posixSystemTrees) {
+      if (rawPosix === sysTree || rawPosix.startsWith(sysTree + "/")) {
+        return true;
+      }
+    }
+  }
+
+  const homePaths = new Set<string>();
+  for (const h of [
+    os.homedir(),
+    process.env.HOME?.trim(),
+    process.env.USERPROFILE?.trim(),
+  ].filter((v): v is string => Boolean(v))) {
+    for (const hv of [path.resolve(h), resolveRealWithAncestorSync(h)]) {
+      const norm = normalizeComparePath(hv);
+      if (norm) homePaths.add(norm);
+    }
+  }
+  const homeAncestors = new Set<string>();
+  for (const hNorm of homePaths) {
+    let cur = path.posix.dirname(hNorm);
+    while (cur && cur !== "." && cur !== "/" && !/^[a-z]:\/?$/i.test(cur)) {
+      homeAncestors.add(cur.replace(/\/+$/, ""));
+      const next = path.posix.dirname(cur);
+      if (next === cur) break;
+      cur = next;
+    }
+  }
+  const sensitiveSubdirs = new Set([
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".config",
+    ".kube",
+    ".docker",
+    ".npm",
+    ".gemini",
+    ".claude",
+    ".vscode",
+    ".agent-studio",
+  ]);
+  const protectedHomeSubtrees: Array<{ sub: string; path: string }> = [];
+  for (const hNorm of homePaths) {
+    for (const sub of sensitiveSubdirs) {
+      protectedHomeSubtrees.push({ sub, path: `${hNorm}/${sub}` });
+    }
+  }
+  const tempRoots = getTempRootNorms();
+  const winDrive = (process.env.SystemDrive || "C:").replace(/\\+$/, "");
+  const winSystemRoots: string[] = [];
+  for (const envVar of [
+    process.env.SystemRoot,
+    process.env.WINDIR,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.ProgramData,
+    process.env.APPDATA,
+    process.env.LOCALAPPDATA,
+    `${winDrive}\\Windows`,
+    `${winDrive}\\Program Files`,
+    `${winDrive}\\Program Files (x86)`,
+    `${winDrive}\\ProgramData`,
+  ]) {
+    if (envVar && envVar.trim()) {
+      winSystemRoots.push(normalizeComparePath(path.resolve(envVar.trim())));
+      winSystemRoots.push(
+        normalizeComparePath(resolveRealWithAncestorSync(envVar.trim())),
+      );
+    }
+  }
+
+  const resolved = path.resolve(trimmed);
+  const real = resolveRealWithAncestorSync(resolved);
+  for (const rawCand of [resolved, real]) {
+    const parsedRoot = normalizeComparePath(path.parse(rawCand).root);
+    const cand = normalizeComparePath(rawCand);
+    if (!cand || cand === parsedRoot) return true;
+    if (/^\/\/[^/]+\/[^/]+$/.test(cand)) return true;
+    if (homePaths.has(cand) || homeAncestors.has(cand)) return true;
+    for (const entry of protectedHomeSubtrees) {
+      if (cand === entry.path || cand.startsWith(entry.path + "/")) {
+        if (entry.sub === ".gemini") {
+          const wtPrefix = `${entry.path}/antigravity/worktrees/`;
+          if (cand.startsWith(wtPrefix)) {
+            const segs = cand.slice(wtPrefix.length).split("/").filter(Boolean);
+            if (
+              segs.length >= 2 &&
+              segs.every(
+                (s) =>
+                  s !== "." &&
+                  s !== ".." &&
+                  !sensitiveSubdirs.has(s.toLowerCase()),
+              )
+            ) {
+              continue;
+            }
+          }
+        }
+        return true;
+      }
+    }
+    if (tempRoots.has(cand)) return true;
+    let isTempChild = false;
+    for (const tr of tempRoots) {
+      if (tr && cand.startsWith(tr + "/")) {
+        isTempChild = true;
+        break;
+      }
+    }
+    if (isTempChild) {
+      if (!allowTempSubdirs) return true;
+      continue;
+    }
+    const candLow = cand.toLowerCase();
+    for (const sysTree of posixSystemTrees) {
+      if (candLow === sysTree || candLow.startsWith(sysTree + "/")) {
+        return true;
+      }
+    }
+    for (const winTree of winSystemRoots) {
+      if (
+        winTree &&
+        (candLow === winTree.toLowerCase() ||
+          candLow.startsWith(winTree.toLowerCase() + "/"))
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasSensitiveMediaSegment(
+  targetPath: string,
+  rootBase?: string,
+): boolean {
+  const checkSegments = (p: string): boolean => {
+    const segs = p.replace(/\\/g, "/").split("/").filter(Boolean);
+    for (const seg of segs) {
+      if (SENSITIVE_MEDIA_SUBTREE_SEGMENTS.has(seg.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (rootBase) {
+    const rel = path.relative(rootBase, targetPath);
+    if (checkSegments(rel)) return true;
+  }
+  return checkSegments(targetPath);
+}
+
+function sanitizeDispositionFilename(filePath: string): string {
+  const base = path.basename(filePath);
+  const cleaned = base
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\/:;*?<>|]/g, "_")
+    .trim();
+  return cleaned || "image";
+}
+
+function ifNoneMatchMatches(
+  ifNoneMatchHeader: string | undefined,
+  etag: string,
+): boolean {
+  if (!ifNoneMatchHeader) return false;
+  const normTarget = etag.replace(/^W\//i, "").trim();
+  for (const part of ifNoneMatchHeader.split(",")) {
+    const token = part.trim();
+    if (!token || token === "*") continue;
+    if (token === etag || token.replace(/^W\//i, "").trim() === normTarget) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSafeSvgBuffer(buf: Buffer): boolean {
+  if (buf.length < 4 || buf.includes(0)) return false;
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return false;
+  }
+  if (text.charCodeAt(0) === 0xfeff) {
+    text = text.slice(1);
+  }
+  const head = text.slice(0, 65_536);
+  if (/<!doctype\s+html/i.test(head) || /<html[\s>/]/i.test(head)) {
+    return false;
+  }
+  let idx = 0;
+  const len = head.length;
+  while (idx < len) {
+    while (idx < len && /\s/.test(head[idx]!)) idx += 1;
+    if (idx >= len) return false;
+    if (head.startsWith("<?", idx)) {
+      const end = head.indexOf("?>", idx + 2);
+      if (end < 0) return false;
+      idx = end + 2;
+      continue;
+    }
+    if (head.startsWith("<!--", idx)) {
+      const end = head.indexOf("-->", idx + 4);
+      if (end < 0) return false;
+      idx = end + 3;
+      continue;
+    }
+    if (/^<!doctype\b/i.test(head.slice(idx, idx + 12))) {
+      if (!/^<!doctype\s+svg(?:\s|>|\[)/i.test(head.slice(idx, idx + 32))) {
+        return false;
+      }
+      const bracketOpen = head.indexOf("[", idx);
+      const tagEnd = head.indexOf(">", idx);
+      if (tagEnd < 0) return false;
+      if (bracketOpen >= 0 && bracketOpen < tagEnd) {
+        const subsetEnd = head.indexOf("]>", bracketOpen);
+        if (subsetEnd < 0) return false;
+        idx = subsetEnd + 2;
+      } else {
+        idx = tagEnd + 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return /^<svg(?:\s|>|\/)/i.test(head.slice(idx, idx + 16));
+}
+
+function matchesExpectedImageMagic(ext: string, buf: Buffer): boolean {
+  switch (ext) {
+    case ".png":
+      return (
+        buf.length >= 8 &&
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a
+      );
+    case ".jpg":
+    case ".jpeg":
+      return (
+        buf.length >= 3 &&
+        buf[0] === 0xff &&
+        buf[1] === 0xd8 &&
+        buf[2] === 0xff
+      );
+    case ".gif": {
+      if (buf.length < 6) return false;
+      const hdr = buf.subarray(0, 6).toString("ascii");
+      return hdr === "GIF87a" || hdr === "GIF89a";
+    }
+    case ".webp":
+      return (
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buf.subarray(8, 12).toString("ascii") === "WEBP"
+      );
+    case ".ico":
+      return (
+        buf.length >= 4 &&
+        buf[0] === 0x00 &&
+        buf[1] === 0x00 &&
+        buf[2] === 0x01 &&
+        buf[3] === 0x00
+      );
+    case ".avif": {
+      if (buf.length < 12) return false;
+      if (buf.subarray(4, 8).toString("ascii") !== "ftyp") return false;
+      const brand = buf.subarray(8, 12).toString("ascii");
+      return brand === "avif" || brand === "avis" || brand === "mif1";
+    }
+    case ".svg":
+      return isSafeSvgBuffer(buf);
+    default:
+      return false;
+  }
+}
+
+async function verifyMediaFileContainment(
+  rootPath: string,
+  rootReal: string,
+  matchedRootBase: string,
+  targetPath: string,
+  maxBytes: number,
+): Promise<
+  | { status: "ok"; stat: fsSync.Stats; realPath: string }
+  | { status: "missing" | "forbidden" }
+  | { status: "too_large"; byteLength: number }
+> {
+  let rootLst: fsSync.Stats;
+  try {
+    rootLst = await fs.lstat(rootPath);
+  } catch (err) {
+    return isEnoentErr(err) ? { status: "missing" } : { status: "forbidden" };
+  }
+  if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) {
+    return { status: "forbidden" };
+  }
+
+  const rel = path.relative(matchedRootBase, targetPath);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    return { status: "forbidden" };
+  }
+
+  const segments = rel.split(/[\\/]+/).filter(Boolean);
+  if (segments.length === 0) {
+    return { status: "forbidden" };
+  }
+
+  let cur = matchedRootBase;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    if (seg === "." || seg === "..") {
+      return { status: "forbidden" };
+    }
+    cur = path.join(cur, seg);
+    let st: fsSync.Stats;
+    try {
+      st = await fs.lstat(cur);
+    } catch (err) {
+      return isEnoentErr(err) ? { status: "missing" } : { status: "forbidden" };
+    }
+    if (st.isSymbolicLink()) {
+      return { status: "forbidden" };
+    }
+    const isLast = i === segments.length - 1;
+    if (!isLast) {
+      if (!st.isDirectory()) {
+        return { status: "forbidden" };
+      }
+    } else {
+      if (!st.isFile()) {
+        return { status: "forbidden" };
+      }
+      if (st.size > maxBytes) {
+        return { status: "too_large", byteLength: st.size };
+      }
+      let realPath: string;
+      try {
+        realPath = await fs.realpath(cur);
+      } catch (err) {
+        return isEnoentErr(err)
+          ? { status: "missing" }
+          : { status: "forbidden" };
+      }
+      if (!pathMatchesRoot(realPath, rootReal)) {
+        return { status: "forbidden" };
+      }
+      if (hasSensitiveMediaSegment(realPath, rootReal)) {
+        return { status: "forbidden" };
+      }
+      return { status: "ok", stat: st, realPath };
+    }
+  }
+  return { status: "forbidden" };
+}
 
 export class TelemetryAggregator {
   readonly adapters: PassiveIdeAdapter[];
@@ -260,6 +822,7 @@ export class TelemetryAggregator {
       cachedAtMs: number;
     }
   >();
+  private readonly sessionMediaCache = new Map<string, SessionMediaCacheEntry>();
 
   private cacheSessionSnapshot(
     sessionId: string,
@@ -420,7 +983,43 @@ export class TelemetryAggregator {
   }
 
   ingest(rawItems: unknown[]): IngestResult {
-    return this.pushBus.ingest(rawItems);
+    const mediaById = new Map<string, MediaRef[]>();
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const obj = raw as Record<string, unknown>;
+      if (!Array.isArray(obj.mediaRefs) || obj.mediaRefs.length === 0) continue;
+      if (typeof obj.id !== "string" || !obj.id.trim()) continue;
+      const parsedRefs: MediaRef[] = [];
+      for (const item of obj.mediaRefs) {
+        const parsed = MediaRefSchema.safeParse(item);
+        if (parsed.success) {
+          parsedRefs.push(parsed.data);
+          if (parsedRefs.length >= MAX_MEDIA_REFS_PER_EVENT) break;
+        }
+      }
+      if (parsedRefs.length === 0) continue;
+      const sid =
+        typeof obj.sessionId === "string" && obj.sessionId.trim()
+          ? obj.sessionId
+          : "default";
+      mediaById.set(`${sid}\u0000${obj.id.trim()}`, parsedRefs);
+    }
+
+    const result = this.pushBus.ingest(rawItems);
+    const touched = new Set<string>();
+    for (const ev of result.events) {
+      const refs = mediaById.get(`${ev.sessionId}\u0000${ev.id}`);
+      if (refs && refs.length > 0) {
+        ev.mediaRefs = mergeMediaRefs(ev.mediaRefs, refs);
+        touched.add(ev.sessionId);
+      } else if (ev.mediaRefs && ev.mediaRefs.length > 0) {
+        touched.add(ev.sessionId);
+      }
+    }
+    for (const sid of touched) {
+      this.sessionMediaCache.delete(sid);
+    }
+    return result;
   }
 
   getCachedAgentUsage(
@@ -1019,6 +1618,15 @@ export class TelemetryAggregator {
         definitions: team?.definitions,
         modelContextWindows: team?.modelContextWindows,
       });
+      if (sessionId) {
+        const versionKey = this.computeMediaVersionKey(undefined, pushEvents);
+        this.indexSessionMediaFromEvents(
+          sessionId,
+          versionKey,
+          [...transcriptEvents, ...pushEvents],
+          pushWs,
+        );
+      }
       this.overlayBridgePromptsOnSnapshot(snap, filter);
       snap.definitions = team?.definitions ?? [];
       const teamRoster = extractTeamRosterForSession(team, explicitRoots);
@@ -1089,13 +1697,20 @@ export class TelemetryAggregator {
 
     const { evictedCount } = this.pushBus.getSessionEvictionMeta(target.sessionId);
     const nonPushEvents = [...passiveEvents, ...pushTranscriptEvents];
+    const allSessionEvents = [...nonPushEvents, ...pushEvents];
+    this.indexSessionMediaFromEvents(
+      target.sessionId,
+      this.computeMediaVersionKey(target, pushEvents),
+      allSessionEvents,
+      target.workspacePath,
+    );
     const evictedBeforeSlice = computeEvictedBeforeSlice(
       nonPushEvents,
       pushEvents,
       evictedCount,
     );
     const snapshot = buildSessionSnapshot(
-      [...nonPushEvents, ...pushEvents],
+      allSessionEvents,
       {
         sessionId: target.sessionId,
         ide: target.ide,
@@ -1589,6 +2204,568 @@ export class TelemetryAggregator {
     }).catch(() => []);
 
     return this.bodyStore.get(sessionId, eventId) ?? null;
+  }
+
+  private computeMediaVersionKey(
+    target: DiscoveredSession | undefined,
+    pushEvents: readonly EnrichedEvent[],
+  ): string {
+    const lastPushEpoch =
+      pushEvents.length > 0 ? pushEvents[pushEvents.length - 1]!.epoch : 0;
+    return `${target?.mtimeMs ?? 0}:${target?.filePath ?? ""}:${pushEvents.length}:${lastPushEpoch}`;
+  }
+
+  private indexSessionMediaFromEvents(
+    sessionId: string,
+    versionKey: string,
+    events: readonly EnrichedEvent[],
+    defaultWorkspacePath?: string,
+  ): Map<string, ObservedMediaEntry> {
+    const refsById = new Map<string, ObservedMediaEntry>();
+
+    const recordRef = (ref: MediaRef, wsHint?: string): void => {
+      if (!SESSION_MEDIA_ID_RE.test(ref.id)) return;
+      const existing = refsById.get(ref.id);
+      if (!existing) {
+        refsById.set(ref.id, { ref, workspacePath: wsHint });
+        return;
+      }
+      const prevRank = MEDIA_REF_STATUS_RANK[existing.ref.status] ?? 0;
+      const nextRank = MEDIA_REF_STATUS_RANK[ref.status] ?? 0;
+      const preferNext =
+        nextRank > prevRank ||
+        (nextRank === prevRank &&
+          Boolean(ref.normalizedPath) &&
+          !existing.ref.normalizedPath);
+      if (preferNext) {
+        refsById.set(ref.id, {
+          ref,
+          workspacePath: wsHint ?? existing.workspacePath,
+        });
+      } else if (!existing.workspacePath && wsHint) {
+        refsById.set(ref.id, {
+          ref: existing.ref,
+          workspacePath: wsHint,
+        });
+      }
+    };
+
+    for (const ev of events) {
+      const wsHint = ev.workspacePath ?? defaultWorkspacePath;
+      if (ev.mediaRefs && ev.mediaRefs.length > 0) {
+        for (const ref of ev.mediaRefs) {
+          recordRef(ref, wsHint);
+        }
+      }
+      if (
+        (ev.kind === "user_input" || ev.kind === "message") &&
+        (ev.bodyTruncated || !ev.mediaRefs || ev.mediaRefs.length === 0)
+      ) {
+        const bodyEntry = this.bodyStore.get(sessionId, ev.id);
+        if (bodyEntry?.body) {
+          const envRefs = extractMediaRefsFromEnvelopeText({
+            sessionId,
+            text: bodyEntry.body,
+            workspacePath: wsHint,
+          });
+          for (const ref of envRefs) {
+            recordRef(ref, wsHint);
+          }
+        }
+      }
+    }
+
+    if (sessionId) {
+      if (this.sessionMediaCache.has(sessionId)) {
+        this.sessionMediaCache.delete(sessionId);
+      }
+      this.sessionMediaCache.set(sessionId, { versionKey, refsById });
+      while (this.sessionMediaCache.size > MAX_LATEST_SNAPSHOTS) {
+        const oldest = this.sessionMediaCache.keys().next().value;
+        if (oldest === undefined) break;
+        this.sessionMediaCache.delete(oldest);
+      }
+    }
+    return refsById;
+  }
+
+  private async getObservedSessionMediaMap(
+    sessionId: string,
+    target: DiscoveredSession | undefined,
+    params: { ide?: string; project?: string; workspace?: string },
+  ): Promise<Map<string, ObservedMediaEntry>> {
+    const pushEvents = this.pushBus.getSessionEvents(sessionId);
+    const versionKey = this.computeMediaVersionKey(target, pushEvents);
+    const cached = this.sessionMediaCache.get(sessionId);
+    if (cached && cached.versionKey === versionKey) {
+      // Refresh LRU position
+      this.sessionMediaCache.delete(sessionId);
+      this.sessionMediaCache.set(sessionId, cached);
+      return cached.refsById;
+    }
+
+    let passiveEvents: EnrichedEvent[] = [];
+    if (target && target.filePath) {
+      const adapter = this.adapters.find((a) => a.ide === target.ide);
+      if (adapter) {
+        passiveEvents = await adapter
+          .parseSession(target, {
+            onFullBody: (eid, body) => {
+              this.bodyStore.set(target.sessionId, eid, body);
+            },
+          })
+          .catch(() => []);
+      }
+    }
+
+    const rawParamIde =
+      params.ide && params.ide !== "all" ? (params.ide as IdeSource) : undefined;
+    const pushIde = (target?.ide ??
+      pushEvents[0]?.ide ??
+      rawParamIde ??
+      "unknown") as IdeSource;
+    const pushWs =
+      target?.workspacePath ??
+      pushEvents.find((e) => e.workspacePath)?.workspacePath ??
+      params.workspace;
+    const pushProj =
+      target?.projectId ??
+      pushEvents.find((e) => e.projectId)?.projectId ??
+      params.project;
+    const isPassiveSession =
+      Boolean(target?.filePath) &&
+      path.basename(target!.filePath).toLowerCase() !== "telemetry.jsonl";
+
+    const pushTranscriptEvents = await this.loadPushTranscriptEvents(
+      sessionId,
+      {
+        excludeFilePath: target?.filePath,
+        workspacePath: pushWs,
+        trustedWorkspacePath: isPassiveSession
+          ? target!.workspacePath
+          : undefined,
+        projectId: pushProj,
+        ide: pushIde,
+      },
+    ).catch(() => [] as EnrichedEvent[]);
+
+    return this.indexSessionMediaFromEvents(
+      sessionId,
+      versionKey,
+      [...passiveEvents, ...pushTranscriptEvents, ...pushEvents],
+      pushWs,
+    );
+  }
+
+  async getSessionMedia(
+    options: GetSessionMediaOptions,
+  ): Promise<SessionMediaResult> {
+    const sessionId = options.sessionId?.trim();
+    const mediaId = options.mediaId?.trim();
+    if (
+      !sessionId ||
+      sessionId.includes("\u0000") ||
+      !mediaId ||
+      !SESSION_MEDIA_ID_RE.test(mediaId)
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        code: "MEDIA_BAD_REQUEST",
+        error: "Missing or invalid session or mediaId parameter",
+      };
+    }
+
+    const allowTempWorkspaces = options.allowTempWorkspaces !== false;
+    const isProtected = (wsPath: string): boolean => {
+      if (isExactTempRoot(wsPath)) return true;
+      if (!allowTempWorkspaces && isInsideOrEqualTempRoot(wsPath)) return true;
+      if (options.isProtectedWorkspace) {
+        return options.isProtectedWorkspace(wsPath);
+      }
+      return isProtectedMediaRootFallback(wsPath, allowTempWorkspaces);
+    };
+    const wsAuthCheck = options.isAuthorizedWorkspace;
+
+    const workspaceFilter = options.workspace?.trim() || undefined;
+    if (workspaceFilter) {
+      if (
+        isProtected(workspaceFilter) ||
+        (wsAuthCheck && !wsAuthCheck(workspaceFilter))
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          code: "MEDIA_FORBIDDEN",
+          error: "Forbidden workspace root",
+        };
+      }
+    }
+
+    const ideFilter =
+      options.ide?.trim() && options.ide.trim().toLowerCase() !== "all"
+        ? options.ide.trim()
+        : undefined;
+    const projectFilter =
+      options.project?.trim() && options.project.trim().toLowerCase() !== "all"
+        ? options.project.trim()
+        : undefined;
+
+    const sessions = await this.discoverSessions({
+      ide: ideFilter,
+      project: projectFilter,
+      workspace: workspaceFilter,
+      limit: 200,
+    });
+
+    let target = sessions.find((s) => s.sessionId === sessionId);
+    if (
+      !target &&
+      ideFilter &&
+      workspaceFilter &&
+      ideFilter.toLowerCase() !== "mcp"
+    ) {
+      const mcpScoped = await this.discoverSessions({
+        project: projectFilter,
+        workspace: workspaceFilter,
+        limit: 200,
+      });
+      target = mcpScoped.find(
+        (s) => s.sessionId === sessionId && s.ide === "mcp",
+      );
+    }
+
+    if (!target) {
+      return {
+        ok: false,
+        status: 404,
+        code: "MEDIA_MISSING",
+        error: "Session media not found",
+      };
+    }
+
+    const pushEvs = this.pushBus.getSessionEvents(sessionId);
+    const cachedSnap = this.latestSnapshots.get(sessionId)?.snapshot;
+    const targetWorkspaces = [
+      ...new Set([
+        ...(target.workspacePath ? [target.workspacePath] : []),
+        ...(target.workspaces ?? []),
+        ...(cachedSnap?.workspacePath ? [cachedSnap.workspacePath] : []),
+        ...pushEvs
+          .map((e) => e.workspacePath)
+          .filter((w): w is string => Boolean(w)),
+      ]),
+    ];
+
+    if (
+      wsAuthCheck &&
+      targetWorkspaces.length > 0 &&
+      !targetWorkspaces.every((w) => wsAuthCheck(w))
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        code: "MEDIA_FORBIDDEN",
+        error: "Media belongs to an unauthorized workspace",
+      };
+    }
+
+    const refsById = await this.getObservedSessionMediaMap(sessionId, target, {
+      ide: ideFilter,
+      project: projectFilter,
+      workspace: workspaceFilter,
+    });
+
+    const observed = refsById.get(mediaId);
+    if (!observed) {
+      return {
+        ok: false,
+        status: 404,
+        code: "MEDIA_MISSING",
+        error: "Session media not found",
+      };
+    }
+
+    let rawCandidate = observed.ref.normalizedPath ?? observed.ref.rawPath;
+    if (!rawCandidate || rawCandidate.includes("\u0000")) {
+      return {
+        ok: false,
+        status: 403,
+        code: "MEDIA_FORBIDDEN",
+        error: "Media path is outside allowed session roots",
+      };
+    }
+
+    const baseWs =
+      observed.workspacePath ??
+      target.workspacePath ??
+      target.workspaces[0];
+
+    if (/^file:/i.test(rawCandidate)) {
+      const decoded = normalizeMediaPath(rawCandidate, baseWs);
+      if (!decoded) {
+        return {
+          ok: false,
+          status: 403,
+          code: "MEDIA_FORBIDDEN",
+          error: "Media path is outside allowed session roots",
+        };
+      }
+      rawCandidate = decoded.normalizedPath;
+    }
+
+    // Build authorized containment roots for this session
+    const allowedRoots: AllowedMediaRoot[] = [];
+    const seenRootKeys = new Set<string>();
+    const tryAddRoot = async (
+      rawRoot: string,
+      opts?: { bypassProtectedCheck?: boolean },
+    ): Promise<void> => {
+      if (!rawRoot || rawRoot.includes("\u0000")) return;
+      if (!opts?.bypassProtectedCheck && isProtected(rawRoot)) return;
+      const isUnc = isUncMediaPath(rawRoot);
+      const absRoot = path.resolve(rawRoot);
+      try {
+        const lst = await fs.lstat(absRoot);
+        if (lst.isSymbolicLink() || !lst.isDirectory()) return;
+        const realPath = await fs.realpath(absRoot);
+        if (!opts?.bypassProtectedCheck && isProtected(realPath)) return;
+        const key = normalizeComparePath(realPath);
+        if (!key || seenRootKeys.has(key)) return;
+        seenRootKeys.add(key);
+        allowedRoots.push({ path: absRoot, realPath, isUnc });
+      } catch {
+        // Ignore missing/unreadable root
+      }
+    };
+
+    for (const ws of targetWorkspaces) {
+      if (wsAuthCheck && !wsAuthCheck(ws)) continue;
+      await tryAddRoot(ws);
+    }
+
+    if (
+      target.ide === "antigravity" &&
+      SAFE_ANTIGRAVITY_SESSION_ID_RE.test(sessionId) &&
+      sessionId !== "." &&
+      sessionId !== ".." &&
+      !sessionId.includes("..")
+    ) {
+      const agyAdapter = this.adapters.find(
+        (a): a is AntigravityAdapter => a instanceof AntigravityAdapter,
+      );
+      const brainDir = agyAdapter?.getBrainDir();
+      if (brainDir) {
+        try {
+          const brainLst = await fs.lstat(brainDir);
+          if (!brainLst.isSymbolicLink() && brainLst.isDirectory()) {
+            const brainReal = await fs.realpath(brainDir);
+            const sessionBrainDir = path.join(brainDir, sessionId);
+            const sessLst = await fs.lstat(sessionBrainDir);
+            if (!sessLst.isSymbolicLink() && sessLst.isDirectory()) {
+              const sessReal = await fs.realpath(sessionBrainDir);
+              if (
+                pathMatchesRoot(sessReal, brainReal) &&
+                normalizeComparePath(sessReal) !==
+                  normalizeComparePath(brainReal)
+              ) {
+                const key = normalizeComparePath(sessReal);
+                if (key && !seenRootKeys.has(key)) {
+                  seenRootKeys.add(key);
+                  allowedRoots.push({
+                    path: path.resolve(sessionBrainDir),
+                    realPath: sessReal,
+                    isUnc: false,
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Brain dir or session dir missing/unreadable
+        }
+      }
+    }
+
+    for (const extra of options.extraMediaRoots ?? []) {
+      await tryAddRoot(extra);
+    }
+
+    if (isUncMediaPath(rawCandidate)) {
+      const candPosix = rawCandidate.replace(/\\/g, "/");
+      const matchingUncRoot = allowedRoots.find(
+        (r) =>
+          r.isUnc &&
+          (pathMatchesRoot(candPosix, r.path) ||
+            pathMatchesRoot(candPosix, r.realPath)),
+      );
+      if (!matchingUncRoot) {
+        return {
+          ok: false,
+          status: 403,
+          code: "MEDIA_FORBIDDEN",
+          error: "Media path is outside allowed session roots",
+        };
+      }
+    }
+
+    const isAbsLike =
+      isUncMediaPath(rawCandidate) ||
+      /^[a-zA-Z]:[\\/]/.test(rawCandidate) ||
+      rawCandidate.startsWith("/");
+    let candidateAbs: string;
+    if (isAbsLike) {
+      candidateAbs = path.resolve(rawCandidate);
+    } else if (baseWs) {
+      candidateAbs = path.resolve(baseWs, rawCandidate);
+    } else {
+      return {
+        ok: false,
+        status: 404,
+        code: "MEDIA_MISSING",
+        error: "Session media path could not be resolved",
+      };
+    }
+
+    let matchedRoot: AllowedMediaRoot | undefined;
+    let matchedBase: string | undefined;
+    for (const root of allowedRoots) {
+      if (pathMatchesRoot(candidateAbs, root.path)) {
+        matchedRoot = root;
+        matchedBase = root.path;
+        break;
+      }
+      if (pathMatchesRoot(candidateAbs, root.realPath)) {
+        matchedRoot = root;
+        matchedBase = root.realPath;
+        break;
+      }
+    }
+
+    if (!matchedRoot || !matchedBase) {
+      return {
+        ok: false,
+        status: 403,
+        code: "MEDIA_FORBIDDEN",
+        error: "Media path is outside allowed session roots",
+      };
+    }
+
+    if (hasSensitiveMediaSegment(candidateAbs, matchedBase)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "MEDIA_FORBIDDEN",
+        error: "Access to sensitive subtree is forbidden",
+      };
+    }
+
+    const ext = path.extname(candidateAbs).toLowerCase();
+    const mimeType = SESSION_MEDIA_MIME_TYPES[ext];
+    if (!ext || !IMAGE_MEDIA_EXT_SET.has(ext) || !mimeType) {
+      return {
+        ok: false,
+        status: 415,
+        code: "MEDIA_INVALID_TYPE",
+        error: "Unsupported media type",
+      };
+    }
+
+    const maxBytes = options.maxBytes ?? MAX_SESSION_MEDIA_BYTES;
+    const containment = await verifyMediaFileContainment(
+      matchedRoot.path,
+      matchedRoot.realPath,
+      matchedBase,
+      candidateAbs,
+      maxBytes,
+    );
+    if (containment.status === "missing") {
+      return {
+        ok: false,
+        status: 404,
+        code: "MEDIA_MISSING",
+        error: "Session media file not found",
+      };
+    }
+    if (containment.status === "too_large") {
+      return {
+        ok: false,
+        status: 413,
+        code: "MEDIA_TOO_LARGE",
+        error: "Session media exceeds size limit",
+        byteLength: containment.byteLength,
+      };
+    }
+    if (containment.status !== "ok") {
+      return {
+        ok: false,
+        status: 403,
+        code: "MEDIA_FORBIDDEN",
+        error: "Media path failed containment verification",
+      };
+    }
+
+    const etag = `W/"${containment.stat.size}-${Math.trunc(containment.stat.mtimeMs)}"`;
+    const filename = sanitizeDispositionFilename(containment.realPath);
+
+    if (ifNoneMatchMatches(options.ifNoneMatch, etag)) {
+      return {
+        ok: true,
+        sessionId,
+        mediaId,
+        mimeType,
+        ext,
+        filename,
+        byteLength: containment.stat.size,
+        etag,
+        notModified: true,
+      };
+    }
+
+    let bytes: Buffer;
+    try {
+      bytes = await fs.readFile(containment.realPath);
+    } catch (err) {
+      return {
+        ok: false,
+        status: isEnoentErr(err) ? 404 : 403,
+        code: isEnoentErr(err) ? "MEDIA_MISSING" : "MEDIA_FORBIDDEN",
+        error: isEnoentErr(err)
+          ? "Session media file not found"
+          : "Unable to read session media file",
+      };
+    }
+
+    if (bytes.byteLength > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        code: "MEDIA_TOO_LARGE",
+        error: "Session media exceeds size limit",
+        byteLength: bytes.byteLength,
+      };
+    }
+
+    if (!matchesExpectedImageMagic(ext, bytes)) {
+      return {
+        ok: false,
+        status: 415,
+        code: "MEDIA_INVALID_TYPE",
+        error: "Media file contents do not match declared image type",
+      };
+    }
+
+    return {
+      ok: true,
+      sessionId,
+      mediaId,
+      mimeType,
+      ext,
+      filename,
+      byteLength: bytes.byteLength,
+      etag,
+      bytes,
+    };
   }
 }
 

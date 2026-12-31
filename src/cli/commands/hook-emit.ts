@@ -13,6 +13,14 @@ import {
   type ContextAdvisory,
 } from "../../telemetry/push-bus.js";
 import {
+  classifyMediaTool,
+  collectMediaSourcePaths,
+  extractMediaRefsFromEnvelopeText,
+  extractMediaRefsFromToolCall,
+  extractMediaRefsFromToolResult,
+  mergeMediaRefs,
+} from "../../telemetry/media.js";
+import {
   canonicalDedupToolName,
   cleanHumanSummary,
   computeDeterministicEventId,
@@ -30,6 +38,7 @@ import {
   toIsoUtc,
   unquoteArg,
   type EnrichedEvent,
+  type MediaRef,
   type PendingQuestionItem,
   type UsageDelta,
 } from "../../telemetry/types.js";
@@ -56,8 +65,11 @@ const EDIT_OR_WRITE_TOOLS = new Set([
   "notebookedit",
   "edit_file",
   "write_file",
+  "write_to_file",
   "apply_patch",
   "create",
+  "create_file",
+  "save_image",
   "str_replace",
   "edit/editfiles",
   "edit/createfile",
@@ -1693,6 +1705,82 @@ export async function runHookEmit(
     ...(usageDelta ? { _usageDelta: usageDelta } : {}),
   };
 
+  const normalizedWorkspacePath = normalizeWsPath(workspaceRoot);
+  let hookMediaRefs: MediaRef[] = [];
+  if (hookCanon === "preToolUse" && toolName) {
+    const mediaClass = classifyMediaTool(toolName, toolInput);
+    if (mediaClass !== "none") {
+      hookMediaRefs = extractMediaRefsFromToolCall({
+        sessionId,
+        toolName,
+        toolCallId,
+        args: toolInput,
+        workspacePath: normalizedWorkspacePath,
+        status:
+          mediaClass === "create" || mediaClass === "edit"
+            ? "pending"
+            : "ready",
+      });
+    }
+  } else if (
+    (hookCanon === "postToolUse" || hookCanon === "postToolUseFailure") &&
+    toolName
+  ) {
+    const mediaClass = classifyMediaTool(toolName, toolInput);
+    if (mediaClass !== "none") {
+      const argRefs = extractMediaRefsFromToolCall({
+        sessionId,
+        toolName,
+        toolCallId,
+        args: toolInput,
+        workspacePath: normalizedWorkspacePath,
+        status: isError ? "error" : "ready",
+      });
+      const sourcePaths = collectMediaSourcePaths(argRefs);
+      const resultText =
+        typeof toolResultRaw === "string"
+          ? toolResultRaw
+          : toolResultRaw !== undefined
+            ? (() => {
+                try {
+                  return JSON.stringify(toolResultRaw);
+                } catch {
+                  return String(toolResultRaw);
+                }
+              })()
+            : undefined;
+      const resRefs = extractMediaRefsFromToolResult({
+        sessionId,
+        toolName,
+        args: toolInput,
+        toolCallId,
+        resultText,
+        resultObj: toolResultRaw,
+        sourcePaths,
+        workspacePath: normalizedWorkspacePath,
+        isError,
+      });
+      const hasResolvedOutput = resRefs.some(
+        (r) => r.action === "created" || r.action === "edited",
+      );
+      const filteredArgRefs = hasResolvedOutput
+        ? argRefs.filter((r) => !r.id.startsWith("p_"))
+        : argRefs;
+      hookMediaRefs = mergeMediaRefs(filteredArgRefs, resRefs);
+    }
+  } else if (
+    (hookCanon === "userPromptSubmitted" ||
+      hookCanon === "userPromptTransformed") &&
+    rawPromptText !== undefined
+  ) {
+    hookMediaRefs = extractMediaRefsFromEnvelopeText({
+      sessionId,
+      text: rawPromptText,
+      workspacePath: normalizedWorkspacePath,
+      attachments: parsedPrompt?.meta?.attachments,
+    });
+  }
+
   const event: EnrichedEvent = {
     id: computeDeterministicEventId({
       ide,
@@ -1718,7 +1806,7 @@ export async function runHookEmit(
     ide,
     channel: "hook",
     sessionId,
-    workspacePath: normalizeWsPath(workspaceRoot),
+    workspacePath: normalizedWorkspacePath,
     projectId: manifest?.project.id,
     agentId,
     ...(agentLabel ? { agentLabel } : {}),
@@ -1731,6 +1819,7 @@ export async function runHookEmit(
     summary,
     status,
     isError,
+    ...(hookMediaRefs.length > 0 ? { mediaRefs: hookMediaRefs } : {}),
     ...(fullBodyText !== undefined ? { bodyLength: fullBodyText.length } : {}),
     ...(waitingReason && !denyReason ? { waitingReason } : {}),
     ...(usageDelta ? { usageDelta } : {}),

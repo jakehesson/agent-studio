@@ -39,6 +39,40 @@ export type NormalizedEventKind =
   | "board_mutation"
   | "assistant_turn_end";
 
+export type MediaRefAction =
+  | "created"
+  | "edited"
+  | "examined"
+  | "attached"
+  | "referenced";
+
+export type MediaRefSource =
+  | "tool_args"
+  | "tool_result"
+  | "attachment"
+  | "markdown";
+
+export type MediaRefStatus = "pending" | "ready" | "error";
+
+export interface MediaRef {
+  /** Opaque deterministic session-scoped ID: `m_<16-hex>` (or `p_<16-hex>` while pending without a path). */
+  id: string;
+  /** Original path or filename emitted by tool/envelope (never truncated by arg sanitizers). */
+  rawPath: string;
+  /** Canonical POSIX-normalized path used for intra-session dedup (optional when only ImageName is known). */
+  normalizedPath?: string;
+  /** Basename label shown in cards and chips. */
+  label: string;
+  action: MediaRefAction;
+  source: MediaRefSource;
+  status: MediaRefStatus;
+  /** Optional source image path when creating a derivative (`edit_image`, `generate_image` with `ImagePaths`). */
+  sourcePaths?: string[];
+  mimeType?: string;
+  toolName?: string;
+  toolCallId?: string;
+}
+
 export interface NormalizedEvent {
   id: string;
   mergeKey?: string;
@@ -61,6 +95,7 @@ export interface NormalizedEvent {
   bodyLength?: number;
   bodyTruncated?: boolean;
   payload?: Record<string, unknown>;
+  mediaRefs?: MediaRef[];
 }
 
 export type WorkCategoryId =

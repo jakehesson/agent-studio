@@ -39,6 +39,68 @@ export const EVENT_KINDS = [
 export const EventKindSchema = z.enum(EVENT_KINDS);
 export type EventKind = z.infer<typeof EventKindSchema>;
 
+export const IMAGE_MEDIA_EXTS = [
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".svg",
+  ".avif",
+  ".ico",
+] as const;
+
+export const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+};
+
+export const MediaRefActionSchema = z.enum([
+  "created",
+  "edited",
+  "examined",
+  "attached",
+  "referenced",
+]);
+export type MediaRefAction = z.infer<typeof MediaRefActionSchema>;
+
+export const MediaRefSourceSchema = z.enum([
+  "tool_args",
+  "tool_result",
+  "attachment",
+  "markdown",
+]);
+export type MediaRefSource = z.infer<typeof MediaRefSourceSchema>;
+
+export const MediaRefStatusSchema = z.enum(["pending", "ready", "error"]);
+export type MediaRefStatus = z.infer<typeof MediaRefStatusSchema>;
+
+export const MediaRefSchema = z.object({
+  /** Opaque deterministic session-scoped ID: `m_<16-hex>` (or `p_<16-hex>` while pending without a path). */
+  id: z.string().min(1).max(64),
+  /** Original path or filename emitted by tool/envelope (never truncated by arg sanitizers). */
+  rawPath: z.string().min(1).max(1024),
+  /** Canonical POSIX-normalized path used for intra-session dedup (optional when only ImageName is known). */
+  normalizedPath: z.string().max(1024).optional(),
+  /** Basename label shown in cards and chips. */
+  label: z.string().min(1).max(180),
+  action: MediaRefActionSchema,
+  source: MediaRefSourceSchema,
+  status: MediaRefStatusSchema.default("ready"),
+  /** Optional source image path when creating a derivative (`edit_image`, `generate_image` with `ImagePaths`). */
+  sourcePaths: z.array(z.string().max(1024)).max(8).optional(),
+  mimeType: z.string().max(64).optional(),
+  toolName: z.string().max(120).optional(),
+  toolCallId: z.string().max(200).optional(),
+});
+export type MediaRef = z.infer<typeof MediaRefSchema>;
+
 export const NormalizedEventSchema = z.object({
   id: z.string().min(1),
   ts: z.string().min(1),
@@ -54,6 +116,7 @@ export const NormalizedEventSchema = z.object({
   toolSignature: z.string().min(1).max(160).optional(),
   summary: z.string(),
   payload: z.record(z.string(), z.unknown()).optional(),
+  mediaRefs: z.array(MediaRefSchema).optional(),
   bodyLength: z.number().int().nonnegative().optional(),
   bodyTruncated: z.boolean().optional(),
 });

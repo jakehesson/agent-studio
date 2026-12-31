@@ -129,6 +129,33 @@ describe("S1-78 Token & Credit Count Breakdown", () => {
     assert.equal(gemCarbon.inputPer1M, 4);
     assert.equal(gemCarbon.outputPer1M, 20);
 
+    const claudeOpus56 = resolveModelPricing("claude-opus-5-6", "claude-code");
+    assert.equal(claudeOpus56.tier, "reasoning");
+    assert.equal(claudeOpus56.inputPer1M, 4);
+    assert.equal(claudeOpus56.outputPer1M, 20);
+
+    const claudeSonnet56 = resolveModelPricing("claude-sonnet-5.6", "copilot-vscode");
+    assert.equal(claudeSonnet56.tier, "balanced");
+    assert.equal(claudeSonnet56.inputPer1M, 2);
+    assert.equal(claudeSonnet56.premiumMultiplier, 1);
+
+    const claudeFable52 = resolveModelPricing("claude-fable-5-2", "claude-code");
+    assert.equal(claudeFable52.tier, "reasoning");
+    assert.equal(claudeFable52.inputPer1M, 8);
+    assert.equal(claudeFable52.outputPer1M, 40);
+
+    const gpt61Terra = resolveModelPricing("gpt-6.1-terra", "copilot-vscode");
+    assert.equal(gpt61Terra.tier, "balanced");
+    assert.equal(gpt61Terra.inputPer1M, 1);
+    assert.equal(gpt61Terra.outputPer1M, 5);
+    assert.equal(gpt61Terra.premiumMultiplier, 0.5);
+
+    const gpt6Luna = resolveModelPricing("gpt-6-luna", "copilot-vscode");
+    assert.equal(gpt6Luna.tier, "fast");
+    assert.equal(gpt6Luna.inputPer1M, 0.1);
+    assert.equal(gpt6Luna.outputPer1M, 0.5);
+    assert.equal(gpt6Luna.premiumMultiplier, 0);
+
     const claudeOpus55 = resolveModelPricing("claude-opus-5-5", "claude-code");
     assert.equal(claudeOpus55.tier, "reasoning");
     assert.equal(claudeOpus55.inputPer1M, 4);

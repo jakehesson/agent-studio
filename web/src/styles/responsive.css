@@ -15,6 +15,19 @@
   }
 }
 
+@container pane (inline-size < 520px) {
+  .media-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .media-gallery .gallery-tile:first-child {
+    grid-column: span 2;
+  }
+  .media-gallery .gallery-tile:first-child .artwork,
+  .media-gallery .gallery-tile:first-child .media-loading-stage {
+    aspect-ratio: 16 / 9;
+  }
+}
+
 @container pane (inline-size < 430px) {
   .summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -48,6 +61,17 @@
   .working-draft-card {
     max-width: 100%;
     width: 100%;
+  }
+
+  .bubble.inbound .media-card,
+  .bubble.inbound .media-skeleton:not(.is-tile),
+  .bubble.inbound .media-fallback:not(.is-tile),
+  .bubble.outbound .media-card,
+  .bubble.outbound .media-skeleton:not(.is-tile),
+  .bubble.outbound .media-fallback:not(.is-tile),
+  .bubble.inbound .media-gallery,
+  .bubble.outbound .media-gallery {
+    min-width: 0;
   }
 
   .tool-burst-row-text {
@@ -381,6 +405,17 @@
     width: 100%;
   }
 
+  .bubble.inbound .media-card,
+  .bubble.inbound .media-skeleton:not(.is-tile),
+  .bubble.inbound .media-fallback:not(.is-tile),
+  .bubble.outbound .media-card,
+  .bubble.outbound .media-skeleton:not(.is-tile),
+  .bubble.outbound .media-fallback:not(.is-tile),
+  .bubble.inbound .media-gallery,
+  .bubble.outbound .media-gallery {
+    min-width: 0;
+  }
+
   .tool-burst-row-text {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -402,6 +437,22 @@
 
   .pa-workspace {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .lb-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) auto;
+  }
+  .lb-meta {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    max-height: 36dvh;
+  }
+  .media-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .media-gallery .gallery-tile:first-child {
+    grid-column: span 2;
   }
 }
 
@@ -776,6 +827,17 @@
   .working-draft-card {
     max-width: 100%;
     width: 100%;
+  }
+
+  .bubble.inbound .media-card,
+  .bubble.inbound .media-skeleton:not(.is-tile),
+  .bubble.inbound .media-fallback:not(.is-tile),
+  .bubble.outbound .media-card,
+  .bubble.outbound .media-skeleton:not(.is-tile),
+  .bubble.outbound .media-fallback:not(.is-tile),
+  .bubble.inbound .media-gallery,
+  .bubble.outbound .media-gallery {
+    min-width: 0;
   }
 
   .drafts-stack[data-cover-expanded="false"] .working-draft-card:nth-of-type(n+3) {
@@ -1450,6 +1512,54 @@
   .reader-md {
     font-size: 13.5px;
   }
+
+  .bubble.inbound .media-card,
+  .bubble.inbound .media-skeleton:not(.is-tile),
+  .bubble.inbound .media-fallback:not(.is-tile),
+  .bubble.outbound .media-card,
+  .bubble.outbound .media-skeleton:not(.is-tile),
+  .bubble.outbound .media-fallback:not(.is-tile),
+  .bubble.inbound .media-gallery,
+  .bubble.outbound .media-gallery {
+    min-width: 0;
+  }
+
+  .media-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .media-gallery .gallery-tile:first-child {
+    grid-column: span 2;
+  }
+  dialog.media-lightbox-dialog,
+  dialog.lightbox {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+  }
+  .lb-head {
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    padding-inline: max(12px, env(safe-area-inset-left, 0px))
+      max(12px, env(safe-area-inset-right, 0px));
+  }
+  .lb-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) auto;
+  }
+  .lb-meta {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    max-height: 40dvh;
+    padding-inline: max(14px, env(safe-area-inset-left, 0px))
+      max(14px, env(safe-area-inset-right, 0px));
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+  .lb-kbd-hints {
+    display: none;
+  }
 }
 
 @media (horizontal-viewport-segments: 2) {
@@ -1472,6 +1582,18 @@
   }
   .reader-toc-drawer {
     display: none !important;
+  }
+  /* Dual-segment Lightbox: stage on left segment, metadata rail on right segment */
+  .lb-body {
+    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    grid-template-rows: minmax(0, 1fr);
+    gap: max(12px, calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)));
+  }
+  .lb-meta {
+    border-left: 1px solid var(--border);
+    border-top: 0;
+    max-height: none;
+    padding-inline: 14px max(14px, env(safe-area-inset-right, 0px));
   }
 }
 
@@ -1811,6 +1933,26 @@
   .pa-shell .as-select {
     font-size: max(1rem, 1em);
   }
+  .mini-btn,
+  .dedup-jump-btn,
+  .dedup-inspect-btn,
+  .lineage-jump,
+  .lb-cta,
+  .lb-nav-btn,
+  .derived-link,
+  .tool-badge-link,
+  dialog.media-lightbox-dialog button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .dedup-group-toggle,
+  .media-trigger {
+    min-block-size: 44px;
+    min-inline-size: 0;
+  }
+  .lb-kbd-hints {
+    display: none;
+  }
 }
 
 @media (max-width: 639px) and (pointer: coarse) {
@@ -1867,6 +2009,17 @@
   .bubble.outbound,
   .bubble.is-human,
   .bubble-route,
+  .media-card,
+  .gallery-tile,
+  .dedup-ref,
+  .dedup-group-toggle,
+  .media-skeleton,
+  .prov-tag,
+  .mini-btn,
+  .dedup-jump-btn,
+  .dedup-inspect-btn,
+  .lineage-jump,
+  dialog.media-lightbox-dialog,
   .working-draft-card,
   .draft-state-pill,
   .draft-active-line,
@@ -1887,6 +2040,24 @@
     color: CanvasText;
     border: 1px solid CanvasText;
   }
+  .dedup-ref.is-preexisting,
+  .media-fallback:not(.is-tile),
+  .tool-badge.is-deduped {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+  .media-fallback.is-tile {
+    background: Canvas;
+    color: CanvasText;
+    border: 0;
+  }
+  .media-trigger:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    position: relative;
+    z-index: 2;
+  }
   .thought-card::before,
   .tool-step-details::before {
     forced-color-adjust: none;
@@ -1904,6 +2075,12 @@
   .tool-burst-row.selected,
   .tool-badge-btn.is-expanded,
   .bubble.is-inspected,
+  .bubble.is-pulse,
+  .media-card.is-pulse,
+  .gallery-tile.is-pulse,
+  .media-fallback.is-pulse,
+  .media-skeleton.is-pulse,
+  .dedup-ref.is-pulse,
   .working-draft-card.is-inspected,
   .behind-bar[aria-expanded="true"],
   .subtle-toggle-pill[aria-pressed="true"],

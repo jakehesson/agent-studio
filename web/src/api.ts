@@ -1656,6 +1656,541 @@ export async function fetchEventBody(params: {
   }
 }
 
+/* ---------- Session Media LRU Cache & Serving Client ---------- */
+
+export type SessionMediaErrorCode =
+  | "MEDIA_BAD_REQUEST"
+  | "MEDIA_UNAUTHORIZED"
+  | "MEDIA_FORBIDDEN"
+  | "MEDIA_MISSING"
+  | "MEDIA_TOO_LARGE"
+  | "MEDIA_TOO_LARGE_FOR_MCP_APP"
+  | "MEDIA_INVALID_TYPE"
+  | "MEDIA_FETCH_ERROR"
+  | "NOT_FOUND";
+
+export interface SessionMediaFetchOptions {
+  sessionId: string;
+  mediaId: string;
+  versionTag?: string;
+  ide?: string;
+  project?: string;
+  workspace?: string;
+}
+
+export interface SessionMediaResult {
+  ok: boolean;
+  url?: string;
+  mimeType?: string;
+  byteLength?: number;
+  code?: SessionMediaErrorCode | string;
+  error?: string;
+  cached?: boolean;
+}
+
+interface SessionMediaCacheEntry {
+  key: string;
+  sessionId: string;
+  mediaId: string;
+  versionTag: string;
+  url: string;
+  isObjectUrl: boolean;
+  mimeType?: string;
+  byteLength: number;
+}
+
+interface SessionMediaNegativeEntry {
+  sessionId: string;
+  code: string;
+  error: string;
+  expiresAt: number;
+}
+
+export const SESSION_MEDIA_CACHE_MAX_ENTRIES = 64;
+export const SESSION_MEDIA_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+export const SESSION_MEDIA_NEGATIVE_TTL_MS = 20_000;
+const SESSION_MEDIA_NEGATIVE_MAX_ENTRIES = 256;
+const SAFE_DATA_IMAGE_URI_RE = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i;
+
+const sessionMediaCache = new Map<string, SessionMediaCacheEntry>();
+const sessionMediaNegativeCache = new Map<string, SessionMediaNegativeEntry>();
+const sessionMediaInFlight = new Map<string, Promise<SessionMediaResult>>();
+const sessionMediaEpochBySession = new Map<string, number>();
+let sessionMediaRevokeEpoch = 0;
+let sessionMediaGlobalEpoch = 0;
+let sessionMediaTotalBytes = 0;
+
+function makeSessionMediaCacheKey(
+  sessionId: string,
+  mediaId: string,
+  versionTag?: string
+): string {
+  return `${sessionId}\x1f${mediaId}\x1f${versionTag ?? ""}`;
+}
+
+function getSessionMediaEpoch(sessionId: string): number {
+  return Math.max(
+    sessionMediaGlobalEpoch,
+    sessionMediaEpochBySession.get(sessionId) ?? 0
+  );
+}
+
+function revokeEntryObjectUrl(entry: SessionMediaCacheEntry): void {
+  if (entry.isObjectUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    try {
+      URL.revokeObjectURL(entry.url);
+    } catch {
+      // Ignore revoke errors on invalid/non-browser URLs
+    }
+  }
+}
+
+function evictSessionMediaEntry(key: string, entry: SessionMediaCacheEntry): void {
+  sessionMediaCache.delete(key);
+  sessionMediaTotalBytes = Math.max(0, sessionMediaTotalBytes - entry.byteLength);
+  revokeEntryObjectUrl(entry);
+}
+
+function storeSessionMediaEntry(entry: SessionMediaCacheEntry): void {
+  // Replace any prior versionTag entries for the same (sessionId, mediaId)
+  for (const [k, existing] of sessionMediaCache.entries()) {
+    if (existing.sessionId === entry.sessionId && existing.mediaId === entry.mediaId) {
+      evictSessionMediaEntry(k, existing);
+    }
+  }
+  sessionMediaNegativeCache.delete(entry.key);
+
+  if (entry.byteLength <= SESSION_MEDIA_CACHE_MAX_BYTES) {
+    while (
+      sessionMediaCache.size >= SESSION_MEDIA_CACHE_MAX_ENTRIES ||
+      sessionMediaTotalBytes + entry.byteLength > SESSION_MEDIA_CACHE_MAX_BYTES
+    ) {
+      const oldestKey = sessionMediaCache.keys().next().value as string | undefined;
+      if (!oldestKey) break;
+      const oldest = sessionMediaCache.get(oldestKey);
+      if (!oldest) {
+        sessionMediaCache.delete(oldestKey);
+        continue;
+      }
+      evictSessionMediaEntry(oldestKey, oldest);
+    }
+    sessionMediaCache.set(entry.key, entry);
+    sessionMediaTotalBytes += entry.byteLength;
+  } else {
+    revokeEntryObjectUrl(entry);
+  }
+}
+
+function storeSessionMediaNegative(
+  key: string,
+  sessionId: string,
+  code: string,
+  error: string
+): void {
+  if (sessionMediaNegativeCache.size >= SESSION_MEDIA_NEGATIVE_MAX_ENTRIES) {
+    const oldestKey = sessionMediaNegativeCache.keys().next().value as string | undefined;
+    if (oldestKey) sessionMediaNegativeCache.delete(oldestKey);
+  }
+  sessionMediaNegativeCache.set(key, {
+    sessionId,
+    code,
+    error,
+    expiresAt: Date.now() + SESSION_MEDIA_NEGATIVE_TTL_MS,
+  });
+}
+
+export function describeSessionMediaError(code?: string, fallback?: string): string {
+  switch (code) {
+    case "MEDIA_MISSING":
+    case "NOT_FOUND":
+      return "File moved or removed from workspace";
+    case "MEDIA_FORBIDDEN":
+      return "Outside allowed workspace root";
+    case "MEDIA_TOO_LARGE":
+      return "Exceeds 10 MiB preview limit";
+    case "MEDIA_TOO_LARGE_FOR_MCP_APP":
+      return "Exceeds 2 MiB MCP App inline limit";
+    case "MEDIA_INVALID_TYPE":
+      return "Unsupported or invalid image";
+    case "MEDIA_UNAUTHORIZED":
+      return "Authentication required";
+    default:
+      return fallback?.trim() || "Preview unavailable";
+  }
+}
+
+export function getCachedSessionMediaResult(opts: {
+  sessionId: string;
+  mediaId: string;
+  versionTag?: string;
+}): SessionMediaResult | null {
+  if (!opts.sessionId || !opts.mediaId) return null;
+  const key = makeSessionMediaCacheKey(opts.sessionId, opts.mediaId, opts.versionTag);
+  const hit = sessionMediaCache.get(key);
+  if (hit) {
+    // Refresh LRU order
+    sessionMediaCache.delete(key);
+    sessionMediaCache.set(key, hit);
+    return {
+      ok: true,
+      url: hit.url,
+      mimeType: hit.mimeType,
+      byteLength: hit.byteLength,
+      cached: true,
+    };
+  }
+  const neg = sessionMediaNegativeCache.get(key);
+  if (neg) {
+    if (neg.expiresAt > Date.now()) {
+      return {
+        ok: false,
+        code: neg.code,
+        error: neg.error,
+        cached: true,
+      };
+    }
+    sessionMediaNegativeCache.delete(key);
+  }
+  return null;
+}
+
+export function getCachedSessionMediaUrl(opts: {
+  sessionId: string;
+  mediaId: string;
+  versionTag?: string;
+}): string | null {
+  const res = getCachedSessionMediaResult(opts);
+  return res?.ok && res.url ? res.url : null;
+}
+
+export function invalidateSessionMediaEntry(opts: {
+  sessionId: string;
+  mediaId: string;
+  versionTag?: string;
+  code?: string;
+  error?: string;
+}): void {
+  const sessionId = opts.sessionId.trim();
+  const mediaId = opts.mediaId.trim();
+  if (!sessionId || !mediaId) return;
+  const versionTag = opts.versionTag?.trim() ?? "";
+  const key = makeSessionMediaCacheKey(sessionId, mediaId, versionTag);
+  const existing = sessionMediaCache.get(key);
+  if (existing) {
+    evictSessionMediaEntry(key, existing);
+  }
+  const code = opts.code?.trim() || "MEDIA_INVALID_TYPE";
+  const error = describeSessionMediaError(code, opts.error);
+  storeSessionMediaNegative(key, sessionId, code, error);
+}
+
+export function revokeSessionMediaCache(sessionId?: string): void {
+  if (!sessionId) {
+    sessionMediaRevokeEpoch += 1;
+    sessionMediaGlobalEpoch = sessionMediaRevokeEpoch;
+    sessionMediaEpochBySession.clear();
+    for (const entry of sessionMediaCache.values()) {
+      revokeEntryObjectUrl(entry);
+    }
+    sessionMediaCache.clear();
+    sessionMediaNegativeCache.clear();
+    sessionMediaInFlight.clear();
+    sessionMediaTotalBytes = 0;
+    return;
+  }
+
+  sessionMediaRevokeEpoch += 1;
+  sessionMediaEpochBySession.set(sessionId, sessionMediaRevokeEpoch);
+  for (const [k, entry] of Array.from(sessionMediaCache.entries())) {
+    if (entry.sessionId === sessionId) {
+      evictSessionMediaEntry(k, entry);
+    }
+  }
+  for (const [k, neg] of Array.from(sessionMediaNegativeCache.entries())) {
+    if (neg.sessionId === sessionId) {
+      sessionMediaNegativeCache.delete(k);
+    }
+  }
+  const prefix = `${sessionId}\x1f`;
+  for (const k of Array.from(sessionMediaInFlight.keys())) {
+    if (k.startsWith(prefix)) {
+      sessionMediaInFlight.delete(k);
+    }
+  }
+}
+
+function mapHttpStatusToMediaCode(status: number): SessionMediaErrorCode {
+  switch (status) {
+    case 400:
+      return "MEDIA_BAD_REQUEST";
+    case 401:
+      return "MEDIA_UNAUTHORIZED";
+    case 403:
+      return "MEDIA_FORBIDDEN";
+    case 404:
+      return "MEDIA_MISSING";
+    case 413:
+      return "MEDIA_TOO_LARGE";
+    case 415:
+      return "MEDIA_INVALID_TYPE";
+    default:
+      return "MEDIA_FETCH_ERROR";
+  }
+}
+
+function isTerminalNegativeMediaCode(code: string): boolean {
+  return (
+    code === "MEDIA_BAD_REQUEST" ||
+    code === "MEDIA_FORBIDDEN" ||
+    code === "MEDIA_MISSING" ||
+    code === "MEDIA_TOO_LARGE" ||
+    code === "MEDIA_TOO_LARGE_FOR_MCP_APP" ||
+    code === "MEDIA_INVALID_TYPE" ||
+    code === "NOT_FOUND"
+  );
+}
+
+export async function fetchSessionMediaBlobUrl(
+  opts: SessionMediaFetchOptions
+): Promise<SessionMediaResult> {
+  const sessionId = opts.sessionId.trim();
+  const mediaId = opts.mediaId.trim();
+  const versionTag = opts.versionTag?.trim() ?? "";
+
+  if (!sessionId || !mediaId) {
+    return {
+      ok: false,
+      code: "MEDIA_BAD_REQUEST",
+      error: "Missing sessionId or mediaId",
+    };
+  }
+
+  const cached = getCachedSessionMediaResult({ sessionId, mediaId, versionTag });
+  if (cached) return cached;
+
+  const key = makeSessionMediaCacheKey(sessionId, mediaId, versionTag);
+  const existingPromise = sessionMediaInFlight.get(key);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const epochAtStart = getSessionMediaEpoch(sessionId);
+
+  let task: Promise<SessionMediaResult> | null = null;
+  task = (async (): Promise<SessionMediaResult> => {
+    try {
+      if (isMcpAppTransportActive()) {
+        const raw = await callMcpToolAllowStructuredError<Record<string, unknown>>(
+          "app_get_session_media",
+          {
+            sessionId,
+            session: sessionId,
+            mediaId,
+            ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+            project: mcpProjectArg(opts.project),
+            workspace: opts.workspace,
+          }
+        );
+
+        if (raw.ok === false) {
+          const code =
+            typeof raw.code === "string" && raw.code.trim()
+              ? raw.code.trim()
+              : "MEDIA_MISSING";
+          const error = describeSessionMediaError(
+            code,
+            typeof raw.error === "string" ? raw.error : undefined
+          );
+          if (epochAtStart === getSessionMediaEpoch(sessionId) && isTerminalNegativeMediaCode(code)) {
+            storeSessionMediaNegative(key, sessionId, code, error);
+          }
+          return {
+            ok: false,
+            code,
+            error,
+            ...(typeof raw.byteLength === "number" ? { byteLength: raw.byteLength } : {}),
+            ...(typeof raw.bytes === "number" ? { byteLength: raw.bytes } : {}),
+          };
+        }
+
+        const rawUri =
+          typeof raw.dataUrl === "string"
+            ? raw.dataUrl
+            : typeof raw.dataUri === "string"
+              ? raw.dataUri
+              : "";
+        if (!rawUri || !SAFE_DATA_IMAGE_URI_RE.test(rawUri)) {
+          const code = "MEDIA_INVALID_TYPE";
+          const error = describeSessionMediaError(code);
+          if (epochAtStart === getSessionMediaEpoch(sessionId)) {
+            storeSessionMediaNegative(key, sessionId, code, error);
+          }
+          return { ok: false, code, error };
+        }
+
+        const byteLength =
+          typeof raw.byteLength === "number" && Number.isFinite(raw.byteLength)
+            ? raw.byteLength
+            : typeof raw.bytes === "number" && Number.isFinite(raw.bytes)
+              ? raw.bytes
+              : rawUri.length;
+        const mimeType = typeof raw.mimeType === "string" ? raw.mimeType : undefined;
+
+        if (epochAtStart === getSessionMediaEpoch(sessionId)) {
+          storeSessionMediaEntry({
+            key,
+            sessionId,
+            mediaId,
+            versionTag,
+            url: rawUri,
+            isObjectUrl: false,
+            mimeType,
+            byteLength,
+          });
+        }
+        return {
+          ok: true,
+          url: rawUri,
+          mimeType,
+          byteLength,
+          cached: false,
+        };
+      }
+
+      const url = `/api/session-media${qs({
+        session: sessionId,
+        mediaId,
+        ide: opts.ide && opts.ide !== "all" ? opts.ide : undefined,
+        project: opts.project || undefined,
+        workspace: opts.workspace || undefined,
+        v: versionTag || undefined,
+      })}`;
+
+      const res = await fetch(url, {
+        method: "GET",
+        cache: "no-cache",
+        headers: withStudioAuthHeaders({ Accept: "image/*, application/json" }),
+      });
+
+      if (res.status === 401) {
+        clearStudioAuthToken();
+        notifyStudioAuthRequired();
+        return {
+          ok: false,
+          code: "MEDIA_UNAUTHORIZED",
+          error: describeSessionMediaError("MEDIA_UNAUTHORIZED"),
+        };
+      }
+
+      if (!res.ok) {
+        let code: string = mapHttpStatusToMediaCode(res.status);
+        let serverMsg: string | undefined;
+        const ct = (res.headers.get("Content-Type") ?? "").toLowerCase();
+        if (ct.includes("application/json")) {
+          try {
+            const parsed = asRecord(await res.json());
+            if (typeof parsed.code === "string" && parsed.code.trim()) {
+              code = parsed.code.trim();
+            }
+            if (typeof parsed.error === "string" && parsed.error.trim()) {
+              serverMsg = parsed.error.trim();
+            }
+          } catch {
+            // Ignore malformed error JSON
+          }
+        }
+        const error = describeSessionMediaError(code, serverMsg);
+        if (
+          epochAtStart === getSessionMediaEpoch(sessionId) &&
+          (isTerminalNegativeMediaCode(code) ||
+            res.status === 400 ||
+            res.status === 403 ||
+            res.status === 404 ||
+            res.status === 413 ||
+            res.status === 415)
+        ) {
+          storeSessionMediaNegative(key, sessionId, code, error);
+        }
+        return { ok: false, code, error };
+      }
+
+      const blob = await res.blob();
+      if (!blob || blob.size <= 0) {
+        const code = "MEDIA_INVALID_TYPE";
+        const error = describeSessionMediaError(code);
+        if (epochAtStart === getSessionMediaEpoch(sessionId)) {
+          storeSessionMediaNegative(key, sessionId, code, error);
+        }
+        return { ok: false, code, error };
+      }
+
+      if (blob.size > SESSION_MEDIA_CACHE_MAX_BYTES) {
+        const code = "MEDIA_TOO_LARGE";
+        const error = describeSessionMediaError(code);
+        if (epochAtStart === getSessionMediaEpoch(sessionId)) {
+          storeSessionMediaNegative(key, sessionId, code, error);
+        }
+        return { ok: false, code, error };
+      }
+
+      const mimeType = blob.type || res.headers.get("Content-Type") || undefined;
+      if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+        return {
+          ok: false,
+          code: "MEDIA_FETCH_ERROR",
+          error: "Object URL creation is unavailable in this environment",
+        };
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      if (epochAtStart !== getSessionMediaEpoch(sessionId)) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // Ignore
+        }
+        return {
+          ok: false,
+          code: "MEDIA_FETCH_ERROR",
+          error: "Session media cache was reset",
+        };
+      }
+
+      storeSessionMediaEntry({
+        key,
+        sessionId,
+        mediaId,
+        versionTag,
+        url: blobUrl,
+        isObjectUrl: true,
+        mimeType,
+        byteLength: blob.size,
+      });
+
+      return {
+        ok: true,
+        url: blobUrl,
+        mimeType,
+        byteLength: blob.size,
+        cached: false,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        code: "MEDIA_FETCH_ERROR",
+        error: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      if (sessionMediaInFlight.get(key) === task) {
+        sessionMediaInFlight.delete(key);
+      }
+    }
+  })();
+
+  sessionMediaInFlight.set(key, task);
+  return task;
+}
+
 const UNSAFE_DICT_KEYS = new Set([
   "__proto__",
   "constructor",

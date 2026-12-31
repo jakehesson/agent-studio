@@ -2,8 +2,14 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getAgentStudioHome, listProjects } from "../board/registry.js";
-import { NormalizedEventSchema, type IdeSource } from "../schema/telemetry.js";
+import {
+  MediaRefSchema,
+  NormalizedEventSchema,
+  type IdeSource,
+  type MediaRef,
+} from "../schema/telemetry.js";
 import { defaultEventBodyStore, type EventBodyStore } from "./body-store.js";
+import { MAX_MEDIA_REFS_PER_EVENT } from "./media.js";
 import {
   MAX_TELEMETRY_TRANSCRIPT_BYTES,
   redactJsonValue,
@@ -316,6 +322,21 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
     computedBodyTruncated ??= full.length > inline.length;
   }
 
+  let mediaRefs: MediaRef[] | undefined;
+  if (Array.isArray(obj.mediaRefs) && obj.mediaRefs.length > 0) {
+    const parsedRefs: MediaRef[] = [];
+    for (const item of obj.mediaRefs) {
+      const parsed = MediaRefSchema.safeParse(item);
+      if (parsed.success) {
+        parsedRefs.push(parsed.data);
+        if (parsedRefs.length >= MAX_MEDIA_REFS_PER_EVENT) break;
+      }
+    }
+    if (parsedRefs.length > 0) {
+      mediaRefs = parsedRefs;
+    }
+  }
+
   const validated = NormalizedEventSchema.parse({
     id,
     ts,
@@ -343,6 +364,7 @@ export function coerceToEnrichedEvent(raw: unknown): EnrichedEvent {
     ...(toolSignature ? { toolSignature } : {}),
     summary,
     payload: sanitizedPayload,
+    ...(mediaRefs ? { mediaRefs } : {}),
     ...(computedBodyLength !== undefined
       ? { bodyLength: computedBodyLength }
       : {}),

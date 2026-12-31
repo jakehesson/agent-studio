@@ -3397,3 +3397,112 @@ body {
   --status-err-fg: #9f1239; --status-err-bg: #fff1f2; --status-err-border: #fda4af;
   --status-idle-fg: #475569; --status-idle-bg: #f1f5f9; --status-idle-border: #cbd5e1;
 }
+
+/* Inline Image Previews & Lightbox Light Mode Parity */
+:where(:root[data-theme="light"]) .media-card,
+:where(:root[data-theme="light"]) .gallery-tile,
+:where(:root[data-theme="light"]) .media-skeleton,
+:where(:root[data-theme="light"]) .media-fallback {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+}
+
+:where(:root[data-theme="light"]) .media-trigger,
+:where(:root[data-theme="light"]) .media-trigger .artwork-clamp,
+:where(:root[data-theme="light"]) .media-trigger .artwork,
+:where(:root[data-theme="light"]) .media-loading-stage,
+:where(:root[data-theme="light"]) .lb-stage-wrap {
+  background-color: var(--panel-2);
+}
+
+:where(:root[data-theme="light"]) .media-meta,
+:where(:root[data-theme="light"]) .gallery-tile-cap {
+  background: var(--panel);
+  border-top-color: var(--border);
+}
+
+:where(:root[data-theme="light"]) .lineage-bar,
+:where(:root[data-theme="light"]) .dedup-ref,
+:where(:root[data-theme="light"]) .dedup-group-toggle {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:where(:root[data-theme="light"]) .dedup-ref.is-preexisting {
+  background: var(--panel-2);
+}
+
+:where(:root[data-theme="light"]) .mini-btn,
+:where(:root[data-theme="light"]) .dedup-inspect-btn,
+:where(:root[data-theme="light"]) .lineage-jump,
+:where(:root[data-theme="light"]) .lb-nav-btn {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .mini-btn:hover,
+:root[data-theme="light"] .lineage-jump:hover,
+:root[data-theme="light"] .lb-nav-btn:hover {
+  border-color: #059669;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .mini-btn[data-copied="true"],
+:root[data-theme="light"] .mini-btn.copied {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .lineage-jump.is-update {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+:root[data-theme="light"] .dedup-ref.is-updated {
+  border-color: #d97706;
+}
+
+:root[data-theme="light"] .dedup-inspect-btn:hover {
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .prov-tag,
+:root[data-theme="light"] .dedup-jump-btn,
+:root[data-theme="light"] .lb-cta {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+:root[data-theme="light"] .prov-tag.is-derived,
+:root[data-theme="light"] .derived-link {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .prov-tag.is-derived {
+  background: #f0f9ff;
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] dialog.media-lightbox-dialog,
+:root[data-theme="light"] dialog.lightbox {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .lb-head,
+:root[data-theme="light"] .lb-meta {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .tall-fade {
+  background: linear-gradient(to bottom, transparent, var(--panel-2));
+}

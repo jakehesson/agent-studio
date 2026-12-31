@@ -5,6 +5,32 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] - 2026-12-31
+
+### Added
+- **Inline Image Previews on Initial Creation in Messages (`S1-197`–`S1-202`):**
+  - Added pure Layer 0 image media contract (`MediaRefSchema`, `IMAGE_MEDIA_EXTS`, `IMAGE_MIME_BY_EXT`) in `src/schema/telemetry.ts` and pre-truncation `mediaRefs` extraction (`src/telemetry/media.ts`, `src/telemetry/normalizer.ts`, `src/telemetry/push-bus.ts`) across **Antigravity**, **Claude Code**, **VS Code Copilot**, and `hook-emit` (`src/cli/commands/hook-emit.ts`), preserving full paths prior to 200/300/400-char arg/output sanitizers and merging across hook/passive channels.
+  - Added pure `deriveMediaLedger` & `groupBubbleMediaCards` / `groupBubbleMediaChips` (`web/src/state/mediaLedger.ts`) implementing **Card + Examine Lineage** create-once deduplication: newly created images render an inline `16:9` media card once inside the creating agent's bubble with bi-directional `Examined by` lineage chips, subsequent examinations render compact non-duplicating `↑ Jump` + `↗` Lightbox chips, pre-existing repo images stay chip-only with dashed `Preview ↗` triggers, and multi-image batches render a 3-tile + `+N` overflow gallery (with `16:9` `tool_start` pending skeletons, graceful missing-file fallbacks, and tall-image `Expand full height` clamping).
+  - Added native `<dialog closedby="any">` **`MediaLightbox`** (`web/src/components/MediaLightbox.ts`) with multi-slide carousel navigation, actual-size zoom toggle, copyable path & creation metadata, `Jump to message` / `Examined by` lineage navigation, and **Web Studio + SEP-1865 MCP App** light/dark parity (`web/src/styles/{studio,responsive,mcp-app-theme}.css`), plus bounded LRU `blob:` URL caching and flicker-free SSE DOM patching in `web/src/api.ts`, `web/src/components/ActivityFeed.ts`, and `web/src/views/LiveStudio.ts`.
+  - Added **`app_get_session_media`** MCP App tool (`src/mcp/server.ts`, `MAX_MCP_APP_MEDIA_BYTES = 2 MiB` base64 `data:` bridge) and unit test suites (`tests/unit/{media-extraction,media-ledger,session-media-endpoint}.test.ts`).
+
+### Changed
+- **Model Index Audit & Pricing Catalog Alignment (`2026-12-31`):**
+  - Audited Layer 0/2 model catalogs (`src/schema/model-index.ts`, `.agent-team/model-index.json`, `src/models/{defaults,pricing}.ts`, `web/src/components/ModelIndexEvidence.ts`, and compiled IDE outputs) and added **`claude-opus-5.6`**, **`claude-sonnet-5.6`**, **`claude-fable-5.2`**, **`gpt-6.1-terra`**, and **`gpt-6-luna`**, updated Copilot `balanced`/`reasoning` primaries (`claude-sonnet-5.6` / `claude-opus-5.6`), and aligned pricing & evidence parity (`tests/unit/model-routing.test.ts`).
+- **Retrospective Workflow Guardrails & Compiled IDE Sync:**
+  - Updated `.agent-team/agents/{orchestrator,ux-designer,frontend-engineer,backend-engineer}.md` per session retrospective `6273951a` to forward `context_pool` diff/line-range digests into UX audits, enforce `container-type: inline-size` shrink-to-fit protection, avoid invalid Vite `--logLevel` flags, and verify `tests/unit/mcp-stdio.test.ts` `tools/list` parity (`107` compiled files in sync across Antigravity, Claude Code, and VS Code Copilot).
+- **Documentation, Media Refresh & SemVer Lockstep:**
+  - Updated `README.md` (`0.41.0` badge, Inline Image Previews capability summary, and spec index), refreshed sanitized `docs/media/{live-studio,foldable-unfolded,foldable-cover}.png` screenshots showcasing Messages inline image cards and deduped examine chips, and bumped `0.41.0` across `package.json`, `web/package.json`, `extension/package.json`, `src/mcp/server.ts`, `extension/src/mcpProvider.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `SECURITY.md` (`0.41.x`).
+
+### Fixed
+- **Outbound Bubble Shrinking, Light Mode Specificity, Lightbox Zoom Scroll & SSE Focus Recovery:**
+  - Protected outbound human/agent message bubbles against `container-type: inline-size` zero-width shrinking, fixed `:where(:root[data-theme="light"])` CSS specificity in `web/src/styles/mcp-app-theme.css`, fixed Lightbox zoomed-image overflow scrolling and keyboard/SSE focus recovery in `web/src/components/MediaLightbox.ts` and `web/src/components/ActivityFeed.ts`.
+  - **`BUG-72` & `BUG-74`:** Added `app_get_session_media` to `tests/unit/mcp-stdio.test.ts` expected MCP tool list and aligned `.agent-team/agents/ux-designer.md` CSP guardrail phrasing with `src/templates/prompts.ts` (`TR-185`, `TR-187`).
+
+### Security
+- **Authenticated & Root-Contained Session Media Endpoint (`GET /api/session-media`):**
+  - Added Bearer-authenticated `GET /api/session-media` (`src/server/http-server.ts`, `src/telemetry/index.ts`) resolving opaque `mediaId` tokens via an indexed session-media registry with `assertContainedRegularEntry` symlink/root containment, sensitive-file denylist checks (`.env*`, `.pem`, `.key`, `id_rsa`, credentials), magic-byte validation, `X-Content-Type-Options: nosniff`, `sandbox` CSP for `.svg` responses, `ETag` / `If-None-Match` (`304`) caching, and strict `embed=1` host-IDE + workspace scoping.
+
 ## [0.40.0] - 2026-12-28
 
 ### Added

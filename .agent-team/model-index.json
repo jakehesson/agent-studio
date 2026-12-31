@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-28T00:00:00.000Z",
+  "updatedAt": "2026-12-31T00:00:00.000Z",
   "updatedBy": "user",
   "notes": "Workspace Agent Studio model index (.agent-team/model-index.json). Agents and Web Studio may update tier bindings, role recommendations, and catalog metadata deterministically.",
   "selectionPriority": [
@@ -379,7 +379,7 @@
           "contextWindow": 1000000,
           "available": true,
           "source": "built-in",
-          "notes": "Tracks latest Claude Sonnet family (Claude Sonnet 5.5, 1M context)."
+          "notes": "Tracks latest Claude Sonnet family (Claude Sonnet 5.6, 1M context)."
         },
         {
           "id": "opus",
@@ -397,7 +397,63 @@
           "contextWindow": 1000000,
           "available": true,
           "source": "built-in",
-          "notes": "Tracks latest Claude Opus family (Claude Opus 5.5, 1M context)."
+          "notes": "Tracks latest Claude Opus family (Claude Opus 5.6, 1M context)."
+        },
+        {
+          "id": "claude-opus-5-6",
+          "label": "Claude Opus 5.6",
+          "vendor": "anthropic",
+          "family": "opus",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 108,
+          "speedRank": 52,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-fable-5-2",
+          "label": "Claude Fable 5.2",
+          "vendor": "anthropic",
+          "family": "fable",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 106,
+          "speedRank": 45,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-sonnet-5-6",
+          "label": "Claude Sonnet 5.6",
+          "vendor": "anthropic",
+          "family": "sonnet",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "accuracyRank": 98,
+          "speedRank": 76,
+          "available": true,
+          "source": "built-in"
         },
         {
           "id": "claude-opus-5-5",
@@ -465,6 +521,7 @@
           "fallback": [
             "gemini-4-hydrogen",
             "claude-haiku-5.5",
+            "gpt-6-luna",
             "gemini-3-flash",
             "mai-code-2-flash",
             "gpt-5-mini"
@@ -473,20 +530,22 @@
           "notes": "Emits model-policy: preferred unless policy is pinned; omitted on defer-to-host for Fusion/Auto."
         },
         "balanced": {
-          "primary": "claude-sonnet-5.5",
+          "primary": "claude-sonnet-5.6",
           "fallback": [
+            "claude-sonnet-5.6",
             "claude-sonnet-5.5",
             "gemini-4-helium",
             "gpt-6.2-sol",
-            "claude-sonnet-4.6",
+            "gpt-6.1-terra",
             "gpt-5.4"
           ],
           "omitOnDefer": true,
           "notes": "Emits model-policy: preferred unless policy is pinned; omitted on defer-to-host for Fusion/Auto."
         },
         "reasoning": {
-          "primary": "claude-opus-5.5",
+          "primary": "claude-opus-5.6",
           "fallback": [
+            "claude-opus-5.6",
             "claude-opus-5.5",
             "gemini-4-carbon",
             "gemini-4-neon",
@@ -498,6 +557,46 @@
         }
       },
       "catalog": [
+        {
+          "id": "claude-opus-5.6",
+          "label": "Claude Opus 5.6",
+          "vendor": "copilot",
+          "family": "claude-opus-5.6",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 3,
+          "accuracyRank": 108,
+          "speedRank": 52,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "claude-fable-5.2",
+          "label": "Claude Fable 5.2",
+          "vendor": "copilot",
+          "family": "claude-fable-5.2",
+          "tier": "reasoning",
+          "capabilities": [
+            "reasoning",
+            "coding",
+            "orchestration",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 5,
+          "accuracyRank": 106,
+          "speedRank": 45,
+          "available": true,
+          "source": "built-in"
+        },
         {
           "id": "claude-opus-5.5",
           "label": "Claude Opus 5.5",
@@ -636,6 +735,25 @@
           "source": "built-in"
         },
         {
+          "id": "claude-sonnet-5.6",
+          "label": "Claude Sonnet 5.6",
+          "vendor": "copilot",
+          "family": "claude-sonnet-5.6",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 1,
+          "accuracyRank": 98,
+          "speedRank": 76,
+          "available": true,
+          "source": "built-in"
+        },
+        {
           "id": "claude-sonnet-5.5",
           "label": "Claude Sonnet 5.5",
           "vendor": "copilot",
@@ -689,6 +807,25 @@
           "premiumMultiplier": 1,
           "accuracyRank": 92,
           "speedRank": 74,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "label": "GPT-6.1 Terra",
+          "vendor": "copilot",
+          "family": "gpt-6.1-terra",
+          "tier": "balanced",
+          "capabilities": [
+            "coding",
+            "reasoning",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 0.5,
+          "accuracyRank": 89,
+          "speedRank": 80,
           "available": true,
           "source": "built-in"
         },
@@ -800,6 +937,25 @@
           "premiumMultiplier": 0.33,
           "accuracyRank": 80,
           "speedRank": 95,
+          "available": true,
+          "source": "built-in"
+        },
+        {
+          "id": "gpt-6-luna",
+          "label": "GPT-6 Luna",
+          "vendor": "copilot",
+          "family": "gpt-6-luna",
+          "tier": "fast",
+          "capabilities": [
+            "fast",
+            "coding",
+            "multimodal",
+            "long-context"
+          ],
+          "contextWindow": 1000000,
+          "premiumMultiplier": 0,
+          "accuracyRank": 79,
+          "speedRank": 93,
           "available": true,
           "source": "built-in"
         },

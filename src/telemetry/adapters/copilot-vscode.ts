@@ -12,6 +12,13 @@ import {
   redactSecrets,
 } from "../redact.js";
 import {
+  classifyMediaTool,
+  collectMediaSourcePaths,
+  extractMediaRefsFromEnvelopeText,
+  extractMediaRefsFromToolCall,
+  extractMediaRefsFromToolResult,
+} from "../media.js";
+import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -37,6 +44,7 @@ import {
   type AgentStatus,
   type DiscoveredSession,
   type EnrichedEvent,
+  type MediaRef,
   type ParseSessionOptions,
   type PassiveIdeAdapter,
   type PendingQuestionItem,
@@ -2100,6 +2108,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         agentId: string;
         isAskTool?: boolean;
         questionPrompt?: string;
+        mediaSourcePaths?: string[];
       }
     >();
     const subagentIdByCallId = new Map<
@@ -2363,6 +2372,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         overrideAgentId?: string;
         overrideAgentLabel?: string;
         overrideParentAgentId?: string;
+        mediaRefs?: MediaRef[];
       }): void => {
         const safeSummary = redactSecrets(input.summary);
         const safePayload = input.payload
@@ -2426,6 +2436,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           targetAgentId: input.targetAgentId,
           summary: safeSummary,
           payload: safePayload,
+          ...(input.mediaRefs && input.mediaRefs.length > 0
+            ? { mediaRefs: input.mediaRefs }
+            : {}),
           ...(bodyLength !== undefined ? { bodyLength } : {}),
           ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
           status: input.status,
@@ -2466,12 +2479,21 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           acc.currTurnChars += txt.length;
           const parsed = parseMessageEnvelope(txt);
           const cleanBody = parsed.body.trim();
+          const inputMediaRefs = extractMediaRefsFromEnvelopeText({
+            sessionId,
+            text: txt,
+            workspacePath,
+            attachments: parsed.meta?.attachments,
+          });
           if (cleanBody) {
             const inlineBody = cleanBody.slice(0, 1400);
             if (agentId !== "root") {
               emit({
                 kind: "thinking_start",
                 summary: cleanHumanSummary(cleanBody, 130) || "Starting task…",
+                ...(inputMediaRefs.length > 0
+                  ? { mediaRefs: inputMediaRefs }
+                  : {}),
                 payload: {
                   body: inlineBody,
                   prompt: inlineBody,
@@ -2485,6 +2507,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 kind: "user_input",
                 targetAgentId: agentId,
                 summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                ...(inputMediaRefs.length > 0
+                  ? { mediaRefs: inputMediaRefs }
+                  : {}),
                 payload: {
                   body: inlineBody,
                   prompt: inlineBody,
@@ -2700,12 +2725,33 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         const toolSignature = computeToolSignature(tname, args, {
           workspaceRoot: workspacePath,
         });
+        const mediaClass =
+          !isAskTool && !isMsgTool ? classifyMediaTool(tname, args) : "none";
+        const toolMediaRefs =
+          mediaClass !== "none"
+            ? extractMediaRefsFromToolCall({
+                sessionId,
+                toolName: tname,
+                toolCallId: callId,
+                args,
+                workspacePath,
+                status:
+                  mediaClass === "create" || mediaClass === "edit"
+                    ? "pending"
+                    : "ready",
+              })
+            : [];
+        const mediaSourcePaths =
+          toolMediaRefs.length > 0
+            ? collectMediaSourcePaths(toolMediaRefs)
+            : [];
         toolSummaryMap.set(callId, {
           toolName: tname,
           ...(toolSignature ? { toolSignature } : {}),
           summary: sum,
           agentId,
           ...(isAskTool ? { isAskTool: true, questionPrompt } : {}),
+          ...(mediaSourcePaths.length > 0 ? { mediaSourcePaths } : {}),
         });
         const msgInfo = isMsgTool ? extractMessagePayload(args) : undefined;
         emit({
@@ -2725,6 +2771,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           summary: sum,
           status: isMsgTool ? "ok" : "running",
           isSelfDaemon: selfDaemon,
+          ...(toolMediaRefs.length > 0 ? { mediaRefs: toolMediaRefs } : {}),
           payload: {
             args: msgInfo?.compactArgs ?? args,
             ...(msgInfo?.inlineBody ? { body: msgInfo.inlineBody } : {}),
@@ -2749,6 +2796,23 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           (typeof d.toolName === "string" && d.toolName) || prev?.toolName;
         const isErr = d.success === false || d.isError === true || Boolean(d.error);
         const baseLabel = prev?.summary ?? tname ?? "tool call";
+        const resultMediaRefs = tname
+          ? extractMediaRefsFromToolResult({
+              sessionId,
+              toolName: tname,
+              toolCallId: callId,
+              resultText:
+                typeof d.result === "string"
+                  ? d.result
+                  : d.result !== undefined
+                    ? formatToolOutput(d.result)
+                    : undefined,
+              resultObj: d.result,
+              sourcePaths: prev?.mediaSourcePaths,
+              workspacePath,
+              isError: isErr,
+            })
+          : [];
         acc.currTurnChars += baseLabel.length;
         emit({
           kind: "tool_end",
@@ -2761,6 +2825,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           ),
           status: isErr ? "error" : "ok",
           isError: isErr,
+          ...(resultMediaRefs.length > 0 ? { mediaRefs: resultMediaRefs } : {}),
           payload: {
             ...(d.result !== undefined ? { result: d.result } : {}),
             ...(d.error !== undefined ? { error: d.error } : {}),
@@ -3412,6 +3477,7 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
         waitingReason?: EnrichedEvent["waitingReason"];
         fullBody?: string;
         inlineBody?: string;
+        mediaRefs?: MediaRef[];
       }): void => {
         const safeSummary = redactSecrets(input.summary);
         const safePayload = input.payload
@@ -3468,6 +3534,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
           targetAgentId: input.targetAgentId,
           summary: safeSummary,
           payload: safePayload,
+          ...(input.mediaRefs && input.mediaRefs.length > 0
+            ? { mediaRefs: input.mediaRefs }
+            : {}),
           ...(bodyLength !== undefined ? { bodyLength } : {}),
           ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
           status: input.status,
@@ -3522,6 +3591,12 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
       if (promptText) {
         const parsed = parseMessageEnvelope(promptText);
         const cleanBody = parsed.body.trim();
+        const inputMediaRefs = extractMediaRefsFromEnvelopeText({
+          sessionId: session.sessionId,
+          text: promptText,
+          workspacePath,
+          attachments: parsed.meta?.attachments,
+        });
         if (cleanBody) {
           const inlineBody = cleanBody.slice(0, 1400);
           emit({
@@ -3529,6 +3604,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
             kind: "user_input",
             targetAgentId: agentId,
             summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+            ...(inputMediaRefs.length > 0
+              ? { mediaRefs: inputMediaRefs }
+              : {}),
             payload: {
               body: inlineBody,
               ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
@@ -3813,6 +3891,25 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                   : {}),
               });
             } else {
+              const chatMediaClass = classifyMediaTool(tname, specificArgs);
+              const chatMediaRefs =
+                chatMediaClass !== "none"
+                  ? extractMediaRefsFromToolCall({
+                      sessionId: session.sessionId,
+                      toolName: tname,
+                      toolCallId: callId,
+                      args: specificArgs,
+                      workspacePath,
+                      status:
+                        chatMediaClass === "create" || chatMediaClass === "edit"
+                          ? "pending"
+                          : "ready",
+                    })
+                  : [];
+              const chatSourcePaths =
+                chatMediaRefs.length > 0
+                  ? collectMediaSourcePaths(chatMediaRefs)
+                  : [];
               emit({
                 epoch: stepEpoch,
                 kind: isBoardMut ? "board_mutation" : "tool_start",
@@ -3822,6 +3919,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 summary: cleanMsg,
                 isSelfDaemon: selfDaemon,
                 waitingReason: needsApproval ? "tool_approval" : undefined,
+                ...(chatMediaRefs.length > 0
+                  ? { mediaRefs: chatMediaRefs }
+                  : {}),
                 payload: {
                   isConfirmed: item.isConfirmed,
                   toolSpecificData: item.toolSpecificData,
@@ -3837,6 +3937,20 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                 },
               });
               if (item.isComplete) {
+                const chatResultRefs = extractMediaRefsFromToolResult({
+                  sessionId: session.sessionId,
+                  toolName: tname,
+                  toolCallId: callId,
+                  resultText:
+                    typeof item.resultDetails === "string"
+                      ? item.resultDetails
+                      : item.resultDetails !== undefined
+                        ? formatToolOutput(item.resultDetails)
+                        : undefined,
+                  resultObj: item.resultDetails,
+                  sourcePaths: chatSourcePaths,
+                  workspacePath,
+                });
                 emit({
                   epoch: stepEpoch + 0.005,
                   kind: "tool_end",
@@ -3845,6 +3959,9 @@ export class CopilotVSCodeAdapter implements PassiveIdeAdapter {
                   toolCallId: callId,
                   summary: cleanHumanSummary(`Completed: ${cleanMsg}`, 140),
                   isSelfDaemon: selfDaemon,
+                  ...(chatResultRefs.length > 0
+                    ? { mediaRefs: chatResultRefs }
+                    : {}),
                   payload: {
                     resultDetails: item.resultDetails,
                     routineEnd: true,

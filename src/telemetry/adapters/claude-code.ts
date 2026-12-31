@@ -9,6 +9,13 @@ import {
   redactSecrets,
 } from "../redact.js";
 import {
+  classifyMediaTool,
+  collectMediaSourcePaths,
+  extractMediaRefsFromEnvelopeText,
+  extractMediaRefsFromToolCall,
+  extractMediaRefsFromToolResult,
+} from "../media.js";
+import {
   cleanHumanSummary,
   computeDeterministicEventId,
   computeMergeKey,
@@ -29,6 +36,7 @@ import {
   type AgentStatus,
   type DiscoveredSession,
   type EnrichedEvent,
+  type MediaRef,
   type ParseSessionOptions,
   type PassiveIdeAdapter,
   type UsageDelta,
@@ -609,6 +617,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
         summary: string;
         isAskQuestion?: boolean;
         questionPrompt?: string;
+        mediaSourcePaths?: string[];
       }
     >();
 
@@ -800,6 +809,7 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
           offset?: number;
           fullBody?: string;
           inlineBody?: string;
+          mediaRefs?: MediaRef[];
         }): EnrichedEvent => {
           const safeSummary = redactSecrets(input.summary);
           const safePayload = input.payload
@@ -858,6 +868,9 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             targetAgentId: input.targetAgentId,
             summary: safeSummary,
             payload: safePayload,
+            ...(input.mediaRefs && input.mediaRefs.length > 0
+              ? { mediaRefs: input.mediaRefs }
+              : {}),
             ...(bodyLength !== undefined ? { bodyLength } : {}),
             ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
             status: input.status,
@@ -930,6 +943,18 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                 } else {
                   const prev = toolSummaryMap.get(callId);
                   const baseLabel = prev?.summary ?? "tool call";
+                  const resultMediaRefs = prev?.toolName
+                    ? extractMediaRefsFromToolResult({
+                        sessionId: session.sessionId,
+                        toolName: prev.toolName,
+                        toolCallId: callId,
+                        resultText,
+                        resultObj: row.toolUseResult,
+                        sourcePaths: prev.mediaSourcePaths,
+                        workspacePath,
+                        isError: isErr,
+                      })
+                    : [];
                   emit({
                     kind: "tool_end",
                     toolName: prev?.toolName,
@@ -943,6 +968,9 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                     ),
                     status: isErr ? "error" : "ok",
                     isError: isErr,
+                    ...(resultMediaRefs.length > 0
+                      ? { mediaRefs: resultMediaRefs }
+                      : {}),
                     payload: {
                       toolUseId: callId,
                       isError: isErr,
@@ -993,12 +1021,21 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
             if (!hadToolResult && txt) {
               const parsed = parseMessageEnvelope(txt);
               const cleanBody = parsed.body.trim();
+              const inputMediaRefs = extractMediaRefsFromEnvelopeText({
+                sessionId: session.sessionId,
+                text: txt,
+                workspacePath,
+                attachments: parsed.meta?.attachments,
+              });
               if (cleanBody) {
                 const inlineBody = cleanBody.slice(0, 1400);
                 emit({
                   kind: "user_input",
                   targetAgentId: agentId,
                   summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                  ...(inputMediaRefs.length > 0
+                    ? { mediaRefs: inputMediaRefs }
+                    : {}),
                   payload: {
                     body: inlineBody,
                     ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
@@ -1011,12 +1048,21 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
           } else if (typeof content === "string" && content.trim()) {
             const parsed = parseMessageEnvelope(content.trim());
             const cleanBody = parsed.body.trim();
+            const inputMediaRefs = extractMediaRefsFromEnvelopeText({
+              sessionId: session.sessionId,
+              text: content.trim(),
+              workspacePath,
+              attachments: parsed.meta?.attachments,
+            });
             if (cleanBody) {
               const inlineBody = cleanBody.slice(0, 1400);
               emit({
                 kind: "user_input",
                 targetAgentId: agentId,
                 summary: `Human: ${cleanHumanSummary(cleanBody, 130) || cleanBody.slice(0, 130)}`,
+                ...(inputMediaRefs.length > 0
+                  ? { mediaRefs: inputMediaRefs }
+                  : {}),
                 payload: {
                   body: inlineBody,
                   ...(parsed.meta ? { messageMeta: parsed.meta } : {}),
@@ -1211,10 +1257,30 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                 const toolSignature = computeToolSignature(tname, input, {
                   workspaceRoot: workspacePath,
                 });
+                const mediaClass = classifyMediaTool(tname, input);
+                const toolMediaRefs =
+                  mediaClass !== "none"
+                    ? extractMediaRefsFromToolCall({
+                        sessionId: session.sessionId,
+                        toolName: tname,
+                        toolCallId: callId,
+                        args: input,
+                        workspacePath,
+                        status:
+                          mediaClass === "create" || mediaClass === "edit"
+                            ? "pending"
+                            : "ready",
+                      })
+                    : [];
+                const mediaSourcePaths =
+                  toolMediaRefs.length > 0
+                    ? collectMediaSourcePaths(toolMediaRefs)
+                    : [];
                 toolSummaryMap.set(callId, {
                   toolName: tname,
                   ...(toolSignature ? { toolSignature } : {}),
                   summary: actionSummary,
+                  ...(mediaSourcePaths.length > 0 ? { mediaSourcePaths } : {}),
                 });
                 emit({
                   kind: isBoardMut ? "board_mutation" : "tool_start",
@@ -1223,6 +1289,9 @@ export class ClaudeCodeAdapter implements PassiveIdeAdapter {
                   toolCallId: callId,
                   summary: actionSummary,
                   isSelfDaemon: selfDaemon,
+                  ...(toolMediaRefs.length > 0
+                    ? { mediaRefs: toolMediaRefs }
+                    : {}),
                   payload: { input },
                   offset: bIdx * 0.0001,
                 });

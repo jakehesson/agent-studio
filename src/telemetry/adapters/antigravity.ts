@@ -9,6 +9,14 @@ import {
   redactSecrets,
 } from "../redact.js";
 import {
+  classifyMediaTool,
+  collectMediaSourcePaths,
+  extractMediaRefsFromEnvelopeText,
+  extractMediaRefsFromToolCall,
+  extractMediaRefsFromToolResult,
+  resolveEffectiveMediaToolName,
+} from "../media.js";
+import {
   MAX_EXECUTION_FOCUS_CHARS,
   cleanHumanSummary,
   computeDeterministicEventId,
@@ -32,6 +40,7 @@ import {
   type AgentStatus,
   type DiscoveredSession,
   type EnrichedEvent,
+  type MediaRef,
   type ModelSource,
   type ParseSessionOptions,
   type PassiveIdeAdapter,
@@ -1097,6 +1106,7 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
       waitingReason?: EnrichedEvent["waitingReason"];
       fullBody?: string;
       inlineBody?: string;
+      mediaRefs?: MediaRef[];
     }): EnrichedEvent => {
       const safeSummary = redactSecrets(input.summary);
       const safePayload = input.payload
@@ -1153,6 +1163,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         targetAgentId: input.targetAgentId,
         summary: safeSummary,
         payload: safePayload,
+        ...(input.mediaRefs && input.mediaRefs.length > 0
+          ? { mediaRefs: input.mediaRefs }
+          : {}),
         ...(bodyLength !== undefined ? { bodyLength } : {}),
         ...(bodyTruncated !== undefined ? { bodyTruncated } : {}),
         status: input.status,
@@ -1204,6 +1217,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
         blockedOnUser?: boolean;
         isSubagentInvoke?: boolean;
         spawnEvent?: EnrichedEvent;
+        mediaSourcePaths?: string[];
+        mediaToolName?: string;
+        isMediaTool?: boolean;
       }> = [];
       const pruneStaleNotify = (): void => {
         for (let oi = openToolCalls.length - 1; oi >= 0; oi--) {
@@ -1514,6 +1530,12 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
           const parsed = parseMessageEnvelope(content);
           const cleanBody = parsed.body.trim();
           const clean = cleanHumanSummary(cleanBody, 130);
+          const inputMediaRefs = extractMediaRefsFromEnvelopeText({
+            sessionId: rootCid,
+            text: content,
+            workspacePath,
+            attachments: parsed.meta?.attachments,
+          });
           if (clean || cleanBody) {
             const inlineBody = cleanBody.slice(0, 1400);
             rawEvents.push(
@@ -1526,6 +1548,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   ? { toolCallId: `${openAsk.toolCallId}:answer` }
                   : {}),
                 summary: `Human: ${clean || cleanBody.slice(0, 130)}`,
+                ...(inputMediaRefs.length > 0
+                  ? { mediaRefs: inputMediaRefs }
+                  : {}),
                 payload: {
                   body: inlineBody,
                   conv: cid,
@@ -1642,6 +1667,16 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
               if (finished.isSubagentInvoke && finished.spawnEvent) {
                 cancelOptimisticSpawn(finished.spawnEvent, finished.summary);
               }
+              const resultMediaRefs = extractMediaRefsFromToolResult({
+                sessionId: rootCid,
+                toolName: finished.toolName,
+                resolvedToolName: finished.mediaToolName,
+                toolCallId: finished.toolCallId,
+                resultText: content,
+                sourcePaths: finished.mediaSourcePaths,
+                workspacePath,
+                isError: isErr,
+              });
               rawEvents.push(
                 makeEvent({
                   epoch,
@@ -1661,6 +1696,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   status: isErr ? "error" : "ok",
                   isError: isErr,
                   isSelfDaemon: finished.isSelfDaemon || selfDaemon,
+                  ...(resultMediaRefs.length > 0
+                    ? { mediaRefs: resultMediaRefs }
+                    : {}),
                   payload: {
                     conv: cid,
                     source: rsource,
@@ -2055,6 +2093,28 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 args.IsDaemon,
               );
               const isBoardMut = isBoardMutationToolCall(tname, args);
+              const mediaClass = classifyMediaTool(tname, args);
+              const isMediaTool = mediaClass !== "none";
+              const mediaToolName = isMediaTool
+                ? resolveEffectiveMediaToolName(tname, args)
+                : undefined;
+              const toolMediaRefs = isMediaTool
+                ? extractMediaRefsFromToolCall({
+                    sessionId: rootCid,
+                    toolName: tname,
+                    toolCallId,
+                    args,
+                    workspacePath,
+                    status:
+                      mediaClass === "create" || mediaClass === "edit"
+                        ? "pending"
+                        : "ready",
+                  })
+                : [];
+              const mediaSourcePaths =
+                toolMediaRefs.length > 0
+                  ? collectMediaSourcePaths(toolMediaRefs)
+                  : [];
               rawEvents.push(
                 makeEvent({
                   epoch: epoch + tcIdx * 0.0001,
@@ -2065,6 +2125,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                   toolCallId,
                   summary: actionText,
                   isSelfDaemon: selfDaemon,
+                  ...(toolMediaRefs.length > 0
+                    ? { mediaRefs: toolMediaRefs }
+                    : {}),
                   payload: {
                     args: sanitizeAntigravityToolArgs(tname, args),
                     conv: cid,
@@ -2077,6 +2140,9 @@ export class AntigravityAdapter implements PassiveIdeAdapter {
                 ...(toolSignature ? { toolSignature } : {}),
                 summary: actionText,
                 isSelfDaemon: selfDaemon,
+                ...(mediaSourcePaths.length > 0 ? { mediaSourcePaths } : {}),
+                ...(mediaToolName ? { mediaToolName } : {}),
+                ...(isMediaTool ? { isMediaTool: true } : {}),
               });
             }
           }

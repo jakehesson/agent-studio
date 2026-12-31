@@ -805,6 +805,7 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
       setInspectedEventId() {}
       setRuntimeScope() {}
       jumpToEvent() {}
+      jumpToMessage() {}
       getBehindInspectableMessages() {
         return [];
       }
@@ -879,6 +880,17 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
       dispose() {}
     }
 
+    class FakeMediaLightbox {
+      open() {}
+      openAsset() {}
+      step() {}
+      close() {}
+      isOpen() {
+        return false;
+      }
+      destroy() {}
+    }
+
     class FakeTimelineScrubber {
       getState() {
         return {
@@ -915,12 +927,21 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
           dispose(): void;
         };
       }>("web/src/views/LiveStudio.ts", (specifier) => {
+        if (specifier === "../api.js") {
+          return {
+            fetchSessionMediaBlobUrl: async () => ({ ok: false, code: "MEDIA_MISSING" }),
+            revokeSessionMediaCache: () => {},
+          };
+        }
         if (specifier === "../components/ActivityFeed.js") return { ActivityFeed: FakeActivityFeed };
         if (specifier === "../components/BehindResponseDrawer.js") {
           return { BehindResponseDrawer: FakeBehindResponseDrawer };
         }
         if (specifier === "../components/CommReaderModal.js") {
           return { CommReaderModal: FakeCommReaderModal };
+        }
+        if (specifier === "../components/MediaLightbox.js") {
+          return { MediaLightbox: FakeMediaLightbox };
         }
         if (specifier === "../components/PayloadInspector.js") {
           return { PayloadInspector: FakePayloadInspector };
@@ -1034,6 +1055,317 @@ describe("LiveStudio Payload Inspector visibility on Messages screen (S1-80)", (
       assert.equal(inspectorCalls.renderAgent, 2);
 
       studio.dispose();
+    } finally {
+      bag.window = origWindow;
+      bag.document = origDocument;
+    }
+  });
+
+  it("wires MediaLedger plans onto SmsMessageItem, SmsToolBurstItem, WorkingDraftItem, and LiveStudioView lifecycle", () => {
+    const mediaLedgerMod = loadTranspiledTsModule<{
+      deriveMediaLedger(events: NormalizedEvent[], meta?: { workspacePath?: string }): unknown;
+    }>("web/src/state/mediaLedger.ts");
+
+    const createEvents: NormalizedEvent[] = [
+      {
+        id: "ev-gen-start",
+        ts: "2026-11-26T19:00:00.000Z",
+        epoch: 1795719600,
+        ide: "antigravity",
+        sessionId: "sess-media",
+        agentId: "a2-morgoth",
+        kind: "tool_start",
+        toolName: "generate_image",
+        toolCallId: "tc-img-1",
+        summary: "Generating hero.png",
+        mediaRefs: [
+          {
+            id: "p_0000000000000001",
+            rawPath: "hero.png",
+            label: "hero.png",
+            action: "created",
+            source: "tool_args",
+            status: "pending",
+            toolName: "generate_image",
+            toolCallId: "tc-img-1",
+          },
+        ],
+      },
+    ];
+
+    const pendingLedger = mediaLedgerMod.deriveMediaLedger(createEvents, {
+      workspacePath: "D:/Work/Repo",
+    });
+    const draftsWithSkeleton = (
+      topologyGrouping as unknown as {
+        extractWorkingDrafts(opts: Record<string, unknown>): Array<{
+          agentId: string;
+          mediaSkeletons?: Array<{ mediaId: string; status: string }>;
+        }>;
+      }
+    ).extractWorkingDrafts({
+      agents: [
+        {
+          id: "a2-morgoth",
+          label: "UX Designer",
+          ide: "antigravity",
+          status: "WORKING",
+          toolCalls: 1,
+          messagesSent: 0,
+          messagesReceived: 0,
+        },
+      ],
+      events: createEvents,
+      thread: ALL_THREAD,
+      nowMs: 1795719605000,
+      mediaLedger: pendingLedger,
+    });
+    assert.equal(draftsWithSkeleton.length, 1);
+    assert.equal(draftsWithSkeleton[0]?.mediaSkeletons?.length, 1);
+    assert.equal(draftsWithSkeleton[0]?.mediaSkeletons?.[0]?.status, "pending");
+
+    const fullEvents: NormalizedEvent[] = [
+      ...createEvents,
+      {
+        id: "ev-gen-end",
+        ts: "2026-11-26T19:00:05.000Z",
+        epoch: 1795719605,
+        ide: "antigravity",
+        sessionId: "sess-media",
+        agentId: "a2-morgoth",
+        kind: "tool_end",
+        toolName: "generate_image",
+        toolCallId: "tc-img-1",
+        summary: "Generated hero.png",
+        mediaRefs: [
+          {
+            id: "m_1111222233334444",
+            rawPath: "D:/Work/Repo/docs/hero.png",
+            normalizedPath: "d:/work/repo/docs/hero.png",
+            label: "hero.png",
+            action: "created",
+            source: "tool_result",
+            status: "ready",
+            toolName: "generate_image",
+            toolCallId: "tc-img-1",
+          },
+        ],
+      },
+      {
+        id: "ev-msg-create",
+        ts: "2026-11-26T19:00:08.000Z",
+        epoch: 1795719608,
+        ide: "antigravity",
+        sessionId: "sess-media",
+        agentId: "a2-morgoth",
+        kind: "message",
+        summary: "Created hero.png",
+      },
+      {
+        id: "ev-read-start",
+        ts: "2026-11-26T19:00:12.000Z",
+        epoch: 1795719612,
+        ide: "antigravity",
+        sessionId: "sess-media",
+        agentId: "a3-questioner",
+        kind: "tool_start",
+        toolName: "read_file",
+        toolCallId: "tc-read-1",
+        summary: "Read hero.png",
+        mediaRefs: [
+          {
+            id: "m_1111222233334444",
+            rawPath: "D:/Work/Repo/docs/hero.png",
+            normalizedPath: "d:/work/repo/docs/hero.png",
+            label: "hero.png",
+            action: "examined",
+            source: "tool_args",
+            status: "ready",
+            toolName: "read_file",
+            toolCallId: "tc-read-1",
+          },
+        ],
+      },
+      {
+        id: "ev-msg-exam",
+        ts: "2026-11-26T19:00:15.000Z",
+        epoch: 1795719615,
+        ide: "antigravity",
+        sessionId: "sess-media",
+        agentId: "a3-questioner",
+        kind: "message",
+        summary: "Reviewed hero.png",
+      },
+    ];
+
+    const fullLedger = mediaLedgerMod.deriveMediaLedger(fullEvents, {
+      workspacePath: "D:/Work/Repo",
+    });
+    const streamRes = topologyGrouping.extractSmsStreamWithMeta(
+      {
+        events: fullEvents,
+        agents: makeAgents(),
+        thread: ALL_THREAD,
+        mediaLedger: fullLedger,
+      } as ExtractSmsStreamOptions,
+      { showRawTools: true }
+    );
+
+    const createMsg = streamRes.entries.find(
+      (e): e is SmsMessageItem & { mediaPlan?: { cards: Array<{ mediaId: string }>; chips: unknown[] } } =>
+        e.kind === "message" && e.event.id === "ev-msg-create"
+    );
+    const examMsg = streamRes.entries.find(
+      (e): e is SmsMessageItem & { mediaPlan?: { cards: unknown[]; chips: Array<{ kind: string; targetEventId?: string }> } } =>
+        e.kind === "message" && e.event.id === "ev-msg-exam"
+    );
+    const examBurst = streamRes.entries.find(
+      (e): e is SmsToolBurstItem & { mediaRefs?: Array<{ kind: string; targetEventId?: string }> } =>
+        e.kind === "tool_burst" && e.agentId === "a3-questioner"
+    );
+
+    assert.equal(createMsg?.mediaPlan?.cards.length, 1);
+    assert.equal(createMsg?.mediaPlan?.cards[0]?.mediaId, "m_1111222233334444");
+    assert.equal(examMsg?.mediaPlan?.cards.length, 0);
+    assert.equal(examMsg?.mediaPlan?.chips.length, 1);
+    assert.equal(examMsg?.mediaPlan?.chips[0]?.kind, "examined");
+    assert.equal(examMsg?.mediaPlan?.chips[0]?.targetEventId, "ev-msg-create");
+    assert.equal(examBurst?.mediaRefs?.[0]?.kind, "examined");
+    assert.equal(examBurst?.mediaRefs?.[0]?.targetEventId, "ev-msg-create");
+
+    // Verify LiveStudioView revokes session media cache on session switch & dispose
+    const bag = globalThis as unknown as { window?: unknown; document?: unknown };
+    const origWindow = bag.window;
+    const origDocument = bag.document;
+    const fakeSlots = new Map<string, { hidden: boolean; dataset: Record<string, string>; classList: { add(): void; remove(): void; toggle(): void }; setAttribute(): void; querySelectorAll(): unknown[]; querySelector(): unknown }>();
+    const makeSlot = () => ({
+      hidden: false,
+      innerHTML: "",
+      dataset: {} as Record<string, string>,
+      classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute() {},
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    });
+    const fakeRoot = {
+      innerHTML: "",
+      querySelector: (sel: string) => {
+        let s = fakeSlots.get(sel);
+        if (!s) {
+          s = makeSlot();
+          fakeSlots.set(sel, s);
+        }
+        return s;
+      },
+      querySelectorAll: () => [],
+    };
+    bag.window = {
+      location: { search: "" },
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+    };
+    bag.document = {};
+
+    const revokedSessions: Array<string | undefined> = [];
+    let lightboxCloseCount = 0;
+    let lightboxDestroyCount = 0;
+
+    try {
+      const webSnapshot = loadTranspiledTsModule<Record<string, unknown>>(
+        "web/src/state/snapshot.ts",
+        (specifier) => {
+          if (specifier === "../utils.js") return webUtils;
+          throw new Error(`Unexpected import ${specifier}`);
+        }
+      );
+      const { LiveStudioView } = loadTranspiledTsModule<{
+        LiveStudioView: new (root: unknown) => {
+          setSnapshot(snap: unknown): void;
+          dispose(): void;
+        };
+      }>("web/src/views/LiveStudio.ts", (specifier) => {
+        if (specifier === "../api.js") {
+          return {
+            fetchSessionMediaBlobUrl: async () => ({ ok: false, code: "MEDIA_MISSING" }),
+            revokeSessionMediaCache: (sid?: string) => {
+              revokedSessions.push(sid);
+            },
+          };
+        }
+        if (specifier === "../components/ActivityFeed.js") {
+          return {
+            ActivityFeed: class {
+              getFilter() { return "messages"; }
+              setRuntimeScope() {}
+              setAgentFilter() {}
+              setSelectedEvent() {}
+              resetScroll() {}
+              update() {}
+              dispose() {}
+            },
+          };
+        }
+        if (specifier === "../components/BehindResponseDrawer.js") {
+          return { BehindResponseDrawer: class { isOpen() { return false; } resetSession() {} setRuntimeScope() {} dispose() {} } };
+        }
+        if (specifier === "../components/CommReaderModal.js") {
+          return { CommReaderModal: class { open() {} dispose() {} } };
+        }
+        if (specifier === "../components/MediaLightbox.js") {
+          return {
+            MediaLightbox: class {
+              close() { lightboxCloseCount += 1; }
+              destroy() { lightboxDestroyCount += 1; }
+            },
+          };
+        }
+        if (specifier === "../components/PayloadInspector.js") {
+          return { PayloadInspector: class { closeModal() {} renderEmpty() {} resetSession() {} setCursorEventId() {} dispose() {} } };
+        }
+        if (specifier === "../components/TimelineScrubber.js") {
+          return { TimelineScrubber: class { getState() { return { cursor: 0, liveTail: true, cursorEventId: null }; } updateSnapshotState() {} setRuntimeScope() {} dispose() {} } };
+        }
+        if (specifier === "../components/TopologySvg.js") {
+          return { TopologySvg: class { render() {} animatePacket() {} resetSessionState() {} dispose() {} } };
+        }
+        if (specifier === "../components/WorkspaceOnboardingCard.js") {
+          return { mountWorkspaceOnboardingBanner: () => null, mountWorkspaceOnboardingCard: () => null };
+        }
+        if (specifier === "../state/snapshot.js") return webSnapshot;
+        if (specifier === "../state/executionSteps.js") return { extractExecutionSteps: () => null };
+        if (specifier === "../state/topologyGrouping.js") return topologyGrouping;
+        if (specifier === "../utils/panelResizer.js") {
+          return { attachStudioWorkspaceResizers: () => ({ sync() {}, destroy() {} }) };
+        }
+        throw new Error(`Unexpected import ${specifier}`);
+      });
+
+      const studio = new LiveStudioView(fakeRoot);
+      studio.setSnapshot({
+        sessionId: "sess-a",
+        ide: "antigravity",
+        status: "WORKING",
+        agents: makeAgents(),
+        edges: [],
+        events: [],
+        pendingPrompts: [],
+      });
+      studio.setSnapshot({
+        sessionId: "sess-b",
+        ide: "antigravity",
+        status: "WORKING",
+        agents: makeAgents(),
+        edges: [],
+        events: [],
+        pendingPrompts: [],
+      });
+      assert.deepEqual(revokedSessions, ["sess-a"]);
+      assert.equal(lightboxCloseCount, 1);
+
+      studio.dispose();
+      assert.deepEqual(revokedSessions, ["sess-a", undefined]);
+      assert.equal(lightboxDestroyCount, 1);
     } finally {
       bag.window = origWindow;
       bag.document = origDocument;

@@ -1,7 +1,9 @@
+import { fetchSessionMediaBlobUrl, revokeSessionMediaCache } from "../api.js";
 import { ActivityFeed } from "../components/ActivityFeed.js";
 import { extractExecutionSteps } from "../state/executionSteps.js";
 import { BehindResponseDrawer } from "../components/BehindResponseDrawer.js";
 import { CommReaderModal } from "../components/CommReaderModal.js";
+import { MediaLightbox } from "../components/MediaLightbox.js";
 import { PayloadInspector } from "../components/PayloadInspector.js";
 import { TimelineScrubber } from "../components/TimelineScrubber.js";
 import { TopologySvg } from "../components/TopologySvg.js";
@@ -44,6 +46,7 @@ export class LiveStudioView {
   private inspector: PayloadInspector;
   private scrubber: TimelineScrubber;
   private readerModal: CommReaderModal;
+  private lightbox: MediaLightbox;
   private behindDrawer: BehindResponseDrawer;
   private studioResizers: PanelResizerHandle;
   private workspaceEl: HTMLElement;
@@ -178,6 +181,44 @@ export class LiveStudioView {
       getSessionContext,
     });
 
+    this.lightbox = new MediaLightbox({
+      getSessionContext,
+      onJumpToMessage: (eventId, mediaId) => {
+        if (this.behindDrawer.isOpen()) {
+          this.behindDrawer.close(false);
+        }
+        if (typeof this.feed.jumpToMessage === "function") {
+          this.feed.jumpToMessage(eventId, mediaId);
+        } else {
+          this.feed.jumpToEvent(eventId, undefined);
+        }
+        if (this.isCoverScreen()) {
+          this.setCoverSubPane("feed");
+          this.cb.onCoverSubPaneChange?.("feed");
+        }
+        this.syncInspectorVisibility();
+      },
+      resolveMediaUrl: (slide) => {
+        const ctx = getSessionContext();
+        const sessionId = ctx.sessionId?.trim() ?? "";
+        if (!sessionId) {
+          return Promise.resolve({
+            ok: false,
+            code: "MEDIA_BAD_REQUEST",
+            error: "No active session",
+          });
+        }
+        return fetchSessionMediaBlobUrl({
+          sessionId,
+          mediaId: slide.mediaId,
+          versionTag: slide.versionTag,
+          ide: ctx.ide,
+          project: ctx.project,
+          workspace: ctx.workspace,
+        });
+      },
+    });
+
     const getReplyCapabilities =
       this.cb.getReplyCapabilities ??
       (() => ({
@@ -273,6 +314,9 @@ export class LiveStudioView {
         this.selectedEventId = ev.id;
         this.feed.setSelectedEvent(ev.id);
         this.readerModal.open(ev, { labelMap: this.agentLabelMap });
+      },
+      onOpenLightbox: (ledger, mediaId, bubbleEventId) => {
+        this.lightbox.openAsset(ledger, mediaId, bubbleEventId);
       },
       onOpenBehind: (entry, allWithBehind, triggerEl) => {
         if (
@@ -442,6 +486,8 @@ export class LiveStudioView {
     this.studioResizers.destroy();
     this.behindDrawer.dispose();
     this.feed.dispose();
+    this.lightbox.destroy();
+    revokeSessionMediaCache();
     this.readerModal.dispose();
     this.topology.dispose();
     this.inspector.dispose();
@@ -575,6 +621,8 @@ export class LiveStudioView {
         window.cancelAnimationFrame(this.pendingScrubRafId);
         this.pendingScrubRafId = null;
       }
+      this.lightbox.close();
+      revokeSessionMediaCache(prevSessionId);
       this.snapshotMemoizer.clear();
       this.allowInspectorInUsage = false;
       this.selectedAgentId = null;

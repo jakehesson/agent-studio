@@ -15,6 +15,10 @@ import type {
   EfficiencyInsight,
   EventKind,
   IdeSource,
+  MediaRef,
+  MediaRefAction,
+  MediaRefSource,
+  MediaRefStatus,
   ModelSource,
   ModelUsageBucket,
   NormalizedEvent,
@@ -51,6 +55,10 @@ export type {
   EfficiencyInsight,
   EventKind,
   IdeSource,
+  MediaRef,
+  MediaRefAction,
+  MediaRefSource,
+  MediaRefStatus,
   ModelSource,
   ModelUsageBucket,
   NormalizedEvent,
@@ -777,6 +785,7 @@ export function classifyMessage(
 const FS_TOOL_SET = new Set([
   "read_file",
   "write_file",
+  "write_to_file",
   "edit_file",
   "multi_replace_file_content",
   "replace_file_content",
@@ -811,8 +820,27 @@ const FS_TOOL_SET = new Set([
   "edit/editfiles",
   "edit/createfile",
   "create",
+  "create_file",
+  "save_image",
   "str_replace",
   "str_replace_editor",
+]);
+
+const MEDIA_TOOL_SET = new Set([
+  "generate_image",
+  "create_image",
+  "ideogram_generate",
+  "image_gen",
+  "edit_image",
+  "modify_image",
+  "upscale_image",
+  "inpaint_image",
+  "save_image",
+  "take_screenshot",
+  "screenshot",
+  "capture_screenshot",
+  "browser_take_screenshot",
+  "page_screenshot",
 ]);
 
 const SHELL_TOOL_SET = new Set([
@@ -970,7 +998,7 @@ export function classifyExternalTool(
       nodeType: "external",
     };
   }
-  if (FS_TOOL_SET.has(low)) {
+  if (FS_TOOL_SET.has(low) || MEDIA_TOOL_SET.has(low)) {
     return {
       id: "ext:fs",
       label: "Workspace FS",
@@ -1075,7 +1103,7 @@ function matchKnownMcpSuffix(low: string): string | null {
   return null;
 }
 
-function resolveMcpToolAndArgs(
+export function resolveMcpToolAndArgs(
   tname: string,
   args: Record<string, unknown>,
 ): { mcpTool: string; mcpArgs: Record<string, unknown> } | null {
@@ -1134,8 +1162,11 @@ export function canonicalDedupToolName(toolName?: string): string {
     low === "multiedit" ||
     low === "write" ||
     low === "write_file" ||
+    low === "write_to_file" ||
     low === "apply_patch" ||
     low === "create" ||
+    low === "create_file" ||
+    low === "save_image" ||
     low === "str_replace" ||
     low === "str_replace_editor" ||
     low === "copilot_applypatch" ||
@@ -1149,6 +1180,23 @@ export function canonicalDedupToolName(toolName?: string): string {
     low === "edit/createfile"
   ) {
     return "fs_edit";
+  }
+  if (
+    low === "generate_image" ||
+    low === "create_image" ||
+    low === "ideogram_generate" ||
+    low === "image_gen" ||
+    low === "edit_image" ||
+    low === "modify_image" ||
+    low === "upscale_image" ||
+    low === "inpaint_image" ||
+    low === "take_screenshot" ||
+    low === "screenshot" ||
+    low === "capture_screenshot" ||
+    low === "browser_take_screenshot" ||
+    low === "page_screenshot"
+  ) {
+    return "media_gen";
   }
   if (
     low === "web_fetch" ||
@@ -1274,6 +1322,51 @@ function parseQuestionsArrayForSig(mcpArgs: Record<string, unknown>): unknown[] 
   return null;
 }
 
+function computeMediaToolSig(
+  toolLow: string,
+  args: Record<string, unknown>,
+  workspaceRoot?: string,
+): string | null {
+  const isImageEdit =
+    toolLow === "edit_image" ||
+    toolLow === "modify_image" ||
+    toolLow === "upscale_image" ||
+    toolLow === "inpaint_image";
+  const isScreenshot =
+    toolLow === "take_screenshot" ||
+    toolLow === "screenshot" ||
+    toolLow === "capture_screenshot" ||
+    toolLow === "browser_take_screenshot" ||
+    toolLow === "page_screenshot";
+  const isImageGen =
+    toolLow === "generate_image" ||
+    toolLow === "create_image" ||
+    toolLow === "ideogram_generate" ||
+    toolLow === "image_gen";
+  if (!isImageEdit && !isScreenshot && !isImageGen) return null;
+  const verb = isImageEdit ? "edit" : isScreenshot ? "capture" : "generate";
+  const rawPath = unquoteArg(
+    args.output_path ??
+      args.outputPath ??
+      args.save_path ??
+      args.savePath ??
+      args.target_path ??
+      args.targetPath ??
+      args.TargetFile ??
+      args.file_path ??
+      args.filePath ??
+      args.Path ??
+      args.path ??
+      args.filename ??
+      args.fileName,
+  ).trim();
+  const relOrName = rawPath
+    ? formatRelPathForSig(rawPath, workspaceRoot)
+    : cleanHumanSummary(unquoteArg(args.ImageName ?? args.imageName), 60) ||
+      "image";
+  return clampToolSignature(`media:${verb}:${relOrName}`);
+}
+
 /**
  * Computes a deterministic, PII-free tool call signature (<= 160 chars) that
  * distinguishes paginated reads, distinct edit hunks, distinct shell commands,
@@ -1367,10 +1460,27 @@ export function computeToolSignature(
         `mcp:${mcp.mcpTool}:${op || "call"}:${target}`,
       );
     }
+    const mediaSig = computeMediaToolSig(
+      mcp.mcpTool,
+      mcp.mcpArgs,
+      opts?.workspaceRoot,
+    );
+    if (mediaSig) {
+      return mediaSig;
+    }
     const sortedNonPiiKeys = Object.keys(mcp.mcpArgs).sort().join(",");
     return clampToolSignature(
       `mcp:${mcp.mcpTool}:${op || shortSha(sortedNonPiiKeys, 8)}`,
     );
+  }
+
+  const directMediaSig = computeMediaToolSig(
+    lowTool,
+    safeArgs,
+    opts?.workspaceRoot,
+  );
+  if (directMediaSig) {
+    return directMediaSig;
   }
 
   // 2. Reads (including str_replace_editor command=view, view_file_outline, view_code_item)
@@ -1452,8 +1562,11 @@ export function computeToolSignature(
   if (canon === "fs_edit") {
     const isWrite =
       lowTool === "write_file" ||
+      lowTool === "write_to_file" ||
       lowTool === "write" ||
       lowTool === "create" ||
+      lowTool === "create_file" ||
+      lowTool === "save_image" ||
       lowTool === "copilot_createfile" ||
       lowTool === "edit/createfile" ||
       (lowTool === "str_replace_editor" && strReplaceCmd === "create");
@@ -1631,6 +1744,61 @@ function summarizeShellCommand(rawCmd: string): string {
   // Strip noisy drive paths for cleaner display
   const stripped = cmd.replace(/[a-zA-Z]:[\\/][^\s"']+[\\/](?=[^\s"']+)/g, "");
   return `Run: ${cleanHumanSummary(stripped, 95)}`;
+}
+
+function summarizeMediaToolCall(
+  toolLow: string,
+  args: Record<string, unknown>,
+): string | null {
+  const rawTarget = unquoteArg(
+    args.output_path ??
+      args.outputPath ??
+      args.save_path ??
+      args.savePath ??
+      args.target_path ??
+      args.targetPath ??
+      args.TargetFile ??
+      args.file_path ??
+      args.filePath ??
+      args.Path ??
+      args.path ??
+      args.filename ??
+      args.fileName ??
+      args.ImageName ??
+      args.imageName,
+  ).trim();
+  const label = rawTarget
+    ? formatShortFile(rawTarget)
+    : "image";
+  if (
+    toolLow === "generate_image" ||
+    toolLow === "create_image" ||
+    toolLow === "ideogram_generate" ||
+    toolLow === "image_gen"
+  ) {
+    return cleanHumanSummary(`Generated ${label}`, 140);
+  }
+  if (
+    toolLow === "edit_image" ||
+    toolLow === "modify_image" ||
+    toolLow === "upscale_image" ||
+    toolLow === "inpaint_image"
+  ) {
+    return cleanHumanSummary(`Edited image ${label}`, 140);
+  }
+  if (
+    toolLow === "take_screenshot" ||
+    toolLow === "screenshot" ||
+    toolLow === "capture_screenshot" ||
+    toolLow === "browser_take_screenshot" ||
+    toolLow === "page_screenshot"
+  ) {
+    return cleanHumanSummary(`Captured ${rawTarget ? formatShortFile(rawTarget) : "screenshot"}`, 140);
+  }
+  if (toolLow === "save_image") {
+    return cleanHumanSummary(`Wrote ${label}`, 140);
+  }
+  return null;
 }
 
 export function summarizeToolCall(
@@ -1820,7 +1988,17 @@ export function summarizeToolCall(
       return sum || "Emitted live telemetry event";
     }
 
+    const mediaSummary = summarizeMediaToolCall(mcp.mcpTool, mcp.mcpArgs);
+    if (mediaSummary) {
+      return mediaSummary;
+    }
+
     return cleanHumanSummary(`MCP: ${prettifyAgentLabel(mcp.mcpTool)}`, 140);
+  }
+
+  const directMediaSummary = summarizeMediaToolCall(low, args);
+  if (directMediaSummary) {
+    return directMediaSummary;
   }
 
   // 2. File & workspace tools
@@ -1859,13 +2037,17 @@ export function summarizeToolCall(
   }
   if (
     low === "write_file" ||
+    low === "write_to_file" ||
     low === "write" ||
     low === "create" ||
+    low === "create_file" ||
+    low === "save_image" ||
     low === "copilot_createfile" ||
     low === "edit/createfile"
   ) {
     const p = unquoteArg(
-      args.Path ??
+      args.TargetFile ??
+        args.Path ??
         args.file_path ??
         args.path ??
         args.filePath ??
