@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/jakehesson/agent-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.41.0-emerald.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.41.1-emerald.svg)](CHANGELOG.md)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](package.json)
 
 > [!NOTE]
@@ -238,7 +238,7 @@ flowchart LR
 | [Mockups Live Dispatcher & HUD Spec](docs/specs/mockups-live-dispatcher.md) | Single-active-prompt deduplication (`BUG-68`), `watch_mockup_feedback` / `mockup-dispatcher`, Live Designer HUD, and `180ms` hot-reload. |
 | [Tier 1 & Tier 2 Agent Skill Upgrades Spec](docs/specs/tier1-tier2-skill-upgrades.md) | Closed-layer spec for `ui-lint`, `graphify` AST/SVG adapter, `--skill-packs` presets, skill anti-rationalization tables, and backend mockup containment cleanup. |
 | [Message Image Previews Spec](docs/specs/message-image-previews.md) | Technical specification for pre-truncation `mediaRefs` extraction, create-once `mediaLedger`, `MediaLightbox`, `GET /api/session-media`, and `app_get_session_media`. |
-| [Changelog](CHANGELOG.md) | Release history and version notes (`0.41.0`). |
+| [Changelog](CHANGELOG.md) | Release history and version notes (`0.41.1`). |
 | [Contributing](CONTRIBUTING.md) | Development setup, verification checkpoints, and pull request guidelines. |
 | [Security Policy](SECURITY.md) | Vulnerability reporting and hardened local-first security architecture. |
 | [License](LICENSE) | MIT License (`Jake Hesson`). |

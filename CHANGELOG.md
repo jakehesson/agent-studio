@@ -5,6 +5,16 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.1] - 2027-01-01
+
+### Changed
+- **Subagent Lifecycle Cleanup Guardrail (`S1-204`):**
+  - Added the **Subagent Lifecycle Cleanup (`manage_subagents`)** rule across orchestrator prompt templates (`src/templates/prompts.ts`), compiled shared team rules (`src/compiler/shared.ts` Rule 15), Antigravity global plugin rules (`antigravity-plugin/scripts/build-plugin.mjs` Rule 15), canonical `.agent-team/agents/orchestrator.md`, and compiled IDE sync outputs so orchestrators and coordinators immediately terminate completed subagents via `manage_subagents({ Action: "kill" | "kill_all" })` after integrating results/edits, eliminating lingering idle or stuck `waiting_for_dependents` subagents.
+
+### Fixed
+- **Compiler Regression Coverage (`S1-204`):**
+  - Added unit regression coverage in `tests/unit/compiler.test.ts` verifying all compiled IDE targets retain the Subagent Lifecycle Cleanup rule (`TR-188`).
+
 ## [0.41.0] - 2026-12-31
 
 ### Added

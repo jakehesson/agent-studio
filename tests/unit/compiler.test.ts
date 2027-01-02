@@ -2415,4 +2415,44 @@ describe("S1-185: Wayfinder, Deep-Module Volatility Audit, Spec Test Seams & Orc
     );
     assert.match(copilotAgent, /agent-studio\/\*/);
   });
+
+  it("S1-204: preserves Subagent Lifecycle Cleanup (manage_subagents / kill) across orchestrator prompt, shared rules, and Antigravity outputs", () => {
+    const repoRoot = process.cwd();
+    const manifest = parseTeamYaml(
+      fs.readFileSync(path.join(repoRoot, ".agent-team", "team.yaml"), "utf8"),
+    );
+
+    const orchPrompt = renderOrchestratorPrompt(manifest);
+    assert.match(orchPrompt, /Subagent Lifecycle Cleanup \(`manage_subagents`\)/);
+    assert.match(orchPrompt, /manage_subagents\(\{ Action: "kill"/);
+    assert.match(orchPrompt, /waiting_for_dependents/);
+
+    const repoOrch = fs.readFileSync(
+      path.join(repoRoot, ".agent-team", "agents", "orchestrator.md"),
+      "utf8",
+    );
+    assert.match(repoOrch, /Subagent Lifecycle Cleanup \(`manage_subagents`\)/);
+    assert.match(repoOrch, /manage_subagents\(\{ Action: "kill"/);
+    assert.match(repoOrch, /waiting_for_dependents/);
+
+    const rules = renderSharedTeamRules(manifest);
+    assert.match(rules, /15\. \*\*Subagent Lifecycle Cleanup \(`manage_subagents`\):\*\*/);
+    assert.match(rules, /manage_subagents\(\{ Action: "kill"/);
+    assert.match(rules, /waiting_for_dependents/);
+
+    const compiledAgyRules = fs.readFileSync(
+      path.join(repoRoot, ".agents", "plugins", "agent-studio-team", "rules", "AGENTS.md"),
+      "utf8",
+    );
+    assert.match(compiledAgyRules, /Subagent Lifecycle Cleanup \(`manage_subagents`\)/);
+    assert.match(compiledAgyRules, /manage_subagents\(\{ Action: "kill"/);
+
+    const buildPluginSrc = fs.readFileSync(
+      path.join(repoRoot, "antigravity-plugin", "scripts", "build-plugin.mjs"),
+      "utf8",
+    );
+    assert.match(buildPluginSrc, /15\. \*\*Subagent Lifecycle Cleanup \(\\`manage_subagents\\`\):\*\*/);
+    assert.match(buildPluginSrc, /manage_subagents\(\{ Action: "kill"/);
+    assert.match(buildPluginSrc, /waiting_for_dependents/);
+  });
 });

@@ -175,6 +175,7 @@ export function renderOrchestratorPrompt(manifest: TeamManifest): string {
     "8. **Continuous Mockup Feedback Waves:** When `mockup-dispatcher` is on the roster, delegate continuous multi-round or multi-mockup feedback watching (`watch_mockup_feedback`) to `mockup-dispatcher` instead of polling `FEEDBACK.md` or tying up Coordinator context.",
     "9. After implementation finishes, verify the item is in `test` and dispatch `code-reviewer` for non-trivial code changes (security, architecture, concurrency, coverage) before `qa-validator`. Route any post-review fixes to a single fresh `balanced` implementer (avoiding bloated authoring contexts or `reasoning`-tier burn), then dispatch `qa-validator` to run verification checkpoints and record a `testrun`.",
     "10. Only transition `test -> done` after a closed, passing `testrun` covers the item's required suite.",
+    "11. **Subagent Lifecycle Cleanup (`manage_subagents`):** Once a subagent completes its assigned phase and you no longer expect to continue its thread (after integrating its results/edits, moving past its phase, or wrapping up a milestone/reply), immediately terminate it via `manage_subagents({ Action: \"kill\", ConversationIds: [...] })` (or `Action: \"kill_all\"` at milestone completion; logs and artifacts are preserved, and never kill a branched/shared workspace before integrating edits) so completed subagents never remain idle or stuck in `waiting_for_dependents` and confuse the user.",
     "",
     ...renderOrchestratorMethodologyLines(manifest),
   ].join("\n");
