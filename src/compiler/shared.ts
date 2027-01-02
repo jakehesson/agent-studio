@@ -10,14 +10,53 @@ import {
   DEFAULT_MODEL_INDEX,
   type ModelIndex,
 } from "../schema/model-index.js";
-import type { RosterEntry, TeamManifest } from "../schema/team.js";
-import { normalizeLf } from "./merge.js";
+import {
+  extractSkillId,
+  type IdeTarget,
+  type RosterEntry,
+  type TeamManifest,
+} from "../schema/team.js";
+import {
+  type ExpectedFile,
+  normalizeLf,
+  wrapGeneratedMarkdown,
+} from "./merge.js";
+
+export const MAX_SKILL_ASSET_BYTES = 262_144;
+export const MAX_SKILL_ASSETS_PER_SKILL = 32;
+export const MAX_SKILL_ASSET_DEPTH = 3;
+export const ALLOWED_SKILL_ASSET_EXTENSIONS = new Set([
+  ".md",
+  ".txt",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".css",
+  ".html",
+  ".svg",
+]);
+
+export interface LoadedSkillAsset {
+  /** POSIX path relative to skill dir, e.g. "references/motion-recipes.md". Never "SKILL.md". */
+  relPath: string;
+  /** Raw LF-normalized UTF-8 text. */
+  content: string;
+  isMarkdown: boolean;
+  frontmatter?: string;
+  body?: string;
+}
 
 export interface LoadedSkill {
   id: string;
   frontmatter?: string;
   body: string;
   raw: string;
+  /** Sorted by POSIX relPath (code-unit order). Always populated by loadManifestSkills(). */
+  assets?: LoadedSkillAsset[];
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function splitFrontmatter(markdown: string): {
@@ -257,6 +296,111 @@ export function readRolePrompt(
   return `# ${role.name}\n\nYou are \`${role.id}\` (${role.roleType}, board role \`${role.boardRole}\`).\n`;
 }
 
+function loadSkillCompanionAssets(
+  skillDir: string,
+  skillId: string,
+): LoadedSkillAsset[] {
+  const assets: LoadedSkillAsset[] = [];
+
+  const visit = (curDir: string, relPrefix: string, depth: number): void => {
+    const entries = fs
+      .readdirSync(curDir, { withFileTypes: true })
+      .sort((a, b) => compareCodeUnits(a.name, b.name));
+
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") {
+        continue;
+      }
+      if (depth === 0 && entry.name.toLowerCase() === "skill.md") {
+        continue;
+      }
+
+      const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const absEntry = path.join(curDir, entry.name);
+      const st = fs.lstatSync(absEntry);
+
+      if (st.isSymbolicLink()) {
+        throw new Error(
+          `Symlinked skill asset rejected for "${skillId}": ${relPosix}`,
+        );
+      }
+
+      assertContainedPath(skillDir, relPosix, `skill "${skillId}" asset`);
+      if (isSymlinkEscapingBase(skillDir, absEntry, `skill "${skillId}" asset`)) {
+        throw new Error(
+          `Escaping skill asset rejected for "${skillId}": ${relPosix}`,
+        );
+      }
+
+      if (st.isDirectory()) {
+        if (depth >= MAX_SKILL_ASSET_DEPTH) {
+          throw new Error(
+            `Skill "${skillId}" asset "${relPosix}" exceeds max directory depth (${MAX_SKILL_ASSET_DEPTH}).`,
+          );
+        }
+        visit(absEntry, relPosix, depth + 1);
+        continue;
+      }
+
+      if (!st.isFile()) {
+        continue;
+      }
+
+      const ext = path.posix.extname(entry.name).toLowerCase();
+      if (!ALLOWED_SKILL_ASSET_EXTENSIONS.has(ext)) {
+        continue;
+      }
+
+      if (assets.length >= MAX_SKILL_ASSETS_PER_SKILL) {
+        throw new Error(
+          `Skill "${skillId}" exceeds max companion assets (${MAX_SKILL_ASSETS_PER_SKILL}) at "${relPosix}".`,
+        );
+      }
+
+      if (st.size > MAX_SKILL_ASSET_BYTES) {
+        throw new Error(
+          `Skill "${skillId}" asset "${relPosix}" exceeds max size (${st.size} > ${MAX_SKILL_ASSET_BYTES} bytes).`,
+        );
+      }
+
+      const buf = fs.readFileSync(absEntry);
+      if (buf.byteLength > MAX_SKILL_ASSET_BYTES) {
+        throw new Error(
+          `Skill "${skillId}" asset "${relPosix}" exceeds max size (${buf.byteLength} > ${MAX_SKILL_ASSET_BYTES} bytes).`,
+        );
+      }
+
+      if (buf.includes(0)) {
+        throw new Error(
+          `Skill "${skillId}" asset "${relPosix}" contains NUL bytes and cannot be synced as text.`,
+        );
+      }
+
+      const content = normalizeLf(buf.toString("utf8"));
+      if (ext === ".md") {
+        const { frontmatter, body } = splitFrontmatter(content);
+        assets.push({
+          relPath: relPosix,
+          content,
+          isMarkdown: true,
+          frontmatter,
+          body: body.trim(),
+        });
+      } else {
+        assets.push({
+          relPath: relPosix,
+          content,
+          isMarkdown: false,
+        });
+      }
+    }
+  };
+
+  visit(skillDir, "", 0);
+  assets.sort((a, b) => compareCodeUnits(a.relPath, b.relPath));
+  return assets;
+}
+
 export function loadManifestSkills(
   projectRoot: string,
   manifest: TeamManifest,
@@ -268,27 +412,141 @@ export function loadManifestSkills(
   );
   const loaded: LoadedSkill[] = [];
   for (const skillEntry of manifest.skills) {
-    assertContainedPath(agentTeamDir, skillEntry, "skill directory");
-    const normalizedSkill = skillEntry.replace(/\\/g, "/");
-    const skillId = path.basename(normalizedSkill);
+    const skillDir = assertContainedPath(
+      agentTeamDir,
+      skillEntry,
+      "skill directory",
+    );
+    const normalizedSkill = skillEntry.replace(/\\/g, "/").replace(/\/+$/, "");
+    const skillId = extractSkillId(normalizedSkill);
+
+    const skillDirStat = lstatSyncSafe(skillDir);
+    if (skillDirStat === null) {
+      continue;
+    }
+    if (skillDirStat.isSymbolicLink()) {
+      throw new Error(
+        `Symlinked skill directory rejected for "${skillId}": ${skillEntry}`,
+      );
+    }
+    if (!skillDirStat.isDirectory()) {
+      continue;
+    }
+
     const candidateFile = assertContainedPath(
       agentTeamDir,
       `${normalizedSkill}/SKILL.md`,
       "skill file",
     );
-    if (!fs.existsSync(candidateFile)) {
+    const candidateStat = lstatSyncSafe(candidateFile);
+    if (candidateStat === null) {
       continue;
     }
+    if (candidateStat.isSymbolicLink()) {
+      throw new Error(
+        `Symlinked skill file rejected for "${skillId}": ${normalizedSkill}/SKILL.md`,
+      );
+    }
+    if (!candidateStat.isFile()) {
+      continue;
+    }
+
     const raw = fs.readFileSync(candidateFile, "utf8");
     const { frontmatter, body } = splitFrontmatter(raw);
+    const assets = loadSkillCompanionAssets(skillDir, skillId);
     loaded.push({
       id: skillId,
       frontmatter,
       body: body.trim(),
       raw,
+      assets,
     });
   }
   return loaded;
+}
+
+export function resolveRoleSkillIds(
+  role: RosterEntry,
+  manifest: TeamManifest,
+): string[] | null {
+  if (role.skills === undefined) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of role.skills) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  const declaredIds = new Set(manifest.skills.map(extractSkillId));
+  if (declaredIds.has("token-efficiency") && !seen.has("token-efficiency")) {
+    result.push("token-efficiency");
+  }
+  return result;
+}
+
+export function renderAssignedSkillsSection(
+  skillIds: string[],
+  loadedSkillsById: ReadonlyMap<string, LoadedSkill>,
+): string {
+  const lines: string[] = [
+    "## Assigned Skills",
+    "",
+    "Prefer these assigned skills for this role (always keep `token-efficiency` active):",
+    "",
+  ];
+  if (skillIds.length === 0) {
+    lines.push("- _(No role-specific skills assigned.)_");
+    return lines.join("\n");
+  }
+  for (const id of skillIds) {
+    const safeId = sanitizeManagedMarkdownField(id, { inlineCode: true });
+    const loaded = loadedSkillsById.get(id);
+    const assetPaths =
+      loaded?.assets && loaded.assets.length > 0
+        ? ` (assets: ${loaded.assets
+            .map(
+              (a) =>
+                `\`skills/${safeId}/${sanitizeManagedMarkdownField(a.relPath, { inlineCode: true })}\``,
+            )
+            .join(", ")})`
+        : "";
+    lines.push(`- \`${safeId}\`: \`skills/${safeId}/SKILL.md\`${assetPaths}`);
+  }
+  return lines.join("\n");
+}
+
+export function buildSkillExpectedFiles(
+  skill: LoadedSkill,
+  skillBaseRelDir: string,
+  ide: IdeTarget,
+): ExpectedFile[] {
+  const files: ExpectedFile[] = [];
+  const fm =
+    skill.frontmatter ??
+    serializeFrontmatter({
+      name: skill.id,
+      description: `Agent Studio skill: ${skill.id}`,
+    });
+  files.push({
+    relPath: `${skillBaseRelDir}/${skill.id}/SKILL.md`,
+    ide,
+    kind: "generated",
+    content: wrapGeneratedMarkdown(skill.body, fm),
+  });
+  for (const asset of skill.assets ?? []) {
+    files.push({
+      relPath: `${skillBaseRelDir}/${skill.id}/${asset.relPath}`,
+      ide,
+      kind: "generated",
+      content: asset.isMarkdown
+        ? wrapGeneratedMarkdown(asset.body ?? asset.content, asset.frontmatter)
+        : asset.content,
+    });
+  }
+  return files;
 }
 
 export function sanitizeManagedMarkdownField(
@@ -320,10 +578,6 @@ const SEVERITY_ORDER: Record<"P0" | "P1" | "P2", number> = {
   P1: 1,
   P2: 2,
 };
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 function truncateText(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;

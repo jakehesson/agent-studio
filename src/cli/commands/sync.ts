@@ -167,9 +167,13 @@ export async function runSync(args: string[]): Promise<SyncCommandResult> {
         compileResult.cleanedLegacy.length > 0
           ? `, ${compileResult.cleanedLegacy.length} legacy cleaned`
           : "";
+      const cleanedStaleSummary =
+        compileResult.cleanedStale && compileResult.cleanedStale.length > 0
+          ? `, ${compileResult.cleanedStale.length} stale cleaned`
+          : "";
       process.stdout.write(
         `[agent-studio] synced ${compileResult.projectId} (${compileResult.targets.join(", ")}): ` +
-          `${compileResult.written.length} written, ${compileResult.merged.length} merged, ${compileResult.unchanged.length} unchanged${skippedSummary}${cleanedSummary}.\n`,
+          `${compileResult.written.length} written, ${compileResult.merged.length} merged, ${compileResult.unchanged.length} unchanged${skippedSummary}${cleanedSummary}${cleanedStaleSummary}.\n`,
       );
       for (const warning of compileResult.warnings) {
         process.stderr.write(`[agent-studio] warning: ${warning}\n`);

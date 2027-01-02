@@ -22,9 +22,11 @@ import {
   COPILOT_HOOK_EVENTS_CANONICAL,
   extractGeneratedHash,
   formatGeneratedMarker,
+  getAntigravityPluginRelDir,
   HOOK_TAG_NEEDLE,
   installGlobalSetupAgent,
   LEGACY_COPILOT_HOOK_EVENTS,
+  loadManifestSkills,
   MANAGED_BEGIN,
   MANAGED_END,
   mapCapabilitiesToAntigravity,
@@ -41,7 +43,11 @@ import {
 } from "../../src/compiler/index.js";
 import {
   assertContainedPath,
+  MAX_SKILL_ASSET_BYTES,
+  MAX_SKILL_ASSET_DEPTH,
+  MAX_SKILL_ASSETS_PER_SKILL,
   renderSharedTeamRules,
+  resolveRoleSkillIds,
   splitFrontmatter,
 } from "../../src/compiler/shared.js";
 import {
@@ -55,6 +61,7 @@ import {
 import {
   parseTeamYaml,
   serializeTeamYaml,
+  TeamManifestSchema,
   type TeamManifest,
 } from "../../src/schema/team.js";
 import {
@@ -2454,5 +2461,642 @@ describe("S1-185: Wayfinder, Deep-Module Volatility Audit, Spec Test Seams & Orc
     assert.match(buildPluginSrc, /15\. \*\*Subagent Lifecycle Cleanup \(\\`manage_subagents\\`\):\*\*/);
     assert.match(buildPluginSrc, /manage_subagents\(\{ Action: "kill"/);
     assert.match(buildPluginSrc, /waiting_for_dependents/);
+  });
+});
+
+describe("S1-207: Multi-File Skill Sync & Per-Agent RosterEntry.skills Scoping", () => {
+  it("loads and compiles multi-file .md and non-.md skill assets deterministically across all 3 IDEs while filtering hidden/node_modules/non-allowlisted files", () => {
+    const repo = makeTempDir("av-s1-207-multifile-");
+    scaffoldAgentTeam(repo, { projectId: "ui-app", projectTitle: "UI App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/design-engineering");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const skillDir = path.join(repo, ".agent-team", "skills", "design-engineering");
+    fs.mkdirSync(path.join(skillDir, "references"), { recursive: true });
+    fs.mkdirSync(path.join(skillDir, ".hidden"), { recursive: true });
+    fs.mkdirSync(path.join(skillDir, "node_modules", "pkg"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(skillDir, "SKILL.md"),
+      "---\nname: design-engineering\ndescription: UI motion craft\n---\n\n# Design Engineering\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(skillDir, "references", "motion-recipes.md"),
+      "---\ntitle: Motion Recipes\n---\r\n\r\n# Motion Recipes\r\n\r\nUse ease-out.\r\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(skillDir, "RECIPES.md"),
+      "# Quick Recipes\n\nKeep transitions under 150ms.\n",
+      "utf8",
+    );
+    fs.writeFileSync(path.join(skillDir, "tokens.json"), '{\r\n  "ease": "cubic-bezier(0.22, 1, 0.36, 1)"\r\n}\r\n', "utf8");
+    fs.writeFileSync(path.join(skillDir, "recipes.css"), ":root {\r\n  --dur: 150ms;\r\n}\r\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "notes.txt"), "Plain text note\r\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "config.yaml"), "strict: true\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "extra.yml"), "mode: fast\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "preview.html"), "<div>Preview</div>\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "icon.svg"), "<svg></svg>\n", "utf8");
+
+    // Excluded entries
+    fs.writeFileSync(path.join(skillDir, ".hidden", "secret.md"), "# Secret\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "node_modules", "pkg", "readme.md"), "# Pkg\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "helper.mjs"), "export default 1;\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "photo.png"), "not-a-png", "utf8");
+
+    const loaded = loadManifestSkills(repo, manifest);
+    const de = loaded.find((s) => s.id === "design-engineering");
+    assert.ok(de);
+    assert.deepEqual(
+      de.assets?.map((a) => a.relPath),
+      [
+        "RECIPES.md",
+        "config.yaml",
+        "extra.yml",
+        "icon.svg",
+        "notes.txt",
+        "preview.html",
+        "recipes.css",
+        "references/motion-recipes.md",
+        "tokens.json",
+      ],
+    );
+
+    const compileResult = compileTeam(repo);
+    assert.ok(compileResult.written.length > 0);
+
+    const agyBase = path.join(repo, getAntigravityPluginRelDir("ui-app"), "skills", "design-engineering");
+    const ccBase = path.join(repo, ".claude", "skills", "design-engineering");
+    const vscBase = path.join(repo, ".github", "skills", "design-engineering");
+
+    for (const base of [agyBase, ccBase, vscBase]) {
+      const refMd = fs.readFileSync(path.join(base, "references", "motion-recipes.md"), "utf8");
+      assert.ok(refMd.startsWith("---\ntitle: Motion Recipes\n---\n"));
+      assert.equal(verifyGeneratedMarkdownHash(refMd), true);
+
+      const recipesMd = fs.readFileSync(path.join(base, "RECIPES.md"), "utf8");
+      assert.equal(verifyGeneratedMarkdownHash(recipesMd), true);
+
+      assert.equal(
+        fs.readFileSync(path.join(base, "recipes.css"), "utf8"),
+        ":root {\n  --dur: 150ms;\n}\n",
+      );
+      assert.equal(
+        fs.readFileSync(path.join(base, "tokens.json"), "utf8"),
+        '{\n  "ease": "cubic-bezier(0.22, 1, 0.36, 1)"\n}\n',
+      );
+      assert.equal(fs.existsSync(path.join(base, ".hidden", "secret.md")), false);
+      assert.equal(fs.existsSync(path.join(base, "node_modules", "pkg", "readme.md")), false);
+      assert.equal(fs.existsSync(path.join(base, "helper.mjs")), false);
+      assert.equal(fs.existsSync(path.join(base, "photo.png")), false);
+    }
+
+    const drift = checkTeamDrift(repo);
+    assert.equal(drift.ok, true, JSON.stringify(drift.entries));
+  });
+
+  it("rejects symlinked skill dirs, inner symlinks, NUL bytes, and size/count/depth bounds", () => {
+    const repo = makeTempDir("av-s1-207-bounds-");
+    scaffoldAgentTeam(repo, { projectId: "sec-app", projectTitle: "Sec App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const baseManifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    const targetOutside = makeTempDir("av-s1-207-outside-");
+    fs.writeFileSync(path.join(targetOutside, "SKILL.md"), "# Outside\n", "utf8");
+
+    // 1. Symlinked skill directory
+    const symSkillDir = path.join(repo, ".agent-team", "skills", "sym-skill");
+    const internalTarget = path.join(repo, ".agent-team", "skills", "learn");
+    fs.symlinkSync(
+      internalTarget,
+      symSkillDir,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const mSymDir = structuredClone(baseManifest);
+    mSymDir.skills.push("skills/sym-skill");
+    assert.throws(
+      () => loadManifestSkills(repo, mSymDir),
+      /Symlinked skill directory rejected.*sym-skill/,
+    );
+    fs.rmSync(symSkillDir, { recursive: true, force: true });
+
+    // 1b. Symlinked SKILL.md leaf file (when file symlinks are permitted)
+    const symLeafDir = path.join(repo, ".agent-team", "skills", "sym-leaf");
+    fs.mkdirSync(symLeafDir, { recursive: true });
+    let leafSymlinkCreated = false;
+    try {
+      fs.symlinkSync(
+        path.join(internalTarget, "SKILL.md"),
+        path.join(symLeafDir, "SKILL.md"),
+        "file",
+      );
+      leafSymlinkCreated = true;
+    } catch {
+      leafSymlinkCreated = false;
+    }
+    if (leafSymlinkCreated) {
+      const mSymLeaf = structuredClone(baseManifest);
+      mSymLeaf.skills.push("skills/sym-leaf");
+      assert.throws(
+        () => loadManifestSkills(repo, mSymLeaf),
+        /Symlinked skill file rejected.*sym-leaf\/SKILL\.md/,
+      );
+    }
+    fs.rmSync(symLeafDir, { recursive: true, force: true });
+
+    // 2. Inner symlinked directory inside skill
+    const customSkillDir = path.join(repo, ".agent-team", "skills", "custom-skill");
+    fs.mkdirSync(customSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(customSkillDir, "SKILL.md"), "# Custom\n", "utf8");
+    const innerLink = path.join(customSkillDir, "linked-ref");
+    fs.symlinkSync(
+      internalTarget,
+      innerLink,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const mCustom = structuredClone(baseManifest);
+    mCustom.skills.push("skills/custom-skill");
+    assert.throws(
+      () => loadManifestSkills(repo, mCustom),
+      /Symlinked skill asset rejected.*custom-skill.*linked-ref/,
+    );
+    fs.rmSync(innerLink, { recursive: true, force: true });
+
+    // 3. NUL byte rejection
+    const nulFile = path.join(customSkillDir, "bad.txt");
+    fs.writeFileSync(nulFile, Buffer.from("abc\0def"));
+    assert.throws(
+      () => loadManifestSkills(repo, mCustom),
+      /custom-skill.*bad\.txt.*NUL bytes/,
+    );
+    fs.rmSync(nulFile);
+
+    // 4. Size cap rejection
+    const bigFile = path.join(customSkillDir, "huge.css");
+    fs.writeFileSync(bigFile, Buffer.alloc(MAX_SKILL_ASSET_BYTES + 1, "a"));
+    assert.throws(
+      () => loadManifestSkills(repo, mCustom),
+      /custom-skill.*huge\.css.*exceeds max size/,
+    );
+    fs.rmSync(bigFile);
+
+    // 5. Depth cap rejection (depth 3 allowed, depth 4 rejected)
+    const okDeepDir = path.join(customSkillDir, "a", "b", "c");
+    fs.mkdirSync(okDeepDir, { recursive: true });
+    fs.writeFileSync(path.join(okDeepDir, "ok.md"), "# OK\n", "utf8");
+    const okLoaded = loadManifestSkills(repo, mCustom).find((s) => s.id === "custom-skill");
+    assert.ok(okLoaded?.assets?.some((a) => a.relPath === "a/b/c/ok.md"));
+
+    const tooDeepDir = path.join(okDeepDir, "d");
+    fs.mkdirSync(tooDeepDir, { recursive: true });
+    fs.writeFileSync(path.join(tooDeepDir, "deep.md"), "# Too deep\n", "utf8");
+    assert.throws(
+      () => loadManifestSkills(repo, mCustom),
+      new RegExp(`custom-skill.*a/b/c/d.*max directory depth \\(${MAX_SKILL_ASSET_DEPTH}\\)`),
+    );
+    fs.rmSync(path.join(customSkillDir, "a"), { recursive: true, force: true });
+
+    // 6. Count cap rejection
+    for (let i = 0; i <= MAX_SKILL_ASSETS_PER_SKILL; i++) {
+      fs.writeFileSync(
+        path.join(customSkillDir, `note-${String(i).padStart(2, "0")}.txt`),
+        `Note ${i}\n`,
+        "utf8",
+      );
+    }
+    assert.throws(
+      () => loadManifestSkills(repo, mCustom),
+      new RegExp(`custom-skill.*max companion assets \\(${MAX_SKILL_ASSETS_PER_SKILL}\\)`),
+    );
+  });
+
+  it("preserves manually modified non-.md skill assets unless --force is passed", () => {
+    const repo = makeTempDir("av-s1-207-tamper-");
+    scaffoldAgentTeam(repo, { projectId: "tamper-app", projectTitle: "Tamper App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/design-tokens");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const skillDir = path.join(repo, ".agent-team", "skills", "design-tokens");
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# Design Tokens\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "tokens.css"), ":root { --a: 1; }\n", "utf8");
+
+    compileTeam(repo);
+
+    // Tamper with compiled .css and update source .css
+    const compiledCss = path.join(repo, ".claude", "skills", "design-tokens", "tokens.css");
+    fs.writeFileSync(compiledCss, ":root { --a: 999; }\n", "utf8");
+    fs.writeFileSync(path.join(skillDir, "tokens.css"), ":root { --a: 2; }\n", "utf8");
+
+    const resNoForce = compileTeam(repo);
+    assert.ok(
+      resNoForce.skippedModified.some(
+        (e) => e.path === ".claude/skills/design-tokens/tokens.css",
+      ),
+    );
+    assert.equal(fs.readFileSync(compiledCss, "utf8"), ":root { --a: 999; }\n");
+
+    const resForce = compileTeam(repo, { force: true });
+    assert.equal(resForce.skippedModified.length, 0);
+    assert.equal(fs.readFileSync(compiledCss, "utf8"), ":root { --a: 2; }\n");
+  });
+
+  it("cleans stale skill assets and removed skills per active target, preserves modified stale files, and reports stale drift", async () => {
+    const repo = makeTempDir("av-s1-207-stale-");
+    scaffoldAgentTeam(repo, { projectId: "stale-app", projectTitle: "Stale App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/alpha", "skills/beta");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const alphaDir = path.join(repo, ".agent-team", "skills", "alpha");
+    fs.mkdirSync(path.join(alphaDir, "references"), { recursive: true });
+    fs.writeFileSync(path.join(alphaDir, "SKILL.md"), "# Alpha\n", "utf8");
+    fs.writeFileSync(path.join(alphaDir, "references", "old.md"), "# Old\n", "utf8");
+    fs.writeFileSync(path.join(alphaDir, "old.css"), "a{}\n", "utf8");
+
+    const betaDir = path.join(repo, ".agent-team", "skills", "beta");
+    fs.mkdirSync(betaDir, { recursive: true });
+    fs.writeFileSync(path.join(betaDir, "SKILL.md"), "# Beta\n", "utf8");
+    fs.writeFileSync(path.join(betaDir, "extra.txt"), "beta\n", "utf8");
+
+    compileTeam(repo);
+
+    // Delete alpha's companion assets and remove skills/beta from manifest
+    fs.rmSync(path.join(alphaDir, "references"), { recursive: true, force: true });
+    fs.rmSync(path.join(alphaDir, "old.css"));
+    manifest.skills = manifest.skills.filter((s) => s !== "skills/beta");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    // Check drift detects stale files both with and without .install-manifest.json
+    const driftWithManifest = checkTeamDrift(repo);
+    assert.equal(driftWithManifest.ok, false);
+    assert.ok(
+      driftWithManifest.entries.some(
+        (e) =>
+          e.status === "out-of-date" &&
+          e.path === ".claude/skills/alpha/old.css",
+      ),
+    );
+    assert.ok(
+      driftWithManifest.entries.some(
+        (e) =>
+          e.status === "out-of-date" &&
+          e.path === ".claude/skills/beta/SKILL.md",
+      ),
+    );
+
+    const installManifestPath = path.join(repo, ".agent-team", ".install-manifest.json");
+    const savedManifestRaw = fs.readFileSync(installManifestPath, "utf8");
+    fs.rmSync(installManifestPath);
+    const driftWithoutManifest = checkTeamDrift(repo);
+    assert.equal(driftWithoutManifest.ok, false);
+    assert.ok(
+      driftWithoutManifest.entries.some(
+        (e) =>
+          e.status === "out-of-date" &&
+          e.path === ".claude/skills/alpha/references/old.md",
+      ),
+    );
+    fs.writeFileSync(installManifestPath, savedManifestRaw, "utf8");
+
+    // Modify one stale .md in Claude and one stale .txt in Copilot
+    const claudeBetaMd = path.join(repo, ".claude", "skills", "beta", "SKILL.md");
+    fs.writeFileSync(claudeBetaMd, "# Modified Beta\n", "utf8");
+    const copilotBetaTxt = path.join(repo, ".github", "skills", "beta", "extra.txt");
+    fs.writeFileSync(copilotBetaTxt, "user edited\n", "utf8");
+
+    // Modified stale files report status "modified" (preserved by sync) rather than "out-of-date"
+    const driftModifiedStale = checkTeamDrift(repo);
+    assert.ok(
+      driftModifiedStale.entries.some(
+        (e) =>
+          e.status === "modified" &&
+          e.path === ".claude/skills/beta/SKILL.md" &&
+          /preserved by sync/i.test(e.reason),
+      ),
+    );
+    assert.ok(
+      driftModifiedStale.entries.some(
+        (e) =>
+          e.status === "modified" &&
+          e.path === ".github/skills/beta/extra.txt" &&
+          /sync --force/i.test(e.reason),
+      ),
+    );
+
+    // Partial target sync (--ides antigravity) only cleans antigravity stale files
+    const agyOnly = compileTeam(repo, { ides: ["antigravity"] });
+    const agySkillsPrefix = `${getAntigravityPluginRelDir("stale-app")}/skills`;
+    assert.ok(
+      agyOnly.cleanedStale?.includes(`${agySkillsPrefix}/alpha/references/old.md`),
+    );
+    assert.ok(agyOnly.cleanedStale?.includes(`${agySkillsPrefix}/alpha/old.css`));
+    assert.ok(agyOnly.cleanedStale?.includes(`${agySkillsPrefix}/beta/SKILL.md`));
+    assert.equal(
+      fs.existsSync(path.join(repo, agySkillsPrefix, "alpha", "references")),
+      false,
+    );
+    assert.equal(fs.existsSync(path.join(repo, agySkillsPrefix, "beta")), false);
+    assert.equal(fs.existsSync(path.join(repo, agySkillsPrefix)), true);
+    // Claude and Copilot stale files untouched by antigravity-only sync
+    assert.equal(
+      fs.existsSync(path.join(repo, ".claude", "skills", "alpha", "old.css")),
+      true,
+    );
+    assert.equal(
+      fs.existsSync(path.join(repo, ".github", "skills", "alpha", "old.css")),
+      true,
+    );
+
+    // Full sync cleans unmodified stale files and preserves modified stale files with warnings
+    const stdoutChunks: string[] = [];
+    const stderrChunks: string[] = [];
+    const origOut = process.stdout.write.bind(process.stdout);
+    const origErr = process.stderr.write.bind(process.stderr);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      stdoutChunks.push(String(chunk));
+      return true;
+    }) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      stderrChunks.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      const syncRes = await runSync(["--project", repo]);
+      assert.ok((syncRes.compileResult?.cleanedStale?.length ?? 0) >= 4);
+    } finally {
+      process.stdout.write = origOut;
+      process.stderr.write = origErr;
+    }
+
+    assert.match(stdoutChunks.join(""), /stale cleaned/);
+    assert.match(stderrChunks.join(""), /beta\/SKILL\.md.*preserving untouched/);
+    assert.equal(fs.existsSync(claudeBetaMd), true);
+    assert.equal(fs.existsSync(copilotBetaTxt), true);
+    assert.equal(
+      fs.existsSync(path.join(repo, ".claude", "skills", "alpha", "old.css")),
+      false,
+    );
+    assert.equal(
+      fs.existsSync(path.join(repo, ".github", "skills", "beta", "SKILL.md")),
+      false,
+    );
+
+    // --force removes remaining modified stale files
+    const forced = compileTeam(repo, { force: true });
+    assert.ok(forced.cleanedStale?.includes(".claude/skills/beta/SKILL.md"));
+    assert.ok(forced.cleanedStale?.includes(".github/skills/beta/extra.txt"));
+    assert.equal(fs.existsSync(claudeBetaMd), false);
+    assert.equal(fs.existsSync(copilotBetaTxt), false);
+  });
+
+  it("validates RosterEntry.skills against manifest.skills, auto-includes token-efficiency, and compiles per-IDE scoping cleanly", () => {
+    const repo = makeTempDir("av-s1-207-scoping-");
+    scaffoldAgentTeam(repo, { projectId: "scope-app", projectTitle: "Scope App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/design-engineering");
+
+    const deDir = path.join(repo, ".agent-team", "skills", "design-engineering");
+    fs.mkdirSync(path.join(deDir, "references"), { recursive: true });
+    fs.writeFileSync(path.join(deDir, "SKILL.md"), "# Design Engineering\n", "utf8");
+    fs.writeFileSync(
+      path.join(deDir, "references", "motion-recipes.md"),
+      "# Motion Recipes\n",
+      "utf8",
+    );
+
+    // Rejects unknown skill ID with path ["roster", i, "skills", j]
+    const badManifest = structuredClone(manifest);
+    badManifest.roster[0]!.skills = ["nonexistent-skill"];
+    const badParsed = TeamManifestSchema.safeParse(badManifest);
+    assert.equal(badParsed.success, false);
+    if (!badParsed.success) {
+      assert.deepEqual(badParsed.error.issues[0]?.path, ["roster", 0, "skills", 0]);
+    }
+    assert.throws(
+      () => serializeTeamYaml(badManifest),
+      /nonexistent-skill/,
+    );
+
+    // Role with undefined skills returns null
+    const unscopedRole = manifest.roster.find((r) => r.id === "backend-engineer");
+    assert.ok(unscopedRole);
+    assert.equal(resolveRoleSkillIds(unscopedRole, manifest), null);
+
+    // Role with empty skills array [] auto-includes token-efficiency when declared
+    const emptyScopedRole = { ...unscopedRole, skills: [] };
+    assert.deepEqual(resolveRoleSkillIds(emptyScopedRole, manifest), [
+      "token-efficiency",
+    ]);
+
+    // Scoped role deduplicates and auto-includes token-efficiency when declared
+    const frontendRole = manifest.roster.find((r) => r.id === "frontend-engineer");
+    assert.ok(frontendRole);
+    frontendRole.skills = ["design-engineering", "design-engineering"];
+    assert.deepEqual(resolveRoleSkillIds(frontendRole, manifest), [
+      "design-engineering",
+      "token-efficiency",
+    ]);
+
+    // When token-efficiency is NOT in manifest.skills, it is not injected
+    const noTokenEffManifest = structuredClone(manifest);
+    noTokenEffManifest.skills = noTokenEffManifest.skills.filter(
+      (s) => !s.endsWith("/token-efficiency"),
+    );
+    const noTeRole = noTokenEffManifest.roster.find(
+      (r) => r.id === "frontend-engineer",
+    )!;
+    noTeRole.skills = ["design-engineering"];
+    assert.deepEqual(resolveRoleSkillIds(noTeRole, noTokenEffManifest), [
+      "design-engineering",
+    ]);
+
+    // Round-trip valid scoped manifest
+    const reparsed = parseTeamYaml(serializeTeamYaml(manifest));
+    assert.deepEqual(
+      reparsed.roster.find((r) => r.id === "frontend-engineer")?.skills,
+      ["design-engineering", "design-engineering"],
+    );
+
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+    compileTeam(repo);
+
+    // Claude Code: native YAML skills: frontmatter on scoped role, omitted on unscoped role
+    const ccFrontend = fs.readFileSync(
+      path.join(repo, ".claude", "agents", "frontend-engineer.md"),
+      "utf8",
+    );
+    const ccFrontendFm = parseYaml(splitFrontmatter(ccFrontend).frontmatter ?? "") as Record<string, unknown>;
+    assert.deepEqual(ccFrontendFm.skills, ["design-engineering", "token-efficiency"]);
+    assert.doesNotMatch(ccFrontend, /## Assigned Skills/);
+
+    const ccBackend = fs.readFileSync(
+      path.join(repo, ".claude", "agents", "backend-engineer.md"),
+      "utf8",
+    );
+    const ccBackendFm = parseYaml(splitFrontmatter(ccBackend).frontmatter ?? "") as Record<string, unknown>;
+    assert.equal(ccBackendFm.skills, undefined);
+
+    // Antigravity: ## Assigned Skills body section on scoped role, omitted on unscoped role
+    const agyDir = getAntigravityPluginRelDir("scope-app");
+    const agyFrontend = fs.readFileSync(
+      path.join(repo, agyDir, "agents", "frontend-engineer.md"),
+      "utf8",
+    );
+    assert.match(agyFrontend, /## Assigned Skills/);
+    assert.match(agyFrontend, /skills\/design-engineering\/SKILL\.md/);
+    assert.match(agyFrontend, /skills\/design-engineering\/references\/motion-recipes\.md/);
+    assert.match(agyFrontend, /skills\/token-efficiency\/SKILL\.md/);
+
+    const agyBackend = fs.readFileSync(
+      path.join(repo, agyDir, "agents", "backend-engineer.md"),
+      "utf8",
+    );
+    assert.doesNotMatch(agyBackend, /## Assigned Skills/);
+
+    // VS Code Copilot: ## Assigned Skills body section on scoped role, NO skills: frontmatter key
+    const vscFrontend = fs.readFileSync(
+      path.join(repo, ".github", "agents", "frontend-engineer.agent.md"),
+      "utf8",
+    );
+    const vscFrontendFm = parseYaml(splitFrontmatter(vscFrontend).frontmatter ?? "") as Record<string, unknown>;
+    assert.equal(vscFrontendFm.skills, undefined);
+    assert.match(vscFrontend, /## Assigned Skills/);
+    assert.match(vscFrontend, /skills\/design-engineering\/SKILL\.md/);
+    assert.match(vscFrontend, /skills\/design-engineering\/references\/motion-recipes\.md/);
+    assert.match(vscFrontend, /skills\/token-efficiency\/SKILL\.md/);
+
+    const vscBackend = fs.readFileSync(
+      path.join(repo, ".github", "agents", "backend-engineer.agent.md"),
+      "utf8",
+    );
+    assert.doesNotMatch(vscBackend, /## Assigned Skills/);
+  });
+
+  it("refuses to unlink or rmdir through in-repo symlinked parent dirs during stale cleanup (even with --force) and skips symlinked stale drift", () => {
+    const repo = makeTempDir("av-s1-207-symlink-stale-");
+    scaffoldAgentTeam(repo, { projectId: "symstale-app", projectTitle: "SymStale App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/old-skill");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const oldSkillSrc = path.join(repo, ".agent-team", "skills", "old-skill");
+    fs.mkdirSync(oldSkillSrc, { recursive: true });
+    fs.writeFileSync(path.join(oldSkillSrc, "SKILL.md"), "# Old Skill\n", "utf8");
+    fs.writeFileSync(path.join(oldSkillSrc, "notes.txt"), "note\n", "utf8");
+
+    compileTeam(repo);
+
+    // Remove skills/old-skill from manifest so .claude/skills/old-skill/* becomes stale
+    manifest.skills = manifest.skills.filter((s) => s !== "skills/old-skill");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    // Replace .claude/skills/old-skill with an in-repo symlink pointing to another directory
+    // inside .claude/skills/ (so root/skillsDir realpath containment alone would not catch it)
+    const claudeOldSkillDir = path.join(repo, ".claude", "skills", "old-skill");
+    const inRepoTargetDir = path.join(repo, ".claude", "skills", "victim-dir");
+    fs.mkdirSync(inRepoTargetDir, { recursive: true });
+    // Copy the valid generated SKILL.md into victim-dir so fallback .md drift scan would see a valid hash if it followed the symlink
+    fs.copyFileSync(
+      path.join(claudeOldSkillDir, "SKILL.md"),
+      path.join(inRepoTargetDir, "SKILL.md"),
+    );
+    fs.writeFileSync(path.join(inRepoTargetDir, "notes.txt"), "protected\n", "utf8");
+    fs.rmSync(claudeOldSkillDir, { recursive: true, force: true });
+    fs.symlinkSync(
+      inRepoTargetDir,
+      claudeOldSkillDir,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+
+    // checkTeamDrift must NOT emit false-positive stale drift for .claude/skills/old-skill/*
+    const drift = checkTeamDrift(repo);
+    assert.equal(
+      drift.entries.some((e) => e.path.startsWith(".claude/skills/old-skill/")),
+      false,
+      `Expected no stale drift through symlinked dir, got: ${JSON.stringify(drift.entries)}`,
+    );
+
+    // Stale cleanup even with --force must refuse to unlink or rmdir through the symlink
+    const forced = compileTeam(repo, { force: true });
+    assert.equal(
+      forced.cleanedStale?.some((p) => p.startsWith(".claude/skills/old-skill/")),
+      false,
+    );
+    assert.ok(
+      forced.warnings.some(
+        (w) => w.includes(".claude/skills/old-skill/") && /symlink/i.test(w),
+      ),
+    );
+    assert.equal(fs.existsSync(path.join(inRepoTargetDir, "SKILL.md")), true);
+    assert.equal(fs.readFileSync(path.join(inRepoTargetDir, "notes.txt"), "utf8"), "protected\n");
+  });
+
+  it("treats Windows CRLF-converted unmodified companion assets as unmodified during compileTeam update and stale cleanup", () => {
+    const repo = makeTempDir("av-s1-207-crlf-");
+    scaffoldAgentTeam(repo, { projectId: "crlf-app", projectTitle: "CRLF App" });
+
+    const manifestPath = path.join(repo, ".agent-team", "team.yaml");
+    const manifest = parseTeamYaml(fs.readFileSync(manifestPath, "utf8"));
+    manifest.skills.push("skills/crlf-skill");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const skillDir = path.join(repo, ".agent-team", "skills", "crlf-skill");
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# CRLF Skill\n", "utf8");
+    fs.writeFileSync(
+      path.join(skillDir, "tokens.css"),
+      ":root {\n  --a: 1;\n}\n",
+      "utf8",
+    );
+
+    compileTeam(repo);
+
+    // Simulate Windows core.autocrlf=true checkout by converting compiled tokens.css to CRLF
+    const claudeCss = path.join(repo, ".claude", "skills", "crlf-skill", "tokens.css");
+    fs.writeFileSync(claudeCss, ":root {\r\n  --a: 1;\r\n}\r\n", "utf8");
+
+    // Update source tokens.css and sync WITHOUT --force: CRLF asset must be recognized as unmodified and updated
+    fs.writeFileSync(
+      path.join(skillDir, "tokens.css"),
+      ":root {\n  --a: 2;\n}\n",
+      "utf8",
+    );
+    const updateRes = compileTeam(repo);
+    assert.equal(
+      updateRes.skippedModified.some(
+        (e) => e.path === ".claude/skills/crlf-skill/tokens.css",
+      ),
+      false,
+    );
+    assert.equal(
+      fs.readFileSync(claudeCss, "utf8"),
+      ":root {\n  --a: 2;\n}\n",
+    );
+
+    // Convert compiled tokens.css to CRLF again, remove skill from manifest, and sync WITHOUT --force
+    fs.writeFileSync(claudeCss, ":root {\r\n  --a: 2;\r\n}\r\n", "utf8");
+    manifest.skills = manifest.skills.filter((s) => s !== "skills/crlf-skill");
+    fs.writeFileSync(manifestPath, serializeTeamYaml(manifest), "utf8");
+
+    const cleanRes = compileTeam(repo);
+    assert.ok(
+      cleanRes.cleanedStale?.includes(".claude/skills/crlf-skill/tokens.css"),
+      `Expected CRLF-checked-out unmodified stale asset to be cleaned, warnings: ${JSON.stringify(cleanRes.warnings)}`,
+    );
+    assert.equal(fs.existsSync(claudeCss), false);
   });
 });

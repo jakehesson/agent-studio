@@ -65,7 +65,7 @@ describe("T2.5: Opt-in team-setup Skill-Pack Presets", () => {
     }
   });
 
-  it("recommends ui-ux-pro-max, impeccable-ui-lint, and graphify-ast only from concrete repo signals", () => {
+  it("recommends ui-ux-pro-max, impeccable-ui-lint, design-engineering, and graphify-ast only from concrete repo signals", () => {
     const repo = makeTempDir("av-presets-signals-");
     fs.writeFileSync(
       path.join(repo, "package.json"),
@@ -92,6 +92,7 @@ describe("T2.5: Opt-in team-setup Skill-Pack Presets", () => {
     assert.deepEqual(recIds, [
       "ui-ux-pro-max",
       "impeccable-ui-lint",
+      "design-engineering",
       "graphify-ast",
     ]);
 
@@ -101,18 +102,55 @@ describe("T2.5: Opt-in team-setup Skill-Pack Presets", () => {
     }
   });
 
+  it("recommends design-engineering for mockup-only frontend repos without CSS dirs and renders CSP-safe guidance", () => {
+    const repo = makeTempDir("av-presets-mockups-");
+    fs.writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "mockup-only-app", dependencies: { vite: "^6.0.0" } }),
+      "utf8",
+    );
+    fs.mkdirSync(path.join(repo, "docs", "mockups", "flow"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "docs", "mockups", "flow", "mockup.html"),
+      "<!doctype html><html><body>hi</body></html>\n",
+      "utf8",
+    );
+
+    const detected = detectRepoStack(repo);
+    assert.deepEqual(
+      detected.recommendedSkillPacks.map((r) => r.id),
+      ["ui-ux-pro-max", "impeccable-ui-lint", "design-engineering"],
+    );
+
+    const [deSkill] = resolveSkillPackSkills(["design-engineering"]);
+    assert.ok(deSkill);
+    assert.equal(deSkill.id, "design-engineering");
+    assert.match(deSkill.content, /emilkowalski\/skills/i);
+    assert.match(deSkill.content, /MIT License/i);
+    assert.match(deSkill.content, /default-src 'none'/);
+    assert.match(deSkill.content, /scale\(0\.95\)/);
+    assert.match(deSkill.content, /improve-animations/);
+    assert.match(deSkill.content, /break-ui/);
+    assert.match(deSkill.content, /fix-layout-shift/);
+    assert.match(deSkill.content, /npx skills@latest add emilkowalski\/skills/);
+    const lineCount = deSkill.content.split("\n").length;
+    assert.ok(lineCount >= 95 && lineCount <= 165, `Unexpected line count: ${lineCount}`);
+  });
+
   it("resolves catalog packs, deduplicates, scaffolds into .agent-team, and compiles cleanly", async () => {
-    assert.equal(listSkillPacks().length, 3);
+    assert.equal(listSkillPacks().length, 4);
     assert.equal(getSkillPack("ui-ux-pro-max").id, "ui-ux-pro-max");
+    assert.equal(getSkillPack("design-engineering").id, "design-engineering");
 
     const resolved = resolveSkillPackSkills([
       "ui-ux-pro-max",
       "impeccable-ui-lint",
+      "design-engineering",
       "ui-ux-pro-max",
     ]);
     assert.deepEqual(
       resolved.map((s) => s.id),
-      ["ui-ux-pro-max", "impeccable-ui-lint"],
+      ["ui-ux-pro-max", "impeccable-ui-lint", "design-engineering"],
     );
 
     const repo = makeTempDir("av-presets-init-");
@@ -131,7 +169,7 @@ describe("T2.5: Opt-in team-setup Skill-Pack Presets", () => {
         "--skill-packs",
         "ui-ux-pro-max,impeccable-ui-lint",
         "--skill-pack",
-        "graphify-ast",
+        "design-engineering,graphify-ast",
         "--non-interactive",
         "--quiet",
       ],
@@ -144,6 +182,7 @@ describe("T2.5: Opt-in team-setup Skill-Pack Presets", () => {
     );
     assert.ok(teamYaml.skills.includes("skills/ui-ux-pro-max"));
     assert.ok(teamYaml.skills.includes("skills/impeccable-ui-lint"));
+    assert.ok(teamYaml.skills.includes("skills/design-engineering"));
     assert.ok(teamYaml.skills.includes("skills/graphify-ast"));
 
     for (const id of SKILL_PACK_IDS) {

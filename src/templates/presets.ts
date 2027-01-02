@@ -11,11 +11,13 @@ import type { SkillTemplate } from "./skills.js";
 export type SkillPackId =
   | "ui-ux-pro-max"
   | "impeccable-ui-lint"
+  | "design-engineering"
   | "graphify-ast";
 
 export const SKILL_PACK_IDS: readonly SkillPackId[] = [
   "ui-ux-pro-max",
   "impeccable-ui-lint",
+  "design-engineering",
   "graphify-ast",
 ] as const;
 
@@ -118,6 +120,111 @@ function renderImpeccableUiLintSkillTemplate(): string {
   ].join("\n");
 }
 
+function renderDesignEngineeringSkillTemplate(): string {
+  return [
+    "---",
+    "name: design-engineering",
+    "description: Craft-grade UI motion, interaction polish, edge-case UI stress testing (`break-ui`), and CLS layout-shift prevention for frontend CSS/JS and strict-CSP HTML mockups.",
+    "---",
+    "",
+    "# Design Engineering (`/design-engineering`)",
+    "",
+    "> Distilled from [emilkowalski/skills](https://github.com/emilkowalski/skills) (v2.1.1, MIT License, Emil Kowalski), adapted for framework-agnostic vanilla CSS/JS and strict-CSP HTML mockups.",
+    "",
+    "Apply these standards when building or reviewing frontend UI views, interactive controls, and `docs/mockups/<slug>/mockup.html` prototypes.",
+    "",
+    "## Hard Environment Constraints",
+    "- **Vanilla CSS/JS first:** Zero framework assumptions (works in React, Svelte, web components, or standalone HTML/CSS).",
+    "- **Strict Mockup CSP:** `default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'` — zero external `<link>`/`<script>` tags, zero Google Fonts/CDN URLs, and zero inline `on*=` attributes.",
+    "- **Respect Reduced Motion:** Pair non-trivial motion (`@keyframes`, `animation:`, `transition > 150ms`) with `@media (prefers-reduced-motion: reduce)`.",
+    "- **No `ui-lint` Regressions:** Avoid `transition: all`, animating layout properties (`width`, `height`, `top`, `left`, `margin`, `padding`), `scale(0)` pops, and unguarded `:hover` rules.",
+    "",
+    "## 1. Frequency Gate & Cheapest-Tool Ladder",
+    "- **Frequency Gate (Do Not Animate Everything):**",
+    "  - High-frequency actions (list selection, tab switches, command palette, typing, hover states): keep **instant** or `<= 150ms` (`100–140ms`). Repeated slow animations feel sluggish.",
+    "  - Rare, high-ceremony transitions (modal open, drawer reveal, onboarding step): use deliberate ease-out motion (`180–260ms`).",
+    "  - Never animate initial page load or static data tables unless motion conveys spatial origin.",
+    "- **Cheapest-Tool Ladder:**",
+    "  1. **CSS `transition`** (default for state changes & hover/active feedback — naturally interruptible).",
+    "  2. **CSS `@keyframes`** (only for multi-stop ambient loops or discrete entry/exit sequences).",
+    "  3. **Web Animations API (`element.animate()`)** (dynamic coordinates, FLIP measurements, or cancellable JS choreography).",
+    "  4. **`requestAnimationFrame`** (last resort: continuous scroll/drag physics or canvas rendering).",
+    "",
+    "## 2. Motion Physics, Curves & Input Hygiene",
+    "- **Custom Easing Curves (Skip generic `ease`):**",
+    "  - UI enter/exit & popovers: `--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1)` or `--ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1)`.",
+    "  - In-place state shifts (drawers, tabs, sliding indicators): `--ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1)`.",
+    "- **Origin-Anchored Pop (`scale(0.95) -> 1`, NEVER `scale(0)`):**",
+    "  - Set `transform-origin` toward the trigger button/anchor (e.g., `top right` for a top-right menu).",
+    "  - Start popovers/menus at `opacity: 0; transform: scale(0.95)` (or `0.98`) and transition to `scale(1)`. Starting from `scale(0)` feels cartoonish and disjointed.",
+    "- **Interruptibility:** Prefer CSS transitions over JS timers so mid-flight reversals smoothly redirect from the current interpolated frame.",
+    "- **GPU-Composited Properties Only:** Animate `transform`, `opacity`, `clip-path`, and `filter` — never `transition: all` and never animate `width`, `height`, `top`, `left`, `right`, `bottom`, `margin`, or `padding` (prevents layout reflow).",
+    "- **Touch & Hover Guards:**",
+    "  - Wrap hover-only visual lifts/reveals inside `@media (hover: hover) and (pointer: fine)` so touch taps never leave sticky hover states.",
+    "  - Use subtle tactile press feedback (`:active { transform: scale(0.98); }`) inside coarse-pointer or click controls.",
+    "",
+    "```css",
+    ":root {",
+    "  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);",
+    "  --ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1);",
+    "}",
+    "",
+    ".popover-menu {",
+    "  transform-origin: top right;",
+    "  opacity: 0;",
+    "  transform: translateY(-4px) scale(0.95);",
+    "  transition: opacity 150ms var(--ease-out-quint), transform 180ms var(--ease-out-quint);",
+    "}",
+    ".popover-menu[data-open=\"true\"] {",
+    "  opacity: 1;",
+    "  transform: translateY(0) scale(1);",
+    "}",
+    "",
+    "@media (hover: hover) and (pointer: fine) {",
+    "  .action-btn { transition: background-color 120ms ease-out, transform 120ms ease-out; }",
+    "  .action-btn:hover { background-color: var(--surface-hover); }",
+    "}",
+    ".action-btn:active { transform: scale(0.98); }",
+    "",
+    "@media (prefers-reduced-motion: reduce) {",
+    "  *, *::before, *::after {",
+    "    animation-duration: 0.01ms !important;",
+    "    animation-iteration-count: 1 !important;",
+    "    transition-duration: 0.01ms !important;",
+    "  }",
+    "}",
+    "```",
+    "",
+    "## 3. `improve-animations` Diff Rubric",
+    "When auditing existing UI CSS or interactive transitions, check and fix in order:",
+    "1. Replace `transition: all ...` with explicit `transform`, `opacity`, `background-color`, `border-color`.",
+    "2. Replace layout-property transitions/keyframes (`width`, `height`, `max-height`, `top`, `left`, `margin`, `padding`) with `transform: translate...` / `scale...` or instant toggle.",
+    "3. Replace `scale(0)` pops with `scale(0.95)` + `opacity: 0` + `transform-origin`.",
+    "4. Trim sluggish durations (`> 260ms` on micro-interactions) to `120–180ms` with ease-out curves.",
+    "5. Guard `:hover` transitions with `@media (hover: hover) and (pointer: fine)` and ensure `@media (prefers-reduced-motion: reduce)` exists.",
+    "",
+    "## 4. `break-ui` Edge-Case Stress Checklist",
+    "Before marking a UI screen or mockup ready, actively try to break it:",
+    "- [ ] **Data Extremes:** Test **0 items** (empty state with clear CTA), **1 item** (no awkward stretched grid), and **1,000+ items** (scrolling, clipping, sticky headers).",
+    "- [ ] **Text Overflow:** Test 120-character uninterrupted strings/URLs (`min-width: 0`, `overflow-wrap: anywhere`, `text-overflow: ellipsis` + accessible title).",
+    "- [ ] **Rapid Interaction:** Double-click / spam-click toggles and buttons mid-transition — verify no stuck overlays, duplicate requests, or broken scroll locks.",
+    "- [ ] **Mid-Transition Toggle:** Open and immediately close drawers/popovers before the animation completes.",
+    "- [ ] **Viewport & 200% Zoom Matrix:** Verify across configured `project.mockupViewports` (e.g., cover `< 640px`, unfolded `640–1020px` dual-pane, desktop `>= 1021px`) plus **200% browser zoom** with zero horizontal page overflow.",
+    "- [ ] **Keyboard & Focus Trap:** Tab through every interactive control; verify visible `:focus-visible` ring, `Escape` dismissal, and focus restoration on close.",
+    "",
+    "## 5. `fix-layout-shift` (CLS) Checklist",
+    "- [ ] **Explicit Media Bounds:** Set `width`/`height` attributes or CSS `aspect-ratio` on images, SVG stages, and preview cards before load.",
+    "- [ ] **Numeric Stability:** Apply `font-variant-numeric: tabular-nums` to live counters, timestamps, progress percentages, and price/metric columns.",
+    "- [ ] **Reserved Dynamic Space:** Reserve height/width for inline validation errors, async status banners, and skeleton loaders so content below never jumps.",
+    "- [ ] **Zero Layout-Property Animation:** Confirm `npx agent-studio ui-lint` reports zero unintended `layout-property-animation` or `transition-all` regressions.",
+    "- [ ] **Scrollbar Stability:** Use `scrollbar-gutter: stable` on primary scroll containers when modal/drawer toggles lock body scroll.",
+    "",
+    "---",
+    "*Optional upstream pack:* For React, Next.js, Expo, or Swift projects needing framework-specific motion primitives, run `npx skills@latest add emilkowalski/skills`. MIT Attribution: Emil Kowalski (`emilkowalski/skills` v2.1.1).",
+    "",
+  ].join("\n");
+}
+
 function renderGraphifyAstSkillTemplate(): string {
   return [
     "---",
@@ -184,6 +291,27 @@ const SKILL_PACK_CATALOG: Record<SkillPackId, SkillPackDefinition> = {
     notes: [
       "Powered by built-in zero-dependency `agent-studio ui-lint` command.",
       "Opt-in only; never wired into exit-code-2 PostToolUse hooks.",
+    ],
+  },
+  "design-engineering": {
+    id: "design-engineering",
+    title: "Design Engineering",
+    description:
+      "Craft-grade UI motion, interaction polish, edge-case UI stress testing (`break-ui`), and CLS layout-shift prevention.",
+    skills: [
+      {
+        id: "design-engineering",
+        relDir: "skills/design-engineering",
+        render: () => renderDesignEngineeringSkillTemplate(),
+      },
+    ],
+    signals: [
+      "Frontend UI signals paired with CSS stylesheets or HTML mockups at depth-1",
+    ],
+    notes: [
+      "Pure Markdown guidance distilled from emilkowalski/skills (MIT); zero runtime dependencies.",
+      "Framework-agnostic vanilla CSS/JS aligned with strict mockup iframe CSP (default-src 'none'; style-src 'unsafe-inline'; connect-src 'none').",
+      "For React/Next.js/Expo/Swift projects, optionally install upstream: npx skills@latest add emilkowalski/skills",
     ],
   },
   "graphify-ast": {
@@ -409,6 +537,11 @@ export function detectRecommendedSkillPacks(
       id: "impeccable-ui-lint",
       matchedSignals: lintSignals,
       reason: `Frontend CSS/mockup lint targets detected (${lintSignals.join(", ")})`,
+    });
+    recommendations.push({
+      id: "design-engineering",
+      matchedSignals: lintSignals,
+      reason: `Frontend CSS/mockup design-engineering targets detected (${lintSignals.join(", ")})`,
     });
   }
 

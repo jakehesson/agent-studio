@@ -30,9 +30,12 @@ import {
   wrapGeneratedMarkdown,
 } from "./merge.js";
 import {
+  buildSkillExpectedFiles,
   loadManifestSkills,
   readRolePrompt,
+  renderAssignedSkillsSection,
   renderSharedTeamRules,
+  resolveRoleSkillIds,
   serializeFrontmatter,
 } from "./shared.js";
 
@@ -188,6 +191,8 @@ export function compileCopilotVsCode(
   const root = path.resolve(projectRoot);
   const harness = resolveCopilotHarness(manifest);
   const files: ExpectedFile[] = [];
+  const loadedSkills = loadManifestSkills(root, manifest);
+  const skillsById = new Map(loadedSkills.map((s) => [s.id, s]));
 
   const resolvedByRoleId = new Map<string, ResolvedRoleModel>();
   for (const role of manifest.roster) {
@@ -239,7 +244,12 @@ export function compileCopilotVsCode(
       }
     }
 
-    const promptBody = readRolePrompt(root, role);
+    const basePromptBody = readRolePrompt(root, role);
+    const assignedSkillIds = resolveRoleSkillIds(role, manifest);
+    const promptBody =
+      assignedSkillIds !== null
+        ? `${basePromptBody.trimEnd()}\n\n${renderAssignedSkillsSection(assignedSkillIds, skillsById)}`
+        : basePromptBody;
     files.push({
       relPath: `.github/agents/${role.id}.agent.md`,
       ide: "copilot-vscode",
@@ -248,19 +258,10 @@ export function compileCopilotVsCode(
     });
   }
 
-  for (const skill of loadManifestSkills(root, manifest)) {
-    const fm =
-      skill.frontmatter ??
-      serializeFrontmatter({
-        name: skill.id,
-        description: `Agent Studio skill: ${skill.id}`,
-      });
-    files.push({
-      relPath: `.github/skills/${skill.id}/SKILL.md`,
-      ide: "copilot-vscode",
-      kind: "generated",
-      content: wrapGeneratedMarkdown(skill.body, fm),
-    });
+  for (const skill of loadedSkills) {
+    files.push(
+      ...buildSkillExpectedFiles(skill, ".github/skills", "copilot-vscode"),
+    );
     if (harness === "legacy-local" && skill.id === "learn") {
       files.push({
         relPath: ".github/prompts/learn.prompt.md",

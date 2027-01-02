@@ -16,7 +16,11 @@ export type UiLintRuleId =
   | "hardcoded-100vh"
   | "missing-viewport-meta"
   | "img-missing-alt"
-  | "raw-hex-color";
+  | "raw-hex-color"
+  | "transition-all"
+  | "layout-property-animation"
+  | "scale-zero-pop"
+  | "unguarded-hover";
 
 export const UI_LINT_RULE_IDS: readonly UiLintRuleId[] = [
   "font-size-below-floor",
@@ -28,6 +32,10 @@ export const UI_LINT_RULE_IDS: readonly UiLintRuleId[] = [
   "missing-viewport-meta",
   "img-missing-alt",
   "raw-hex-color",
+  "transition-all",
+  "layout-property-animation",
+  "scale-zero-pop",
+  "unguarded-hover",
 ] as const;
 
 export interface UiLintFinding {
@@ -247,6 +255,125 @@ function parseDurationToMs(numStr: string, unit: string): number {
   return unit.toLowerCase() === "s" ? n * 1000 : n;
 }
 
+/**
+ * Replaces single- and double-quoted CSS string contents (including quotes) with spaces
+ * while preserving newlines and exact character offsets.
+ */
+function maskCssStringsPreserveLines(css: string): string {
+  const out: string[] = [];
+  let i = 0;
+  let quote: string | null = null;
+  while (i < css.length) {
+    const ch = css[i]!;
+    if (quote) {
+      if (ch === "\\" && i + 1 < css.length) {
+        out.push(" ", css[i + 1] === "\n" ? "\n" : " ");
+        i += 2;
+        continue;
+      }
+      out.push(ch === "\n" ? "\n" : " ");
+      if (ch === quote) {
+        quote = null;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out.push(" ");
+      i++;
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join("");
+}
+
+/**
+ * Given an index pointing to `{` in a comment- and string-masked CSS buffer,
+ * returns the exclusive end index of the balanced `{ ... }` block.
+ */
+function findBalancedBlockEnd(cleanCss: string, openBraceIndex: number): number {
+  let depth = 0;
+  for (let i = openBraceIndex; i < cleanCss.length; i++) {
+    const ch = cleanCss[i];
+    if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth <= 0) {
+        return i + 1;
+      }
+    }
+  }
+  return cleanCss.length;
+}
+
+/**
+ * Finds the opening `{` for an at-rule starting after its keyword (stopping at `;` or `}`).
+ */
+function findAtRuleOpenBrace(cleanCss: string, afterKeywordIdx: number): number {
+  for (let i = afterKeywordIdx; i < cleanCss.length; i++) {
+    const ch = cleanCss[i];
+    if (ch === "{") return i;
+    if (ch === ";" || ch === "}") return -1;
+  }
+  return -1;
+}
+
+/**
+ * Returns `[start, end)` ranges of balanced `@media (...hover: hover...) { ... }` blocks.
+ */
+function computeHoverMediaRanges(
+  cleanCss: string,
+): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  const mediaRe = /@media\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = mediaRe.exec(cleanCss)) !== null) {
+    const afterKeyword = m.index + m[0].length;
+    const openIdx = findAtRuleOpenBrace(cleanCss, afterKeyword);
+    if (openIdx === -1) continue;
+    const prelude = cleanCss.slice(afterKeyword, openIdx);
+    if (!/hover\s*:\s*hover/i.test(prelude)) continue;
+    const endIdx = findBalancedBlockEnd(cleanCss, openIdx);
+    ranges.push({ start: openIdx, end: endIdx });
+    mediaRe.lastIndex = endIdx;
+  }
+  return ranges;
+}
+
+function splitTopLevelComma(value: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+    else if (ch === "," && depth === 0) {
+      parts.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+const LAYOUT_PROP_PATTERN =
+  "(?:width|height|min-width|max-width|min-height|max-height|top|left|right|bottom|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)";
+const TRANSITION_LAYOUT_PROP_RE = new RegExp(
+  `(?<![a-zA-Z-])${LAYOUT_PROP_PATTERN}(?![a-zA-Z-])`,
+  "gi",
+);
+const KEYFRAME_LAYOUT_PROP_RE = new RegExp(
+  `(?:^|[{;\\s])(?<![a-zA-Z-])(${LAYOUT_PROP_PATTERN})\\s*:`,
+  "gi",
+);
+const SCALE_ZERO_FN_RE =
+  /(?<![a-zA-Z-])scale(?:3d|X|Y|Z)?\(\s*0(?:\.0+)?\s*(?:,|\))/gi;
+
 interface ScannedCssFile {
   relFile: string;
   rawText: string;
@@ -419,6 +546,160 @@ function lintCssContent(
         "info",
         offset,
         `Raw hex color ${hex} outside tokens.css; prefer semantic CSS custom properties`,
+      );
+    }
+  }
+
+  const needsCleanCss =
+    isRuleEnabled(allowlist, "transition-all") ||
+    isRuleEnabled(allowlist, "layout-property-animation") ||
+    isRuleEnabled(allowlist, "scale-zero-pop") ||
+    isRuleEnabled(allowlist, "unguarded-hover");
+
+  if (!needsCleanCss) return;
+
+  const cleanCss = maskCssStringsPreserveLines(strippedCss);
+
+  // 6. transition-all & 7a. layout-property-animation (transition / transition-property)
+  if (
+    isRuleEnabled(allowlist, "transition-all") ||
+    isRuleEnabled(allowlist, "layout-property-animation")
+  ) {
+    const transPropRe =
+      /(?<![a-zA-Z-])transition(?:-property)?\s*:\s*([^;}\n]+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = transPropRe.exec(cleanCss)) !== null) {
+      const rawVal = m[1]!;
+      const entries = splitTopLevelComma(rawVal);
+
+      if (isRuleEnabled(allowlist, "transition-all")) {
+        if (entries.some((entry) => /^\s*all(?:\s|$)/i.test(entry))) {
+          push(
+            "transition-all",
+            "warn",
+            m.index,
+            "Avoid transition: all; explicitly transition GPU-composited properties (transform, opacity, color)",
+          );
+        }
+      }
+
+      if (isRuleEnabled(allowlist, "layout-property-animation")) {
+        const matchedProps: string[] = [];
+        const seenProps = new Set<string>();
+        for (const entry of entries) {
+          const trimmed = entry.trim();
+          if (!trimmed || /^\s*none\b/i.test(trimmed)) continue;
+          const durMatch = trimmed.match(/([0-9]+(?:\.[0-9]+)?)\s*(ms|s)\b/i);
+          if (
+            durMatch &&
+            parseDurationToMs(durMatch[1]!, durMatch[2]!) === 0
+          ) {
+            continue;
+          }
+          TRANSITION_LAYOUT_PROP_RE.lastIndex = 0;
+          let pm: RegExpExecArray | null;
+          while ((pm = TRANSITION_LAYOUT_PROP_RE.exec(trimmed)) !== null) {
+            const prop = pm[0].toLowerCase();
+            if (!seenProps.has(prop)) {
+              seenProps.add(prop);
+              matchedProps.push(prop);
+            }
+          }
+        }
+        if (matchedProps.length > 0) {
+          push(
+            "layout-property-animation",
+            "warn",
+            m.index,
+            `Transitioning layout property (${matchedProps.join(", ")}) triggers layout/reflow; prefer transform/opacity`,
+          );
+        }
+      }
+    }
+  }
+
+  // 7b. layout-property-animation inside @keyframes bodies
+  if (isRuleEnabled(allowlist, "layout-property-animation")) {
+    const keyframesRe = /@(?:-[a-z]+-)?keyframes\b/gi;
+    let km: RegExpExecArray | null;
+    while ((km = keyframesRe.exec(cleanCss)) !== null) {
+      const openIdx = findAtRuleOpenBrace(cleanCss, km.index + km[0].length);
+      if (openIdx === -1) continue;
+      const endIdx = findBalancedBlockEnd(cleanCss, openIdx);
+      const body = cleanCss.slice(openIdx, endIdx);
+      KEYFRAME_LAYOUT_PROP_RE.lastIndex = 0;
+      let pm: RegExpExecArray | null;
+      while ((pm = KEYFRAME_LAYOUT_PROP_RE.exec(body)) !== null) {
+        const propName = pm[1]!;
+        const propOffset = openIdx + pm.index + pm[0].indexOf(propName);
+        push(
+          "layout-property-animation",
+          "warn",
+          propOffset,
+          `Animating layout property "${propName.toLowerCase()}" inside @keyframes triggers layout/reflow; prefer transform/opacity`,
+        );
+      }
+      keyframesRe.lastIndex = endIdx;
+    }
+  }
+
+  // 8. scale-zero-pop
+  if (isRuleEnabled(allowlist, "scale-zero-pop")) {
+    const transformRe = /(?<![a-zA-Z-])transform\s*:\s*([^;{}]+)/gi;
+    let tm: RegExpExecArray | null;
+    while ((tm = transformRe.exec(cleanCss)) !== null) {
+      const val = tm[1]!;
+      const valStart = tm.index + tm[0].indexOf(val);
+      SCALE_ZERO_FN_RE.lastIndex = 0;
+      let sm: RegExpExecArray | null;
+      while ((sm = SCALE_ZERO_FN_RE.exec(val)) !== null) {
+        push(
+          "scale-zero-pop",
+          "warn",
+          valStart + sm.index,
+          `Avoid zero-scale transform (${sm[0].replace(/\s+/g, "")}); start from scale(0.95) or scale(0.98) with opacity`,
+        );
+      }
+    }
+
+    const scalePropRe = /(?<![a-zA-Z-])scale\s*:\s*([^;{}]+)/gi;
+    let spm: RegExpExecArray | null;
+    while ((spm = scalePropRe.exec(cleanCss)) !== null) {
+      const val = spm[1]!;
+      if (/^\s*0(?:\.0+)?(?:\s|$)/.test(val)) {
+        push(
+          "scale-zero-pop",
+          "warn",
+          spm.index,
+          `Avoid zero CSS scale (${val.trim()}); start from 0.95 or 0.98 with opacity`,
+        );
+      }
+    }
+  }
+
+  // 9. unguarded-hover (at most 1 info finding per file)
+  if (isRuleEnabled(allowlist, "unguarded-hover")) {
+    const hoverRanges = computeHoverMediaRanges(cleanCss);
+    const hoverRe = /:hover\b/gi;
+    let unguardedCount = 0;
+    let firstOffset = -1;
+    let hm: RegExpExecArray | null;
+    while ((hm = hoverRe.exec(cleanCss)) !== null) {
+      const idx = hm.index;
+      const guarded = hoverRanges.some((r) => idx >= r.start && idx < r.end);
+      if (!guarded) {
+        unguardedCount++;
+        if (firstOffset === -1) {
+          firstOffset = idx;
+        }
+      }
+    }
+    if (unguardedCount > 0) {
+      push(
+        "unguarded-hover",
+        "info",
+        firstOffset,
+        `${unguardedCount} :hover selector${unguardedCount === 1 ? "" : "s"} outside @media (hover: hover) guard (sticky tap-hover risk on touch devices)`,
       );
     }
   }

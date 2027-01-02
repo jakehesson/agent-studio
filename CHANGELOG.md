@@ -5,6 +5,26 @@ All notable changes to **Agent Studio** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2027-01-01
+
+### Added
+- **Multi-File Skill Sync & Per-Agent `RosterEntry.skills` Scoping (`S1-206`, `S1-207`):**
+  - Added safe, deterministic multi-file companion asset loading (`LoadedSkillAsset` in `src/compiler/shared.ts`) with extension allowlisting (`.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.css`, `.html`, `.svg`), symlink/NUL-byte/size (`256 KiB`)/count (`32`)/depth (`3`) containment bounds, Windows CRLF/LF SHA-256 tamper guarding, `--ides`-scoped stale companion cleanup with parent-segment symlink rejection (`cleanedStale` in `src/compiler/plan.ts` & `src/cli/commands/sync.ts`), and CI-safe `checkTeamDrift` verification (`src/compiler/index.ts`).
+  - Added optional, backward-compatible `RosterEntry.skills?: string[]` scoping in `src/schema/team.ts` across all 3 IDE compilers (`src/compiler/{antigravity,claude-code,copilot-vscode}.ts`), auto-including core `token-efficiency`, preserving native Claude Code YAML `skills:` frontmatter, and rendering managed Antigravity/Copilot `## Assigned Skills` sections (`tests/unit/compiler.test.ts`).
+- **Design Engineering `ui-lint` Motion Rules & Opt-In `design-engineering` Skill Pack (`S1-208`):**
+  - Expanded `src/templates/ui-lint.ts` from 9 to 13 static rules with `transition-all`, `layout-property-animation`, `scale-zero-pop`, and `unguarded-hover` (calibrated with zero `error`-severity baseline regressions in `tests/unit/ui-lint.test.ts`).
+  - Added the opt-in MIT-attributed `design-engineering` `skillPack` preset (adapted from `emilkowalski/skills` v2.1.1, Emil Kowalski) in `src/templates/presets.ts` and verified in `tests/unit/skill-presets.test.ts`.
+- **Scoped `design-engineering` Team Skill & Motion Recipes (`S1-209`):**
+  - Authored `.agent-team/skills/design-engineering/SKILL.md` and companion `.agent-team/skills/design-engineering/references/motion-recipes.md`, scoped exclusively via `RosterEntry.skills` to `ux-designer` and `frontend-engineer` in `.agent-team/team.yaml` and synced across all 3 IDE targets (`113` compiled files in sync).
+
+### Changed
+- **Pre-Release Model Index Audit (`2026-12-31`):**
+  - Audited Layer 0/2 model catalogs (`model-specialist`), confirming `2026-12-31T00:00:00.000Z` timestamp parity across Layer 0/2, zero drift across Antigravity/Claude Code/VS Code Copilot, `inferContextWindow` parity, and passing model/pricing/parity tests.
+- **Session Retrospective Workflow Refinements (`7379082a`):**
+  - Added large JSON CLI stdout summarization guidance to `.agent-team/skills/token-efficiency/SKILL.md` (keeping `< 8 KB`), added the Non-Web Diff `CP1` Fast Path to `.agent-team/agents/qa-validator.md`, filed `BUG-75`, and re-synced compiled IDE outputs (`113` files).
+- **Documentation & SemVer Lockstep:**
+  - Updated `README.md` (`0.42.0` badge, 19 canonical skills, `design-engineering` skill & opt-in pack attribution, 13 `ui-lint` rules, multi-file skill sync & per-agent `RosterEntry.skills` scoping, and `docs/specs/design-engineering-skills-spec.md` index entry), confirmed zero user-visible `web/` or `extension/src/` UI/UX changes (`docs/media/*` unchanged), and bumped `0.42.0` across `package.json`, `web/package.json`, `extension/package.json`, `src/mcp/server.ts`, `extension/src/mcpProvider.ts`, `web/src/mcp-app-entry.ts`, lockfiles, and `SECURITY.md` (`0.42.x`).
+
 ## [0.41.1] - 2027-01-01
 
 ### Changed

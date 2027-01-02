@@ -168,6 +168,15 @@ roster:
     description: Usability engineering, interaction design, layout/overflow audits,
       WCAG AA accessibility, and responsive ergonomics across configured project
       viewports partnering with frontend-engineer.
+    skills:
+      - token-efficiency
+      - ux-review
+      - design-engineering
+      - agile-board-workflow
+      - grill-me
+      - wayfinder
+      - handoff
+      - learn
     modelTier: reasoning
   - id: backend-engineer
     name: Backend Engineer
@@ -196,6 +205,14 @@ roster:
       - mcp_board
     description: UI, interactive views, visualizations, and responsive styling
       across configured project viewports and scales.
+    skills:
+      - token-efficiency
+      - ux-review
+      - design-engineering
+      - agile-board-workflow
+      - architecture-review
+      - handoff
+      - learn
     modelTier: balanced
   - id: code-reviewer
     name: Code Reviewer
@@ -315,6 +332,7 @@ skills:
   - skills/agile-board-workflow
   - skills/architecture-spec
   - skills/ux-review
+  - skills/design-engineering
   - skills/code-review
   - skills/architecture-review
   - skills/platform-validation

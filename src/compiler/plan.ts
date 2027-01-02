@@ -41,6 +41,7 @@ export interface CompileResult {
   unchanged: string[];
   skippedModified: SkippedModifiedEntry[];
   cleanedLegacy: string[];
+  cleanedStale?: string[];
   warnings: string[];
   totalFiles: number;
 }

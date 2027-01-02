@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { runUiLintCli } from "../../src/cli/commands/ui-lint.js";
-import { runUiLint } from "../../src/templates/ui-lint.js";
+import { UI_LINT_RULE_IDS, runUiLint } from "../../src/templates/ui-lint.js";
 
 const tempDirs: string[] = [];
 
@@ -29,7 +29,8 @@ afterEach(() => {
 });
 
 describe("T2.1: Static UI Lint Engine & CLI", () => {
-  it("detects all 9 CSS and mockup HTML rules with accurate lines and severities", () => {
+  it("detects all 13 CSS and mockup HTML rules with accurate lines and severities", () => {
+    assert.equal(UI_LINT_RULE_IDS.length, 13);
     const repo = makeTempDir("av-uilint-all-");
 
     writeFile(
@@ -98,6 +99,122 @@ describe("T2.1: Static UI Lint Engine & CLI", () => {
     assert.equal(hexFindings.length, 1);
     assert.equal(hexFindings[0]?.file, "web/src/styles/app.css");
     assert.equal(hexFindings[0]?.severity, "info");
+
+    // app.css .btn:hover is outside @media (hover: hover) -> 1 info summary finding
+    const hoverFindings = byRule.get("unguarded-hover") ?? [];
+    assert.equal(hoverFindings.length, 1);
+    assert.equal(hoverFindings[0]?.severity, "info");
+    assert.equal(hoverFindings[0]?.line, 4);
+  });
+
+  it("detects the 4 design-engineering motion/hover rules with exact positions and avoids false positives", () => {
+    const repo = makeTempDir("av-uilint-motion-");
+
+    writeFile(
+      repo,
+      "web/src/styles/motion.css",
+      [
+        ":focus-visible { outline: 2px solid currentColor; }",
+        "@media (prefers-reduced-motion: reduce) { * { transition: none; } }",
+        "/* .commented { transition: all 0.2s; transform: scale(0); } */",
+        ".safe-vars { --transition-all: 0.2s; width: 120px; height: 40px; }",
+        ".safe-stroke { transition: stroke-width 160ms ease, border-width 160ms ease, outline-width 160ms ease, line-height 160ms ease, scrollbar-width 160ms ease; }",
+        ".safe-instant { transition: width 0ms ease, height 0s linear, opacity 120ms ease; }",
+        ".safe-none { transition-property: none; }",
+        ".safe-scale { filter: grayscale(0); transform: scale(0.95); scale: 0.98; }",
+        ".safe-string::after { content: \"transition: all; scale(0); :hover\"; }",
+        "@media (hover: hover) and (pointer: fine) { .guarded:hover { opacity: 0.9; } }",
+        ".bad-all { transition: all 150ms ease; }",
+        ".bad-all-multi { transition: opacity 120ms ease, all 200ms cubic-bezier(0.2, 0, 0, 1); }",
+        ".bad-layout-trans { transition: width 180ms ease, max-height 220ms ease; }",
+        ".bad-layout-prop { transition-property: margin-top; }",
+        "@keyframes expandBox { from { left: 0; } to { left: 100px; stroke-width: 2px; } }",
+        ".bad-scale-fn { transform: translateY(4px) scale(0); }",
+        ".bad-scale-3d { transform: scale3d(0.0, 1, 1); }",
+        ".bad-scale-prop { scale: 0; }",
+        ".tap-risk-a:hover { opacity: 0.8; }",
+        ".tap-risk-b:hover { opacity: 0.7; }",
+      ].join("\n") + "\n",
+    );
+
+    writeFile(
+      repo,
+      "docs/mockups/motion/mockup.html",
+      [
+        "<!doctype html>",
+        "<html>",
+        '<head><meta name="viewport" content="width=device-width, initial-scale=1">',
+        "<style>",
+        "  :focus-visible { outline: 2px solid currentColor; }",
+        "  .chip { transition: all 200ms ease; transform: scale(0); }",
+        "  .bar { transition: padding-left 180ms ease; }",
+        "  .chip:hover { opacity: 0.9; }",
+        "</style>",
+        "</head>",
+        "<body><div>ok</div></body>",
+        "</html>",
+      ].join("\n") + "\n",
+    );
+
+    const report = runUiLint(repo);
+    assert.equal(report.summary.errors, 0);
+
+    const byRule = new Map<string, typeof report.findings>();
+    for (const f of report.findings) {
+      const list = byRule.get(f.ruleId) ?? [];
+      list.push(f);
+      byRule.set(f.ruleId, list);
+    }
+
+    const transitionAll = byRule.get("transition-all") ?? [];
+    assert.equal(transitionAll.length, 3);
+    assert.ok(transitionAll.every((f) => f.severity === "warn"));
+    assert.equal(transitionAll[0]?.file, "docs/mockups/motion/mockup.html");
+    assert.equal(transitionAll[0]?.line, 6);
+    assert.equal(transitionAll[0]?.column, 11);
+    assert.equal(transitionAll[1]?.file, "web/src/styles/motion.css");
+    assert.equal(transitionAll[1]?.line, 11);
+    assert.equal(transitionAll[1]?.column, 12);
+    assert.equal(transitionAll[2]?.line, 12);
+    assert.equal(transitionAll[2]?.column, 18);
+
+    const layoutAnim = byRule.get("layout-property-animation") ?? [];
+    assert.equal(layoutAnim.length, 5);
+    assert.ok(layoutAnim.every((f) => f.severity === "warn"));
+    assert.deepEqual(
+      layoutAnim.map((f) => ({ file: f.file, line: f.line, column: f.column })),
+      [
+        { file: "docs/mockups/motion/mockup.html", line: 7, column: 10 },
+        { file: "web/src/styles/motion.css", line: 13, column: 21 },
+        { file: "web/src/styles/motion.css", line: 14, column: 20 },
+        { file: "web/src/styles/motion.css", line: 15, column: 31 },
+        { file: "web/src/styles/motion.css", line: 15, column: 47 },
+      ],
+    );
+
+    const scaleZero = byRule.get("scale-zero-pop") ?? [];
+    assert.equal(scaleZero.length, 4);
+    assert.ok(scaleZero.every((f) => f.severity === "warn"));
+    assert.deepEqual(
+      scaleZero.map((f) => ({ file: f.file, line: f.line, column: f.column })),
+      [
+        { file: "docs/mockups/motion/mockup.html", line: 6, column: 50 },
+        { file: "web/src/styles/motion.css", line: 16, column: 44 },
+        { file: "web/src/styles/motion.css", line: 17, column: 28 },
+        { file: "web/src/styles/motion.css", line: 18, column: 19 },
+      ],
+    );
+
+    // At most 1 summary info finding per file; @media (hover: hover) block is excluded
+    const unguardedHover = byRule.get("unguarded-hover") ?? [];
+    assert.equal(unguardedHover.length, 2);
+    assert.ok(unguardedHover.every((f) => f.severity === "info"));
+    assert.equal(unguardedHover[0]?.file, "docs/mockups/motion/mockup.html");
+    assert.equal(unguardedHover[0]?.line, 8);
+    assert.match(unguardedHover[0]?.message ?? "", /^1 :hover selector outside/);
+    assert.equal(unguardedHover[1]?.file, "web/src/styles/motion.css");
+    assert.equal(unguardedHover[1]?.line, 19);
+    assert.match(unguardedHover[1]?.message ?? "", /^2 :hover selectors outside/);
   });
 
   it("ignores commented-out violations while preserving line numbers", () => {

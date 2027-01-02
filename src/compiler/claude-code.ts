@@ -23,9 +23,11 @@ import {
   wrapGeneratedMarkdown,
 } from "./merge.js";
 import {
+  buildSkillExpectedFiles,
   loadManifestSkills,
   readRolePrompt,
   renderSharedTeamRules,
+  resolveRoleSkillIds,
   serializeFrontmatter,
 } from "./shared.js";
 
@@ -70,6 +72,7 @@ export function compileClaudeCode(
 ): ExpectedFile[] {
   const root = path.resolve(projectRoot);
   const files: ExpectedFile[] = [];
+  const loadedSkills = loadManifestSkills(root, manifest);
 
   for (const role of manifest.roster) {
     const effectiveCaps = resolveEffectiveCapabilities(
@@ -83,6 +86,7 @@ export function compileClaudeCode(
       "claude-code",
       modelIndex,
     );
+    const assignedSkillIds = resolveRoleSkillIds(role, manifest);
     const fmObj: Record<string, unknown> = {
       name: role.id,
       description: role.description ?? `${role.name} (${role.boardRole})`,
@@ -90,6 +94,7 @@ export function compileClaudeCode(
         ? { model: resolvedModel.frontmatterModel }
         : {}),
       tools,
+      ...(assignedSkillIds !== null ? { skills: assignedSkillIds } : {}),
     };
     const promptBody = readRolePrompt(root, role);
     files.push({
@@ -100,19 +105,10 @@ export function compileClaudeCode(
     });
   }
 
-  for (const skill of loadManifestSkills(root, manifest)) {
-    const fm =
-      skill.frontmatter ??
-      serializeFrontmatter({
-        name: skill.id,
-        description: `Agent Studio skill: ${skill.id}`,
-      });
-    files.push({
-      relPath: `.claude/skills/${skill.id}/SKILL.md`,
-      ide: "claude-code",
-      kind: "generated",
-      content: wrapGeneratedMarkdown(skill.body, fm),
-    });
+  for (const skill of loadedSkills) {
+    files.push(
+      ...buildSkillExpectedFiles(skill, ".claude/skills", "claude-code"),
+    );
   }
 
   files.push({

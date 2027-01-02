@@ -314,6 +314,7 @@ export const RosterEntrySchema = z
     promptFile: SafeRelativePosixPathSchema,
     capabilities: z.array(CapabilitySchema).default([]),
     handoffs: z.array(z.string().min(1)).optional(),
+    skills: z.array(SafeSlugSchema).optional(),
     description: z.string().optional(),
     userInvocable: z.boolean().optional(),
     disableModelInvocation: z.boolean().optional(),
@@ -371,8 +372,37 @@ export const TeamManifestSchema = z
     architecture: ArchitectureProfileSchema.optional(),
     process: ProcessProfileSchema.optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((manifest, ctx) => {
+    const declaredSkillIds = new Set<string>();
+    for (const s of manifest.skills) {
+      const skillId = extractSkillId(s);
+      if (skillId.length > 0) {
+        declaredSkillIds.add(skillId);
+      }
+    }
+    for (let i = 0; i < manifest.roster.length; i++) {
+      const role = manifest.roster[i]!;
+      if (role.skills === undefined) continue;
+      for (let j = 0; j < role.skills.length; j++) {
+        const skillId = role.skills[j]!;
+        if (!declaredSkillIds.has(skillId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["roster", i, "skills", j],
+            message: `Role "${role.id}" references undeclared skill "${skillId}"`,
+          });
+        }
+      }
+    }
+  });
 export type TeamManifest = z.infer<typeof TeamManifestSchema>;
+
+export function extractSkillId(skillEntry: string): string {
+  const normalized = skillEntry.replace(/\\/g, "/").replace(/\/+$/, "");
+  const lastSlash = normalized.lastIndexOf("/");
+  return lastSlash === -1 ? normalized : normalized.slice(lastSlash + 1);
+}
 
 export function resolveCopilotHarness(
   manifest?: TeamManifest | null,

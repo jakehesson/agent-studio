@@ -17,9 +17,12 @@ import { buildPortableMcpSpec } from "./launcher.js";
 import { resolveManagedMcpCompanions } from "./mcp-companions.js";
 import { type ExpectedFile, wrapGeneratedMarkdown } from "./merge.js";
 import {
+  buildSkillExpectedFiles,
   loadManifestSkills,
   readRolePrompt,
+  renderAssignedSkillsSection,
   renderSharedTeamRules,
+  resolveRoleSkillIds,
   serializeFrontmatter,
 } from "./shared.js";
 
@@ -35,6 +38,8 @@ export function compileAntigravity(
   const root = path.resolve(projectRoot);
   const pluginDir = getAntigravityPluginRelDir(manifest.project.id);
   const files: ExpectedFile[] = [];
+  const loadedSkills = loadManifestSkills(root, manifest);
+  const skillsById = new Map(loadedSkills.map((s) => [s.id, s]));
 
   const orchestrator = manifest.roster.find((r) => r.roleType === "orchestrator");
   const handoff = manifest.roster.find((r) => isHandoffRole(r));
@@ -127,7 +132,12 @@ export function compileAntigravity(
       inheritMcp: mapped.inheritMcp,
       tools: mapped.tools,
     };
-    const promptBody = readRolePrompt(root, role);
+    const basePromptBody = readRolePrompt(root, role);
+    const assignedSkillIds = resolveRoleSkillIds(role, manifest);
+    const promptBody =
+      assignedSkillIds !== null
+        ? `${basePromptBody.trimEnd()}\n\n${renderAssignedSkillsSection(assignedSkillIds, skillsById)}`
+        : basePromptBody;
     files.push({
       relPath: `${pluginDir}/agents/${role.id}.md`,
       ide: "antigravity",
@@ -136,19 +146,10 @@ export function compileAntigravity(
     });
   }
 
-  for (const skill of loadManifestSkills(root, manifest)) {
-    const fm =
-      skill.frontmatter ??
-      serializeFrontmatter({
-        name: skill.id,
-        description: `Agent Studio skill: ${skill.id}`,
-      });
-    files.push({
-      relPath: `${pluginDir}/skills/${skill.id}/SKILL.md`,
-      ide: "antigravity",
-      kind: "generated",
-      content: wrapGeneratedMarkdown(skill.body, fm),
-    });
+  for (const skill of loadedSkills) {
+    files.push(
+      ...buildSkillExpectedFiles(skill, `${pluginDir}/skills`, "antigravity"),
+    );
   }
 
   return files;
